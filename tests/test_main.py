@@ -5,7 +5,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from main import show_identity_info, show_menu, do_login, do_login_and_fetch_roles
+from main import (
+    show_identity_info, show_menu, do_login,
+    has_djc_tokens, ensure_djc_tokens,
+)
 from config import UserSession, GameRole
 
 
@@ -160,70 +163,75 @@ class TestDoLogin:
             await do_login(mock_login, force=False)
 
 
-class TestDoLoginAndFetchRoles:
-    """do_login_and_fetch_roles 协程测试"""
+class TestHasDjcTokens:
+    """has_djc_tokens 票据检查测试"""
+
+    def test_session_with_field_tokens(self):
+        """openid/access_token 在会话字段中"""
+        session = UserSession(qq_number="1", openid="oid", access_token="tok")
+        assert has_djc_tokens(session)
+
+    def test_session_with_cookie_tokens(self):
+        """票据在 cookie 中（旧会话格式）"""
+        session = UserSession(
+            qq_number="1",
+            cookies={"openid": "oid", "access_token": "tok"},
+        )
+        assert has_djc_tokens(session)
+
+    def test_session_without_tokens(self):
+        """完全无票据"""
+        assert not has_djc_tokens(UserSession(qq_number="1"))
+
+    def test_partial_tokens(self):
+        """只有 openid 没有 access_token"""
+        session = UserSession(qq_number="1", openid="oid")
+        assert not has_djc_tokens(session)
+
+
+class TestEnsureDjcTokens:
+    """ensure_djc_tokens 协程测试（两步流程第二步）"""
 
     @pytest.mark.asyncio
-    async def test_login_failed_returns_empty_roles(self):
-        """登录失败时返回 (None, [])"""
-        from auth.qq_login import QQLoginError
-
+    async def test_has_tokens_returns_session_without_login(self):
+        """已有票据时直接返回原会话，不触发授权"""
+        session = UserSession(qq_number="1", openid="oid", access_token="tok")
         mock_qq_login = AsyncMock()
-        mock_qq_login.login = AsyncMock(side_effect=QQLoginError("失败"))
         mock_dnf_api = MagicMock()
 
-        session, roles = await do_login_and_fetch_roles(
-            mock_qq_login, mock_dnf_api, force=False
-        )
-        assert session is None
-        assert roles == []
+        result = await ensure_djc_tokens(mock_qq_login, mock_dnf_api, session)
+
+        assert result is session
+        mock_qq_login.login_djc.assert_not_awaited()
 
     @pytest.mark.asyncio
-    async def test_login_success_fetches_roles(self, capsys):
-        """登录成功后调用 DNFAPI 获取角色并展示信息"""
-        mock_session = UserSession(
-            qq_number="123",
-            nick_name="测试",
-            cookies={"uin": "o123", "skey": "@abc"},
+    async def test_missing_tokens_calls_login_djc(self):
+        """缺票据时调用 login_djc 并将新会话同步到 DNFAPI"""
+        session = UserSession(qq_number="1", nick_name="测试")
+        new_session = UserSession(
+            qq_number="1", nick_name="测试",
+            openid="oid", access_token="tok",
+            cookies={"openid": "oid", "access_token": "tok"},
         )
-        mock_roles = [GameRole(role_name="大号", level=110)]
-
         mock_qq_login = AsyncMock()
-        mock_qq_login.login = AsyncMock(return_value=mock_session)
+        mock_qq_login.login_djc = AsyncMock(return_value=new_session)
         mock_dnf_api = MagicMock()
-        mock_dnf_api.get_user_game_roles = AsyncMock(return_value=mock_roles)
 
-        session, roles = await do_login_and_fetch_roles(
-            mock_qq_login, mock_dnf_api, force=False
-        )
+        result = await ensure_djc_tokens(mock_qq_login, mock_dnf_api, session)
 
-        assert session is not None
-        assert session.qq_number == "123"
-        assert len(roles) == 1
-        assert roles[0].role_name == "大号"
-
-        # 验证用会话中持久化的 Cookie 更新 API，并设置会话
-        mock_dnf_api.update_cookies.assert_called_once_with("uin=o123; skey=@abc")
-        mock_dnf_api.set_session.assert_called_once_with(mock_session)
-        mock_dnf_api.get_user_game_roles.assert_awaited_once()
+        assert result is new_session
+        mock_qq_login.login_djc.assert_awaited_once()
+        mock_dnf_api.update_cookies.assert_called_once_with(new_session.cookie_string())
+        mock_dnf_api.set_session.assert_called_once_with(new_session)
 
     @pytest.mark.asyncio
-    async def test_token_expired_during_role_fetch(self, capsys):
-        """角色获取时 Token 过期应被处理"""
-        from api.dnf_api import TokenExpiredError
-
-        mock_session = UserSession(qq_number="123", nick_name="测试")
-
+    async def test_login_djc_failed_returns_none(self):
+        """授权失败时返回 None"""
+        session = UserSession(qq_number="1")
         mock_qq_login = AsyncMock()
-        mock_qq_login.login = AsyncMock(return_value=mock_session)
+        mock_qq_login.login_djc = AsyncMock(return_value=None)
         mock_dnf_api = MagicMock()
-        mock_dnf_api.get_user_game_roles = AsyncMock(
-            side_effect=TokenExpiredError("Token 过期")
-        )
 
-        session, roles = await do_login_and_fetch_roles(
-            mock_qq_login, mock_dnf_api, force=False
-        )
+        result = await ensure_djc_tokens(mock_qq_login, mock_dnf_api, session)
 
-        assert session is not None  # session 仍然返回
-        assert roles == []  # 角色列表为空
+        assert result is None

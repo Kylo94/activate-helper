@@ -9,10 +9,48 @@ from api.dnf_api import (
     DNFAPI,
     DNFAPIError,
     TokenExpiredError,
-    ROLE_LIST_API,
-    ROLE_API_V2,
 )
 from config import GameRole, UserSession, AREA_MAP
+
+
+def make_session(**kwargs) -> UserSession:
+    """构造一个带道聚城票据的会话（角色查询前置条件）"""
+    base = {
+        "qq_number": "123456",
+        "openid": "test_openid_xxx",
+        "access_token": "test_access_token_xxx",
+    }
+    base.update(kwargs)
+    return UserSession(**base)
+
+
+def djc_role_item(
+    biz: str = "dnf",
+    role_name: str = "测试角色",
+    role_code: str = "1282822",
+    service_name: str = "浙江一区",
+    service_id: str = "11",
+    area_id: str = "30",
+    area_name: str = "浙江",
+) -> dict:
+    """构造一条道聚城 bind_list 的角色数据"""
+    return {
+        "sBizCode": biz,
+        "sOpenId": "test_openid_xxx",
+        "dtUpdateTime": "2026-08-07 10:00:00",
+        "sRoleInfo": {
+            "roleCode": role_code,
+            "roleName": role_name,
+            "systemID": "1",
+            "serviceID": service_id,
+            "serviceName": service_name,
+            "areaName": area_name,
+            "areaID": area_id,
+            "gameName": "地下城与勇士",
+            "bizCode": biz,
+            "type": "0",
+        },
+    }
 
 
 class TestDNFAPIError:
@@ -89,171 +127,110 @@ class TestDNFAPIInit:
         asyncio.run(api.close())
 
 
-class TestParseSingleRole:
-    """角色解析测试"""
+class TestParseDjcRole:
+    """道聚城角色解析测试（bind_list 响应结构）"""
 
     # ---------- 标准格式 ----------
 
     def test_standard_role_data(self):
-        """标准角色数据解析"""
+        """标准道聚城角色数据解析"""
         api = DNFAPI()
-        data = {
-            "areaId": "1",
-            "areaName": "广东1区",
-            "serverId": "101",
-            "serverName": "广东1区",
-            "roleId": "12345",
-            "roleName": "测试剑魂",
-            "jobName": "剑魂",
-            "level": 110,
-        }
-        role = api._parse_single_role(data)
+        role = api._parse_djc_role(djc_role_item())
         assert role is not None
-        assert role.area_id == "1"
-        assert role.area_name == "广东1区"
-        assert role.server_id == "101"
-        assert role.role_id == "12345"
-        assert role.role_name == "测试剑魂"
-        assert role.job_name == "剑魂"
-        assert role.level == 110
+        assert role.area_id == "30"
+        assert role.area_name == "浙江一区"  # serviceName 即大区名
+        assert role.server_id == "11"
+        assert role.server_name == "浙江一区"
+        assert role.role_id == "1282822"
+        assert role.role_name == "测试角色"
         asyncio.run(api.close())
 
-    # ---------- 备用字段名 ----------
-
-    def test_alternative_area_fields(self):
-        """area/zoneId 作为 areaId 的备用字段"""
+    def test_missing_sroleinfo(self):
+        """缺少 sRoleInfo 时返回 None"""
         api = DNFAPI()
-        # 使用 area 替代 areaId
-        data = {"area": "11", "areaName": "广东11区", "level": 50}
-        role = api._parse_single_role(data)
-        assert role is not None
-        assert role.area_id == "11"
-        assert role.area_name == "广东11区"
+        role = api._parse_djc_role({"sBizCode": "dnf"})
+        assert role is None
         asyncio.run(api.close())
 
-    def test_alternative_role_fields(self):
-        """role/characNo 作为 roleId 的备用字段"""
+    def test_sroleinfo_not_dict(self):
+        """sRoleInfo 非字典时返回 None"""
         api = DNFAPI()
-        data = {"role": "999", "roleName": "测试", "level": 1}
-        role = api._parse_single_role(data)
-        assert role is not None
-        assert role.role_id == "999"
+        role = api._parse_djc_role({"sRoleInfo": "oops"})
+        assert role is None
         asyncio.run(api.close())
-
-    def test_alternative_job_fields(self):
-        """job/growType 作为 jobName 的备用字段"""
-        api = DNFAPI()
-        data = {"job": "鬼泣", "roleName": "测试", "level": 50}
-        role = api._parse_single_role(data)
-        assert role is not None
-        assert role.job_name == "鬼泣"
-        asyncio.run(api.close())
-
-    def test_alternative_level_fields(self):
-        """lv 作为 level 的备用字段"""
-        api = DNFAPI()
-        data = {"roleName": "测试", "lv": 85}
-        role = api._parse_single_role(data)
-        assert role is not None
-        assert role.level == 85
-        asyncio.run(api.close())
-
-    # ---------- 大区名称回退到 AREA_MAP ----------
 
     def test_area_name_fallback_to_map(self):
-        """areaName 缺失时从 AREA_MAP 回退"""
+        """serviceName/areaName 缺失时从 AREA_MAP 回退"""
         api = DNFAPI()
-        data = {"areaId": "1", "roleName": "测试", "level": 1}
-        role = api._parse_single_role(data)
+        item = djc_role_item()
+        item["sRoleInfo"]["serviceName"] = ""
+        item["sRoleInfo"]["areaName"] = ""
+        item["sRoleInfo"]["areaID"] = "1"
+        role = api._parse_djc_role(item)
         assert role is not None
         assert role.area_name == "广东1区"
         asyncio.run(api.close())
 
     def test_area_name_unknown_fallback(self):
-        """areaName 缺失且 AREA_MAP 无对应时使用未知大区前缀"""
+        """三者皆无且 AREA_MAP 无对应时使用未知大区前缀"""
         api = DNFAPI()
-        data = {"areaId": "99999", "roleName": "测试", "level": 1}
-        role = api._parse_single_role(data)
+        item = djc_role_item()
+        item["sRoleInfo"]["serviceName"] = ""
+        item["sRoleInfo"]["areaName"] = ""
+        item["sRoleInfo"]["areaID"] = "99999"
+        role = api._parse_djc_role(item)
         assert role is not None
         assert "未知大区" in role.area_name
-        assert "99999" in role.area_name
         asyncio.run(api.close())
 
-    # ---------- server_name 回退 ----------
-
-    def test_server_name_fallback(self):
-        """serverName 缺失时使用 areaName"""
+    def test_job_and_level_empty(self):
+        """道聚城接口不返回 jobName/level，保持为空"""
         api = DNFAPI()
-        data = {
-            "areaId": "1",
-            "areaName": "广东1区",
-            "roleName": "测试",
-            "level": 1,
-        }
-        role = api._parse_single_role(data)
+        role = api._parse_djc_role(djc_role_item())
         assert role is not None
-        assert role.server_name == "广东1区"
-        asyncio.run(api.close())
-
-    # ---------- 边界情况 ----------
-
-    def test_empty_data(self):
-        """空数据不抛异常，返回 GameRole 默认值"""
-        api = DNFAPI()
-        role = api._parse_single_role({})
-        assert role is not None
-        assert role.role_name == ""
+        assert role.job_name == ""
         assert role.level == 0
         asyncio.run(api.close())
 
-    def test_minimal_data(self):
-        """最小数据集解析成功"""
-        api = DNFAPI()
-        data = {"roleName": "小号", "level": 1}
-        role = api._parse_single_role(data)
-        assert role is not None
-        assert role.role_name == "小号"
-        assert role.level == 1
-        asyncio.run(api.close())
 
-    def test_none_is_handled(self):
-        """None 等非法输入不崩溃（取决于实现，至少不抛异常）"""
-        api = DNFAPI()
-        try:
-            role = api._parse_single_role(None)  # type: ignore
-            # 不应崩溃
-        except Exception:
-            pass  # 接受异常但不崩溃
-        asyncio.run(api.close())
+class TestParseDjcRoleList:
+    """道聚城角色列表解析测试"""
 
-    def test_level_as_string_number(self):
-        """level 值为字符串数字时正确转换"""
-        api = DNFAPI()
-        data = {"roleName": "测试", "level": "100"}
-        role = api._parse_single_role(data)
-        assert role is not None
-        assert role.level == 100
-        assert isinstance(role.level, int)
-        asyncio.run(api.close())
-
-    def test_all_ids_converted_to_str(self):
-        """所有 ID 字段被转为字符串"""
+    def test_filters_non_dnf(self):
+        """只保留 DNF 角色，过滤其他游戏（jx3 等）"""
         api = DNFAPI()
         data = {
-            "areaId": 1,
-            "serverId": 101,
-            "roleId": 9999,
-            "roleName": "测试",
-            "level": 1,
+            "ret": 0,
+            "data": [
+                djc_role_item(biz="dnf", role_name="剑魂"),
+                djc_role_item(biz="jx3", role_name="指尖江湖角色"),
+                djc_role_item(biz="fz", role_name="方舟角色"),
+            ],
         }
-        role = api._parse_single_role(data)
-        assert role is not None
-        assert isinstance(role.area_id, str)
-        assert isinstance(role.server_id, str)
-        assert isinstance(role.role_id, str)
-        assert role.area_id == "1"
-        assert role.server_id == "101"
-        assert role.role_id == "9999"
+        roles = api._parse_djc_role_list(data)
+        assert len(roles) == 1
+        assert roles[0].role_name == "剑魂"
+        asyncio.run(api.close())
+
+    def test_empty_data(self):
+        """data 为空时返回空列表"""
+        api = DNFAPI()
+        assert api._parse_djc_role_list({"data": []}) == []
+        asyncio.run(api.close())
+
+    def test_data_none(self):
+        """data 缺失时返回空列表"""
+        api = DNFAPI()
+        assert api._parse_djc_role_list({}) == []
+        asyncio.run(api.close())
+
+    def test_skip_non_dict_items(self):
+        """data 中非字典项被跳过"""
+        api = DNFAPI()
+        data = {"data": ["oops", None, djc_role_item(role_name="正常角色")]}
+        roles = api._parse_djc_role_list(data)
+        assert len(roles) == 1
+        assert roles[0].role_name == "正常角色"
         asyncio.run(api.close())
 
 
@@ -376,16 +353,59 @@ class TestGetUserSummary:
         asyncio.run(api.close())
 
 
-class TestConstants:
-    """API 常量测试"""
+class TestIsDjcAuthInvalid:
+    """道聚城登录态无效判定测试"""
 
-    def test_role_list_api_is_https(self):
-        """ROLE_LIST_API 使用 HTTPS"""
-        assert ROLE_LIST_API.startswith("https://")
+    def test_invalid_ret_codes(self):
+        """已知无效 ret 返回 True"""
+        for ret in ("-990301", "-9908", -990301, -9908):
+            assert DNFAPI._is_djc_auth_invalid({"ret": ret}) is True
+            assert DNFAPI._is_djc_auth_invalid({"code": ret}) is True
 
-    def test_role_api_v2_is_https(self):
-        """ROLE_API_V2 使用 HTTPS"""
-        assert ROLE_API_V2.startswith("https://")
+    def test_normal_returns_false(self):
+        """正常状态返回 False"""
+        assert DNFAPI._is_djc_auth_invalid({"ret": 0}) is False
+        assert DNFAPI._is_djc_auth_invalid({"code": 200}) is False
+        assert DNFAPI._is_djc_auth_invalid({}) is False
+
+
+class TestDjcTokens:
+    """道聚城票据读取测试"""
+
+    def test_get_openid_from_field(self):
+        """优先读取 session.openid 字段"""
+        api = DNFAPI(session=make_session(openid="field_oid"))
+        assert api._get_openid() == "field_oid"
+        asyncio.run(api.close())
+
+    def test_get_openid_from_cookies(self):
+        """openid 字段为空时回退到 cookie"""
+        api = DNFAPI(
+            session=make_session(openid="", cookies={"openid": "cookie_oid"})
+        )
+        assert api._get_openid() == "cookie_oid"
+        asyncio.run(api.close())
+
+    def test_get_access_token_from_field(self):
+        """优先读取 session.access_token 字段"""
+        api = DNFAPI(session=make_session(access_token="field_tok"))
+        assert api._get_access_token() == "field_tok"
+        asyncio.run(api.close())
+
+    def test_get_access_token_from_cookies(self):
+        """access_token 字段为空时回退到 cookie"""
+        api = DNFAPI(
+            session=make_session(access_token="", cookies={"access_token": "cookie_tok"})
+        )
+        assert api._get_access_token() == "cookie_tok"
+        asyncio.run(api.close())
+
+    def test_no_session_returns_empty(self):
+        """无 session 时返回空字符串"""
+        api = DNFAPI()
+        assert api._get_openid() == ""
+        assert api._get_access_token() == ""
+        asyncio.run(api.close())
 
 
 class TestTokenRefreshCallback:
@@ -495,50 +515,99 @@ class FakeClient:
 class TestGetUserGameRoles:
     """get_user_game_roles 完整流程测试"""
 
+    def _make_api(self, session=None):
+        api = DNFAPI(session=session or make_session())
+        return api
+
     @pytest.mark.asyncio
-    async def test_success_via_api(self):
-        """正常返回角色列表"""
-        api = DNFAPI()
+    async def test_success_via_bind_list(self):
+        """正常返回 DNF 角色列表"""
+        api = self._make_api()
         api._client = FakeClient([
-            FakeResponse(data={
-                "code": 0,
-                "data": [{"areaId": "1", "roleName": "测试角色", "level": 110}],
-            }),
+            FakeResponse(data={"ret": 0, "data": [djc_role_item()]}),
         ])
         roles = await api.get_user_game_roles()
         assert len(roles) == 1
         assert roles[0].role_name == "测试角色"
-        assert roles[0].area_id == "1"
-        assert roles[0].level == 110
+        assert roles[0].area_name == "浙江一区"
+        assert roles[0].role_id == "1282822"
+        await api.close()
 
     @pytest.mark.asyncio
-    async def test_success_via_ret_field(self):
-        """ret 字段同样识别为成功"""
-        api = DNFAPI()
+    async def test_request_uses_djc_endpoint_and_sign(self):
+        """请求指向道聚城 bind_list，并携带签名/设备ID/票据 Cookie"""
+        api = self._make_api()
+        client = FakeClient([FakeResponse(data={"ret": 0, "data": [djc_role_item()]})])
+        api._client = client
+        await api.get_user_game_roles()
+
+        assert client.calls, "应发起至少一次请求"
+        method, args, kwargs = client.calls[0]
+        assert method == "get"
+        url = args[0] if args else kwargs.get("url")
+        assert "_service=app.role.bind_list" in url
+        assert "sDjcSign=" in url
+        assert "sDeviceID=" in url
+        headers = kwargs.get("headers", {})
+        assert headers.get("Cookie")
+        assert "openid=test_openid_xxx" in headers["Cookie"]
+        assert "access_token=test_access_token_xxx" in headers["Cookie"]
+        assert headers.get("Referer") == "https://daoju.qq.com/index.shtml"
+        await api.close()
+
+    @pytest.mark.asyncio
+    async def test_filters_non_dnf_roles(self):
+        """多游戏绑定中只返回 DNF 角色"""
+        api = self._make_api()
         api._client = FakeClient([
             FakeResponse(data={
                 "ret": 0,
-                "roleList": [{"roleName": "备用字段角色", "lv": 85}],
+                "data": [
+                    djc_role_item(biz="dnf", role_name="剑魂"),
+                    djc_role_item(biz="jx3", role_name="指尖江湖"),
+                ],
             }),
         ])
         roles = await api.get_user_game_roles()
         assert len(roles) == 1
-        assert roles[0].role_name == "备用字段角色"
-        assert roles[0].level == 85
+        assert roles[0].role_name == "剑魂"
+        await api.close()
 
     @pytest.mark.asyncio
-    async def test_token_expired_then_refresh_and_retry(self):
-        """Token 过期 -> 刷新成功 -> 重试获取成功"""
+    async def test_no_session_returns_empty(self):
+        """无 session 时不发请求，返回空列表"""
         api = DNFAPI()
+        api._client = FakeClient()
+        roles = await api.get_user_game_roles()
+        assert roles == []
+        assert api._client.calls == []  # 未发起请求
+        await api.close()
+
+    @pytest.mark.asyncio
+    async def test_missing_djc_tokens_returns_empty(self):
+        """缺少道聚城票据时返回空列表（并提示重新登录）"""
+        api = DNFAPI(session=UserSession(qq_number="123", openid="", access_token=""))
+        api._client = FakeClient()
+        roles = await api.get_user_game_roles()
+        assert roles == []
+        assert api._client.calls == []  # 未发起请求
+        await api.close()
+
+    @pytest.mark.asyncio
+    async def test_auth_invalid_then_refresh_and_retry(self):
+        """登录态无效 -> 刷新成功 -> 重试获取成功"""
+        api = self._make_api()
         api._client = FakeClient([
-            FakeResponse(data={"code": -10087}),
-            FakeResponse(data={"code": 0, "data": [{"roleName": "刷新后角色", "level": 100}]}),
+            FakeResponse(data={"ret": "-990301", "msg": "登录态无效"}),
+            FakeResponse(data={"ret": 0, "data": [djc_role_item(role_name="刷新后角色")]}),
         ])
         refreshed: list[bool] = []
 
         async def my_callback():
             refreshed.append(True)
-            return UserSession(qq_number="123", cookies={"uin": "o123", "skey": "@abc"})
+            return make_session(
+                cookies={"uin": "o123", "skey": "@abc", "openid": "new_oid", "access_token": "new_tok"}
+            )
 
         api.set_token_refresh_callback(my_callback)
         roles = await api.get_user_game_roles()
@@ -546,68 +615,81 @@ class TestGetUserGameRoles:
         assert len(refreshed) == 1
         assert len(roles) == 1
         assert roles[0].role_name == "刷新后角色"
-        # 刷新后 Cookie 已同步到请求头
+        # 刷新后 Cookie 已同步
         assert "uin=o123" in api.cookie_string
+        await api.close()
 
     @pytest.mark.asyncio
-    async def test_token_expired_refresh_failure_returns_empty(self):
-        """Token 过期但刷新失败时返回空列表（不抛异常）"""
-        api = DNFAPI()
+    async def test_auth_invalid_refresh_failure_returns_empty(self):
+        """登录态无效但刷新失败时返回空列表（不抛异常）"""
+        api = self._make_api()
 
         async def my_callback():
             return None
 
         api.set_token_refresh_callback(my_callback)
-        api._client = FakeClient([FakeResponse(data={"code": -10087})])
+        api._client = FakeClient([FakeResponse(data={"ret": "-990301"})])
         roles = await api.get_user_game_roles()
         assert roles == []
+        await api.close()
 
     @pytest.mark.asyncio
-    async def test_token_expired_twice_raises(self):
-        """刷新成功后再次过期则抛出 TokenExpiredError"""
-        api = DNFAPI()
+    async def test_auth_invalid_twice_raises(self):
+        """刷新成功后再次无效则抛出 TokenExpiredError"""
+        api = self._make_api()
 
         async def my_callback():
-            return UserSession(qq_number="123")
+            return make_session()
 
         api.set_token_refresh_callback(my_callback)
         api._client = FakeClient([
-            FakeResponse(data={"code": -10087}),
-            FakeResponse(data={"code": -10087}),
+            FakeResponse(data={"ret": "-990301"}),
+            FakeResponse(data={"ret": "-9908"}),
         ])
         with pytest.raises(TokenExpiredError):
             await api.get_user_game_roles()
+        await api.close()
 
     @pytest.mark.asyncio
-    async def test_method1_error_falls_to_v2(self):
-        """方法1网络异常时回退到备用API（需 session 有 qq_number）"""
-        api = DNFAPI()
-        api.set_session(UserSession(qq_number="123456"))
-        # 方法1 抛网络错误 -> 方法2 post 成功
+    async def test_network_error_returns_empty(self):
+        """网络错误时返回空列表"""
+        api = self._make_api()
+
         async def failing_get(*args, **kwargs):
             raise httpx.ConnectError("网络错误")
 
-        client = FakeClient([FakeResponse(data={"code": 0, "data": [{"roleName": "备用API角色", "lv": 50}]})])
+        client = FakeClient()
         client.get = failing_get
         api._client = client
-
         roles = await api.get_user_game_roles()
-        assert len(roles) == 1
-        assert roles[0].role_name == "备用API角色"
-        assert client.calls[0][0] == "post"
+        assert roles == []
+        await api.close()
 
     @pytest.mark.asyncio
     async def test_empty_data_returns_empty(self):
-        """code=0 但无数据时返回空列表"""
-        api = DNFAPI()
-        api._client = FakeClient([FakeResponse(data={"code": 0, "data": []})])
+        """ret=0 但无数据时返回空列表"""
+        api = self._make_api()
+        api._client = FakeClient([FakeResponse(data={"ret": 0, "data": []})])
         roles = await api.get_user_game_roles()
         assert roles == []
+        await api.close()
 
     @pytest.mark.asyncio
-    async def test_no_session_no_roles_from_v2(self):
-        """无 session 且方法1失败时，方法2被跳过，返回空列表"""
-        api = DNFAPI()
-        api._client = FakeClient([FakeResponse(data={"code": 500})])
-        roles = await api.get_user_game_roles()
-        assert roles == []
+    async def test_device_id_generated_and_stable(self):
+        """首次查询自动生成设备ID，且同一会话保持稳定"""
+        session = make_session()
+        api = DNFAPI(session=session)
+        api._client = FakeClient([FakeResponse(data={"ret": 0, "data": [djc_role_item()]})])
+        await api.get_user_game_roles()
+
+        assert session.device_id, "设备ID应被生成"
+        assert len(session.device_id) == 36
+        # 再次查询使用同一设备ID
+        url1 = api._client.calls[0][1][0]
+        await api.get_user_game_roles()
+        url2 = api._client.calls[1][1][0]
+        import re
+        dev1 = re.search(r"sDeviceID=([0-9a-f-]+)", url1).group(1)
+        dev2 = re.search(r"sDeviceID=([0-9a-f-]+)", url2).group(1)
+        assert dev1 == dev2 == session.device_id
+        await api.close()

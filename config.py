@@ -53,6 +53,7 @@ class UserSession(BaseModel):
     roles: list[GameRole] = Field(default_factory=list)
     current_role: GameRole | None = None  # 当前选中的角色
     cookies: dict[str, str] = Field(default_factory=dict)  # 登录后保存的Cookie，用于API鉴权
+    device_id: str = ""          # 道聚城签名用设备ID（36位UUID），首次生成后持久化
 
     def to_dict(self) -> dict:
         return self.model_dump()

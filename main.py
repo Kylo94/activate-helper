@@ -20,13 +20,42 @@ logger = logging.getLogger(__name__)
 
 
 async def do_login(qq_login: QQLogin, force: bool = False) -> UserSession | None:
-    """执行登录流程"""
+    """执行 QQ 扫码登录（两步流程第一步，不做道聚城授权，快速完成）"""
     try:
         session = await qq_login.login(force=force)
+        if session:
+            logger.info("登录完成。获取角色请用【刷新角色列表】（首次需道聚城扫码授权）")
         return session
     except QQLoginError as e:
         logger.error("登录失败: %s", e)
         return None
+
+
+def has_djc_tokens(session: UserSession) -> bool:
+    """会话中是否已有道聚城登录票据（openid/access_token）"""
+    openid = session.openid or session.cookies.get("openid", "")
+    access_token = session.access_token or session.cookies.get("access_token", "")
+    return bool(openid and access_token)
+
+
+async def ensure_djc_tokens(
+    qq_login: QQLogin, dnf_api: DNFAPI, session: UserSession
+) -> UserSession | None:
+    """确保会话含道聚城票据；缺失时执行道聚城授权（两步流程第二步）
+
+    Returns:
+        含票据的会话；授权失败返回 None
+    """
+    if has_djc_tokens(session):
+        return session
+    print("\n[提示] 缺少道聚城登录票据，需要完成道聚城扫码授权（与QQ登录不同，需再扫一次码）")
+    new_session = await qq_login.login_djc()
+    if not new_session:
+        logger.warning("道聚城授权未完成，无法获取角色")
+        return None
+    dnf_api.update_cookies(new_session.cookie_string())
+    dnf_api.set_session(new_session)
+    return new_session
 
 
 def show_identity_info(session: UserSession, roles: list[GameRole]):
@@ -70,29 +99,6 @@ def show_menu():
     print("=" * 50)
 
 
-async def do_login_and_fetch_roles(
-    qq_login: QQLogin,
-    dnf_api: DNFAPI,
-    force: bool = False,
-) -> tuple[UserSession | None, list[GameRole]]:
-    """执行登录并获取角色列表（公共流程）
-
-    Returns:
-        (session, roles) 元组
-    """
-    session = await do_login(qq_login, force=force)
-    roles: list[GameRole] = []
-    if session:
-        dnf_api.update_cookies(session.cookie_string())
-        dnf_api.set_session(session)
-        try:
-            roles = await dnf_api.get_user_game_roles()
-        except TokenExpiredError:
-            logger.error("Token 已过期，请重新登录")
-        show_identity_info(session, roles)
-    return session, roles
-
-
 async def main():
     """主程序入口"""
     setup_logging()
@@ -100,9 +106,9 @@ async def main():
 
     qq_login = QQLogin()
     dnf_api = DNFAPI()
-    # 设置 Token 刷新回调：过期时自动重新登录
+    # 设置 Token 刷新回调：道聚城票据过期时重做道聚城授权（无需重登QQ）
     dnf_api.set_token_refresh_callback(
-        lambda: do_login(qq_login, force=True)
+        lambda: qq_login.login_djc()
     )
 
     session: UserSession | None = None
@@ -135,17 +141,19 @@ async def main():
                 break
 
             if choice == "1":
-                # QQ扫码登录
-                session, roles = await do_login_and_fetch_roles(
-                    qq_login, dnf_api, force=False
-                )
+                # QQ扫码登录（两步流程第一步）
+                session = await do_login(qq_login, force=False)
+                if session:
+                    dnf_api.update_cookies(session.cookie_string())
+                    dnf_api.set_session(session)
 
             elif choice == "2":
                 # 强制重新登录
                 clear_session()
-                session, roles = await do_login_and_fetch_roles(
-                    qq_login, dnf_api, force=True
-                )
+                session = await do_login(qq_login, force=True)
+                if session:
+                    dnf_api.update_cookies(session.cookie_string())
+                    dnf_api.set_session(session)
 
             elif choice == "3":
                 # 查看身份信息
@@ -155,9 +163,12 @@ async def main():
                 show_identity_info(session, roles)
 
             elif choice == "4":
-                # 刷新角色列表
+                # 刷新角色列表（两步流程第二步：必要时先做道聚城授权）
                 if not session:
                     print("\n[提示] 请先执行登录（选项1）")
+                    continue
+                session = await ensure_djc_tokens(qq_login, dnf_api, session)
+                if not session:
                     continue
                 print("\n[刷新] 正在重新获取角色列表...")
                 try:

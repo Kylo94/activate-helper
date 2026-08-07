@@ -1,4 +1,9 @@
-"""DNF 游戏 API - 获取角色、区服等身份信息"""
+"""DNF 游戏 API - 获取角色、区服等身份信息
+
+角色数据来源：道聚城 `app.role.bind_list` 接口（参照旧版蚊子腿助手）。
+该接口需要 `sDjcSign` 签名 + 道聚城二次登录获得的 openid/access_token，
+签名与请求拼装逻辑见 :mod:`api.djc_api`。
+"""
 
 import json
 import logging
@@ -6,14 +11,17 @@ from typing import Any
 
 import httpx
 
+from api.djc_api import (
+    DJC_REFERER,
+    DJC_USER_AGENT,
+    build_bind_role_list_url,
+    build_djc_cookie_string,
+    build_sdjc_sign,
+    ensure_device_id,
+)
 from config import GameRole, UserSession, AREA_MAP
 
 logger = logging.getLogger(__name__)
-
-# DNF 活动页常用API端点
-ROLE_LIST_API = "https://dnf.qq.com/cp/a20210730care/api/role"
-# 备用角色查询API
-ROLE_API_V2 = "https://dnf.qq.com/cp/a20220101role/"
 
 
 class DNFAPIError(Exception):
@@ -95,132 +103,165 @@ class DNFAPI:
     # ---------- 角色查询 ----------
 
     async def get_user_game_roles(self) -> list[GameRole]:
-        """获取当前用户的所有DNF角色列表
+        """获取当前用户的所有 DNF 角色列表
 
-        通过访问DNF活动页面API，获取用户在各个大区下的角色信息。
-        内置 Token 过期自动重试机制。
+        角色数据来自道聚城 `app.role.bind_list` 接口（参照旧版蚊子腿助手）。
+        需要会话中包含道聚城二次登录获得的 openid/access_token；
+        缺失时返回空列表并提示重新登录。
+
+        内置 Token 过期自动重试机制：道聚城返回登录态无效时触发刷新回调。
 
         Returns:
-            角色列表
+            DNF 角色列表
         """
         logger.info("正在获取游戏角色信息...")
-        roles: list[GameRole] = []
+        if not self._session or not self._session.qq_number:
+            logger.warning("未登录，无法获取角色")
+            return []
 
+        openid = self._get_openid()
+        access_token = self._get_access_token()
+        if not openid or not access_token:
+            logger.warning("缺少道聚城登录票据(openid/access_token)，无法查询角色")
+            logger.warning(
+                "提示: 角色数据来自道聚城接口，请重新执行登录（选项1）以完成道聚城二次登录"
+            )
+            return []
+
+        roles: list[GameRole] = []
         for attempt in range(self._MAX_RETRIES + 1):
             try:
-                # 方法1: 从DNF活动API获取角色列表
+                device_id = ensure_device_id(self._session)
+                sign = build_sdjc_sign(self._session.qq_number, device_id)
+                url = build_bind_role_list_url(device_id, sign)
                 resp = await self._client.get(
-                    ROLE_LIST_API,
-                    params={"sKey": self._cookie_string[:50] if self._cookie_string else ""},
+                    url,
+                    headers={
+                        "User-Agent": DJC_USER_AGENT.format(sDeviceID=device_id),
+                        "Referer": DJC_REFERER,
+                        "Cookie": build_djc_cookie_string(openid, access_token),
+                    },
                 )
-                if resp.status_code == 200:
-                    data = resp.json()
-                    # 检测 Token 过期
-                    if self._check_token_expired(data):
-                        if attempt < self._MAX_RETRIES:
-                            logger.warning("Token 已过期，尝试刷新...")
-                            if not await self._try_refresh_token():
-                                break
-                            continue
-                        raise TokenExpiredError("Token 过期且刷新失败")
+                data = resp.json()
 
-                    if data.get("code") == 0 or data.get("ret") == 0:
-                        role_data = data.get("data") or data.get("roleList", [])
-                        for item in role_data:
-                            role = self._parse_single_role(item)
-                            if role:
-                                roles.append(role)
-                        if roles:
-                            logger.info("从API获取到 %d 个角色", len(roles))
-                            return roles
+                # 道聚城登录态无效 -> 触发刷新回调重新登录
+                if self._is_djc_auth_invalid(data):
+                    if attempt < self._MAX_RETRIES:
+                        logger.warning("道聚城登录态无效，尝试刷新...")
+                        if not await self._try_refresh_token():
+                            break
+                        openid = self._get_openid()
+                        access_token = self._get_access_token()
+                        if not openid or not access_token:
+                            break
+                        continue
+                    raise TokenExpiredError("道聚城登录态无效且刷新失败")
+
+                roles = self._parse_djc_role_list(data)
+                if roles:
+                    logger.info("获取到 %d 个 DNF 角色", len(roles))
+                    return roles
             except (TokenExpiredError, DNFAPIError):
                 raise
             except httpx.HTTPStatusError as e:
-                logger.warning("方法1 HTTP错误(%d): %s", e.response.status_code, e)
+                logger.warning("道聚城接口 HTTP 错误(%d): %s", e.response.status_code, e)
+            except (json.JSONDecodeError, ValueError) as e:
+                logger.warning("道聚城接口响应解析失败: %s", e)
             except httpx.RequestError as e:
-                logger.warning("方法1 网络请求失败: %s", e)
+                logger.warning("道聚城接口网络请求失败: %s", e)
             except Exception as e:
-                logger.warning("方法1 解析失败: %s", e)
-
-        # 方法2: 备用API
-        try:
-            if self._session and self._session.qq_number:
-                resp = await self._client.post(
-                    ROLE_API_V2,
-                    data={"userId": self._session.qq_number},
-                )
-                if resp.status_code == 200:
-                    try:
-                        data = resp.json()
-                        if data.get("code") == 0:
-                            role_data = data.get("data", [])
-                            for item in role_data:
-                                role = self._parse_single_role(item)
-                                if role:
-                                    roles.append(role)
-                    except (json.JSONDecodeError, ValueError):
-                        logger.debug("方法2 响应非JSON格式", exc_info=True)
-        except httpx.HTTPStatusError as e:
-            logger.warning("方法2 HTTP错误(%d): %s", e.response.status_code, e)
-        except httpx.RequestError as e:
-            logger.warning("方法2 网络请求失败: %s", e)
-        except Exception as e:
-            logger.warning("方法2 失败: %s", e)
+                logger.warning("获取角色失败: %s", e)
 
         if not roles:
-            logger.warning("暂未获取到角色数据，可能需要在活动页面先绑定大区")
-            logger.warning("提示: 请先打开 https://dnf.qq.com/ 手动选择一个活动进入并绑定大区角色")
+            logger.warning("暂未获取到角色数据")
+            logger.warning(
+                "提示: 若已登录但无角色，请先在 DNF 游戏内或道聚城 App 绑定大区角色"
+            )
 
         return roles
 
     # ---------- 角色解析 ----------
 
-    def _parse_single_role(self, data: dict) -> GameRole | None:
-        """解析单个角色数据
+    @staticmethod
+    def _parse_djc_role_list(data: dict) -> list[GameRole]:
+        """从道聚城 bind_list 响应解析 DNF 角色列表
 
-        兼容多种API返回格式，自动尝试多种字段名。
+        ``data["data"]`` 形如::
 
-        Args:
-            data: 单个角色的原始数据字典
+            [{"sBizCode": "dnf", "sOpenId": "...", "dtUpdateTime": "...",
+              "sRoleInfo": {"roleCode": "...", "roleName": "...",
+                            "serviceID": "...", "serviceName": "浙江一区",
+                            "areaID": "30", "areaName": "浙江", ...}}, ...]
 
-        Returns:
-            GameRole 对象，解析失败则返回 None
+        只保留 DNF（sBizCode == "dnf"）的角色。
+        """
+        roles: list[GameRole] = []
+        for item in data.get("data") or []:
+            if not isinstance(item, dict):
+                continue
+            if item.get("sBizCode") not in (None, "", "dnf"):
+                # bind_list 返回道聚城绑定的各游戏角色，仅取 DNF
+                continue
+            role = DNFAPI._parse_djc_role(item)
+            if role:
+                roles.append(role)
+        return roles
+
+    @staticmethod
+    def _parse_djc_role(item: dict) -> GameRole | None:
+        """解析单个道聚城绑定角色为 GameRole
+
+        DNF 角色详情在 ``item["sRoleInfo"]`` 中；其 serviceName 即大区名
+        （如"浙江一区"）。jobName/level 不在此接口返回，保持为空。
         """
         try:
-            area_id = str(
-                data.get("areaId", data.get("area", data.get("zoneId", "")))
+            role = item.get("sRoleInfo")
+            if not isinstance(role, dict):
+                # 接口异常数据：无角色详情（或非对象）时视为无效项
+                return None
+            area_id = str(role.get("areaID", ""))
+            server_name = str(role.get("serviceName", ""))
+            area_name = (
+                server_name
+                or str(role.get("areaName", ""))
+                or AREA_MAP.get(area_id, f"未知大区({area_id})")
             )
-            area_name = data.get("areaName", "") or AREA_MAP.get(
-                area_id, f"未知大区({area_id})"
-            )
-
             return GameRole(
                 area_id=area_id,
                 area_name=area_name,
-                server_id=str(
-                    data.get(
-                        "serverId",
-                        data.get("server", data.get("serverId", "")),
-                    )
-                ),
-                server_name=data.get("serverName", "") or area_name,
-                role_id=str(
-                    data.get(
-                        "roleId",
-                        data.get("role", data.get("characNo", "")),
-                    )
-                ),
-                role_name=data.get(
-                    "roleName", data.get("role", data.get("characName", ""))
-                ),
-                job_name=data.get(
-                    "jobName", data.get("job", data.get("growType", ""))
-                ),
-                level=int(data.get("level", data.get("lv", 0))),
+                server_id=str(role.get("serviceID", "")),
+                server_name=server_name or area_name,
+                role_id=str(role.get("roleCode", "")),
+                role_name=str(role.get("roleName", "")),
+                job_name="",
+                level=0,
             )
         except Exception:
-            logger.debug("解析角色数据失败", exc_info=True)
+            logger.debug("解析道聚城角色失败", exc_info=True)
             return None
+
+    # ---------- 道聚城票据/鉴权 ----------
+
+    def _get_openid(self) -> str:
+        """当前会话的 openid（先取字段，再回退到 cookie）"""
+        if not self._session:
+            return ""
+        return self._session.openid or self._session.cookies.get("openid", "")
+
+    def _get_access_token(self) -> str:
+        """当前会话的 access_token（先取字段，再回退到 cookie）"""
+        if not self._session:
+            return ""
+        return self._session.access_token or self._session.cookies.get("access_token", "")
+
+    @staticmethod
+    def _is_djc_auth_invalid(data: dict) -> bool:
+        """判定道聚城接口是否返回登录态无效
+
+        参照旧版: ``-990301`` 登录态无效 / ``-9908`` 手Q互联登录态校验失败。
+        """
+        ret = str(data.get("ret", data.get("code", 0)))
+        return ret in ("-990301", "-9908")
 
     # ---------- 服务器列表 ----------
 
