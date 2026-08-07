@@ -16,11 +16,13 @@ from config import load_session, save_session, UserSession
 
 logger = logging.getLogger(__name__)
 
-# QQ登录页面（使用QQ互联的OAuth授权页，方便获取身份信息）
+# QQ扫码登录页（普通游戏活动 appid，参照旧版 normal 登录参数）
+# 注意：不能使用心悦/安全管家的 appid=716027609&daid=383 —— 实测该组合的
+# 二维码生成接口 ptqrshow 会被服务器拒绝(HTTP 403)，页面只显示"二维码失效"。
 QQ_LOGIN_URL = (
     "https://xui.ptlogin2.qq.com/cgi-bin/xlogin?"
-    "appid=716027609&daid=383&style=33"
-    "&s_url=https%3A%2F%2Fdnf.qq.com%2Fmain.shtml"
+    "appid=21000127&daid=8&style=20&theme=2&target=self"
+    "&s_url=https%3A%2F%2Fdnf.qq.com%2F"
 )
 
 # 也可通过DNF活动页触发登录

@@ -206,3 +206,14 @@ class TestConstants:
         from auth.qq_login import QQ_LOGIN_URL, DNF_LOGIN_URL
         assert QQ_LOGIN_URL.startswith("https://")
         assert DNF_LOGIN_URL.startswith("https://")
+
+    def test_login_url_uses_normal_appid(self):
+        """登录 URL 使用普通游戏活动 appid（21000127/8）
+
+        回归保护：曾误用心悦/安全管家的 appid=716027609&daid=383，
+        导致二维码生成接口 ptqrshow 返回 403、页面显示"二维码失效"。
+        """
+        from auth.qq_login import QQ_LOGIN_URL
+        assert "appid=21000127" in QQ_LOGIN_URL
+        assert "daid=8" in QQ_LOGIN_URL
+        assert "716027609" not in QQ_LOGIN_URL
