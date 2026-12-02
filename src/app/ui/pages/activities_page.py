@@ -15,7 +15,7 @@ from app.activities.debugger import ActivityDebugger, StepTrace, public_variable
 from app.config import Settings
 from app.db import create_session
 from app.runner import RunnerError, build_activity_context
-from app.ui import services
+from app.ui import form_editor, services
 
 _STATUS_BADGE = {
     "success": ("✅ 成功", "ah-badge-positive"),
@@ -34,8 +34,66 @@ def render(settings: Settings) -> None:
         "confirm_delete": "",
         "account_id": accounts[0].id if accounts else None,
         "busy": False,
+        "mode": "form",
+        "config": {},
+        "form_text": "",
     }
     holder: dict[str, object] = {}
+
+    # ---------- 表单 / JSON 双模式 ----------
+
+    def sync_form_text() -> None:
+        state["form_text"] = (
+            json.dumps(state["config"], ensure_ascii=False, indent=2) + "\n"
+        )
+
+    def rebuild_form() -> None:
+        host = holder.get("form_host")
+        if isinstance(host, ui.element):
+            form_editor.render_form(host, state["config"], sync_form_text)
+
+    def switch_mode(mode: str) -> None:
+        if mode == state["mode"]:
+            return
+        if mode == "form":
+            editor = holder.get("editor")
+            text = str(editor.value) if isinstance(editor, ui.codemirror) else ""
+            try:
+                parsed = json.loads(text)
+                if not isinstance(parsed, dict):
+                    raise ValueError("根节点必须是对象")
+            except (json.JSONDecodeError, ValueError) as exc:
+                ui.notify(f"JSON 无法解析，请先修正源码：{exc}", type="warning")
+                return
+            state["config"] = parsed
+            rebuild_form()
+        else:
+            sync_form_text()
+            editor = holder.get("editor")
+            if isinstance(editor, ui.codemirror):
+                editor.set_value(state["form_text"])
+        state["mode"] = mode
+        form_host = holder.get("form_host")
+        json_host = holder.get("json_host")
+        if isinstance(form_host, ui.element):
+            form_host.set_visibility(mode == "form")
+        if isinstance(json_host, ui.element):
+            json_host.set_visibility(mode == "json")
+        form_btn = holder.get("form_btn")
+        json_btn = holder.get("json_btn")
+        if isinstance(form_btn, ui.button):
+            form_btn.classes(
+                add="ah-mode-active" if mode == "form" else "",
+                remove="" if mode == "form" else "ah-mode-active",
+            )
+        if isinstance(json_btn, ui.button):
+            json_btn.classes(
+                add="ah-mode-active" if mode == "json" else "",
+                remove="" if mode == "json" else "ah-mode-active",
+            )
+        status = holder.get("status")
+        if isinstance(status, ui.label):
+            status.text = ""
 
     # ---------- 定义列表 ----------
 
@@ -47,9 +105,16 @@ def render(settings: Settings) -> None:
             return
         state["filename"] = filename
         state["confirm_delete"] = ""
+        state["form_text"] = text
+        try:
+            parsed = json.loads(text)
+            state["config"] = parsed if isinstance(parsed, dict) else {}
+        except json.JSONDecodeError:
+            state["config"] = {}
         editor = holder.get("editor")
         if isinstance(editor, ui.codemirror):
             editor.set_value(text)
+        rebuild_form()
         info = store.get_definition_info(filename)
         title = holder.get("title")
         if isinstance(title, ui.label) and info:
@@ -96,6 +161,8 @@ def render(settings: Settings) -> None:
                 row.on("click", lambda _, f=item.filename: select_definition(f))
 
     def current_text() -> str:
+        if state["mode"] == "form":
+            return str(state["form_text"])
         editor = holder.get("editor")
         return str(editor.value) if isinstance(editor, ui.codemirror) else ""
 
@@ -154,6 +221,9 @@ def render(settings: Settings) -> None:
             return
         state["filename"] = ""
         state["confirm_delete"] = ""
+        state["config"] = {}
+        state["form_text"] = ""
+        rebuild_form()
         editor = holder.get("editor")
         if isinstance(editor, ui.codemirror):
             editor.set_value("")
@@ -354,6 +424,12 @@ def render(settings: Settings) -> None:
             with ui.card().classes("ah-card q-pa-md w-full"):
                 with ui.row().classes("w-full items-center gap-2 flex-wrap"):
                     holder["title"] = ui.label("选择左侧活动定义").classes("ah-title flex-1")
+                    holder["form_btn"] = ui.button(
+                        "表单编辑", icon="edit_note", on_click=lambda: switch_mode("form")
+                    ).classes("ah-btn ah-mode-active").props("flat size=sm")
+                    holder["json_btn"] = ui.button(
+                        "JSON 源码", icon="code", on_click=lambda: switch_mode("json")
+                    ).classes("ah-btn").props("flat size=sm")
                     ui.button("校验", icon="checklist", on_click=validate).classes(
                         "ah-btn"
                     ).props("flat size=sm")
@@ -368,9 +444,15 @@ def render(settings: Settings) -> None:
                     ).props("flat dense size=sm").tooltip("重新加载全部定义")
                 holder["meta"] = ui.label("").classes("text-caption ah-muted")
                 holder["status"] = ui.label("").classes("text-caption")
-                holder["editor"] = ui.codemirror(
-                    "", language="JSON", line_wrapping=True
-                ).classes("ah-json-editor w-full q-mt-sm")
+                form_host = ui.element("div").classes("w-full q-mt-sm")
+                holder["form_host"] = form_host
+                json_host = ui.element("div").classes("w-full q-mt-sm")
+                json_host.set_visibility(False)
+                holder["json_host"] = json_host
+                with json_host:
+                    holder["editor"] = ui.codemirror(
+                        "", language="JSON", line_wrapping=True
+                    ).classes("ah-json-editor w-full")
 
             with ui.card().classes("ah-card q-pa-md w-full"):
                 with ui.row().classes("w-full items-center gap-2 flex-wrap"):

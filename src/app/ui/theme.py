@@ -240,8 +240,28 @@ body {
   border-radius: 10px; padding: 8px !important;
 }
 
+.ah-hidden { display: none !important; }
+.ah-mode-active { background: var(--ah-primary-soft) !important; color: var(--ah-primary) !important; }
+
+/* 表单式活动编辑器 */
+.ah-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px 14px; width: 100%; }
+.ah-form-col { flex: 1 1 260px; min-width: 0; }
+.ah-form-subtitle { font-size: .78rem; font-weight: 700; color: var(--ah-primary); margin-top: 10px; margin-bottom: 2px; }
+.ah-form-section { background: var(--ah-surface) !important; border: 1px solid var(--ah-border); border-radius: 14px !important; }
+.ah-form-section > .q-expansion-item__container > .q-item { min-height: 44px; font-weight: 700; }
+.ah-kv-row { min-height: 42px; }
+.ah-kv-key { flex: 0 1 180px; min-width: 110px; }
+.ah-kv-val { flex: 1 1 240px; min-width: 140px; }
+.ah-kv-card { background: var(--ah-surface-2) !important; border: 1px solid var(--ah-border); border-radius: 10px !important; margin-bottom: 8px; }
+.ah-form-item { background: var(--ah-surface-2) !important; border: 1px solid var(--ah-border); margin-bottom: 8px; }
+.ah-list-item { background: var(--ah-surface-2) !important; border: 1px solid var(--ah-border); border-radius: 10px !important; margin-bottom: 6px; }
+.ah-list-item > .q-expansion-item__container > .q-item { min-height: 38px; font-size: .86rem; font-weight: 600; }
+.ah-substeps { border-left: 3px solid var(--ah-primary-soft); padding-left: 10px; margin-top: 6px; }
+
 /* 按钮微调 */
 .ah-btn { border-radius: 10px !important; font-weight: 600; text-transform: none !important; letter-spacing: .2px; }
+/* 图标名若不存在于字体，ligature 会退化成超长文本并溢出覆盖相邻按钮；限制其宽度 */
+.q-btn__content > span[class=""] { max-width: 24px; overflow: hidden; white-space: nowrap; }
 
 /* 滚动条 */
 ::-webkit-scrollbar { width: 10px; height: 10px; }

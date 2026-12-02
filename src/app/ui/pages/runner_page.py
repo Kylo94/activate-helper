@@ -163,7 +163,9 @@ def render(settings: Settings) -> None:
             ui.button("全选", icon="select_all", on_click=lambda: set_all(True)).classes(
                 "ah-btn"
             ).props("flat size=sm")
-            ui.button("全不选", icon="select_none", on_click=lambda: set_all(False)).classes(
+            ui.button(
+                "全不选", icon="check_box_outline_blank", on_click=lambda: set_all(False)
+            ).classes(
                 "ah-btn"
             ).props("flat size=sm")
             ui.space()

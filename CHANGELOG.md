@@ -2,6 +2,20 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.10.0] - 2026-12-03
+
+### Added
+- **活动配置页改为表单式编辑**（默认模式）：按配置结构分层填写，不再要求手写 JSON。
+  - 基础信息（code / 名称 / 引擎 / URL / 说明）按引擎切换显示 `activity_id`、自动绑定角色、必需凭证等专属字段。
+  - 时间窗口、请求定义、执行步骤均为可折叠区块，支持新增、删除、上下移动；`repeat` 的循环体可递归添加子步骤。
+  - `params` / `vars` / `headers` / `on_error` 等以「键 → 值」行表格化编辑；`when` 按「变量 → 操作符 → 值」、`extract` 按变量名 / 路径 / 类型 / 默认值逐条配置。
+  - 保留「JSON 源码」视图，表单改动实时同步，切回表单自动解析重建；校验、保存热重载、单步调试均复用同一份配置。
+
+### Fixed
+- 执行页「全选」按钮点不动：图标 `select_none` 不是当前 Material Icons 字体的有效名称，ligature 退化成 189px 文本并溢出覆盖「全选」按钮；换成有效的 `check_box_outline_blank`，并限制按钮内图标 span 最大宽度防止复发。
+- 表单 / JSON 模式切回表单后内容不可见：改用元素 `set_visibility()` 切换容器显示状态。
+- 步骤类型切换后字段区重建顺序错误（旧 host 已被清空仍被复用）。
+
 ## [0.9.0] - 2026-12-03
 
 ### Added
