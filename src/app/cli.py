@@ -14,6 +14,7 @@ from app.accounts import (
     clear_records,
     delete_account,
     enabled_activity_codes,
+    get_account,
     list_accounts,
     list_credentials,
     merge_qc_cookies,
@@ -28,7 +29,14 @@ from app.core.logging import setup_logging
 from app.db import create_session, ensure_schema, init_db
 from app.models import RunRecord
 from app.runner import RunnerError, check_account_session, run_activity_for_account
-from app.sessions import collect_cookies, collect_qc_cookies
+from app.sessions import (
+    collect_bbs_cookies,
+    collect_cookies,
+    collect_qc_cookies,
+    collect_xinyue_tickets,
+)
+from app.sessions.app_cipher import normalize_app_cipher
+from app.sessions.helper_link import parse_helper_share_url
 
 
 def _bootstrap(settings: Settings) -> None:
@@ -78,6 +86,29 @@ def _build_parser() -> argparse.ArgumentParser:
     cred_clear = sub.add_parser("credential-clear", help="删除一条扩展凭证")
     cred_clear.add_argument("--account", type=int, required=True)
     cred_clear.add_argument("--key", required=True)
+
+    helper_link = sub.add_parser(
+        "helper-link-import", help="从助手分享链接导入 userId/token/roleId"
+    )
+    helper_link.add_argument("--account", type=int, required=True)
+    helper_link.add_argument("--url", required=True, help="DNF 助手活动分享链接")
+
+    bbs = sub.add_parser("bbs-login", help="浏览器登录 DNF 论坛并写入 bbs_cookie")
+    bbs.add_argument("--account", type=int, required=True)
+    bbs.add_argument("--timeout", type=float, default=300)
+
+    xinyue = sub.add_parser(
+        "xinyue-login", help="浏览器扫码心悦特权专区并写入心悦票据"
+    )
+    xinyue.add_argument("--account", type=int, required=True)
+    xinyue.add_argument("--timeout", type=float, default=300)
+
+    xyapp = sub.add_parser(
+        "xyapp-import", help="导入心悦 app 抓包密文（自动整理十六进制）"
+    )
+    xyapp.add_argument("--account", type=int, required=True)
+    xyapp.add_argument("--key", required=True, help="凭证名，如 xyapp_body_复活币")
+    xyapp.add_argument("--body", required=True, help="抓包 body，0x## 或十六进制串")
 
     sub.add_parser("activities", help="列出已注册活动")
 
@@ -229,6 +260,37 @@ def main(argv: Sequence[str] | None = None) -> int:
             if not delete_account(args.account_id):
                 raise ValueError(f"账号 #{args.account_id} 不存在")
             print(f"账号 #{args.account_id} 已删除")
+        elif args.command == "helper-link-import":
+            imported = parse_helper_share_url(args.url)
+            for key, value in imported.items():
+                set_credential(args.account, key, value, settings)
+            print(
+                f"已从分享链接导入账号 #{args.account} 的凭证："
+                + ", ".join(sorted(imported))
+            )
+        elif args.command == "bbs-login":
+            cookie = collect_bbs_cookies(timeout=args.timeout)
+            set_credential(args.account, "bbs_cookie", cookie, settings)
+            print(f"账号 #{args.account} 的 bbs_cookie 已保存")
+        elif args.command == "xinyue-login":
+            account = get_account(args.account)
+            if account is None:
+                raise ValueError(f"账号 #{args.account} 不存在")
+            tickets = collect_xinyue_tickets(
+                timeout=args.timeout, expected_uin=account.uin
+            )
+            for key, value in tickets.items():
+                set_credential(args.account, key, value, settings)
+            print(f"账号 #{args.account} 的心悦票据已保存")
+        elif args.command == "xyapp-import":
+            if not args.key.startswith("xyapp_body_"):
+                raise ValueError("凭证名必须以 xyapp_body_ 开头")
+            value = normalize_app_cipher(args.body)
+            set_credential(args.account, args.key, value, settings)
+            print(
+                f"账号 #{args.account} 的 {args.key} 已保存"
+                f"（{len(value) // 2} 字节）"
+            )
         elif args.command == "activities":
             return _cmd_activities()
         elif args.command == "activity-enable":
@@ -249,7 +311,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             target = f"账号 #{args.account} " if args.account else ""
             print(f"已清理 {target}运行记录：{removed} 条")
         return 0
-    except (ValueError, RuntimeError, RunnerError) as exc:
+    except (ValueError, RuntimeError, TimeoutError, RunnerError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 1
 

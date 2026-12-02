@@ -2,7 +2,7 @@
 
 DNF「蚊子腿」活动领取的**本地 CLI 工具**。把多账号、登录态、活动执行与运行记录收拢到一个命令行里，普通活动用 JSON 声明即可新增，复杂接口保留 Python 适配器。
 
-- 当前版本：`0.5.1`
+- 当前版本：`0.6.0`
 - 运行形态：纯本地进程 + SQLite 文件，无服务端、无公网端口
 - 活动定义：`src/app/activities/definitions/*.json`（IDE/HTTP 引擎），详见 [活动配置文档](docs/activity-config.md)；复杂接口在 `src/app/activities/builtin/`
 
@@ -111,8 +111,10 @@ uv run python -m app.cli run --account 1
 # 5. 看结果
 uv run python -m app.cli records
 
-# 6. （按需）为论坛/助手/心悦活动写入扩展凭证
-uv run python -m app.cli credential-set --account 1 --key bbs_cookie --value '完整cookie串'
+# 6. （按需）自动获取扩展凭证
+uv run python -m app.cli helper-link-import --account 1 --url '助手活动分享链接'
+uv run python -m app.cli bbs-login --account 1
+uv run python -m app.cli xinyue-login --account 1
 ```
 
 ---
@@ -132,6 +134,10 @@ uv run python -m app.cli credential-set --account 1 --key bbs_cookie --value '�
 | `credential-set` | 写入扩展凭证（助手/心悦/论坛） | `--account`、`--key`、`--value` 必填 |
 | `credentials` | 列出账号扩展凭证（值脱敏） | `--account` 必填 |
 | `credential-clear` | 删除一条扩展凭证 | `--account`、`--key` 必填 |
+| `helper-link-import` | 从助手分享链接导入 helper 三件套 | `--account`、`--url` 必填 |
+| `bbs-login` | 浏览器登录论坛并写入 `bbs_cookie` | `--account` 必填，`--timeout` 默认 300 秒 |
+| `xinyue-login` | 浏览器扫码心悦页面并写入票据 | `--account` 必填，`--timeout` 默认 300 秒 |
+| `xyapp-import` | 整理并写入心悦 app 抓包密文 | `--account`、`--key`、`--body` 必填 |
 | `accounts` | 列出全部账号 | — |
 | `account-remove` | 删除账号及其登录态、凭证、开关、记录 | 位置参数 `account_id` |
 | `verify` | 探测两套登录态是否有效 | `--account` 必填 |
@@ -198,18 +204,52 @@ QC 登录会校验浏览器中的 QQ 标识必须与目标账号一致，不一�
 
 论坛签到、土罐幸运金币、心悦特权专区等活动使用**独立于 QQ 的登录态**，与上面两套凭证分开存放在 `extra_credentials` 表，同样加密落库、按账号隔离：
 
-| 凭证名 | 用于 | 获取方式 |
+| 凭证名 | 用于 | 推荐获取方式 |
 | --- | --- | --- |
-| `bbs_cookie` | 论坛签到 | 浏览器登录 dnf.gamebbs.qq.com 后复制完整 Cookie |
-| `helper_userId` / `helper_token` / `helper_roleId` | 土罐幸运金币、编年史 | DNF 助手 App 的 userId、token、uniqueRoleId（抓包获取） |
-| `xy_openid` / `xy_token` | 心悦特权专区、心悦 app | 心悦 App 扫码票据（appid 101478665 的 openid/access_token） |
-| `xyapp_body_<操作名>` | 心悦 app 兑换 | 抓 a.xinyue.qq.com 的 POST body，转成十六进制字符串 |
+| `helper_userId` / `helper_token` / `helper_roleId` | 土罐幸运金币、编年史 | `helper-link-import` 解析助手分享链接（无需抓包） |
+| `bbs_cookie` | 论坛签到 | `bbs-login` 浏览器登录自动写入 |
+| `xy_openid` / `xy_token` | 心悦特权专区、心悦 app | `xinyue-login` 浏览器扫码自动写入 |
+| `xyapp_body_<操作名>` | 心悦 app 兑换 | 手机抓包 + `xyapp-import` 整理导入（无法自动） |
 
 ```bash
-uv run python -m app.cli credential-set --account 1 --key bbs_cookie --value '完整cookie串'
 uv run python -m app.cli credentials --account 1       # 值脱敏显示
 uv run python -m app.cli credential-clear --account 1 --key bbs_cookie
+uv run python -m app.cli credential-set --account 1 --key bbs_cookie --value '手动粘贴的cookie'
 ```
+
+##### 助手三件套：分享链接导入（无需抓包）
+
+1. 打开 DNF 助手 App，进入任意活动页（旧版推荐「艾丽丝的密室/塔罗牌」或生日活动）。
+2. 点右上角分享 → 发送给 QQ 好友「我的电脑」。
+3. 复制聊天中的完整链接（形如 `...?userId=...&token=...&uniqueRoleId=...`）。
+4. 执行：
+
+```bash
+uv run python -m app.cli helper-link-import --account 1 --url '完整链接'
+```
+
+工具自动写入 `helper_userId`、`helper_token`、`helper_roleId`。若链接里 `token=` 为空，换一个活动重新分享；所有活动都拿不到才需要手机抓包（HttpCanary，或 VirtualXposed + JustTrustMe + Fiddler），再手动 `credential-set`。
+
+> 多账号不要在同一台手机上依次登录登出取 token——登录下一个账号会使前一个 token 失效。请用应用多开或模拟器多开。
+
+##### 论坛 Cookie 与心悦票据：浏览器登录自动写入
+
+```bash
+uv run python -m app.cli bbs-login --account 1        # 打开论坛签到页，登录后自动写入 bbs_cookie
+uv run python -m app.cli xinyue-login --account 1     # 打开心悦特权专区，扫码后自动写入 xy_openid/xy_token
+```
+
+两个命令复用 `qr-login` 的浏览器内核自动安装逻辑，首次运行也会自动装 Chromium；心悦登录会校验页面 QQ 与账号一致，避免串号。
+
+##### 心悦 app 密文：只能半自动
+
+加密在 App 端完成，仓库没有算法/密钥。用 Fiddler 或 HttpCanary 抓 `a.xinyue.qq.com` 的 POST body，从 `58 59 01 00` 开始复制到末尾：
+
+```bash
+uv run python -m app.cli xyapp-import --account 1 --key xyapp_body_复活币 --body '0x58 0x59 0x01 0x00 ...'
+```
+
+工具会去掉 `0x`、空格等符号，统一成大写连续十六进制并校验起始字节。密文是否绑定账号/时间无法从代码判断，失败需重新抓包。
 
 缺凭证的活动会**直接跳过并写明缺哪个 key**，不会发出无效请求、也不会记 failed。
 
@@ -363,6 +403,8 @@ cli.run
 - **编年史**：userId/token/uniqueRoleId 需按旧版方式抓包配置（用 `credential-set`），与旧版一样是一次性配置。自动匹配搭档依赖作者自建服务，未实现，需玩家自行组队。
 - **心悦 app**：加密在 App 端完成，仓库无算法/密钥，只能像旧版一样回放用户抓包密文。把十六进制 body 存成 `xyapp_body_<操作名>` 凭证即可；密文是否与账号/时间绑定无法保证，失败需重新抓包。
 
+凭证的四类获取方式见上文「扩展凭证」；除心悦 app 密文外都可以用命令行自动获取。
+
 配置字段、两套引擎的区别、变量渲染、如何从旧版迁移活动，见 **[活动配置文档](docs/activity-config.md)**。
 
 ---
@@ -379,7 +421,7 @@ make type               # uv run mypy src
 make run                # uv run python -m app.cli
 ```
 
-当前测试 117 个，全部通过；静态检查 ruff 与 mypy（strict，44 个源文件）均无问题。
+当前测试 127 个，全部通过；静态检查 ruff 与 mypy（strict，49 个源文件）均无问题。
 
 新增 IDE/HTTP 活动：在 `src/app/activities/definitions/` 放一个 JSON 文件即可，加载器会自动注册，CLI 无需改动；需要私有签名或抓包回放的活动在 `builtin/` 下写 Python 适配器。配置写错会在启动时抛 `ValueError` 并指出文件和原因。
 

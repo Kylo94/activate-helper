@@ -6,6 +6,8 @@ import time
 from typing import Any
 from urllib.parse import quote_plus
 
+from app.sessions.browser import ensure_browser as _ensure_browser
+
 _APP_ID = "21000127"
 _DA_ID = "8"
 _S_URL = "https://dnf.qq.com/"
@@ -79,38 +81,6 @@ def wait_for_cookies(context: Any, *, timeout: float) -> dict[str, str]:
     raise TimeoutError(
         f"等待扫码登录超时；缺少 cookie: {', '.join(last_missing)}；已见 cookie: {seen}"
     )
-
-
-def _ensure_browser(playwright: Any) -> None:
-    """确保 Chromium 内核已安装；缺失时自动下载，官方源失败则回退国内镜像。"""
-    import os
-    import subprocess
-    import sys
-    from pathlib import Path
-
-    if Path(playwright.chromium.executable_path).exists():
-        return
-
-    print("未检测到浏览器内核，正在自动下载（约 130MB，仅需一次）…")
-    command = [sys.executable, "-m", "playwright", "install", "chromium"]
-    try:
-        subprocess.run(command, check=True)
-        return
-    except (subprocess.CalledProcessError, OSError):
-        print("官方源下载失败，尝试国内镜像…")
-
-    env = os.environ.copy()
-    env["PLAYWRIGHT_DOWNLOAD_HOST"] = "https://npmmirror.com/mirrors/playwright"
-    try:
-        subprocess.run(command, check=True, env=env)
-    except (subprocess.CalledProcessError, OSError) as exc:
-        raise RuntimeError(
-            "浏览器内核自动安装失败，请手动执行：\n"
-            "  uv run playwright install chromium\n"
-            "国内网络可改用镜像：\n"
-            '  $env:PLAYWRIGHT_DOWNLOAD_HOST="https://npmmirror.com/mirrors/playwright"\n'
-            "  uv run playwright install chromium"
-        ) from exc
 
 
 def collect_cookies(

@@ -5,6 +5,8 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from app.sessions.browser import ensure_browser
+
 MALL_URL = "https://daoju.qq.com/mall/"
 DEFAULT_TIMEOUT = 300
 _REQUIRED_COOKIES = ("openid", "access_token")
@@ -56,6 +58,7 @@ def collect_qc_cookies(
         ) from exc
 
     with sync_playwright() as playwright:
+        ensure_browser(playwright)
         browser = playwright.chromium.launch(headless=False)
         context = browser.new_context()
         page = context.new_page()

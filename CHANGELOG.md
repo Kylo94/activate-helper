@@ -2,6 +2,17 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.6.0] - 2026-12-02
+
+### Added
+
+- **凭证获取自动化**：新增 `helper-link-import`（从 DNF 助手分享链接解析 userId/token/uniqueRoleId，无需手机抓包）、`bbs-login`（浏览器登录论坛自动写入 `bbs_cookie`）、`xinyue-login`（浏览器扫码心悦特权专区自动写入 `xy_openid`/`xy_token`）、`xyapp-import`（整理抓包密文为连续十六进制并校验起始字节）。
+- 浏览器内核检测逻辑抽到 `sessions/browser.py`，四个登录命令共用自动下载与国内镜像回退；同时修复 `qc-login` 未检测浏览器内核的问题。
+
+### Changed
+
+- 扩展凭证文档补充四类凭证的具体获取步骤；心悦 app 密文仍只能半自动（客户端加密，仓库无算法/密钥）。
+
 ## [0.5.1] - 2026-12-02
 
 ### Fixed
