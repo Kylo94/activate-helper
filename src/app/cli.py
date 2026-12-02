@@ -133,6 +133,11 @@ def _build_parser() -> argparse.ArgumentParser:
     records.add_argument("--limit", type=int, default=20)
     clear = sub.add_parser("records-clear", help="清理运行记录")
     clear.add_argument("--account", type=int, help="只清理指定账号；不填则清理全部")
+
+    web = sub.add_parser("ui", help="启动 Web UI（浏览器访问，支持 Docker 部署）")
+    web.add_argument("--host", default="0.0.0.0", help="监听地址，默认 0.0.0.0")
+    web.add_argument("--port", type=int, default=8080, help="监听端口，默认 8080")
+    web.add_argument("--show", action="store_true", help="启动后自动打开浏览器")
     return parser
 
 
@@ -310,6 +315,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             removed = clear_records(args.account)
             target = f"账号 #{args.account} " if args.account else ""
             print(f"已清理 {target}运行记录：{removed} 条")
+        elif args.command == "ui":
+            from app.ui.app import run as run_ui
+
+            print(f"Web UI 已启动：http://{args.host}:{args.port}")
+            run_ui(host=args.host, port=args.port, show=args.show)
         return 0
     except (ValueError, RuntimeError, TimeoutError, RunnerError) as exc:
         print(f"错误：{exc}", file=sys.stderr)

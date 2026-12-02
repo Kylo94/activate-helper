@@ -1,0 +1,450 @@
+"""UI 服务层：封装现有业务逻辑，供页面调用。
+
+设计原则：
+- 不重复实现任何业务规则，全部复用 accounts/runner/sessions/registry。
+- 所有耗时操作（执行活动、扫码等待）返回可直接跑在后台线程的函数，
+  页面层用 NiceGUI 的 ``run.io_bound`` 调度，避免阻塞事件循环。
+- 二维码登录用独立会话对象，跨线程安全地取图与轮询 cookie。
+"""
+
+from __future__ import annotations
+
+import datetime
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+import requests
+from sqlalchemy import select
+
+from app.accounts import (
+    clear_credential,
+    clear_records,
+    enabled_activity_codes,
+    get_account,
+    list_accounts,
+    list_credentials,
+    set_activity_enabled,
+    set_credential,
+    upsert_account_with_cookies,
+)
+from app.activities.config_loader import load_activity_configs
+from app.activities.registry import all_activities
+from app.config import Settings, get_settings, validate_for_runtime
+from app.core.timeutil import format_local, now_in_tz, resolve_tz
+from app.db import create_session, ensure_schema, init_db
+from app.models import RunRecord
+from app.runner import check_account_session, run_activity_for_account
+from app.session_verify import SessionCheckResult
+from app.sessions import (
+    collect_bbs_cookies,
+    collect_cookies,
+    collect_qc_cookies,
+    collect_xinyue_tickets,
+)
+from app.sessions.app_cipher import normalize_app_cipher
+from app.sessions.helper_link import parse_helper_share_url
+from app.sessions.qr_login import LOGIN_URL
+
+_STATUS_ICON = {"success": "✅", "failed": "❌", "running": "⏳"}
+
+
+def bootstrap(settings: Settings | None = None) -> Settings:
+    """初始化 UI 运行环境（与 CLI _bootstrap 对齐）。"""
+    settings = settings or get_settings()
+    validate_for_runtime(settings)
+    init_db(settings.database_url, debug=settings.debug)
+    ensure_schema()
+    return settings
+
+
+def mask(value: str) -> str:
+    """凭证脱敏展示。"""
+    if len(value) > 8:
+        return f"{value[:4]}***{value[-2:]}"
+    return "***" if value else ""
+
+
+# ---- 活动看板数据 ----
+
+
+@dataclass
+class ActivityCard:
+    code: str
+    name: str
+    engine: str
+    available: bool
+    unavailable_reason: str
+    description: str
+    window_status: str
+    enabled: bool
+    last_status: str
+    last_message: str
+    last_time: str
+
+
+def _window_status(code: str, settings: Settings) -> str:
+    """判断活动当前是否在时间窗内（复用配置里的 time_windows）。"""
+    configs = {c["code"]: c for c in load_activity_configs()}
+    config = configs.get(code)
+    if config is None:
+        return "长期有效"  # 纯 Python 活动无 JSON 配置
+    windows = config.get("time_windows")
+    if not windows:
+        return "长期有效"
+    tz = resolve_tz(settings.timezone)
+    now = now_in_tz(tz)
+    for w in windows:
+        start = datetime.datetime.fromisoformat(w["start"]).replace(tzinfo=tz)
+        end = datetime.datetime.fromisoformat(w["end"]).replace(tzinfo=tz)
+        if start <= now <= end:
+            return f"开放中（至 {end.strftime('%m-%d')}）"
+    return "窗口外"
+
+
+def _last_record(account_id: int, code: str, settings: Settings) -> RunRecord | None:
+    with create_session() as db:
+        return db.execute(
+            select(RunRecord)
+            .where(
+                RunRecord.game_account_id == account_id,
+                RunRecord.activity_code == code,
+            )
+            .order_by(RunRecord.id.desc())
+            .limit(1)
+        ).scalar_one_or_none()
+
+
+def activity_cards(account_id: int | None, settings: Settings) -> list[ActivityCard]:
+    """组装看板数据；account_id 为空时启用状态按未启用处理。"""
+    configs = {c["code"]: c for c in load_activity_configs()}
+    enabled = set(enabled_activity_codes(account_id)) if account_id else set()
+    cards: list[ActivityCard] = []
+    for cls in all_activities():
+        code = cls.code
+        config = configs.get(code, {})
+        last = _last_record(account_id, code, settings) if account_id else None
+        cards.append(
+            ActivityCard(
+                code=code,
+                name=cls.name,
+                engine=config.get("engine", "python"),
+                available=cls.is_available(),
+                unavailable_reason=cls.unavailable_reason,
+                description=cls.description,
+                window_status=_window_status(code, settings),
+                enabled=code in enabled,
+                last_status=last.status if last else "",
+                last_message=(last.message or "") if last else "",
+                last_time=format_local(last.finished_at, settings.timezone) if last else "",
+            )
+        )
+    return cards
+
+
+def set_enabled(account_id: int, code: str, enabled: bool) -> None:
+    set_activity_enabled(account_id, code, enabled)
+
+
+# ---- 运行记录 ----
+
+
+@dataclass
+class RecordRow:
+    id: int
+    account: str
+    account_id: int
+    code: str
+    status: str
+    icon: str
+    category: str
+    message: str
+    started: str
+    finished: str
+    duration: str
+
+
+def recent_records(
+    settings: Settings, *, account_id: int | None = None, limit: int = 100
+) -> list[RecordRow]:
+    accounts = {a.id: a.name for a in list_accounts()}
+    with create_session() as db:
+        query = select(RunRecord).order_by(RunRecord.id.desc())
+        if account_id:
+            query = query.where(RunRecord.game_account_id == account_id)
+        rows = list(db.execute(query.limit(limit)).scalars())
+    result: list[RecordRow] = []
+    for r in rows:
+        duration = ""
+        if r.started_at and r.finished_at:
+            seconds = (r.finished_at - r.started_at).total_seconds()
+            duration = f"{seconds:.1f}s"
+        result.append(
+            RecordRow(
+                id=r.id,
+                account=accounts.get(r.game_account_id, f"#{r.game_account_id}"),
+                account_id=r.game_account_id,
+                code=r.activity_code,
+                status=r.status,
+                icon=_STATUS_ICON.get(r.status, "❔"),
+                category=r.category or "",
+                message=r.message or "",
+                started=format_local(r.started_at, settings.timezone),
+                finished=format_local(r.finished_at, settings.timezone),
+                duration=duration,
+            )
+        )
+    return result
+
+
+def clear_all_records(account_id: int | None = None) -> int:
+    return clear_records(account_id)
+
+
+# ---- 执行调度 ----
+
+
+@dataclass
+class RunEvent:
+    account: str
+    code: str
+    icon: str
+    status: str
+    message: str
+    elapsed: str
+
+
+def run_batch(
+    tasks: list[tuple[int, str]],
+    settings: Settings,
+    on_event: Callable[[RunEvent], None],
+    should_stop: Callable[[], bool] | None = None,
+) -> None:
+    """在后台线程里批量执行；每个活动完成后通过 on_event 回报。
+
+    on_event 回调由页面层负责跨线程投递到 UI（NiceGUI 需在事件循环线程更新控件）。
+    """
+    accounts = {a.id: a.name for a in list_accounts()}
+    for account_id, code in tasks:
+        if should_stop and should_stop():
+            on_event(RunEvent("系统", "", "⏹", "stopped", "已用户中止", ""))
+            break
+        started = time.monotonic()
+        try:
+            record = run_activity_for_account(
+                account_id=account_id, activity_code=code, settings=settings
+            )
+            on_event(
+                RunEvent(
+                    accounts.get(account_id, f"#{account_id}"),
+                    code,
+                    _STATUS_ICON.get(record.status, "❔"),
+                    record.status,
+                    record.message or "",
+                    f"{time.monotonic() - started:.1f}s",
+                )
+            )
+        except Exception as exc:  # noqa: BLE001  逐项兜底，避免一个失败中断整批
+            on_event(
+                RunEvent(
+                    accounts.get(account_id, f"#{account_id}"),
+                    code,
+                    "❌",
+                    "error",
+                    f"{type(exc).__name__}: {exc}",
+                    f"{time.monotonic() - started:.1f}s",
+                )
+            )
+
+
+# ---- 二维码登录会话（容器内投屏） ----
+
+
+@dataclass
+class QrSession:
+    """管理一次 headless 扫码登录，线程安全地取图与轮询 cookie。
+
+    用法：
+        session = QrSession()
+        session.start()                      # 后台线程启动 playwright
+        img = session.wait_qr_image(timeout) # UI 定时轮询取图（base64 PNG）
+        done, cookies = session.wait_result() # UI 定时轮询取结果
+        session.stop()                       # 关闭浏览器
+    """
+
+    timeout: float = 300
+    _qr_image: bytes | None = None
+    _qr_updated: float = 0.0
+    _cookies: dict[str, str] | None = None
+    _error: str = ""
+    _stop: threading.Event = field(default_factory=threading.Event)
+    _done: threading.Event = field(default_factory=threading.Event)
+    _lock: threading.Lock = field(default_factory=threading.Lock)
+    _thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._worker, daemon=True)
+        self._thread.start()
+
+    def _set_qr(self, image: bytes) -> None:
+        with self._lock:
+            self._qr_image = image
+            self._qr_updated = time.monotonic()
+
+    def get_qr(self) -> tuple[bytes | None, float]:
+        with self._lock:
+            return self._qr_image, time.monotonic() - self._qr_updated
+
+    def get_result(self) -> tuple[bool, dict[str, str] | None, str]:
+        with self._lock:
+            return self._done.is_set(), self._cookies, self._error
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._done.set()
+
+    def wait_result(self, timeout: float = 0.3) -> tuple[bool, dict[str, str] | None, str]:
+        self._done.wait(timeout=timeout)
+        return self.get_result()
+
+    def _worker(self) -> None:
+        try:
+            from playwright.sync_api import sync_playwright
+
+            from app.sessions.browser import ensure_browser
+
+            with sync_playwright() as playwright:
+                ensure_browser(playwright)
+                browser = playwright.chromium.launch(headless=True)
+                context = browser.new_context()
+                page = context.new_page()
+                try:
+                    page.goto(LOGIN_URL, wait_until="domcontentloaded", timeout=60_000)
+                    deadline = time.monotonic() + self.timeout
+                    last_fetch = 0.0
+                    while not self._stop.is_set() and time.monotonic() < deadline:
+                        # 每 2 秒刷新二维码（ptqrshow 带时间戳参数，URL 会变）
+                        if time.monotonic() - last_fetch >= 2:
+                            last_fetch = time.monotonic()
+                            try:
+                                element = page.locator("#qrlogin_img")
+                                src = element.get_attribute("src", timeout=3000)
+                                if src:
+                                    if src.startswith("//"):
+                                        src = "https:" + src
+                                    resp = requests.get(src, timeout=10)
+                                    if resp.ok and resp.content:
+                                        self._set_qr(resp.content)
+                            except Exception:  # noqa: BLE001  刷新失败下一轮重试
+                                pass
+                        raw = {i["name"]: i["value"] for i in context.cookies()}
+                        uin = raw.get("uin") or raw.get("p_uin") or ""
+                        if uin and raw.get("skey"):
+                            with self._lock:
+                                self._cookies = raw
+                            break
+                        time.sleep(0.5)
+                    else:
+                        if not self._stop.is_set():
+                            self._error = "扫码超时，请重试"
+                finally:
+                    browser.close()
+        except ImportError:
+            self._error = "缺少 playwright 依赖，请先执行 uv sync --group qr"
+        except Exception as exc:  # noqa: BLE001
+            self._error = f"扫码会话异常：{type(exc).__name__}: {exc}"
+        finally:
+            self._done.set()
+
+
+# ---- 登录入口封装（后台可调用函数） ----
+
+
+def do_qr_login(name: str, timeout: float, settings: Settings) -> int:
+    """扫码登录并保存账号（宿主机有头浏览器）。"""
+    cookies = collect_cookies(timeout=timeout)
+    uin = cookies.get("uin") or cookies.get("p_uin", "")
+    if not uin:
+        raise RuntimeError("扫码完成但未获取到 uin，请改用手动导入")
+    return upsert_account_with_cookies(name=name, uin=uin, cookies=cookies, settings=settings)
+
+
+def do_import_cookie(name: str, cookie: str, uin: str, settings: Settings) -> int:
+    from app.accounts import parse_cookie_string
+
+    cookies = parse_cookie_string(cookie)
+    resolved = uin or cookies.get("uin") or cookies.get("p_uin", "")
+    if not resolved:
+        raise ValueError("cookie 中未找到 uin，请手动填写")
+    return upsert_account_with_cookies(name=name, uin=resolved, cookies=cookies, settings=settings)
+
+
+def do_bbs_login(account_id: int, timeout: float, settings: Settings) -> None:
+    cookie = collect_bbs_cookies(timeout=timeout)
+    set_credential(account_id, "bbs_cookie", cookie, settings)
+
+
+def do_qc_login(account_id: int, timeout: float, settings: Settings) -> None:
+    from app.accounts import merge_qc_cookies
+
+    cookies = collect_qc_cookies(timeout=timeout)
+    merge_qc_cookies(account_id, cookies, settings)
+
+
+def do_xinyue_login(account_id: int, timeout: float, settings: Settings) -> None:
+    account = get_account(account_id)
+    if account is None:
+        raise ValueError("账号不存在")
+    tickets = collect_xinyue_tickets(timeout=timeout, expected_uin=account.uin)
+    for key, value in tickets.items():
+        set_credential(account_id, key, value, settings)
+
+
+def do_helper_link_import(account_id: int, url: str, settings: Settings) -> list[str]:
+    imported = parse_helper_share_url(url)
+    for key, value in imported.items():
+        set_credential(account_id, key, value, settings)
+    return sorted(imported)
+
+
+def import_cipher(account_id: int, key: str, body: str, settings: Settings) -> int:
+    if not key.startswith("xyapp_body_"):
+        raise ValueError("凭证名必须以 xyapp_body_ 开头")
+    value = normalize_app_cipher(body)
+    set_credential(account_id, key, value, settings)
+    return len(value) // 2
+
+
+def delete_account(account_id: int) -> bool:
+    from app.accounts import delete_account as _delete
+
+    return _delete(account_id)
+
+
+def verify_session(account_id: int, settings: Settings) -> SessionCheckResult:
+    """包装 runner 的关键字参数签名，便于 run.io_bound 按位置调用。"""
+    return check_account_session(account_id=account_id, settings=settings)
+
+
+# ---- 显式转发：供页面层通过 services.* 访问（mypy strict 要求显式导出）----
+
+from app.accounts import parse_cookie_string as parse_cookie_string  # noqa: E402
+
+
+def set_credential_value(account_id: int, key: str, value: str, settings: Settings) -> None:
+    set_credential(account_id, key, value, settings)
+
+
+def clear_credential_value(account_id: int, key: str) -> bool:
+    return clear_credential(account_id, key)
+
+
+def list_credential_values(account_id: int, settings: Settings) -> dict[str, str]:
+    return list_credentials(account_id, settings)
+
+
+def save_account_cookies(
+    name: str, uin: str, cookies: dict[str, str], settings: Settings
+) -> int:
+    return upsert_account_with_cookies(name=name, uin=uin, cookies=cookies, settings=settings)

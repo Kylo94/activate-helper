@@ -1,9 +1,9 @@
 # dnf-helper
 
-DNF「蚊子腿」活动领取的**本地 CLI 工具**。把多账号、登录态、活动执行与运行记录收拢到一个命令行里，普通活动用 JSON 声明即可新增，复杂接口保留 Python 适配器。
+DNF「蚊子腿」活动领取工具，提供 **CLI** 与 **Web UI** 两种形态。把多账号、登录态、活动执行与运行记录收拢到一个界面里，普通活动用 JSON 声明即可新增，复杂接口保留 Python 适配器。
 
-- 当前版本：`0.6.2`
-- 运行形态：纯本地进程 + SQLite 文件，无服务端、无公网端口
+- 当前版本：`0.7.0`
+- 运行形态：本地 CLI 或浏览器 Web UI（NiceGUI），SQLite 文件持久化；可 Docker 部署
 - 活动定义：`src/app/activities/definitions/*.json`（IDE/HTTP 引擎），详见 [活动配置文档](docs/activity-config.md)；复杂接口在 `src/app/activities/builtin/`
 
 ---
@@ -13,6 +13,7 @@ DNF「蚊子腿」活动领取的**本地 CLI 工具**。把多账号、登录�
 - [它能做什么](#它能做什么)
 - [环境要求与安装](#环境要求与安装)
 - [五分钟上手](#五分钟上手)
+- [Web UI（图形界面）](#web-ui图形界面)
 - [命令总览](#命令总览)
 - [登录态](#登录态)
 - [账号与活动开关](#账号与活动开关)
@@ -119,6 +120,59 @@ uv run python -m app.cli xinyue-login --account 1
 
 ---
 
+## Web UI（图形界面）
+
+除了命令行，工具还提供基于 [NiceGUI](https://nicegui.io/) 的 Web UI。界面与 CLI **共用同一套业务逻辑和数据库**，两边操作完全互通。
+
+### 启动
+
+```bash
+# 本地运行：浏览器访问 http://127.0.0.1:8080
+uv run python -m app.cli ui
+
+# 指定地址端口 / 自动打开浏览器
+uv run python -m app.cli ui --host 0.0.0.0 --port 9000 --show
+```
+
+首次使用可选依赖需先装：`uv sync --group qr`（扫码登录用 Playwright）。
+
+### 四个页面
+
+| 页面 | 功能 |
+| --- | --- |
+| **活动看板** | 全部活动的引擎、时间窗口、启用开关、最近执行状态与结果；点播放按钮直达执行 |
+| **账号凭证** | 账号增删改、登录态验证、扩展凭证写入/查看（脱敏）/删除；扫码登录、助手链接导入、心悦密文导入 |
+| **执行控制** | 选账号 + 勾选活动批量执行，后台线程运行，日志实时滚动输出，可中止 |
+| **运行记录** | 按账号/状态筛选，查看耗时与失败原因，可清理记录 |
+
+右上角可切换亮色/暗色主题，页面每 15~30 秒自动刷新状态。
+
+### 扫码登录：本地与容器两种模式
+
+- **本地运行**：点「打开浏览器扫码」会弹出有头浏览器，与 CLI 的 `qr-login` 完全一致。
+- **Docker 容器**：容器无图形桌面，无法弹窗。UI 自动检测容器环境，改用**二维码投屏**——Playwright 以 headless 加载 QQ 登录页，把二维码图片实时显示在网页上（每 2 秒刷新），你用手机 QQ 扫码即可；扫码完成后登录态自动入库。同时保留「手动粘贴 Cookie」作为兜底。
+
+### Docker 部署
+
+```bash
+# 1. 确保 .env 已配置（DNF_SECRET_KEY 等，见「配置」章节）
+# 2. 构建并启动
+docker compose up -d --build
+
+# 3. 浏览器访问 http://<宿主机IP>:8080
+```
+
+`docker-compose.yml` 已配置：
+
+- 端口映射 `8080:8080`，数据卷 `./data:/data` 持久化登录态与运行记录
+- 内置 Playwright Chromium 支持二维码投屏
+- `NO_PROXY` 包含腾讯域名，避免宿主机代理导致腾讯接口 502
+- 健康检查 `/health`，异常自动重启
+
+> 容器内首次启动会下载 Chromium（约 150MB），构建镜像时需能访问 Playwright 下载源。数据库与 `.env` 中的密钥不会打进镜像。
+
+---
+
 ## 命令总览
 
 所有命令形式：`uv run python -m app.cli <command> [options]`（安装后也可用 `uv run dnf-helper`）。
@@ -147,6 +201,7 @@ uv run python -m app.cli xinyue-login --account 1
 | `run` | 执行活动 | `--account` 或 `--all` 二选一必填，`--activity` 可选 |
 | `records` | 查看运行记录 | `--limit` 默认 20 |
 | `records-clear` | 清理运行记录 | `--account` 可选，不填清全部 |
+| `ui` | 启动 Web UI | `--host` 默认 `0.0.0.0`，`--port` 默认 8080，`--show` 自动开浏览器 |
 
 ---
 
@@ -359,8 +414,14 @@ src/app/
 │   ├── configured_http.py     # HTTP 配置驱动执行引擎
 │   ├── builtin/               # Python 适配器（道聚城签到、编年史、心悦 WPE/app、小酱油）
 │   └── definitions/*.json     # ★ 活动定义（新增活动改这里）
+├── ui/                        # Web UI（NiceGUI）
+│   ├── app.py                 # 页面注册与启动入口
+│   ├── services.py            # UI 服务层（复用业务逻辑 + 二维码会话）
+│   ├── navigation.py          # 页签导航
+│   └── pages/                 # 四个页面模块
 └── core/                      # 日志、常量、时间工具
 
+Dockerfile / docker-compose.yml # 容器部署（Web UI + 二维码扫码）
 data/dnf_helper_local.db       # 本地数据库（已 gitignore）
 docs/activity-config.md        # ★ JSON 配置完整参考
 ```
@@ -423,7 +484,7 @@ make type               # uv run mypy src
 make run                # uv run python -m app.cli
 ```
 
-当前测试 131 个，全部通过；静态检查 ruff 与 mypy（strict，49 个源文件）均无问题。
+当前测试 136 个，全部通过；静态检查 ruff 与 mypy（strict，58 个源文件）均无问题。
 
 新增 IDE/HTTP 活动：在 `src/app/activities/definitions/` 放一个 JSON 文件即可，加载器会自动注册，CLI 无需改动；需要私有签名或抓包回放的活动在 `builtin/` 下写 Python 适配器。配置写错会在启动时抛 `ValueError` 并指出文件和原因。
 

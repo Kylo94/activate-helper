@@ -2,6 +2,21 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.7.0] - 2026-12-03
+
+### Added
+
+- **Web UI（NiceGUI 4.1）**：新增跨平台图形界面，与 CLI 共用全部业务逻辑和数据库。四个页面：活动看板（引擎/时间窗/启用开关/最近状态）、账号凭证（增删改/登录态验证/凭证管理/各类登录）、执行控制（批量执行 + 实时日志 + 中止）、运行记录（筛选/耗时/失败原因/清理）。支持亮色/暗色主题、状态自动刷新。
+- **Docker 部署**：新增 `Dockerfile` / `docker-compose.yml` / `.dockerignore`，含 Playwright Chromium、数据卷持久化、`/health` 健康检查、腾讯域名 `NO_PROXY` 防 502。
+- **二维码投屏登录**：容器内无图形桌面，改用 headless Playwright 加载 QQ 登录页，实时截取 `#qrlogin_img` 二维码投屏到 Web 页面（每 2 秒刷新），手机扫码后自动入库；本地运行仍弹有头浏览器。手动导入 Cookie 作为兜底。
+- CLI 新增 `ui` 命令：`--host` / `--port` / `--show`。
+- 新增 `tests/test_ui.py` 覆盖 UI 服务层纯逻辑。
+
+### Note
+
+- UI 层通过 `run.io_bound` 在后台线程执行耗时操作，日志经队列由 `ui.timer` 在事件循环线程消费，避免阻塞与跨线程更新控件。
+- 页面使用显式 `@ui.page('/')` 注册（NiceGUI 4.x 在 `python -m` 下 auto-index page 的 root 回调不绑定，会导致首页卡住）。
+
 ## [0.6.2] - 2026-12-02
 
 ### Fixed

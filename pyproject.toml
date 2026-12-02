@@ -1,10 +1,11 @@
 [project]
 name = "dnf-helper"
-version = "0.6.2"
+version = "0.7.0"
 description = "DNF 活动领取本地 CLI 工具"
 requires-python = ">=3.12"
 dependencies = [
     "cryptography>=50.0.1",
+    "nicegui>=4.1",
     "pydantic>=2.8",
     "pydantic-settings>=2.4",
     "requests>=2.34.2",
