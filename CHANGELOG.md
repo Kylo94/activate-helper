@@ -2,6 +2,17 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.22.0] - 2026-12-04
+
+### Added
+- **零散缺口收尾**（P2-11）：
+  - `activity_settings.extra_json` 接入实际用途：新增 `set_activity_extra` / `get_activity_extra` API 与 CLI `activity-extra` 命令，执行时以 `activity_extra.<key>` 注入上下文凭证，供需要活动级参数的自定义活动读取（不影响启用状态）。
+  - Web UI 账号页新增「QC导入」（粘贴 cookie 弹窗）/「QC清除」按钮，与 CLI 的 `qc-import` / `qc-clear` 对齐。
+- **修复 UI 调试 device_id 不持久化**：`build_activity_context` 生成 device_id 后 UI 调试路径未 commit，导致每次调试换设备指纹；现显式提交，device_id 稳定复用。
+
+### Tests
+- `test_accounts.py` 新增 extra 往返测试，`test_runner.py` 新增 device_id 持久化 + extra 注入测试；Playwright 冒烟确认 QC 按钮与弹窗正常；全套 **213 passed**，ruff / mypy 全绿。
+
 ## [0.21.0] - 2026-12-04
 
 ### Fixed

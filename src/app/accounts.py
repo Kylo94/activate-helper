@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 
 from sqlalchemy import delete, select
 
@@ -314,6 +315,51 @@ def set_activity_enabled(account_id: int, activity_code: str, enabled: bool) -> 
         else:
             row.enabled = enabled
         db.commit()
+
+
+def set_activity_extra(account_id: int, activity_code: str, extra: dict[str, Any]) -> None:
+    """写入「账号 × 活动」的额外配置（JSON 对象），供活动执行时读取。
+
+    典型用途：需要活动级参数的自定义活动（如兑换商品 ID），
+    避免把这些一次性参数塞进全局凭证表。
+    """
+    with create_session() as db:
+        row = db.execute(
+            select(ActivitySetting).where(
+                ActivitySetting.game_account_id == account_id,
+                ActivitySetting.activity_code == activity_code,
+            )
+        ).scalar_one_or_none()
+        if row is None:
+            row = ActivitySetting(
+                game_account_id=account_id,
+                activity_code=activity_code,
+                enabled=False,
+                extra_json=json.dumps(extra, ensure_ascii=False),
+            )
+            db.add(row)
+        else:
+            # 仅更新 extra，不动 enabled，避免误改用户启停状态
+            row.extra_json = json.dumps(extra, ensure_ascii=False)
+        db.commit()
+
+
+def get_activity_extra(account_id: int, activity_code: str) -> dict[str, Any]:
+    """读取活动的额外配置；未设置或格式损坏时返回空字典（不抛错）。"""
+    with create_session() as db:
+        raw = db.execute(
+            select(ActivitySetting.extra_json).where(
+                ActivitySetting.game_account_id == account_id,
+                ActivitySetting.activity_code == activity_code,
+            )
+        ).scalar_one_or_none()
+    if not raw:
+        return {}
+    try:
+        value = json.loads(raw)
+    except (ValueError, TypeError):
+        return {}
+    return value if isinstance(value, dict) else {}
 
 
 def enabled_activity_codes(account_id: int) -> list[str]:

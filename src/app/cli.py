@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from collections.abc import Sequence
 
@@ -15,11 +16,13 @@ from app.accounts import (
     delete_account,
     enabled_activity_codes,
     get_account,
+    get_activity_extra,
     list_accounts,
     list_credentials,
     merge_qc_cookies,
     parse_cookie_string,
     set_activity_enabled,
+    set_activity_extra,
     set_credential,
     upsert_account_with_cookies,
 )
@@ -127,6 +130,11 @@ def _build_parser() -> argparse.ArgumentParser:
     disable = sub.add_parser("activity-disable", help="关闭账号的某个活动")
     disable.add_argument("--account", type=int, required=True)
     disable.add_argument("--activity", required=True)
+
+    extra = sub.add_parser("activity-extra", help="设置/查看账号某活动的额外参数（JSON）")
+    extra.add_argument("--account", type=int, required=True)
+    extra.add_argument("--activity", required=True)
+    extra.add_argument("--json", help="要写入的 JSON 对象；不填则查看当前值")
 
     verify = sub.add_parser("verify", help="验证账号登录态")
     verify.add_argument("--account", type=int, required=True)
@@ -339,6 +347,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == "activity-disable":
             set_activity_enabled(args.account, args.activity, False)
             print(f"已关闭账号 #{args.account} 的活动 {args.activity}")
+        elif args.command == "activity-extra":
+            if args.json:
+                try:
+                    extra = json.loads(args.json)
+                except json.JSONDecodeError as exc:
+                    raise ValueError(f"--json 不是合法 JSON：{exc}") from exc
+                if not isinstance(extra, dict):
+                    raise ValueError("--json 必须是 JSON 对象")
+                set_activity_extra(args.account, args.activity, extra)
+                print(f"已保存账号 #{args.account} 活动 {args.activity} 的额外参数")
+            else:
+                extra = get_activity_extra(args.account, args.activity)
+                print(json.dumps(extra, ensure_ascii=False, indent=2) if extra else "{}")
         elif args.command == "verify":
             return _cmd_verify(args)
         elif args.command == "run":

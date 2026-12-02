@@ -2,7 +2,7 @@
 
 DNF「蚊子腿」活动领取工具，提供 **CLI** 与 **Web UI** 两种形态。把多账号、登录态、活动执行与运行记录收拢到一个界面里，普通活动用 JSON 声明即可新增，复杂接口保留 Python 适配器。
 
-- 当前版本：`0.21.0`
+- 当前版本：`0.22.0`
 - 运行形态：本地 CLI 或浏览器 Web UI（NiceGUI），SQLite 文件持久化；可 Docker 部署
 - 活动定义：`src/app/activities/definitions/*.json`（IDE/HTTP 引擎），详见 [活动配置文档](docs/activity-config.md) 与 [编辑器使用教程](docs/activity-editor.md)；复杂接口在 `src/app/activities/builtin/`
 
@@ -141,7 +141,7 @@ uv run python -m app.cli ui --host 0.0.0.0 --port 9000 --show
 | 页面 | 功能 |
 | --- | --- |
 | **活动看板** | 全部活动的引擎、时间窗口、启用开关、最近执行状态与结果；点播放按钮直达执行 |
-| **账号凭证** | 账号增删改、登录态验证、扩展凭证写入/查看（脱敏）/删除；扫码登录、助手链接导入、心悦密文导入 |
+| **账号凭证** | 账号增删改、登录态验证、扩展凭证写入/查看（脱敏）/删除；扫码登录、道聚城 Cookie 导入/清除、助手链接导入、心悦密文导入 |
 | **执行控制** | 可多选账号，与勾选的活动做笛卡尔积批量执行（账号数 × 活动数），后台线程运行，日志实时滚动输出，可中止 |
 | **运行记录** | 按账号/状态筛选，查看耗时与失败原因，可清理记录 |
 | **活动配置** | 表单式编辑活动定义（可折叠分层结构），也可切 JSON 源码；校验、保存即热重载；选账号后逐步调试，查看请求/响应/变量快照 |
@@ -222,6 +222,7 @@ docker compose up -d --build
 | `activities` | 列出所有活动（含不可用及原因） | — |
 | `activity-enable` | 为账号启用活动 | `--account`、`--activity` 必填 |
 | `activity-disable` | 为账号关闭活动 | `--account`、`--activity` 必填 |
+| `activity-extra` | 设置/查看账号某活动的额外参数 | `--account`、`--activity` 必填；`--json` 传 JSON 对象则写入，不传则查看 |
 | `run` | 执行活动 | `--account` 或 `--all` 二选一必填，`--activity` 可选 |
 | `records` | 查看运行记录 | `--limit` 默认 20 |
 | `records-clear` | 清理运行记录 | `--account` 可选，不填清全部 |
@@ -363,6 +364,14 @@ uv run python -m app.cli activity-disable --account 1 --activity dnf_luodiye
 ```
 
 **没有启用记录的活动不会执行**（`run --account` 和 `run --all` 都遵守这个规则）；用 `--activity` 显式指定时不受开关限制。
+
+**活动级额外参数**：某些自定义活动需要账号专属参数（如兑换商品 ID），可用 `activity-extra` 设置，执行时以 `activity_extra.<key>` 注入上下文凭证：
+
+```bash
+uv run python -m app.cli activity-extra --account 1 --activity my_exchange \
+  --json '{"goods_id": "753", "count": 2}'
+uv run python -m app.cli activity-extra --account 1 --activity my_exchange  # 查看
+```
 
 `activities` 会列出全部活动并标注可用性；`unavailable_reason` 非空时显示「不可用：原因」且无法运行。当前 12 个活动中，`dnf_recall_guide`（回流引导秘籍）因官方窗口结束标记为不可用，其余可用。
 
@@ -531,7 +540,7 @@ make type               # uv run mypy src
 make run                # uv run python -m app.cli
 ```
 
-当前测试 211 个，全部通过；静态检查 ruff 与 mypy（strict，65 个源文件）均无问题。
+当前测试 213 个，全部通过；静态检查 ruff 与 mypy（strict，65 个源文件）均无问题。
 
 新增 IDE/HTTP 活动：在 `src/app/activities/definitions/` 放一个 JSON 文件即可，加载器会自动注册，CLI 无需改动；需要私有签名或抓包回放的活动在 `builtin/` 下写 Python 适配器。配置写错会在启动时抛 `ValueError` 并指出文件和原因。
 

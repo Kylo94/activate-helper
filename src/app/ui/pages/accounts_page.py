@@ -55,8 +55,10 @@ def render(settings: Settings) -> None:
                 ui.label("该账号暂无扩展凭证，用下方操作导入").classes("ah-muted text-caption")
             return
         with area:
-            with ui.row().classes("w-full text-caption ah-muted q-px-sm q-py-xs").style(
-                "border-bottom:1px solid var(--ah-border)"
+            with (
+                ui.row()
+                .classes("w-full text-caption ah-muted q-px-sm q-py-xs")
+                .style("border-bottom:1px solid var(--ah-border)")
             ):
                 ui.label("凭证名").classes("flex-1 font-bold")
                 ui.label("值（脱敏）").classes("w-40 font-bold")
@@ -136,9 +138,9 @@ def render(settings: Settings) -> None:
                         ui.label(f"#{a.id} · QQ {a.uin} · {a.platform}").classes(
                             "ah-muted text-caption"
                         )
-                    ui.button(
-                        icon="delete", on_click=lambda aid=a.id: confirm_delete(aid)
-                    ).props("flat dense round color=negative size=sm").tooltip("删除账号")
+                    ui.button(icon="delete", on_click=lambda aid=a.id: confirm_delete(aid)).props(
+                        "flat dense round color=negative size=sm"
+                    ).tooltip("删除账号")
                 row.on("click", lambda _, aid=a.id: on_pick(aid))
 
     # ---------- 弹窗：添加账号 ----------
@@ -187,9 +189,7 @@ def render(settings: Settings) -> None:
                     ui.notify("请填写凭证名和值", type="warning")
                     return
                 try:
-                    services.set_credential_value(
-                        selected["id"], key.value, value.value, settings
-                    )
+                    services.set_credential_value(selected["id"], key.value, value.value, settings)
                     ui.notify(f"凭证 {key.value} 已保存", type="positive")
                     dlg.close()
                     refresh_credentials()
@@ -213,8 +213,10 @@ def render(settings: Settings) -> None:
             ui.label("粘贴助手活动「三国谋定天下 → 分享到微博」得到的链接").classes(
                 "ah-muted text-caption"
             )
-            url = ui.input("分享链接").classes("w-full").props(
-                "placeholder=https://game.bilibili.com/nslg/...userId=...&token=..."
+            url = (
+                ui.input("分享链接")
+                .classes("w-full")
+                .props("placeholder=https://game.bilibili.com/nslg/...userId=...&token=...")
             )
 
             def do_import() -> None:
@@ -235,6 +237,52 @@ def render(settings: Settings) -> None:
                     "color=primary"
                 )
         dlg.open()
+
+    # ---------- 弹窗：道聚城 cookie 导入 ----------
+    def open_qc_import_dialog() -> None:
+        if not selected["id"]:
+            ui.notify("请先在左侧选择账号", type="warning")
+            return
+        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:560px"):
+            ui.label("导入道聚城 Cookie").classes("ah-title q-mb-sm")
+            ui.label(
+                "从浏览器登录后复制包含 openid / access_token 的完整 cookie 字符串粘贴到下方"
+            ).classes("ah-muted text-caption")
+            cookie_input = (
+                ui.input("Cookie 字符串")
+                .classes("w-full")
+                .props("placeholder=openid=xxx; access_token=xxx; ...")
+            )
+
+            def do_import() -> None:
+                if not cookie_input.value or not selected["id"]:
+                    ui.notify("请粘贴 cookie", type="warning")
+                    return
+                try:
+                    services.do_qc_import(selected["id"], cookie_input.value, settings)
+                    ui.notify("道聚城登录态已导入", type="positive")
+                    dlg.close()
+                    refresh_credentials()
+                except Exception as exc:  # noqa: BLE001
+                    ui.notify(f"导入失败：{exc}", type="negative")
+
+            with ui.row().classes("w-full justify-end q-mt-md gap-2"):
+                ui.button("取消", on_click=dlg.close).classes("ah-btn").props("flat")
+                ui.button("导入", icon="content_paste", on_click=do_import).classes("ah-btn").props(
+                    "color=primary"
+                )
+        dlg.open()
+
+    def do_qc_clear() -> None:
+        if not selected["id"]:
+            ui.notify("请先在左侧选择账号", type="warning")
+            return
+        try:
+            services.do_qc_clear(selected["id"], settings)
+            ui.notify("道聚城登录态已清除", type="positive")
+            refresh_credentials()
+        except Exception as exc:  # noqa: BLE001
+            ui.notify(f"清除失败：{exc}", type="negative")
 
     # ---------- 弹窗：心悦 app 密文 ----------
     def open_cipher_dialog() -> None:
@@ -288,9 +336,7 @@ def render(settings: Settings) -> None:
                 return
             image, age = session.get_qr()
             if image:
-                qr_image.set_source(
-                    f"data:image/png;base64,{base64.b64encode(image).decode()}"
-                )
+                qr_image.set_source(f"data:image/png;base64,{base64.b64encode(image).decode()}")
                 status_label.text = f"二维码已加载（{age:.0f} 秒前刷新）"
             done, cookies, error = session.get_result()
             if error:
@@ -321,8 +367,10 @@ def render(settings: Settings) -> None:
             ui.label("用手机 QQ 扫描下方二维码；二维码会自动刷新。").classes(
                 "ah-muted text-caption"
             )
-            qr_image = ui.image().classes("w-64 h-64 rounded q-my-sm").style(
-                "border:1px solid var(--ah-border)"
+            qr_image = (
+                ui.image()
+                .classes("w-64 h-64 rounded q-my-sm")
+                .style("border:1px solid var(--ah-border)")
             )
             status_label = ui.label("正在加载二维码…").classes("ah-muted text-caption")
             ui.button("取消", on_click=on_close).classes("ah-btn q-mt-sm").props("flat")
@@ -446,26 +494,43 @@ def render(settings: Settings) -> None:
                 _header("登录与凭证导入", "⚡")
                 with ui.row().classes("w-full gap-2 flex-wrap q-mt-sm"):
                     ui.button(
-                        "道聚城登录", icon="login",
+                        "道聚城登录",
+                        icon="login",
                         on_click=lambda: with_account(services.do_qc_login),
                     ).classes("ah-btn").props("outline size=sm")
                     ui.button(
-                        "论坛登录", icon="forum",
+                        "QC导入",
+                        icon="content_paste",
+                        on_click=open_qc_import_dialog,
+                    ).classes("ah-btn").props("outline size=sm").tooltip(
+                        "粘贴 cookie 导入道聚城登录态"
+                    )
+                    ui.button(
+                        "QC清除",
+                        icon="delete",
+                        on_click=do_qc_clear,
+                    ).classes("ah-btn").props("outline size=sm color=negative").tooltip(
+                        "清除道聚城登录态"
+                    )
+                    ui.button(
+                        "论坛登录",
+                        icon="forum",
                         on_click=lambda: with_account(services.do_bbs_login),
                     ).classes("ah-btn").props("outline size=sm")
                     ui.button(
-                        "心悦扫码", icon="qr_code",
+                        "心悦扫码",
+                        icon="qr_code",
                         on_click=lambda: with_account(services.do_xinyue_login),
                     ).classes("ah-btn").props("outline size=sm")
-                    ui.button(
-                        "扫码登录(QQ)", icon="account_circle", on_click=do_qr
-                    ).classes("ah-btn").props("outline size=sm")
-                    ui.button(
-                        "写入凭证", icon="add", on_click=open_set_cred_dialog
-                    ).classes("ah-btn").props("outline size=sm")
-                    ui.button(
-                        "助手链接", icon="link", on_click=open_helper_dialog
-                    ).classes("ah-btn").props("outline size=sm")
+                    ui.button("扫码登录(QQ)", icon="account_circle", on_click=do_qr).classes(
+                        "ah-btn"
+                    ).props("outline size=sm")
+                    ui.button("写入凭证", icon="add", on_click=open_set_cred_dialog).classes(
+                        "ah-btn"
+                    ).props("outline size=sm")
+                    ui.button("助手链接", icon="link", on_click=open_helper_dialog).classes(
+                        "ah-btn"
+                    ).props("outline size=sm")
                     ui.button(
                         "心悦密文", icon="content_paste", on_click=open_cipher_dialog
                     ).classes("ah-btn").props("outline size=sm")
@@ -473,9 +538,11 @@ def render(settings: Settings) -> None:
             with ui.card().classes("ah-card q-pa-md w-full"):
                 with ui.row().classes("w-full items-center gap-3"):
                     _header("登录态验证", "🛡")
-                    holder["verify_btn"] = ui.button(
-                        "验证", icon="verified_user", on_click=do_verify
-                    ).classes("ah-btn").props("color=primary size=sm")
+                    holder["verify_btn"] = (
+                        ui.button("验证", icon="verified_user", on_click=do_verify)
+                        .classes("ah-btn")
+                        .props("color=primary size=sm")
+                    )
                 holder["verify_result"] = ui.label(
                     "点「验证」检查道聚城与 QQ 登录态（只读探测，不影响活动）"
                 ).classes("text-caption ah-muted q-mt-sm")

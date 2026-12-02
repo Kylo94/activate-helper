@@ -20,11 +20,14 @@ from sqlalchemy import select
 
 from app.accounts import (
     clear_credential,
+    clear_qc_cookies,
     clear_records,
     enabled_activity_codes,
     get_account,
     list_accounts,
     list_credentials,
+    merge_qc_cookies,
+    parse_cookie_string,
     set_activity_enabled,
     set_credential,
     upsert_account_with_cookies,
@@ -470,10 +473,21 @@ def do_bbs_login(account_id: int, timeout: float, settings: Settings) -> None:
 
 
 def do_qc_login(account_id: int, timeout: float, settings: Settings) -> None:
-    from app.accounts import merge_qc_cookies
-
     cookies = collect_qc_cookies(timeout=timeout)
     merge_qc_cookies(account_id, cookies, settings)
+
+
+def do_qc_import(account_id: int, cookie_string: str, settings: Settings) -> None:
+    """从粘贴的 cookie 字符串导入道聚城登录态（扫码不可用时的兜底）。"""
+    cookies = parse_cookie_string(cookie_string)
+    if not cookies:
+        raise ValueError("cookie 字符串为空或格式不正确")
+    merge_qc_cookies(account_id, cookies, settings)
+
+
+def do_qc_clear(account_id: int, settings: Settings) -> None:
+    """清除账号的道聚城登录态。"""
+    clear_qc_cookies(account_id, settings)
 
 
 def do_xinyue_login(account_id: int, timeout: float, settings: Settings) -> None:
@@ -522,7 +536,6 @@ def verify_session(
 
 # ---- 显式转发：供页面层通过 services.* 访问（mypy strict 要求显式导出）----
 
-from app.accounts import parse_cookie_string as parse_cookie_string  # noqa: E402
 
 
 def set_credential_value(account_id: int, key: str, value: str, settings: Settings) -> None:

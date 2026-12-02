@@ -342,7 +342,12 @@ def render(settings: Settings) -> None:
                 return
             try:
                 with create_session() as db:
-                    ctx = build_activity_context(db, account_id, settings)
+                    ctx = build_activity_context(
+                        db, account_id, settings, activity_code=config["code"]
+                    )
+                    # build_activity_context 会在首次调试时生成 device_id 并 flush，
+                    # 这里必须 commit 才能持久化，否则每次调试都换一个设备指纹。
+                    db.commit()
             except RunnerError as exc:
                 ui.notify(str(exc), type="negative")
                 return

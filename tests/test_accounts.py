@@ -161,3 +161,24 @@ def test_clear_qc_cookies_keeps_skey(tmp_path: Path) -> None:
         )
         assert row.openid_enc is None
         assert decrypt_secret(row.skey_enc, settings.secret_key) == "raw-skey"
+
+
+def test_activity_extra_roundtrip(tmp_path: Path) -> None:
+    """活动额外参数可读写，且不影响启用状态。"""
+    from app.accounts import get_activity_extra, set_activity_extra
+
+    init_db(f"sqlite:///{tmp_path / 'extra.db'}")
+    ensure_schema()
+    aid = upsert_account_with_cookies(
+        name="大号",
+        uin="o10001",
+        cookies={"uin": "o10001", "skey": "s"},
+        settings=_settings(),
+    )
+    set_activity_enabled(aid, "dnf_bind_phone", True)
+
+    assert get_activity_extra(aid, "dnf_bind_phone") == {}
+    set_activity_extra(aid, "dnf_bind_phone", {"goods_id": "753", "count": 2})
+    assert get_activity_extra(aid, "dnf_bind_phone") == {"goods_id": "753", "count": 2}
+    # 额外参数更新不应改动启用状态
+    assert enabled_activity_codes(aid) == ["dnf_bind_phone"]

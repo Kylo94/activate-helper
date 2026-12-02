@@ -330,3 +330,26 @@ def test_preflight_reports_check_error(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("app.runner.check_account_session", _fake_check)
     reason = preflight_session(account_id=1, settings=_settings())
     assert "登录态检查失败" in reason
+
+
+def test_device_id_persists_across_contexts(seeded: int) -> None:
+    """UI 调试构建 ctx 后 commit，device_id 应稳定复用而非每次新生成。"""
+    from app.accounts import get_activity_extra, set_activity_extra
+    from app.runner import build_activity_context
+
+    set_activity_extra(seeded, CODE_OK, {"goods_id": "753"})
+    assert get_activity_extra(seeded, CODE_OK) == {"goods_id": "753"}
+
+    with create_session() as db:
+        ctx1 = build_activity_context(db, seeded, _settings(), activity_code=CODE_OK)
+        db.commit()
+        first = ctx1.device_id
+        extra1 = ctx1.credentials.get("activity_extra.goods_id")
+        ctx1.close()
+
+    with create_session() as db:
+        ctx2 = build_activity_context(db, seeded, _settings(), activity_code=CODE_OK)
+        db.commit()
+        assert ctx2.device_id == first
+        assert ctx2.credentials.get("activity_extra.goods_id") == extra1 == "753"
+        ctx2.close()
