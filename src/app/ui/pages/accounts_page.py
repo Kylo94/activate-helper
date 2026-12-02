@@ -33,6 +33,9 @@ def render(settings: Settings) -> None:
     selected: dict[str, int | None] = {"id": accounts[0].id if accounts else None}
     qr_session: dict[str, services.QrSession | None] = {"obj": None}
     holder: dict[str, object] = {}
+    # 验证进度：后台线程只入队，UI 线程由 timer 消费（控件更新必须在事件循环线程）
+    verify_queue: list[str] = []
+    verifying = {"active": False}
 
     # ---------- 凭证列表 ----------
     def refresh_credentials() -> None:
@@ -108,9 +111,15 @@ def render(settings: Settings) -> None:
             selected["id"] = aid
             refresh_accounts()
             refresh_credentials()
+            verify_queue.clear()
+            verifying["active"] = False
             verify_result = holder.get("verify_result")
             if isinstance(verify_result, ui.label):
                 verify_result.text = ""
+                verify_result.classes(remove="text-positive text-negative")
+            verify_btn = holder.get("verify_btn")
+            if isinstance(verify_btn, ui.button):
+                verify_btn.props(remove="loading")
 
         with area:
             for a in rows:
@@ -352,20 +361,54 @@ def render(settings: Settings) -> None:
         except Exception as exc:  # noqa: BLE001
             ui.notify(f"扫码失败：{exc}", type="negative")
 
+    def drain_verify() -> None:
+        """把后台线程写入的阶段进度投递到结果标签（仅事件循环线程调用）。"""
+        verify_result = holder.get("verify_result")
+        if not verify_queue or not isinstance(verify_result, ui.label):
+            return
+        verify_result.text = f"⏳ {verify_queue[-1]}"
+        verify_result.classes(remove="text-positive text-negative")
+        verify_queue.clear()
+
     async def do_verify() -> None:
-        if not selected["id"]:
+        aid = selected["id"]
+        if not aid:
             ui.notify("请先在左侧选择账号", type="warning")
             return
+        if verifying["active"]:
+            ui.notify("正在检测中，请稍候", type="warning")
+            return
+        verifying["active"] = True
+        verify_queue.clear()
+        verify_btn = holder.get("verify_btn")
+        verify_result = holder.get("verify_result")
+        if isinstance(verify_btn, ui.button):
+            verify_btn.props("loading")
+        if isinstance(verify_result, ui.label):
+            verify_result.text = "⏳ 正在准备检测…"
+            verify_result.classes(remove="text-positive text-negative")
         try:
-            result = await run.io_bound(services.verify_session, selected["id"], settings)
-            verify_result = holder.get("verify_result")
+            result = await run.io_bound(
+                services.verify_session,
+                aid,
+                settings,
+                verify_queue.append,
+            )
             if isinstance(verify_result, ui.label):
                 verify_result.text = f"🛡 {result.summary()}"
                 verify_result.classes(
-                    "text-positive" if result.overall_ok else "text-negative"
+                    add="text-positive" if result.overall_ok else "text-negative",
+                    remove="text-negative" if result.overall_ok else "text-positive",
                 )
         except Exception as exc:  # noqa: BLE001
-            ui.notify(f"验证失败：{exc}", type="negative")
+            if isinstance(verify_result, ui.label):
+                verify_result.text = f"⚠ 验证失败：{exc}"
+                verify_result.classes(add="text-negative", remove="text-positive")
+        finally:
+            verifying["active"] = False
+            verify_queue.clear()
+            if isinstance(verify_btn, ui.button):
+                verify_btn.props(remove="loading")
 
     # ================= 页面结构 =================
     with ui.row().classes("w-full items-start gap-4"):
@@ -383,8 +426,6 @@ def render(settings: Settings) -> None:
 
         # ---- 右栏：详情 ----
         with ui.column().classes("flex-1 gap-4"):
-            holder["verify_result"] = ui.label("").classes("text-caption ah-muted")
-
             with ui.card().classes("ah-card q-pa-md w-full"):
                 _header("扩展凭证", "🔑")
                 holder["cred_area"] = ui.column().classes("w-full q-mt-sm")
@@ -420,12 +461,14 @@ def render(settings: Settings) -> None:
             with ui.card().classes("ah-card q-pa-md w-full"):
                 with ui.row().classes("w-full items-center gap-3"):
                     _header("登录态验证", "🛡")
-                    ui.button(
+                    holder["verify_btn"] = ui.button(
                         "验证", icon="verified_user", on_click=do_verify
                     ).classes("ah-btn").props("color=primary size=sm")
-                    ui.label("点验证后显示 SSO 与 skey 的服务端判定").classes(
-                        "ah-muted text-caption"
-                    )
+                holder["verify_result"] = ui.label(
+                    "点「验证」检查道聚城与 QQ 登录态（只读探测，不影响活动）"
+                ).classes("text-caption ah-muted q-mt-sm")
 
+    # 后台线程写进度 → 事件循环线程定时消费，避免跨线程更新控件
+    ui.timer(0.15, drain_verify)
     refresh_accounts()
     refresh_credentials()

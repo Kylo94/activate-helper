@@ -28,6 +28,7 @@ openid/access_token、同一设备指纹）：
 因此返回 ``ok`` 只说明「凭证格式与基础鉴权没问题」，不能保证活动可执行。
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from uuid import uuid4
 
@@ -97,20 +98,29 @@ def verify_login_session(
     timeout: float = _CHECK_TIMEOUT,
     retries: int = _CHECK_RETRIES,
     http_client: HttpClient | None = None,
+    on_progress: Callable[[str], None] | None = None,
 ) -> SessionCheckResult:
     """验证登录态，并把结果写回 ``login_session``（调用方负责 commit）。
 
     传入的是已解密的明文凭证；本函数只做只读探测，不修改任何服务端状态。
     ``http_client`` 仅用于测试注入；不传时自行创建短超时客户端。
+    ``on_progress`` 在每一步探测前后收到简短阶段说明，供 UI 展示进度；
+    回调在调用方线程执行（可能在后台线程），UI 需自行切回事件循环更新控件。
     """
     device_id = login_session.device_id or uuid4().hex
     owns_client = http_client is None
     http = http_client or HttpClient(timeout=timeout, retries=retries)
     try:
+        if on_progress:
+            on_progress("正在检查道聚城登录态…")
         qc_status, qc_detail = _check_qc(
             openid, access_token, uin, device_id, http
         )
+        if on_progress:
+            on_progress("正在检查 QQ 登录态（skey）…")
         skey_status, skey_detail, cookie_names = _check_skey(uin, skey, device_id, http)
+        if on_progress:
+            on_progress("正在汇总检查结果…")
     finally:
         if owns_client:
             http.close()

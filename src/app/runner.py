@@ -1,5 +1,7 @@
 """执行引擎：把一次「账号 × 活动」的领取动作编排为一条运行记录。"""
 
+from collections.abc import Callable
+
 from sqlalchemy.orm import Session
 
 from app.accounts import load_credentials_for_run
@@ -85,8 +87,16 @@ def preflight_session(*, account_id: int, settings: Settings) -> str:
     return ""
 
 
-def check_account_session(*, account_id: int, settings: Settings) -> SessionCheckResult:
-    """验证某账号的登录态是否仍有效，并把结果写回 login_sessions。"""
+def check_account_session(
+    *,
+    account_id: int,
+    settings: Settings,
+    on_progress: Callable[[str], None] | None = None,
+) -> SessionCheckResult:
+    """验证某账号的登录态是否仍有效，并把结果写回 login_sessions。
+
+    ``on_progress`` 为可选阶段回调，CLI 不传时行为与旧版一致。
+    """
     db = create_session()
     try:
         account, login_session = _load_account_and_session(db, account_id)
@@ -104,6 +114,7 @@ def check_account_session(*, account_id: int, settings: Settings) -> SessionChec
             access_token=_decrypt_optional(
                 login_session.access_token_enc, settings.secret_key
             ),
+            on_progress=on_progress,
         )
         db.commit()
         return result

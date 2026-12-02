@@ -2,9 +2,9 @@
 
 DNF「蚊子腿」活动领取工具，提供 **CLI** 与 **Web UI** 两种形态。把多账号、登录态、活动执行与运行记录收拢到一个界面里，普通活动用 JSON 声明即可新增，复杂接口保留 Python 适配器。
 
-- 当前版本：`0.10.0`
+- 当前版本：`0.11.0`
 - 运行形态：本地 CLI 或浏览器 Web UI（NiceGUI），SQLite 文件持久化；可 Docker 部署
-- 活动定义：`src/app/activities/definitions/*.json`（IDE/HTTP 引擎），详见 [活动配置文档](docs/activity-config.md)；复杂接口在 `src/app/activities/builtin/`
+- 活动定义：`src/app/activities/definitions/*.json`（IDE/HTTP 引擎），详见 [活动配置文档](docs/activity-config.md) 与 [编辑器使用教程](docs/activity-editor.md)；复杂接口在 `src/app/activities/builtin/`
 
 ---
 
@@ -164,7 +164,7 @@ uv run python -m app.cli ui --host 0.0.0.0 --port 9000 --show
 
 > ⚠️ 调试会**真实调用接口**，可能产生领取副作用。建议先只看请求详情，确认参数无误后再点下一步。需要完全空跑可把配置里的 URL 指向测试环境。
 
-配置字段与步骤语义见 [活动配置文档](docs/activity-config.md)。
+配置字段与步骤语义见 [活动配置文档](docs/activity-config.md)；编辑器的完整操作教程（含从零新建活动的逐步示例）见 [活动配置编辑器使用教程](docs/activity-editor.md)。
 
 ### 扫码登录：本地与容器两种模式
 
@@ -440,12 +440,14 @@ src/app/
 │   ├── app.py                 # 页面注册与启动入口
 │   ├── services.py            # UI 服务层（复用业务逻辑 + 二维码会话）
 │   ├── navigation.py          # 页签导航
-│   └── pages/                 # 四个页面模块
+│   ├── form_editor.py         # 活动配置表单编辑器（填表式 → JSON）
+│   └── pages/                 # 五个页面模块
 └── core/                      # 日志、常量、时间工具
 
 Dockerfile / docker-compose.yml # 容器部署（Web UI + 二维码扫码）
 data/dnf_helper_local.db       # 本地数据库（已 gitignore）
 docs/activity-config.md        # ★ JSON 配置完整参考
+docs/activity-editor.md        # ★ 活动配置编辑器操作教程
 ```
 
 一次 `run` 的调用链：
@@ -506,13 +508,13 @@ make type               # uv run mypy src
 make run                # uv run python -m app.cli
 ```
 
-当前测试 149 个，全部通过；静态检查 ruff 与 mypy（strict，58 个源文件）均无问题。
+当前测试 188 个，全部通过；静态检查 ruff 与 mypy（strict，63 个源文件）均无问题。
 
 新增 IDE/HTTP 活动：在 `src/app/activities/definitions/` 放一个 JSON 文件即可，加载器会自动注册，CLI 无需改动；需要私有签名或抓包回放的活动在 `builtin/` 下写 Python 适配器。配置写错会在启动时抛 `ValueError` 并指出文件和原因。
 
 ## 变更记录
 
-版本变更见 [CHANGELOG.md](CHANGELOG.md)；v0.4.1 真实运行修复的专项说明见 [docs/release-notes-0.4.1.md](docs/release-notes-0.4.1.md)。活动 JSON 配置的完整参考见 [docs/activity-config.md](docs/activity-config.md)。
+版本变更见 [CHANGELOG.md](CHANGELOG.md)；v0.4.1 真实运行修复的专项说明见 [docs/release-notes-0.4.1.md](docs/release-notes-0.4.1.md)。活动 JSON 配置的完整参考见 [docs/activity-config.md](docs/activity-config.md)，编辑器操作教程见 [docs/activity-editor.md](docs/activity-editor.md)。
 
 ---
 
@@ -561,6 +563,6 @@ uv run python -m app.cli init
 
 ### 活动配置怎么改
 
-推荐直接用 Web UI 的「活动配置」页编辑（校验 + 保存即生效 + 单步调试），详见 [活动配置与单步调试（UI）](#活动配置与单步调试ui)。
+推荐直接用 Web UI 的「活动配置」页编辑（校验 + 保存即生效 + 单步调试），详见 [活动配置与单步调试（UI）](#活动配置与单步调试ui)。编辑器各区块怎么填、如何从零做一个活动，见 [活动配置编辑器使用教程](docs/activity-editor.md)。
 
 手写配置请看 [活动配置文档](docs/activity-config.md)：包含全部顶层字段、四种步骤类型、变量系统、条件操作符、循环与提前跳出、完成码语义，以及从旧版活动迁移的具体做法。

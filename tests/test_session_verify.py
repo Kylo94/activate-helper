@@ -172,3 +172,19 @@ def test_device_id_generated_when_absent() -> None:
     result = _verify(login_session=session)
     assert result.device_id
     assert session.device_id == result.device_id
+
+
+def test_progress_callback_reports_each_stage() -> None:
+    """on_progress 应在探测 QC / skey / 汇总三个阶段各回调一次。"""
+    stages: list[str] = []
+    result = _verify(on_progress=stages.append)
+    assert result.overall_ok is True
+    assert len(stages) == 3
+    assert "道聚城" in stages[0]
+    assert "skey" in stages[1]
+    assert "汇总" in stages[2]
+
+
+def test_progress_callback_absent_is_noop() -> None:
+    """不传 on_progress 时行为不变（CLI 路径）。"""
+    assert _verify().overall_ok is True

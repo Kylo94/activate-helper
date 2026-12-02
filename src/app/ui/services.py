@@ -478,9 +478,18 @@ def delete_account(account_id: int) -> bool:
     return _delete(account_id)
 
 
-def verify_session(account_id: int, settings: Settings) -> SessionCheckResult:
-    """包装 runner 的关键字参数签名，便于 run.io_bound 按位置调用。"""
-    return check_account_session(account_id=account_id, settings=settings)
+def verify_session(
+    account_id: int,
+    settings: Settings,
+    on_progress: Callable[[str], None] | None = None,
+) -> SessionCheckResult:
+    """包装 runner 的关键字参数签名，便于 run.io_bound 按位置调用。
+
+    ``on_progress`` 为可选的阶段回调（在后台线程执行），UI 层需自行投递到事件循环。
+    """
+    return check_account_session(
+        account_id=account_id, settings=settings, on_progress=on_progress
+    )
 
 
 # ---- 显式转发：供页面层通过 services.* 访问（mypy strict 要求显式导出）----

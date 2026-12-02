@@ -2,6 +2,18 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.11.0] - 2026-12-03
+
+### Added
+- **活动配置编辑器使用教程**：新增 `docs/activity-editor.md`，按界面讲表单编辑各区块（基础信息 / 时间窗口 / 请求定义 / 执行步骤）、键值表与条件抽取的填法、CRUD 与热重载、表单/JSON 互转、按步骤调试，并给出「从零做一个 HTTP 活动」的完整示例；README 目录、架构树与 FAQ 均加链接。
+- **登录态验证进度反馈**：`verify_login_session` / `check_account_session` / `services.verify_session` 增加可选 `on_progress` 阶段回调（CLI 不传，行为不变）。
+
+### Changed
+- **账号凭证页验证体验**：点击「验证」后按钮立即进入 loading 并防重复点击，结果标签就地显示「正在检查道聚城登录态… → 正在检查 QQ 登录态（skey）… → 正在汇总…」的阶段进度；完成后同一位置显示最终结论并着正/负色。结果标签从右栏顶部移入「登录态验证」卡片内、紧邻按钮，不再出现在页面最上方。进度由后台线程入队、`ui.timer` 投递到事件循环，避免跨线程更新控件。
+
+### Tests
+- `test_session_verify.py` 新增进度回调阶段测试与无回调兼容测试。全套 **188 passed**，ruff / mypy 全绿。
+
 ## [0.10.0] - 2026-12-03
 
 ### Added
