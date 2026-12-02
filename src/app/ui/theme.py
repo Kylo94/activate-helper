@@ -130,6 +130,7 @@ body {
 .ah-stat-label { font-size: .72rem; color: var(--ah-text-dim); margin-top: 4px; }
 .ah-stat-primary .ah-stat-value { color: var(--ah-primary); }
 .ah-stat-positive .ah-stat-value { color: var(--ah-positive); }
+.ah-stat-warning .ah-stat-value { color: var(--ah-warning); }
 .ah-stat-negative .ah-stat-value { color: var(--ah-negative); }
 
 /* 徽章 / 状态标签 */

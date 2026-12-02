@@ -44,10 +44,10 @@ def render(settings: Settings) -> None:
             :class="{
               'ah-badge-positive': props.value === 'success',
               'ah-badge-negative': props.value === 'failed' || props.value === 'error',
-              'ah-badge-warning': props.value === 'blocked',
+              'ah-badge-warning': props.value === 'blocked' || props.value === 'skipped',
               'ah-badge-info': props.value === 'running',
             }">
-            {{ ({success:'✅ 成功', failed:'❌ 失败', running:'⏳ 执行中',
+            {{ ({success:'✅ 成功', skipped:'⏭ 跳过', failed:'❌ 失败', running:'⏳ 执行中',
                 blocked:'🔒 未登录', error:'⚠️ 异常'})[props.value] || props.value }}
           </span>
         </q-td>
@@ -111,7 +111,7 @@ def render(settings: Settings) -> None:
         ).classes("w-44")
         ui.label("状态").classes("text-caption ah-muted")
         ui.select(
-            ["全部", "success", "failed", "running", "blocked"],
+            ["全部", "success", "skipped", "failed", "running", "blocked"],
             value="全部",
             on_change=on_status_change,
         ).classes("w-28")

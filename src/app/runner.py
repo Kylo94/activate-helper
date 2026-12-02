@@ -5,7 +5,7 @@ from collections.abc import Callable
 from sqlalchemy.orm import Session
 
 from app.accounts import load_credentials_for_run
-from app.activities.base import ActivityContext
+from app.activities.base import ActivityContext, ActivityResult
 from app.activities.errors import ActivityError, ErrorKind
 from app.activities.registry import get_activity
 from app.config import Settings
@@ -18,9 +18,32 @@ from app.session_verify import SessionCheckResult, verify_login_session
 
 STATUS_RUNNING = "running"
 STATUS_SUCCESS = "success"
+STATUS_SKIPPED = "skipped"  # 已领取 / 条件未达 / 未绑定角色 / 窗口外等可预期跳过
 STATUS_FAILED = "failed"
 
+# 这些分类表示"业务上没领到，但不是故障"，落库为 skipped 而非 failed
+_SKIP_KINDS = frozenset({ErrorKind.ALREADY_DONE, ErrorKind.NOT_ELIGIBLE})
+
 _MESSAGE_LIMIT = 2000
+
+
+def _is_skip_category(category: str) -> bool:
+    """分类是否属于可预期跳过（兼容空分类）。"""
+    if not category:
+        return False
+    try:
+        return ErrorKind(category) in _SKIP_KINDS
+    except ValueError:
+        return False
+
+
+def _result_status(result: ActivityResult) -> str:
+    """把活动执行结果映射为运行记录状态。"""
+    if result.success:
+        return STATUS_SKIPPED if result.skipped else STATUS_SUCCESS
+    if _is_skip_category(result.category):
+        return STATUS_SKIPPED
+    return STATUS_FAILED
 
 
 class RunnerError(Exception):
@@ -180,15 +203,17 @@ def run_activity_for_account(
         try:
             try:
                 result = activity.run(ctx)
-                if result.success:
-                    record.status = STATUS_SUCCESS
-                    record.category = ""
-                else:
-                    record.status = STATUS_FAILED
-                    record.category = result.category or ErrorKind.SERVER.value
+                record.status = _result_status(result)
+                record.category = (
+                    "" if result.success else (result.category or ErrorKind.SERVER.value)
+                )
                 record.message = _compose_message(result.message, result.details)
             except ActivityError as exc:
-                record.status = STATUS_FAILED
+                record.status = (
+                    STATUS_SKIPPED
+                    if exc.kind in _SKIP_KINDS
+                    else STATUS_FAILED
+                )
                 record.category = exc.kind.value
                 record.message = _compose_message(str(exc), exc.details)
             except Exception as exc:  # noqa: BLE001  活动实现不应让未捕获异常打穿

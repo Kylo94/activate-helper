@@ -59,7 +59,7 @@ class DnfChronicleActivity(Activity):
                 details=details,
             )
         if not (ctx.openid and ctx.access_token):
-            return ActivityResult(True, "未导入 QC 登录态，无法读取道聚城绑定角色", details=details)
+            return ActivityResult.skip("未导入 QC 登录态，无法读取道聚城绑定角色", details=details)
 
         from app.activities.ide import IdeClient
         from app.http.tencent import build_headers
@@ -71,7 +71,7 @@ class DnfChronicleActivity(Activity):
         )
         role = RoleBindingService(ctx, probe).resolve_role()
         if role is None:
-            return ActivityResult(True, "道聚城未绑定 DNF 角色，跳过活动", details=details)
+            return ActivityResult.skip("道聚城未绑定 DNF 角色，跳过活动", details=details)
         details.append(f"使用角色：{role.service_name}-{role.role_name}")
 
         qq = qq_number(ctx.uin)

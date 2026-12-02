@@ -106,7 +106,7 @@ class XiaojiangyouActivity(Activity):
     def run(self, ctx: ActivityContext) -> ActivityResult:
         details: list[str] = []
         if not (ctx.openid and ctx.access_token):
-            return ActivityResult(True, "未导入 QC 登录态，无法读取道聚城绑定角色", details=details)
+            return ActivityResult.skip("未导入 QC 登录态，无法读取道聚城绑定角色", details=details)
 
         from app.activities.ide import IdeClient
         from app.services.role_binding import RoleBindingService
@@ -122,7 +122,7 @@ class XiaojiangyouActivity(Activity):
         )
         role = RoleBindingService(ctx, probe).resolve_role()
         if role is None:
-            return ActivityResult(True, "道聚城未绑定 DNF 角色，跳过活动", details=details)
+            return ActivityResult.skip("道聚城未绑定 DNF 角色，跳过活动", details=details)
         details.append(f"使用角色：{role.service_name}-{role.role_name}")
 
         lumen_role = _build_lumen_role(role.role_id, role.role_name, role.service_id)

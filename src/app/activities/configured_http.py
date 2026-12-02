@@ -69,7 +69,7 @@ class ConfiguredHttpActivity(Activity):
                     )
                 raise
             if role is None:
-                return ActivityResult(True, "道聚城未绑定 DNF 角色，跳过活动", details=details)
+                return ActivityResult.skip("道聚城未绑定 DNF 角色，跳过活动", details=details)
             variables.update(
                 {
                     "role_id": role.role_id,
@@ -85,7 +85,7 @@ class ConfiguredHttpActivity(Activity):
 
         windows = engine._active_windows(config, ctx.timezone)
         if not windows:
-            return ActivityResult(True, "当前不在活动开放时间，跳过", details=details)
+            return ActivityResult.skip("当前不在活动开放时间，跳过", details=details)
 
         for window_vars in windows:
             variables.update(window_vars)
@@ -93,7 +93,7 @@ class ConfiguredHttpActivity(Activity):
             try:
                 engine._execute_steps(config["steps"], variables, client, details)
             except engine._SkipActivity as exc:
-                return ActivityResult(True, str(exc), details=details)
+                return ActivityResult.skip(str(exc), details=details)
 
         return ActivityResult(True, f"{self.name}执行完成", details=details)
 

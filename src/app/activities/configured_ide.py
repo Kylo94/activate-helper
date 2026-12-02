@@ -378,14 +378,14 @@ class ConfiguredIdeActivity(Activity):
 
         windows = _active_windows(config, ctx.timezone)
         if not windows:
-            return ActivityResult(True, "当前不在活动开放时间，跳过", details=details)
+            return ActivityResult.skip("当前不在活动开放时间，跳过", details=details)
 
         for window_vars in windows:
             variables: dict[str, Any] = dict(window_vars)
             try:
                 _execute_steps(config["steps"], variables, client, details)
             except _SkipActivity as exc:
-                return ActivityResult(True, str(exc), details=details)
+                return ActivityResult.skip(str(exc), details=details)
 
         return ActivityResult(True, f"{self.name}执行完成", details=details)
 

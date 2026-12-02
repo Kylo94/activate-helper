@@ -12,6 +12,7 @@ from app.ui import navigation, services
 
 _STATUS_TAG = {
     "success": ("✅ 成功", "ah-badge-positive"),
+    "skipped": ("⏭ 跳过", "ah-badge-warning"),
     "failed": ("❌ 失败", "ah-badge-negative"),
     "running": ("⏳ 执行中", "ah-badge-info"),
     "blocked": ("🔒 未登录", "ah-badge-warning"),
@@ -72,6 +73,7 @@ def render(settings: Settings) -> None:
         cards = services.activity_cards(selected["id"], settings)
         enabled_n = sum(1 for c in cards if c.enabled)
         ok_n = sum(1 for c in cards if c.last_status == "success")
+        skip_n = sum(1 for c in cards if c.last_status == "skipped")
         fail_n = sum(1 for c in cards if c.last_status == "failed")
 
         with stats_row:
@@ -79,6 +81,7 @@ def render(settings: Settings) -> None:
                 (len(cards), "全部活动", "ah-stat-primary"),
                 (enabled_n, "已启用", "ah-stat-positive"),
                 (ok_n, "最近成功", "ah-stat-positive"),
+                (skip_n, "最近跳过", "ah-stat-warning"),
                 (fail_n, "最近失败", "ah-stat-negative"),
             ):
                 with ui.element("div").classes(f"ah-stat {cls}"):

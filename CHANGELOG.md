@@ -2,6 +2,17 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.12.0] - 2026-12-04
+
+### Added
+- **运行记录三态分级**（P0-1）：新增独立 `skipped` 状态，把「已领取 / 未绑定角色 / 未导入 QC / 不在时间窗 / 活动维护 / 条件未达」从 success 中分离，统计不再虚高。
+  - `ActivityResult.skip()` 工厂与 `skipped` 字段；`ALREADY_DONE` / `NOT_ELIGIBLE` 两类 `ActivityError` 也按跳过落库。
+  - 全部内置活动与配置化引擎的软跳过返回点改用显式 `skip()`。
+  - 看板与运行记录页新增「跳过」徽章/筛选与「最近跳过」统计；CLI `records` 原样显示状态。
+
+### Tests
+- `test_runner.py` 新增显式跳过、已达成异常跳过用例，190 passed，ruff / mypy 全绿。
+
 ## [0.11.0] - 2026-12-03
 
 ### Added

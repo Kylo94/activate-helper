@@ -169,11 +169,49 @@ def test_success_record(seeded: int) -> None:
     assert len(_records()) == 1
 
 
-def test_short_circuit_result_is_failed(seeded: int) -> None:
+def test_short_circuit_result_is_skipped(seeded: int) -> None:
+    """条件未满足（NOT_ELIGIBLE）属于可预期跳过，不再算失败。"""
     record = _run(seeded, CODE_SHORT_CIRCUIT)
-    assert record.status == "failed"
+    assert record.status == "skipped"
     assert record.category == ErrorKind.NOT_ELIGIBLE.value
     assert record.message == "缺少登录态"
+
+
+def test_explicit_skip_result_is_skipped(
+    seeded: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """活动用 ActivityResult.skip() 显式声明跳过时，落库为 skipped。"""
+
+    class _SkipActivity(Activity):
+        code = "fake_skip"
+        name = "跳过活动"
+
+        def run(self, ctx: ActivityContext) -> ActivityResult:
+            return ActivityResult.skip("已领取过，跳过", details=["无奖励"])
+
+    monkeypatch.setitem(_REGISTRY, _SkipActivity.code, _SkipActivity)
+    record = _run(seeded, _SkipActivity.code)
+    assert record.status == "skipped"
+    assert record.category == ""
+    assert record.message == "已领取过，跳过｜无奖励"
+
+
+def test_already_done_error_is_skipped(
+    seeded: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ALREADY_DONE 异常属于可预期跳过。"""
+
+    class _DoneActivity(Activity):
+        code = "fake_done"
+        name = "已达成活动"
+
+        def run(self, ctx: ActivityContext) -> ActivityResult:
+            raise ActivityError("今日已达上限", kind=ErrorKind.ALREADY_DONE)
+
+    monkeypatch.setitem(_REGISTRY, _DoneActivity.code, _DoneActivity)
+    record = _run(seeded, _DoneActivity.code)
+    assert record.status == "skipped"
+    assert record.category == ErrorKind.ALREADY_DONE.value
 
 
 def test_activity_error_maps_kind_and_details(seeded: int) -> None:

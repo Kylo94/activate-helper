@@ -12,11 +12,19 @@
    由 ``ActivityError.kind`` 决定错误分类，runner 统一写入运行记录；
    可选 ``details`` 用于保留失败前已完成的步骤，会与 message 一起落库。
 
-除以上两种外的未捕获异常会被 runner 兜底为 ``ErrorKind.INTERNAL``，视为框架缺陷。
+3. **可预期的跳过** → ``ActivityResult.skip(message, details=...)`` 或
+   ``ActivityResult(True, ..., skipped=True)``。适用于「已领取 / 未绑定角色 /
+   不在活动时间窗 / 活动维护」等本次没领到、但不是故障的场景。落库为独立的
+   ``skipped`` 状态，不计入真实领取成功数；``kind`` 为 ``ALREADY_DONE`` /
+   ``NOT_ELIGIBLE`` 的 ``ActivityError`` 也按跳过处理。
+
+除以上三种外的未捕获异常会被 runner 兜底为 ``ErrorKind.INTERNAL``，视为框架缺陷。
 
 判定标准：**只要发出过有效业务请求，失败就走 ``ActivityError``**；
 只有「一个业务请求都没发、就不该继续」的配置缺失才用短路返回。
 """
+
+from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -48,7 +56,7 @@ class ActivityContext:
     # 业务时区：活动内凡「今天/本月」类判断按它换算（存储仍是 naive UTC）
     timezone: str = DEFAULT_TIMEZONE
 
-    def __enter__(self) -> "ActivityContext":
+    def __enter__(self) -> ActivityContext:
         return self
 
     def __exit__(
@@ -72,6 +80,26 @@ class ActivityResult:
     message: str  # 用户可读的结论摘要
     details: list[str] = field(default_factory=list)  # 每步执行详情
     category: str = ""  # 失败分类（ErrorKind.value），空表示不适用
+    # 可预期的跳过（已领取 / 条件未达成 / 未绑定角色 / 窗口外等）：
+    # 不视为失败，但也不应计入「真实领取成功」的统计。
+    skipped: bool = False
+
+    @classmethod
+    def skip(
+        cls,
+        message: str,
+        *,
+        details: list[str] | None = None,
+        category: str = "",
+    ) -> ActivityResult:
+        """构造一个「可预期跳过」的成功结果。"""
+        return cls(
+            True,
+            message,
+            details=details or [],
+            category=category,
+            skipped=True,
+        )
 
 
 class Activity(ABC):

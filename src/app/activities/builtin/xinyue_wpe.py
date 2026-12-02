@@ -48,7 +48,7 @@ class XinyueBattleGroundActivity(Activity):
                 details=details,
             )
         if not (ctx.openid and ctx.access_token):
-            return ActivityResult(True, "未导入 QC 登录态，无法读取道聚城绑定角色", details=details)
+            return ActivityResult.skip("未导入 QC 登录态，无法读取道聚城绑定角色", details=details)
 
         from app.activities.ide import IdeClient
         from app.services.role_binding import RoleBindingService
@@ -59,7 +59,7 @@ class XinyueBattleGroundActivity(Activity):
         )
         role = RoleBindingService(ctx, probe).resolve_role()
         if role is None:
-            return ActivityResult(True, "道聚城未绑定 DNF 角色，跳过活动", details=details)
+            return ActivityResult.skip("道聚城未绑定 DNF 角色，跳过活动", details=details)
 
         role_dict: dict[str, Any] = {
             "game_open_id": ctx.uin.lstrip("oOdD"),
@@ -121,7 +121,7 @@ class XinyueBattleGroundActivity(Activity):
             level = 0
 
         if "正在维护" in str(wpe(131143, "维护检测")):
-            return ActivityResult(True, "心悦战场正在维护，跳过", details=details)
+            return ActivityResult.skip("心悦战场正在维护，跳过", details=details)
 
         # 按等级选礼包 flow：特邀/1/2-3/4-5
         if level == 0:
