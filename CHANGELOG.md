@@ -2,6 +2,18 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.6.1] - 2026-12-02
+
+### Fixed
+
+- **论坛签到接口响应解析**：活动返回 HTML 提示页而非 JSON，原先报「响应不是合法 JSON」。新增 `POST_FORM_TEXT`（表单 POST + 文本解析）方法，从 `messagetext` 提示框提取消息；权限不足页（`plugin_groupontallow`）不再被误判为成功。修正 `_check_ok` 中 `raw` 短路优先于 `ok_field` 的判定顺序。
+- **助手凭证获取方式更新**：旧版文档说的「生日活动分享链接」已失效；实测可用的方式是 DNF 助手「三国谋定天下」活动页 → 分享到微博 → 复制带 `userId/token/uniqueRoleId` 的链接。已同步到解析器错误提示与 README。
+
+### Note
+
+- 实测：论坛 Cookie 与心悦票据可正常抓取；心悦特权专区、土罐幸运金币活动可正常执行。编年史接口返回 `api sig verification failed`，旧版 HMAC 签名在当前服务端已失效，待抓包确认新算法（不影响其他活动）。
+- 国内腾讯接口不应走环境代理：若出现 `502 Bad Gateway`，执行时加 `NO_PROXY=*` 绕过代理即可。
+
 ## [0.6.0] - 2026-12-02
 
 ### Added

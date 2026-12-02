@@ -55,8 +55,9 @@ def parse_helper_share_url(raw: str) -> dict[str, str]:
     if missing:
         raise ValueError(
             "分享链接中未找到参数: " + ", ".join(missing) + "。"
-            "请在 DNF 助手打开活动页 → 右上角分享 → 发送给「我的电脑」，"
-            "复制聊天里的完整链接后重试；若链接里 token 为空，换一个活动再分享，"
+            "请在 DNF 助手的「三国谋定天下」活动页点分享 → 分享到微博，"
+            "复制微博里的完整链接后重试（带 userId/token/uniqueRoleId 参数）；"
+            "活动本身的干净短链（share=1）不带票据，无法使用。"
             "仍拿不到就只能手机抓包后用 credential-set 手动写入。"
         )
 

@@ -39,6 +39,10 @@ class FakeHttpClient:
             raise value
         return value
 
+    def post_form_text(self, url: str, data: dict[str, str], **kwargs: Any) -> str:
+        self.calls.append({"method": "POST_FORM_TEXT", "url": url, "data": data, **kwargs})
+        return self.texts.get(url, "")
+
     def post_json(self, url: str, **kwargs: Any) -> dict[str, Any]:
         self.calls.append({"method": "POST_JSON", "url": url, **kwargs})
         value = self.responses.get(url, {"ret": 0})
@@ -172,3 +176,36 @@ def test_activity_uses_role_variables(monkeypatch: pytest.MonkeyPatch) -> None:
     result = activity.run(ctx)  # type: ignore[arg-type]
     assert result.success is True
     assert any("东北一区" in detail for detail in result.details)
+
+
+def test_post_form_text_parses_message_and_rejects_error_page() -> None:
+    url = "https://dnf.gamebbs.qq.com/plugin.php"
+    spec = {
+        "url": url,
+        "method": "POST_FORM_TEXT",
+        "text_mode": "regex",
+        "regex": {"message": r"<div[^>]*messagetext[^>]*>\s*<p>(?!plugin_)(.*?)</p>"},
+        "ok_field": "message",
+        "ok_values": ["__nonempty__"],
+    }
+    # 成功页
+    fake = FakeHttpClient({}, texts={url: "<div id='messagetext'><p>签到成功</p></div>"})
+    client = ConfiguredHttpClient(
+        ctx=make_context(fake),  # type: ignore[arg-type]
+        requests={"signin": spec},
+        variables={},
+    )
+    result = client.op("signin", "签到")
+    assert result["message"] == "签到成功"
+    assert fake.calls[0]["method"] == "POST_FORM_TEXT"
+
+    # 错误页：plugin_groupontallow 不该被当成成功消息
+    error_page = "<div id='messagetext'><p>plugin_groupontallow</p></div>"
+    fake2 = FakeHttpClient({}, texts={url: error_page})
+    client2 = ConfiguredHttpClient(
+        ctx=make_context(fake2),  # type: ignore[arg-type]
+        requests={"signin": spec},
+        variables={},
+    )
+    with pytest.raises(ActivityError, match="失败"):
+        client2.op("signin", "签到")

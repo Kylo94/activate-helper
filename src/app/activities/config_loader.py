@@ -45,7 +45,7 @@ def _validate_requests(requests: Any, path: Path) -> None:
         if not isinstance(spec, dict) or not spec.get("url"):
             raise ValueError(f"活动配置 {path.name} 的请求 {name} 缺少 url")
         method = str(spec.get("method", "GET")).upper()
-        if method not in {"GET", "GET_TEXT", "POST_FORM", "POST_JSON"}:
+        if method not in {"GET", "GET_TEXT", "POST_FORM", "POST_FORM_TEXT", "POST_JSON"}:
             raise ValueError(f"活动配置 {path.name} 的请求 {name} method 不支持: {method}")
 
 

@@ -2,7 +2,7 @@
 
 DNF「蚊子腿」活动领取的**本地 CLI 工具**。把多账号、登录态、活动执行与运行记录收拢到一个命令行里，普通活动用 JSON 声明即可新增，复杂接口保留 Python 适配器。
 
-- 当前版本：`0.6.0`
+- 当前版本：`0.6.1`
 - 运行形态：纯本地进程 + SQLite 文件，无服务端、无公网端口
 - 活动定义：`src/app/activities/definitions/*.json`（IDE/HTTP 引擎），详见 [活动配置文档](docs/activity-config.md)；复杂接口在 `src/app/activities/builtin/`
 
@@ -219,16 +219,18 @@ uv run python -m app.cli credential-set --account 1 --key bbs_cookie --value '�
 
 ##### 助手三件套：分享链接导入（无需抓包）
 
-1. 打开 DNF 助手 App，进入任意活动页（旧版推荐「艾丽丝的密室/塔罗牌」或生日活动）。
-2. 点右上角分享 → 发送给 QQ 好友「我的电脑」。
-3. 复制聊天中的完整链接（形如 `...?userId=...&token=...&uniqueRoleId=...`）。
+1. 打开 DNF 助手 App，进入「**三国谋定天下**」活动页（旧版的生日/塔罗牌入口已失效）。
+   - 找不到入口时，可从 `https://dnf.txmmp.cn/` 的「幸运星活动」跳转到助手。
+2. 点右上角分享 → 分享到**微博** → 在微博里复制那条分享链接。
+3. 复制到的链接形如 `https://game.bilibili.com/nslg/gw/h5/?...&userId=...&token=...&uniqueRoleId=...`，
+   **必须同时带 `userId`、`token`、`uniqueRoleId` 三个参数**；只有 `dz_share/xxx/?share=1` 的干净短链不带票据，无法使用。
 4. 执行：
 
 ```bash
 uv run python -m app.cli helper-link-import --account 1 --url '完整链接'
 ```
 
-工具自动写入 `helper_userId`、`helper_token`、`helper_roleId`。若链接里 `token=` 为空，换一个活动重新分享；所有活动都拿不到才需要手机抓包（HttpCanary，或 VirtualXposed + JustTrustMe + Fiddler），再手动 `credential-set`。
+工具自动写入 `helper_userId`、`helper_token`、`helper_roleId`。这一步**只能在手机上手动完成**：票据由助手 App 注入到分享链接里，没有网页端扫码/登录换票的接口，浏览器登录也抓不到。若链接里 `token=` 为空，换一个活动重新分享；所有活动都拿不到才需要手机抓包（HttpCanary，或 VirtualXposed + JustTrustMe + Fiddler），再手动 `credential-set`。
 
 > 多账号不要在同一台手机上依次登录登出取 token——登录下一个账号会使前一个 token 失效。请用应用多开或模拟器多开。
 
@@ -421,7 +423,7 @@ make type               # uv run mypy src
 make run                # uv run python -m app.cli
 ```
 
-当前测试 127 个，全部通过；静态检查 ruff 与 mypy（strict，49 个源文件）均无问题。
+当前测试 128 个，全部通过；静态检查 ruff 与 mypy（strict，49 个源文件）均无问题。
 
 新增 IDE/HTTP 活动：在 `src/app/activities/definitions/` 放一个 JSON 文件即可，加载器会自动注册，CLI 无需改动；需要私有签名或抓包回放的活动在 `builtin/` 下写 Python 适配器。配置写错会在启动时抛 `ValueError` 并指出文件和原因。
 

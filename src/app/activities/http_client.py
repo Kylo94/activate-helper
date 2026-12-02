@@ -139,9 +139,6 @@ class ConfiguredHttpClient:
     def _check_ok(self, response: Any, spec: dict[str, Any]) -> bool:
         if not isinstance(response, dict):
             return False
-        if "raw" in response and len(response) == 1:
-            # 原始文本没有统一成功码，交给 regex/extract 判断
-            return True
         ok_field = spec.get("ok_field")
         if ok_field:
             ok_values = spec.get("ok_values", [0])
@@ -151,6 +148,9 @@ class ConfiguredHttpClient:
             if "__nonempty__" in ok_values:
                 return actual is not None and actual != ""
             return any(str(actual) == str(v) for v in ok_values)
+        if "raw" in response and len(response) == 1:
+            # 原始文本没有统一成功码，交给 regex/extract 判断
+            return True
         return is_ok(response)
 
     def op(
@@ -191,6 +191,13 @@ class ConfiguredHttpClient:
                     data={str(k): str(v) for k, v in params.items()},
                     headers=headers,
                 )
+            elif method == "POST_FORM_TEXT":
+                text = self.ctx.http.post_form_text(
+                    url,
+                    data={str(k): str(v) for k, v in params.items()},
+                    headers=headers,
+                )
+                response = self._parse_text(text, spec)
             elif method == "POST_JSON":
                 response = self.ctx.http.post_json(
                     url, json=body if body is not None else params, headers=headers

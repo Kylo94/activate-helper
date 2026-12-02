@@ -4,7 +4,9 @@
   "description": "DNF 官方论坛每日签到；需导入论坛独立 Cookie（与 QQ 登录态不同）",
   "engine": "http",
   "url": "https://dnf.gamebbs.qq.com/plugin.php?id=k_misign:sign",
-  "required_credentials": ["bbs_cookie"],
+  "required_credentials": [
+    "bbs_cookie"
+  ],
   "time_windows": [
     {
       "start": "2000-01-01T00:00:00",
@@ -16,19 +18,26 @@
     "home": {
       "url": "https://dnf.gamebbs.qq.com/home.php",
       "method": "GET_TEXT",
-      "params": { "mod": "spacecp", "ac": "credit" },
+      "params": {
+        "mod": "spacecp",
+        "ac": "credit"
+      },
       "headers": {
         "Cookie": "{bbs_cookie}",
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
       },
       "text_mode": "regex",
-      "regex": { "formhash": "formhash=([0-9a-f]+)" },
+      "regex": {
+        "formhash": "formhash=([0-9a-f]+)"
+      },
       "ok_field": "formhash",
-      "ok_values": ["__nonempty__"]
+      "ok_values": [
+        "__nonempty__"
+      ]
     },
     "signin": {
       "url": "https://dnf.gamebbs.qq.com/plugin.php",
-      "method": "POST_FORM",
+      "method": "POST_FORM_TEXT",
       "params": {
         "id": "k_misign:sign",
         "operation": "qiandao",
@@ -41,9 +50,15 @@
         "Referer": "https://dnf.gamebbs.qq.com/plugin.php?id=k_misign:sign",
         "Origin": "https://dnf.gamebbs.qq.com"
       },
-      "ok_field": "raw",
-      "ok_values": ["__nonempty__"],
-      "done_tokens": ["已签到", "今天已经", "重复签到"]
+      "text_mode": "regex",
+      "regex": {
+        "message": "<div[^>]*messagetext[^>]*>\\s*<p>(?!plugin_)(.*?)</p>",
+        "error": "plugin_groupontallow"
+      },
+      "ok_field": "message",
+      "ok_values": [
+        "__nonempty__"
+      ]
     }
   },
   "steps": [
@@ -52,7 +67,10 @@
       "flow_id": "home",
       "label": "读取论坛 formhash",
       "extract": {
-        "formhash": { "path": "formhash", "type": "str" }
+        "formhash": {
+          "path": "formhash",
+          "type": "str"
+        }
       },
       "detail": "已获取论坛 formhash"
     },
