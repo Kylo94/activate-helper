@@ -38,6 +38,12 @@ class Settings(BaseSettings):
     )
     debug: bool = False
 
+    # 重试与退避（P1-4）：HTTP 请求级由 HttpClient 使用；活动级由 runner 使用
+    http_timeout: float = Field(default=15.0, gt=0)
+    http_retries: int = Field(default=3, ge=1)
+    retry_backoff: float = Field(default=0.5, gt=0)  # 退避基数（秒），按指数增长
+    activity_retries: int = Field(default=2, ge=1)  # 网络类错误时重跑整个活动的最多次数
+
     @field_validator("secret_key", mode="after")
     @classmethod
     def _normalize_secret_key(cls, value: str) -> str:

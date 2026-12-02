@@ -1,5 +1,6 @@
 """执行引擎：把一次「账号 × 活动」的领取动作编排为一条运行记录。"""
 
+import time
 from collections.abc import Callable
 
 from sqlalchemy.orm import Session
@@ -11,6 +12,7 @@ from app.activities.registry import get_activity
 from app.config import Settings
 from app.core.timeutil import utcnow
 from app.db import create_session
+from app.http.client import HttpClient
 from app.http.tencent import make_device_id
 from app.models import GameAccount, LoginSession, RunRecord
 from app.security import decrypt_secret
@@ -169,6 +171,11 @@ def build_activity_context(db: Session, account_id: int, settings: Settings) -> 
         device_id=_ensure_device_id(db, login_session),
         platform=account.platform,
         timezone=settings.timezone,
+        http=HttpClient(
+            timeout=settings.http_timeout,
+            retries=settings.http_retries,
+            backoff=settings.retry_backoff,
+        ),
     )
 
 
@@ -203,25 +210,43 @@ def run_activity_for_account(
         db.flush()
 
         try:
-            try:
-                result = activity.run(ctx)
-                record.status = _result_status(result)
-                record.category = (
-                    "" if result.success else (result.category or ErrorKind.SERVER.value)
-                )
-                record.message = _compose_message(result.message, result.details)
-            except ActivityError as exc:
-                record.status = (
-                    STATUS_SKIPPED
-                    if exc.kind in _SKIP_KINDS
-                    else STATUS_FAILED
-                )
-                record.category = exc.kind.value
-                record.message = _compose_message(str(exc), exc.details)
-            except Exception as exc:  # noqa: BLE001  活动实现不应让未捕获异常打穿
-                record.status = STATUS_FAILED
-                record.category = ErrorKind.INTERNAL.value
-                record.message = f"执行异常: {type(exc).__name__}: {exc}"
+            # 活动级重试：仅对明确的 NETWORK 错误重跑（HTTP 层已有请求级重试，
+            # 这里兜住"整轮活动在半途断网"的情况）；其他错误立即落库。
+            retry_notes: list[str] = []
+            for attempt in range(settings.activity_retries):
+                try:
+                    result = activity.run(ctx)
+                    if retry_notes:
+                        result.details = retry_notes + result.details
+                    record.status = _result_status(result)
+                    record.category = (
+                        ""
+                        if result.success
+                        else (result.category or ErrorKind.SERVER.value)
+                    )
+                    record.message = _compose_message(result.message, result.details)
+                    break
+                except ActivityError as exc:
+                    if (
+                        exc.kind == ErrorKind.NETWORK
+                        and attempt < settings.activity_retries - 1
+                    ):
+                        delay = settings.retry_backoff * (2**attempt)
+                        time.sleep(delay)
+                        retry_notes.append(f"网络异常，{delay:.1f}s 后重试（第 {attempt + 1} 次）")
+                        continue
+                    record.status = (
+                        STATUS_SKIPPED if exc.kind in _SKIP_KINDS else STATUS_FAILED
+                    )
+                    record.category = exc.kind.value
+                    # 保留错误自带的步骤详情，再把重试记录附在后面
+                    record.message = _compose_message(str(exc), exc.details + retry_notes)
+                    break
+                except Exception as exc:  # noqa: BLE001  活动实现不应让未捕获异常打穿
+                    record.status = STATUS_FAILED
+                    record.category = ErrorKind.INTERNAL.value
+                    record.message = f"执行异常: {type(exc).__name__}: {exc}"
+                    break
         finally:
             try:
                 ctx.close()

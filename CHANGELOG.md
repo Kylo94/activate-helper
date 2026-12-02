@@ -2,6 +2,18 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.15.0] - 2026-12-04
+
+### Added
+- **失败重试与退避策略**（P1-4）：
+  - `HttpClient` 请求级重试改为**指数退避**（`backoff * 2^n`），且最后一次失败不再空等；退避可注入，便于测试。
+  - `runner` 新增**活动级重试**：仅对明确的 `NETWORK` 错误重跑整轮活动，重试次数与退避基数由配置控制，重试记录写入运行详情。
+  - 新增 4 项可配置项：`DNF_HTTP_TIMEOUT`、`DNF_HTTP_RETRIES`、`DNF_RETRY_BACKOFF`、`DNF_ACTIVITY_RETRIES`（README / `.env.example` 已同步）。
+  - 顺带修复 `http/client.py` 历史遗留的 CR 换行符问题。
+
+### Tests
+- 新增 `tests/test_retry.py`（指数退避、瞬时故障恢复、活动网络重试、业务错误不重试）；全套 **197 passed**，ruff / mypy 全绿。
+
 ## [0.14.0] - 2026-12-04
 
 ### Added
