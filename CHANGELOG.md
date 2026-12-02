@@ -2,6 +2,16 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.18.0] - 2026-12-04
+
+### Added
+- **道聚城余额查询迁移**（P1-7）：新增诊断型活动 `djc_balance`（`app.bean.balance` 只读接口），解析当前聚豆余额与历史累计获取量，依赖 QC 登录态、默认不启用。注册活动增至 12 个。
+- **道聚城扩展迁移核对文档** `docs/djc-extension-migration.md`：逐项核对兑换 / 许愿 / 手游礼包 / 余额流水的旧版实现、接口、登录态与失效标注，给出迁移/暂缓决策与接口清单；README 与全量对比文档加入口链接。
+  - 兑换（需商品配置+真实消费）、许愿（依赖王者荣耀绑定）、手游礼包（旧版有签名 bug）、流水（死代码）判定暂不迁移。
+
+### Tests
+- 新增 `tests/test_djc_balance.py`（解析/跳过/登录失效/网络异常/业务失败，5 项），全套 **208 passed**，ruff / mypy 全绿。
+
 ## [0.17.0] - 2026-12-04
 
 ### Changed
