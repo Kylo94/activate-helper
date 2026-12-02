@@ -2,6 +2,17 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.16.0] - 2026-12-04
+
+### Added
+- **执行结果 Webhook 通知**（P1-5）：`run` 结束后推送汇总（成功/跳过/失败数 + 每项明细）。
+  - 新模块 `app/notify.py`：支持企业微信群机器人、钉钉群机器人（含加签）、Telegram Bot、自建服务（通用 JSON）；`auto` 按 URL 自动识别平台。
+  - CLI `run` 与 Web UI 批量执行均接入，登录态拦截也计入通知；通知失败绝不影响领取主流程。
+  - 6 项可配置项 `DNF_WEBHOOK_*`，默认关闭；README 配置表与 `.env.example` 已同步。
+
+### Tests
+- 新增 `tests/test_notify.py`（平台识别、汇总统计、payload 构造、失败吞掉、开关逻辑），全套 **203 passed**，ruff / mypy 全绿。
+
 ## [0.15.0] - 2026-12-04
 
 ### Added

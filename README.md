@@ -2,7 +2,7 @@
 
 DNF「蚊子腿」活动领取工具，提供 **CLI** 与 **Web UI** 两种形态。把多账号、登录态、活动执行与运行记录收拢到一个界面里，普通活动用 JSON 声明即可新增，复杂接口保留 Python 适配器。
 
-- 当前版本：`0.15.0`
+- 当前版本：`0.16.0`
 - 运行形态：本地 CLI 或浏览器 Web UI（NiceGUI），SQLite 文件持久化；可 Docker 部署
 - 活动定义：`src/app/activities/definitions/*.json`（IDE/HTTP 引擎），详见 [活动配置文档](docs/activity-config.md) 与 [编辑器使用教程](docs/activity-editor.md)；复杂接口在 `src/app/activities/builtin/`
 
@@ -413,8 +413,15 @@ uv run python -m app.cli records-clear --account 1
 | `DNF_HTTP_RETRIES` | `3` | 请求级重试次数（腾讯接口 401/504 与网络异常时重试） |
 | `DNF_RETRY_BACKOFF` | `0.5` | 退避基数秒，按指数增长（0.5 → 1 → 2…） |
 | `DNF_ACTIVITY_RETRIES` | `2` | 整轮活动遇网络错误时的最多执行次数（含首次） |
+| `DNF_WEBHOOK_ENABLED` | `false` | 是否推送执行汇总通知 |
+| `DNF_WEBHOOK_URL` | 空 | Webhook 地址（企业微信/钉钉/Telegram/自定义） |
+| `DNF_WEBHOOK_TYPE` | `auto` | `auto`/`wecom`/`dingtalk`/`telegram`/`generic`，auto 按 URL 推断 |
+| `DNF_WEBHOOK_SECRET` | 空 | 钉钉加签密钥（可选） |
+| `DNF_WEBHOOK_TIMEOUT` | `10` | 通知请求超时秒数 |
 
 时间存储统一为 naive UTC，业务判定按 `DNF_TIMEZONE` 换算。改动时区后，活动 JSON 里的时间窗口会按新时区重新判定。
+
+**执行结果通知**：开启 `.env` 里的 `DNF_WEBHOOK_ENABLED=true` 并填入 `DNF_WEBHOOK_URL` 后，每次 `run` 结束会推送一条汇总（成功/跳过/失败数 + 每项明细）。支持企业微信群机器人、钉钉群机器人（加签填 `DNF_WEBHOOK_SECRET`）、Telegram Bot 和自建服务（通用 JSON `{"title","text"}`）；`auto` 会按 URL 自动识别平台。通知失败不会影响领取结果。配合定时执行（见 [定时执行指南](docs/scheduling.md)）可在每天领取后自动收到汇报。
 
 ---
 
@@ -523,7 +530,7 @@ make type               # uv run mypy src
 make run                # uv run python -m app.cli
 ```
 
-当前测试 197 个，全部通过；静态检查 ruff 与 mypy（strict，63 个源文件）均无问题。
+当前测试 203 个，全部通过；静态检查 ruff 与 mypy（strict，64 个源文件）均无问题。
 
 新增 IDE/HTTP 活动：在 `src/app/activities/definitions/` 放一个 JSON 文件即可，加载器会自动注册，CLI 无需改动；需要私有签名或抓包回放的活动在 `builtin/` 下写 Python 适配器。配置写错会在启动时抛 `ValueError` 并指出文件和原因。
 

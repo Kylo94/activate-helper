@@ -35,6 +35,7 @@ from app.config import Settings, get_settings, validate_for_runtime
 from app.core.timeutil import format_local, now_in_tz, resolve_tz
 from app.db import create_session, ensure_schema, init_db
 from app.models import RunRecord
+from app.notify import NotifyItem, notify_summary
 from app.runner import check_account_session, preflight_session, run_activity_for_account
 from app.session_verify import SessionCheckResult
 from app.sessions import (
@@ -258,6 +259,7 @@ def run_batch(
     on_event 回调由页面层负责跨线程投递到 UI（NiceGUI 需在事件循环线程更新控件）。
     """
     accounts = {a.id: a.name for a in list_accounts()}
+    notifications: list[NotifyItem] = []
     # 每个账号只预检一次登录态：明确失效则跳过该账号全部任务并提示
     preflight_cache: dict[int, str] = {}
     blocked_reported: set[int] = set()
@@ -283,6 +285,14 @@ def run_batch(
                     )
                 )
                 blocked_reported.add(account_id)
+                notifications.append(
+                    NotifyItem(
+                        accounts.get(account_id, f"#{account_id}"),
+                        "全部活动",
+                        "blocked",
+                        reason,
+                    )
+                )
             continue
         started = time.monotonic()
         try:
@@ -300,6 +310,14 @@ def run_batch(
                     activity_name(code),
                 )
             )
+            notifications.append(
+                NotifyItem(
+                    accounts.get(account_id, f"#{account_id}"),
+                    activity_name(code),
+                    record.status,
+                    record.message or "",
+                )
+            )
         except Exception as exc:  # noqa: BLE001  逐项兜底，避免一个失败中断整批
             on_event(
                 RunEvent(
@@ -312,6 +330,16 @@ def run_batch(
                     activity_name(code),
                 )
             )
+            notifications.append(
+                NotifyItem(
+                    accounts.get(account_id, f"#{account_id}"),
+                    activity_name(code),
+                    "error",
+                    f"{type(exc).__name__}: {exc}",
+                )
+            )
+    # 整批结束后推送一次汇总（通知失败不影响执行结果）
+    notify_summary(settings, notifications)
 
 
 # ---- 二维码登录会话（容器内投屏） ----

@@ -29,6 +29,7 @@ from app.config import Settings, get_settings, validate_for_runtime
 from app.core.logging import setup_logging
 from app.db import create_session, ensure_schema, init_db
 from app.models import RunRecord
+from app.notify import NotifyItem, notify_summary
 from app.runner import (
     RunnerError,
     check_account_session,
@@ -175,6 +176,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
 
     settings = get_settings()
     executed = 0
+    notifications: list[NotifyItem] = []
+    names = {a.id: a.name for a in list_accounts()}
     for account_id in account_ids:
         codes = [args.activity] if args.activity else enabled_activity_codes(account_id)
         if not codes:
@@ -184,6 +187,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
         reason = preflight_session(account_id=account_id, settings=settings)
         if reason:
             print(f"账号 #{account_id} 跳过全部活动：{reason}")
+            notifications.append(
+                NotifyItem(names.get(account_id, f"#{account_id}"), "全部活动", "blocked", reason)
+            )
             continue
         for code in codes:
             record = run_activity_for_account(
@@ -192,8 +198,18 @@ def _cmd_run(args: argparse.Namespace) -> int:
             executed += 1
             detail = f"｜{record.message}" if record.message else ""
             print(f"#{record.id}\t{code}\t{record.status}{detail}")
+            notifications.append(
+                NotifyItem(
+                    names.get(account_id, f"#{account_id}"),
+                    code,
+                    record.status,
+                    record.message or "",
+                )
+            )
     if executed == 0:
         print("没有执行任何活动。")
+    if notify_summary(settings, notifications):
+        print("已推送执行汇总到 Webhook。")
     return 0
 
 

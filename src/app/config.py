@@ -44,6 +44,13 @@ class Settings(BaseSettings):
     retry_backoff: float = Field(default=0.5, gt=0)  # 退避基数（秒），按指数增长
     activity_retries: int = Field(default=2, ge=1)  # 网络类错误时重跑整个活动的最多次数
 
+    # Webhook 通知（P1-5）：默认关闭
+    webhook_enabled: bool = False
+    webhook_url: str = ""
+    webhook_type: str = "auto"  # auto / wecom / dingtalk / telegram / generic
+    webhook_secret: str = ""  # 钉钉加签密钥（可选）
+    webhook_timeout: float = Field(default=10.0, gt=0)
+
     @field_validator("secret_key", mode="after")
     @classmethod
     def _normalize_secret_key(cls, value: str) -> str:
