@@ -449,6 +449,7 @@ data/dnf_helper_local.db       # 本地数据库（已 gitignore）
 docs/activity-config.md        # ★ JSON 配置完整参考
 docs/activity-editor.md        # ★ 活动配置编辑器操作教程
 docs/app-automation-feasibility.md  # 应用宝自动化/抓包可行性评估
+docs/migration-comparison.md   # ★ 新旧两版全量功能对比与开发进度盘点
 ```
 
 一次 `run` 的调用链：
@@ -517,7 +518,7 @@ make run                # uv run python -m app.cli
 
 ## 变更记录
 
-版本变更见 [CHANGELOG.md](CHANGELOG.md)；v0.4.1 真实运行修复的专项说明见 [docs/release-notes-0.4.1.md](docs/release-notes-0.4.1.md)。活动 JSON 配置的完整参考见 [docs/activity-config.md](docs/activity-config.md)，编辑器操作教程见 [docs/activity-editor.md](docs/activity-editor.md)。
+版本变更见 [CHANGELOG.md](CHANGELOG.md)；v0.4.1 真实运行修复的专项说明见 [docs/release-notes-0.4.1.md](docs/release-notes-0.4.1.md)。活动 JSON 配置的完整参考见 [docs/activity-config.md](docs/activity-config.md)，编辑器操作教程见 [docs/activity-editor.md](docs/activity-editor.md)。**新旧两版（旧版 `djc_helper` vs 本项目）的全量功能对比、迁移完成度与待补缺口见 [docs/migration-comparison.md](docs/migration-comparison.md)**。
 
 ---
 
