@@ -1,22 +1,18 @@
-# Python-generated files
+.venv/
+.uv-cache/
 __pycache__/
-*.py[oc]
-build/
-dist/
-wheels/
-*.egg-info
-
-# Virtual environments
-.venv
-
-# Test / coverage artifacts
-.coverage
-htmlcov/
+*.py[cod]
+*.egg-info/
 .pytest_cache/
-test_output.txt
-
-# Runtime data（含登录 Cookie，不入库）
+.ruff_cache/
+.mypy_cache/
+dist/
+build/
 data/
+*.db
+*.db-journal
+.env
+.DS_Store
 
-# Excluded folders
-蚊子腿助手/
+# 扫码登录闸门脚本留档的凭证（勿提交）
+.qr_probe_creds.txt

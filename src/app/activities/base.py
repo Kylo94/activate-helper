@@ -1,0 +1,98 @@
+"""Activity 抽象：所有领取活动实现的统一接口。
+
+失败上报契约（新增活动必须遵守，runner 对两种写法都会落库，但语义不同）：
+
+1. **条件不满足的短路** → 返回 ``ActivityResult(success=False, message=..., category=...)``。
+   适用于「用户配置/账号状态导致本次无法执行」且**没有发出有效业务请求**的场景，
+   例如缺少 openid/access_token、账号未绑定手机。这类结果不算异常，
+   message 里应写清用户下一步该做什么。
+
+2. **执行中的业务失败** → ``raise ActivityError(message, kind=..., details=[...])``。
+   适用于请求已发出、服务端明确返回失败（风控、登录态失效、活动结束等）的场景。
+   由 ``ActivityError.kind`` 决定错误分类，runner 统一写入运行记录；
+   可选 ``details`` 用于保留失败前已完成的步骤，会与 message 一起落库。
+
+除以上两种外的未捕获异常会被 runner 兜底为 ``ErrorKind.INTERNAL``，视为框架缺陷。
+
+判定标准：**只要发出过有效业务请求，失败就走 ``ActivityError``**；
+只有「一个业务请求都没发、就不该继续」的配置缺失才用短路返回。
+"""
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+from types import TracebackType
+
+from app.core.timeutil import DEFAULT_TIMEZONE
+from app.http.client import HttpClient
+from app.models import GameAccount
+
+
+@dataclass
+class ActivityContext:
+    """一次活动执行的上下文。
+
+    runner 负责构造与销毁：执行结束后在 ``finally`` 中调用 ``close()`` 释放 HTTP 连接。
+    测试注入的假客户端（无 ``close()``）也能安全通过。
+    """
+
+    account: GameAccount  # 所属游戏账号（元信息）
+    uin: str  # cookie 中的 uin（可能带 o 前缀）
+    skey: str  # 明文 skey 登录态（ptlogin，Lv1 AMS 用）
+    openid: str = ""  # QC 互联登录态 openid（道聚城等用）
+    access_token: str = ""  # QC 互联登录态 access_token
+    cookies: str = ""  # 完整 cookie 串（论坛等独立登录态用）
+    credentials: dict[str, str] = field(default_factory=dict)  # 扩展凭证（助手/心悦/论坛）
+    device_id: str = ""  # 稳定设备指纹（runner 注入；空则活动自行生成）
+    http: HttpClient = field(default_factory=HttpClient)
+    platform: str = "qq"
+    # 业务时区：活动内凡「今天/本月」类判断按它换算（存储仍是 naive UTC）
+    timezone: str = DEFAULT_TIMEZONE
+
+    def __enter__(self) -> "ActivityContext":
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        self.close()
+
+    def close(self) -> None:
+        """释放活动执行期间占用的网络资源（幂等，可重复调用）。"""
+        self.http.close()
+
+
+@dataclass
+class ActivityResult:
+    """活动执行结果。"""
+
+    success: bool
+    message: str  # 用户可读的结论摘要
+    details: list[str] = field(default_factory=list)  # 每步执行详情
+    category: str = ""  # 失败分类（ErrorKind.value），空表示不适用
+
+
+class Activity(ABC):
+    """活动基类。子类定义 code/name 并实现 run()。"""
+
+    code: str = ""
+    name: str = ""
+    description: str = ""
+    # 非空表示该活动当前不可用（服务端已不接受我们的登录态/接口已变），
+    # 界面据此置灰并禁止运行，避免每天刷失败记录。修复后清空该字段即可恢复。
+    unavailable_reason: str = ""
+
+    @classmethod
+    def is_available(cls) -> bool:
+        """当前是否可运行。"""
+        return not cls.unavailable_reason
+
+    @abstractmethod
+    def run(self, ctx: ActivityContext) -> ActivityResult:
+        """执行活动领取流程。
+
+        失败上报方式见模块 docstring：短路返回 ``ActivityResult(False, ...)``，
+        业务失败 ``raise ActivityError``。
+        """

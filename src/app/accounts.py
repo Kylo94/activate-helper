@@ -1,0 +1,327 @@
+"""本地账号与登录态服务（供 CLI 调用）。"""
+
+from __future__ import annotations
+
+import json
+
+from sqlalchemy import delete, select
+
+from app.config import Settings
+from app.db import create_session
+from app.models import (
+    ActivitySetting,
+    ExtraCredential,
+    GameAccount,
+    LoginSession,
+    RunRecord,
+)
+from app.security import decrypt_secret, encrypt_secret
+
+
+def normalize_uin(uin: str) -> str:
+    cleaned = uin.strip()
+    if not cleaned.lstrip("oOdD").isdigit():
+        raise ValueError("uin 格式不正确（应为 cookie 中的 uin，如 o123456）")
+    return cleaned
+
+
+def parse_cookie_string(raw: str) -> dict[str, str]:
+    """解析浏览器复制的 `k=v; k2=v2` 形式 cookie。"""
+    result: dict[str, str] = {}
+    for part in raw.split(";"):
+        key, sep, value = part.strip().partition("=")
+        if sep and key:
+            result[key] = value
+    return result
+
+
+def list_accounts() -> list[GameAccount]:
+    with create_session() as db:
+        return list(db.execute(select(GameAccount).order_by(GameAccount.id)).scalars())
+
+
+def get_account(account_id: int) -> GameAccount | None:
+    with create_session() as db:
+        return db.get(GameAccount, account_id)
+
+
+def _encrypt_cookies(cookies: dict[str, str], settings: Settings) -> dict[str, str | None]:
+    key = settings.secret_key
+    return {
+        "skey_enc": encrypt_secret(cookies.get("skey", ""), key),
+        "pskey_enc": encrypt_secret(cookies["p_skey"], key)
+        if cookies.get("p_skey")
+        else None,
+        "openid_enc": encrypt_secret(cookies["openid"], key)
+        if cookies.get("openid")
+        else None,
+        "access_token_enc": encrypt_secret(cookies["access_token"], key)
+        if cookies.get("access_token")
+        else None,
+        "cookies_enc": encrypt_secret(json.dumps(cookies, ensure_ascii=False), key),
+    }
+
+
+def save_cookies(account_id: int, cookies: dict[str, str], settings: Settings) -> None:
+    """覆盖账号登录态，保留已生成的设备指纹。"""
+    encrypted = _encrypt_cookies(cookies, settings)
+    with create_session() as db:
+        session = db.execute(
+            select(LoginSession).where(LoginSession.game_account_id == account_id)
+        ).scalar_one_or_none()
+        if session is None:
+            session = LoginSession(
+                game_account_id=account_id,
+                skey_enc=encrypted["skey_enc"] or "",
+                pskey_enc=encrypted["pskey_enc"],
+                openid_enc=encrypted["openid_enc"],
+                access_token_enc=encrypted["access_token_enc"],
+                cookies_enc=encrypted["cookies_enc"],
+                status="unknown",
+            )
+            db.add(session)
+        else:
+            session.skey_enc = encrypted["skey_enc"] or ""
+            session.pskey_enc = encrypted["pskey_enc"]
+            session.openid_enc = encrypted["openid_enc"]
+            session.access_token_enc = encrypted["access_token_enc"]
+            session.cookies_enc = encrypted["cookies_enc"]
+            session.status = "unknown"
+            session.status_message = None
+            session.last_check_at = None
+        db.commit()
+
+
+def merge_cookies(account_id: int, cookies: dict[str, str], settings: Settings) -> None:
+    """把新凭证合并进账号已有 cookie，不覆盖未提供的 skey/QC 字段。"""
+    if get_account(account_id) is None:
+        raise ValueError(f"账号 #{account_id} 不存在")
+
+    existing: dict[str, str] = {}
+    with create_session() as db:
+        row = db.execute(
+            select(LoginSession).where(LoginSession.game_account_id == account_id)
+        ).scalar_one_or_none()
+        if row is not None and row.cookies_enc:
+            try:
+                loaded = json.loads(decrypt_secret(row.cookies_enc, settings.secret_key))
+                if isinstance(loaded, dict):
+                    existing = {str(k): str(v) for k, v in loaded.items()}
+            except (ValueError, TypeError):
+                existing = {}
+
+    merged = {**existing, **cookies}
+    save_cookies(account_id, merged, settings)
+
+
+_QC_COOKIE_NAMES = ("openid", "access_token", "refresh_token", "acctype", "appid")
+_QQ_ID_COOKIE_NAMES = ("uin", "p_uin", "superuin")
+
+
+def _same_qq(left: str, right: str) -> bool:
+    return left.lstrip("oOdD") == right.lstrip("oOdD")
+
+
+def _load_cookies(account_id: int, settings: Settings) -> dict[str, str]:
+    with create_session() as db:
+        row = db.execute(
+            select(LoginSession).where(LoginSession.game_account_id == account_id)
+        ).scalar_one_or_none()
+        if row is None or not row.cookies_enc:
+            return {}
+        try:
+            loaded = json.loads(decrypt_secret(row.cookies_enc, settings.secret_key))
+        except (ValueError, TypeError):
+            return {}
+        if not isinstance(loaded, dict):
+            return {}
+        return {str(key): str(value) for key, value in loaded.items()}
+
+
+def merge_qc_cookies(account_id: int, cookies: dict[str, str], settings: Settings) -> None:
+    """只合并 QC 凭证；任何 QQ 标识不匹配都拒绝，避免账号串号。"""
+    account = get_account(account_id)
+    if account is None:
+        raise ValueError(f"账号 #{account_id} 不存在")
+
+    for key in _QQ_ID_COOKIE_NAMES:
+        value = cookies.get(key, "")
+        if value and not _same_qq(value, account.uin):
+            raise ValueError(
+                f"道聚城登录的 QQ 与账号 #{account_id} 不一致："
+                f"账号为 {account.uin}，浏览器为 {value}"
+            )
+
+    qc_cookies = {key: cookies[key] for key in _QC_COOKIE_NAMES if cookies.get(key)}
+    if not (qc_cookies.get("openid") and qc_cookies.get("access_token")):
+        raise ValueError("cookie 中必须包含 openid 和 access_token")
+
+    merge_cookies(account_id, qc_cookies, settings)
+
+
+def clear_qc_cookies(account_id: int, settings: Settings) -> None:
+    """清除账号的 QC 凭证，保留 skey 与设备指纹。"""
+    if get_account(account_id) is None:
+        raise ValueError(f"账号 #{account_id} 不存在")
+    cookies = _load_cookies(account_id, settings)
+    removable = _QC_COOKIE_NAMES + tuple(
+        key for key in _QQ_ID_COOKIE_NAMES if key != "uin"
+    )
+    for key in removable:
+        cookies.pop(key, None)
+    save_cookies(account_id, cookies, settings)
+
+
+def upsert_account_with_cookies(
+    *, name: str, uin: str, cookies: dict[str, str], settings: Settings
+) -> int:
+    """按账号名创建或更新账号，并写入登录态，返回账号 id。"""
+    name = name.strip()
+    uin = normalize_uin(uin)
+    if not name:
+        raise ValueError("账号名不能为空")
+
+    with create_session() as db:
+        account = db.execute(
+            select(GameAccount).where(GameAccount.name == name)
+        ).scalar_one_or_none()
+        if account is None:
+            account = GameAccount(name=name, uin=uin)
+            db.add(account)
+            db.flush()
+        else:
+            account.uin = uin
+        account_id = account.id
+        db.commit()
+
+    save_cookies(account_id, cookies, settings)
+    return account_id
+
+
+def delete_account(account_id: int) -> bool:
+    with create_session() as db:
+        account = db.get(GameAccount, account_id)
+        if account is None:
+            return False
+        db.execute(delete(LoginSession).where(LoginSession.game_account_id == account_id))
+        db.execute(delete(ActivitySetting).where(ActivitySetting.game_account_id == account_id))
+        db.execute(delete(RunRecord).where(RunRecord.game_account_id == account_id))
+        db.execute(delete(ExtraCredential).where(ExtraCredential.game_account_id == account_id))
+        db.delete(account)
+        db.commit()
+        return True
+
+
+# ---- 扩展凭证：论坛 Cookie / 助手三件套 / 心悦票据等独立登录态 ----
+
+def set_credential(account_id: int, key: str, value: str, settings: Settings) -> None:
+    """写入或覆盖账号的一条扩展凭证。"""
+    if get_account(account_id) is None:
+        raise ValueError(f"账号 #{account_id} 不存在")
+    key = key.strip()
+    if not key:
+        raise ValueError("凭证名不能为空")
+    with create_session() as db:
+        row = db.execute(
+            select(ExtraCredential).where(
+                ExtraCredential.game_account_id == account_id,
+                ExtraCredential.key == key,
+            )
+        ).scalar_one_or_none()
+        encrypted = encrypt_secret(value, settings.secret_key)
+        if row is None:
+            db.add(
+                ExtraCredential(
+                    game_account_id=account_id, key=key, value_enc=encrypted
+                )
+            )
+        else:
+            row.value_enc = encrypted
+        db.commit()
+
+
+def clear_credential(account_id: int, key: str) -> bool:
+    """删除一条扩展凭证，返回是否删到。"""
+    with create_session() as db:
+        existing = db.execute(
+            select(ExtraCredential.id).where(
+                ExtraCredential.game_account_id == account_id,
+                ExtraCredential.key == key,
+            )
+        ).scalar_one_or_none()
+        if existing is None:
+            return False
+        db.execute(
+            delete(ExtraCredential).where(ExtraCredential.id == existing)
+        )
+        db.commit()
+        return True
+
+
+def list_credentials(account_id: int, settings: Settings) -> dict[str, str]:
+    """列出账号全部扩展凭证（解密后的明文，仅在本地 CLI 展示）。"""
+    with create_session() as db:
+        rows = db.execute(
+            select(ExtraCredential).where(ExtraCredential.game_account_id == account_id)
+        ).scalars()
+        result: dict[str, str] = {}
+        for row in rows:
+            try:
+                result[row.key] = decrypt_secret(row.value_enc, settings.secret_key)
+            except Exception:  # noqa: BLE001  历史密文损坏按空值处理
+                result[row.key] = ""
+        return result
+
+
+def load_credentials_for_run(account_id: int, settings: Settings) -> dict[str, str]:
+    """供 runner 注入活动上下文的扩展凭证（解密失败按缺失处理）。"""
+    return list_credentials(account_id, settings)
+
+
+def clear_records(account_id: int | None = None) -> int:
+    """清理运行记录；指定账号时只清理该账号，返回删除条数。"""
+    with create_session() as db:
+        select_statement = select(RunRecord)
+        delete_statement = delete(RunRecord)
+        if account_id is not None:
+            select_statement = select_statement.where(
+                RunRecord.game_account_id == account_id
+            )
+            delete_statement = delete_statement.where(
+                RunRecord.game_account_id == account_id
+            )
+        count = len(list(db.execute(select_statement).scalars()))
+        db.execute(delete_statement)
+        db.commit()
+        return count
+
+
+def set_activity_enabled(account_id: int, activity_code: str, enabled: bool) -> None:
+    with create_session() as db:
+        row = db.execute(
+            select(ActivitySetting).where(
+                ActivitySetting.game_account_id == account_id,
+                ActivitySetting.activity_code == activity_code,
+            )
+        ).scalar_one_or_none()
+        if row is None:
+            row = ActivitySetting(
+                game_account_id=account_id,
+                activity_code=activity_code,
+                enabled=enabled,
+            )
+            db.add(row)
+        else:
+            row.enabled = enabled
+        db.commit()
+
+
+def enabled_activity_codes(account_id: int) -> list[str]:
+    with create_session() as db:
+        rows = db.execute(
+            select(ActivitySetting.activity_code).where(
+                ActivitySetting.game_account_id == account_id,
+                ActivitySetting.enabled.is_(True),
+            )
+        ).scalars()
+        return list(rows)

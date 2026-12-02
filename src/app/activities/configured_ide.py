@@ -1,0 +1,393 @@
+"""配置驱动的 IDE 活动引擎：由 JSON 描述活动步骤，Python 只负责通用执行。
+
+支持的步骤类型（``kind``）：
+
+- ``op``（默认）：执行一次 flow；``expect_done=true`` 时把「已领取/已达上限」当跳过。
+  ``on_error`` 可把特定错误文案转成软跳过（记 detail 后继续后续步骤），不中断活动。
+- ``query``：执行 flow 后按 ``extract`` 从响应里取变量，供后续 ``when`` 使用。
+  ``on_error`` 可把特定错误文案转成"账号状态不满足"的友好跳过。
+- ``skip``：命中 ``when`` 时以成功状态提前结束（用于分支提示）。
+- ``repeat``：按变量次数重复执行 ``steps``；``index_var``（默认 index）为 1-based 序号，
+  ``break_codes`` 命中服务端文案时提前跳出循环。
+
+任意步骤可设置 ``delay``（秒）做限频等待；测试通过替换模块级 ``sleeper`` 避免真实等待。
+"""
+
+from __future__ import annotations
+
+import datetime
+import time
+from typing import Any
+
+from app.activities.base import Activity, ActivityContext, ActivityResult
+from app.activities.config_loader import load_activity_configs
+from app.activities.errors import ActivityError, ErrorKind
+from app.activities.ide import IdeClient, is_stop_message
+from app.activities.registry import register
+from app.activities.step_client import StepClient
+from app.core.timeutil import now_in_tz, resolve_tz
+from app.http.tencent import make_device_id
+from app.services.role_binding import RoleBindingService
+
+# 测试可替换为 no-op，避免配置里的限频延时拖慢用例
+sleeper = time.sleep
+
+_MAX_REPEAT = 100  # 配置错误/服务端返回异常大数时的硬上限
+
+
+class _BreakLoop(Exception):
+    """循环内部收到提前结束信号，由 repeat 步骤吞掉。"""
+
+
+class _SkipActivity(Exception):
+    """skip 步骤命中，以成功状态提前结束整个活动。"""
+
+
+def _render(value: str, variables: dict[str, Any]) -> str:
+    result = value
+    for key, item in variables.items():
+        result = result.replace("{" + key + "}", str(item))
+    return result
+
+
+def _active_windows(config: dict[str, Any], timezone: str) -> list[dict[str, str]]:
+    windows = config.get("time_windows")
+    if not windows:
+        return [{}]
+    tz = resolve_tz(timezone)
+    now = now_in_tz(tz)
+    active: list[dict[str, str]] = []
+    for window in windows:
+        start = datetime.datetime.fromisoformat(window["start"]).replace(tzinfo=tz)
+        end = datetime.datetime.fromisoformat(window["end"]).replace(tzinfo=tz)
+        if start <= now <= end:
+            variables = window.get("vars") or {}
+            active.append({str(k): str(v) for k, v in variables.items()})
+    return active
+
+
+def _get_path(data: Any, path: str) -> Any:
+    """按点号路径取值；任一层缺失都按解析失败处理。"""
+    current = data
+    for part in path.split("."):
+        if not isinstance(current, dict) or part not in current:
+            raise KeyError(path)
+        current = current[part]
+    return current
+
+
+def _coerce(value: Any, type_name: str, path: str) -> Any:
+    try:
+        if type_name == "int":
+            return int(value)
+        if type_name == "float":
+            return float(value)
+        if type_name == "str":
+            return str(value)
+        if type_name == "bool":
+            if isinstance(value, bool):
+                return value
+            return int(value) != 0
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{path}={value!r} 无法转为 {type_name}") from exc
+    raise ValueError(f"未知变量类型 {type_name}")
+
+
+def _extract_vars(
+    response: dict[str, Any], spec: dict[str, Any], details: list[str]
+) -> dict[str, Any]:
+    """从查询响应中抽取变量；缺字段/类型错误统一转成 ActivityError。"""
+    extracted: dict[str, Any] = {}
+    for name, conf in spec.items():
+        if isinstance(conf, str):
+            conf = {"path": conf}
+        path = conf["path"]
+        type_name = conf.get("type", "str")
+        root = path.split(".")[0]
+        if root not in response:
+            raise ActivityError(
+                f"查询信息响应解析失败: 缺少字段 {root}",
+                kind=ErrorKind.SERVER,
+                details=details,
+            )
+        try:
+            raw = _get_path(response, path)
+        except KeyError as exc:
+            if "default" in conf:
+                extracted[name] = conf["default"]
+                continue
+            raise ActivityError(
+                f"查询信息响应解析失败: 缺少字段 {path}",
+                kind=ErrorKind.SERVER,
+                details=details,
+            ) from exc
+        try:
+            extracted[name] = _coerce(raw, type_name, path)
+        except ValueError as exc:
+            raise ActivityError(
+                f"查询信息响应解析失败: {exc}",
+                kind=ErrorKind.SERVER,
+                details=details,
+            ) from exc
+    return extracted
+
+
+def _match_condition(value: Any, expected: Any, op: str) -> bool:
+    if op == "eq":
+        return bool(value == expected)
+    if op == "ne":
+        return bool(value != expected)
+    if op == "gt":
+        return bool(value > expected)
+    if op == "gte":
+        return bool(value >= expected)
+    if op == "lt":
+        return bool(value < expected)
+    if op == "lte":
+        return bool(value <= expected)
+    if op == "in":
+        return bool(value in expected)
+    if op == "exists":
+        return bool(value is not None and value != "")
+    raise ValueError(f"未知条件操作符 {op}")
+
+
+def _eval_when(
+    when: dict[str, Any] | list[dict[str, Any]] | None, variables: dict[str, Any]
+) -> bool:
+    """条件全部满足才返回 True；简写 {"var": value} 等价于 eq。"""
+    if not when:
+        return True
+    if isinstance(when, dict):
+        if "var" in when:
+            conditions: list[dict[str, Any]] = [when]
+        else:
+            conditions = [
+                {"var": key, "op": "eq", "value": value} for key, value in when.items()
+            ]
+    else:
+        conditions = when
+
+    for cond in conditions:
+        name = cond["var"]
+        if name not in variables:
+            return False
+        if not _match_condition(
+            variables[name], cond.get("value"), cond.get("op", "eq")
+        ):
+            return False
+    return True
+
+
+def _match_skip(rules: dict[str, str], message: str) -> str | None:
+    """错误文案命中任一关键词时返回对应的用户提示。"""
+    for keyword, user_message in rules.items():
+        if keyword in message:
+            return user_message
+    return None
+
+
+def _should_break(exc: ActivityError, codes: list[str]) -> bool:
+    """循环内是否应提前跳出：自定义关键词优先，其次通用停止码。"""
+    text = str(exc)
+    return any(code in text for code in codes) or is_stop_message(exc)
+
+
+def _apply_delay(step: dict[str, Any]) -> None:
+    seconds = step.get("delay")
+    if seconds:
+        sleeper(float(seconds))
+
+
+def _execute_steps(
+    steps: list[dict[str, Any]],
+    variables: dict[str, Any],
+    client: StepClient,
+    details: list[str],
+    *,
+    in_loop: bool = False,
+) -> None:
+    """执行一组步骤；循环内的 op 收到停止码时抛出 _BreakLoop。"""
+    for step in steps:
+        # 步骤自带的常量变量先合入，供 label/params/when 渲染
+        variables.update(
+            {str(key): value for key, value in (step.get("vars") or {}).items()}
+        )
+        label = _render(step["label"], variables)
+        kind = step.get("kind", "op")
+
+        if not _eval_when(step.get("when"), variables):
+            else_detail = step.get("else_detail")
+            if else_detail:
+                details.append(_render(else_detail, variables))
+            continue
+
+        params = {
+            str(key): _render(str(value), variables)
+            for key, value in (step.get("params") or {}).items()
+        }
+        flow_id = _render(str(step["flow_id"]), variables) if step.get("flow_id") else ""
+
+        if kind == "skip":
+            raise _SkipActivity(_render(step.get("message", "条件不满足，跳过"), variables))
+
+        if kind == "query":
+            try:
+                response = client.op(flow_id, label, extra=params or None)
+            except ActivityError as exc:
+                skip_message = _match_skip(step.get("on_error") or {}, str(exc))
+                if skip_message:
+                    raise _SkipActivity(_render(skip_message, variables)) from exc
+                if in_loop and _should_break(exc, step.get("break_codes") or []):
+                    raise _BreakLoop from exc
+                raise
+            variables.update(_extract_vars(response, step.get("extract") or {}, details))
+            step_detail = step.get("detail")
+            if step_detail:
+                details.append(_render(step_detail, variables))
+            _apply_delay(step)
+            continue
+
+        if kind == "op":
+            on_error = step.get("on_error") or {}
+            if step.get("expect_done"):
+                try:
+                    client.op_expect_done(
+                        flow_id,
+                        label,
+                        _render(step.get("done_detail", f"{label} 已完成"), variables),
+                        _render(
+                            step.get("already_detail", f"{label} 已领取过/已结算，跳过"),
+                            variables,
+                        ),
+                        extra=params or None,
+                    )
+                except ActivityError as exc:
+                    soft = _match_skip(on_error, str(exc))
+                    if soft:
+                        details.append(_render(soft, variables))
+                    elif in_loop and _should_break(exc, step.get("break_codes") or []):
+                        raise _BreakLoop from exc
+                    else:
+                        raise
+            else:
+                try:
+                    client.op(flow_id, label, extra=params or None)
+                except ActivityError as exc:
+                    soft = _match_skip(on_error, str(exc))
+                    if soft:
+                        details.append(_render(soft, variables))
+                    elif in_loop and _should_break(exc, step.get("break_codes") or []):
+                        raise _BreakLoop from exc
+                    else:
+                        raise
+                else:
+                    details.append(f"{label} 已完成")
+            _apply_delay(step)
+            continue
+
+        if kind == "repeat":
+            count = _repeat_count(step, variables)
+            index_var = str(step.get("index_var", "index"))
+            nested = step.get("steps") or []
+            for index in range(1, count + 1):
+                variables[index_var] = index
+                try:
+                    _execute_steps(nested, variables, client, details, in_loop=True)
+                except _BreakLoop:
+                    details.append(
+                        _render(
+                            step.get("break_detail", f"{label} 提前结束（第 {index} 次）"),
+                            variables,
+                        )
+                    )
+                    break
+                _apply_delay(step)
+            variables.pop(index_var, None)
+            continue
+
+        raise ValueError(f"不支持的步骤类型 {kind}")
+
+
+def _repeat_count(step: dict[str, Any], variables: dict[str, Any]) -> int:
+    """循环次数：count_var 从变量取，count 为固定值；上限 100 防配置失控。"""
+    raw: Any = 0
+    if step.get("count_var"):
+        name = str(step["count_var"])
+        raw = variables.get(name, 0)
+    elif "count" in step:
+        raw = step["count"]
+    try:
+        count = int(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"repeat 次数 {raw!r} 不是整数") from exc
+    return max(0, min(count, _MAX_REPEAT))
+
+
+class ConfiguredIdeActivity(Activity):
+    """由 JSON 配置定义的 IDE 活动；具体实例由 register_configured_activities 生成。"""
+
+    config: dict[str, Any] = {}
+
+    def run(self, ctx: ActivityContext) -> ActivityResult:
+        config = self.config
+        details: list[str] = []
+        client = IdeClient(
+            http=ctx.http,
+            activity_id=config["activity_id"],
+            act_url=config["url"],
+            uin=ctx.uin,
+            skey=ctx.skey,
+            device_id=ctx.device_id or make_device_id(),
+            details=details,
+        )
+
+        if config.get("role_binding"):
+            if not (ctx.openid and ctx.access_token):
+                return ActivityResult(
+                    True, "未导入 QC 登录态，无法自动绑定活动角色", details=details
+                )
+            try:
+                bound = RoleBindingService(ctx, client).ensure_bound(details)
+            except ActivityError as exc:
+                if "绑定大区" in str(exc) or "绑定角色" in str(exc):
+                    return ActivityResult(
+                        True, "道聚城未绑定 DNF 角色，跳过活动", details=details
+                    )
+                raise
+            if not bound:
+                return ActivityResult(
+                    True, "道聚城未绑定 DNF 角色，跳过活动", details=details
+                )
+
+        windows = _active_windows(config, ctx.timezone)
+        if not windows:
+            return ActivityResult(True, "当前不在活动开放时间，跳过", details=details)
+
+        for window_vars in windows:
+            variables: dict[str, Any] = dict(window_vars)
+            try:
+                _execute_steps(config["steps"], variables, client, details)
+            except _SkipActivity as exc:
+                return ActivityResult(True, str(exc), details=details)
+
+        return ActivityResult(True, f"{self.name}执行完成", details=details)
+
+
+def register_configured_activities() -> None:
+    """把 engine=ide 的 definitions/*.json 注册为运行期活动类。"""
+    for config in load_activity_configs():
+        if config.get("engine") != "ide" or config.get("unavailable_reason"):
+            continue
+        class_name = f"Configured{config['code']}"
+        activity_class = type(
+            class_name,
+            (ConfiguredIdeActivity,),
+            {
+                "code": config["code"],
+                "name": config["name"],
+                "description": config.get("description", ""),
+                "config": config,
+            },
+        )
+        register(activity_class)

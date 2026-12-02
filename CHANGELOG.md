@@ -1,0 +1,163 @@
+# Changelog
+
+本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
+
+## [0.5.1] - 2026-12-02
+
+### Fixed
+
+- **道聚城签到从「不可用」恢复**：根因是凭证用错——旧版 `sign_in_and_take_awards` 的 POST 未传 `use_this_cookies`，实际走 uin/skey 的 base_cookie，`g_tk` 亦由 skey 派生；新版误用 QC 头导致 `-5315`/`88888`。改用 `build_headers(uin, skey)` 后实测查询 flow `321961` 返回 `ret=0`。签到 flow 当前持续返回「访问人数过多！请稍后再试！」（重试 3 次仍如此），属服务端限流而非凭证问题；限流解除后即可正常签到。
+- `djc_daily_sign` 不再强制要求 QC 凭证，只需 skey。
+
+### Added
+
+- **编年史从占位改为可用实现**：移植 HMAC-SHA1 签名（`chronicle_sign.py`），实现签到列表/领签到奖/任务经验/抽奖；userId/token/uniqueRoleId 通过 `credential-set` 配置（与旧版抓包方式一致）。自动匹配搭档依赖作者自建服务，未实现。
+- **心悦 app 从占位改为可用实现**：新增 `post_bytes` 发原始字节，用户把抓包密文转十六进制存为 `xyapp_body_*` 凭证即可回放，与旧版模式一致。
+
+### Changed
+
+- 全部 11 个活动现在都可用；`activities` 命令保留「不可用及原因」的显示逻辑以备将来。
+
+## [0.5.0] - 2026-12-02
+
+### Added
+
+- 新增通用 HTTP 活动引擎（`engine=http`）：`ConfiguredHttpClient` + `ConfiguredHttpActivity`，支持 GET/GET_TEXT/POST_FORM/POST_JSON、五种认证（none/skey/qc/djc_sign/xinyue）、JSON/JSONP/正则响应解析、`{变量}` 渲染。与 IDE 引擎共用步骤执行器（`StepClient` 协议）。
+- 新增扩展凭证框架：`extra_credentials` 表 + `credential-set` / `credentials` / `credential-clear` 命令，独立存放论坛 Cookie、助手三件套、心悦票据，加密存储、按账号隔离、删号级联清理。
+- 接入 5 个活动：土罐的幸运金币（HTTP）、DNF 论坛签到（HTTP）、回流引导秘籍（IDE）、小酱油周礼包（Python 适配器）、心悦特权专区（Python 适配器）。
+- 占位注册 3 个不可用活动并说明原因：`dnf_chronicle`、`xinyue_app`、`djc_daily_sign`；`activities` 命令现在显示不可用原因。
+
+### Changed
+
+- `activities` 命令改为列出全部活动（含不可用及原因），便于查看接入全貌。
+- 文档更新：README 补扩展凭证章节、命令表、架构与活动表；`activity-config.md` 新增 HTTP 引擎章节。
+
+### Fixed
+
+- `config_loader` 恢复 skip 步骤不校验 flow_id 的正确行为（多引擎改造时曾引入回归）。
+
+## [0.4.1] - 2026-12-02
+
+> 本次修复的完整背景、行为对照与验证结果见 [更新说明](docs/release-notes-0.4.1.md)。
+
+### Added
+
+- `op` 步骤支持 `on_error` 软跳过：服务端返回自定义关键词时记友好 detail 并继续执行后续步骤，不中断整个活动；用于「玩家需手动完成前置行为」的任务。
+
+### Changed
+
+- 井盖杯每日/每周任务（在线时长、消耗疲劳、决斗场等）与落地页补签任务配置 `on_error`，条件未达成时记明确提示（如「今日在线时长不足30分钟」）而非 `failed`，后续任务与抽奖照常执行。
+- 井盖杯时间窗修正为 5 个互斥窗口（4 个周次 + 排名奖励段），`rank_open` 内嵌为各窗口变量，避免多窗口同时命中导致步骤重复执行。
+
+### Fixed
+
+- 修复 `dnf_jinggai_pk_gift.json` 时间窗重叠导致同一 flow 被重复请求的问题。
+
+## [0.4.0] - 2026-12-02
+
+### Added
+
+- JSON 活动引擎新增 `kind=repeat` 循环步骤：支持 `count`/`count_var` 次数来源、`index_var` 序号变量（1-based）、嵌套 `steps` 与 `break_codes` 提前跳出；次数硬上限 100。
+- 所有步骤支持 `delay` 秒数限频等待与 `vars` 步骤级常量，支持在 `flow_id`/`params`/`label` 中渲染变量。
+- 新增 `dnf_luodiye`（DNF落地页活动）：领见面礼/每日活跃礼/补签任务，按剩余次数循环抽奖并领取 8 档累计奖励，有效期至 2027-01-06。
+- 井盖杯决斗场补全每日/每周任务、排名奖励时间门与 30 档累计奖励循环（1~10 单人、11~20 双人、21~30 三人）。
+- 新增活动 JSON 配置专项文档 `docs/activity-config.md`：覆盖顶层字段、四类步骤、变量系统、`when` 条件、时间窗口、角色绑定、完成码语义、加载校验规则与从旧版 `djc_helper` 迁移活动的方法。
+
+### Changed
+
+- `is_done_message` 扩充完成码：`8001`（未满足领取条件）、`未加入过小队` 视为已达成；循环内遇到这两类提示会提前结束后续档位。
+- 井盖杯決斗场时间窗拆为 4 个见面礼周次 + 1 个排名奖励开放段（2026-12-21 起）。
+- 重写 `README.md`：补全命令总览与参数、登录态管理、账号与活动开关、运行记录字段与失败语义、架构调用链、当前活动表及常见问题，并将 JSON 配置细节指向独立文档。
+
+### Fixed
+
+- 落地页 `eas_url` 按旧版 `preprocess_eas_url` 规则去掉 `index.html`，避免 token 校验失败。
+- `activity-enable` 传入不存在的活动 code 时，`get_activity` 改为抛 `ValueError`，由 CLI 转成友好提示，不再输出裸 `KeyError` 堆栈；`runner` 同步适配。
+- README 补充扫码登录的安装步骤：`uv sync --group qr` 后，浏览器内核由 `qr-login` 首次运行时自动检测安装（官方源失败自动回退 npmmirror 镜像），无需手动下载。
+- `qr_login.collect_cookies` 新增 `_ensure_browser`：Chromium 缺失时自动下载，官方源失败回退国内镜像，两者都失败时给出可复制的手动安装命令。
+
+## [0.3.0] - 2026-12-02
+
+### Added
+
+- JSON 活动引擎新增 `kind=query` 步骤：执行查询 flow 后按 `extract` 抽取整型/字符串/布尔变量，供后续步骤使用。
+- JSON 活动引擎新增 `when` 条件与 `kind=skip` 早停步骤，支持 `eq/ne/gt/gte/lt/lte/in/exists` 判断与 `else_detail` 分支说明。
+- 查询步骤新增 `on_error` 映射，可把「未绑定大区」等账号状态提示转成成功跳过，而非执行失败。
+
+### Changed
+
+- `dnf_bind_phone` 从 Python 特例迁移为 `definitions/dnf_bind_phone.json`，所有当前可运行活动统一由 JSON 配置驱动。
+- 仓库结构整理：移除根目录下的旧版原型代码，`dnf-helper/` 的子项目提升为仓库根目录；项目版本升至 0.3.0。
+- 查询响应缺少顶层字段（如 `jData`）时仍按解析失败处理，字段缺失才使用配置里的 `default`。
+
+### Removed
+
+- `app.activities.builtin.dnf_bind_phone` Python 活动模块。
+
+### Fixed
+
+- 配置加载器允许 `skip` 步骤不提供 `flow_id`，但仍要求提供 `label`。
+
+## [0.2.0] - 2026-12-02
+
+### Added
+
+- `records-clear` 命令，支持清理全部运行记录或只清理指定账号的记录。
+- `qc-login` 与 `qc-import` 命令，用于补充道聚城 `openid/access_token`，并与已有 `uin/skey` 合并保存。
+- `qc-clear` 命令，用于清除错误 QC 凭证。
+- 新增 `dnf_jinggai_pk_gift` 活动的 JSON 配置：`definitions/dnf_jinggai_pk_gift.json`。
+- 新增 JSON 活动配置加载器 `app.activities.config_loader` 与通用 IDE 引擎 `app.activities.configured_ide`。
+- 新增 `app.activities.ide.IdeClient`，统一管理 IDE 活动描述、`sIdeToken`、表单请求和已领取态。
+- 新增 `app.services.role_binding.RoleBindingService`，支持从道聚城绑定角色自动绑定到 IDE 活动。
+
+### Changed
+
+- 普通 IDE 活动改为 JSON 配置驱动；Python 只维护通用引擎和少数特殊活动。
+- `dnf_bind_phone` 改用共享 `IdeClient`，移除活动内重复的请求封装。
+- QC 凭证导入改为只合并 QC 字段，避免覆盖 `uin/skey`。
+
+### Fixed
+
+- QC 凭证导入会校验浏览器 QQ 标识与目标账号一致，避免不同 QQ 串号。
+- 角色查询接口兼容 JS 对象字面量返回格式。
+- 自动角色绑定修正 `sCheckparam` 编码方式，真实活动已验证通过。
+
+## [0.1.0] - 2026-12-02
+
+### Added
+
+- 本地 CLI 入口 `app.cli`，支持初始化、账号管理、活动开关、登录态验证、活动执行和运行记录查看。
+- 本地扫码登录模块 `app.sessions.qr_login`，通过本机浏览器获取并保存登录态。
+- 手动导入 cookie 命令 `import-cookie`，支持从完整 cookie 字符串中解析 `uin/skey/openid/access_token`。
+- 本地账号服务 `app.accounts`，统一管理账号、登录态和活动开关。
+- `activity_settings` 模型，支持按账号启用或关闭活动。
+- `cookies_enc` 字段，用于加密保存完整 cookie。
+- `dnf_bind_phone` 活动：领首次绑定奖励、发送每月积分、用代币券兑换增肥器。
+- `djc_daily_sign` 活动框架占位，并明确标记服务端仍要求 App 登录态。
+- SQLite 本地存储、登录态加密、业务时区工具和完整测试体系。
+- 全新项目文档 `README.md`。
+
+### Changed
+
+- 项目形态调整为本地运行的单用户 CLI 工具。
+- `runner.py` 改为只按本地账号维度执行活动。
+- `config.py` 移除服务端部署参数，仅保留本地运行所需配置。
+- `db.py` 改为按当前 ORM 模型创建全新 SQLite 库。
+- `security.py` 只保留登录态加密能力。
+- 依赖清单移除 FastAPI、Uvicorn、Jinja2、Alembic、pytest-asyncio 与 HTTP 测试客户端。
+- Playwright 调整为扫码登录的可选依赖组。
+
+### Removed
+
+- Web 页面、注册登录、会话 Cookie、admin 权限与所有多用户模型。
+- Docker、Docker Compose 与公网部署配置。
+- Alembic 旧迁移链。
+- 服务器版健康检查与 Web 流程测试。
+- 不再兼容已有的服务器版 SQLite 数据库。
+
+### Fixed
+
+- 扫码登录改用 QQ 登录专用 `xlogin` 入口，严格等待真正的 `skey`，不再用 `p_skey` 代替。
+- 扫码登录支持 `p_uin` 作为 `uin` 兜底，并在等待时输出已发现的 cookie 名便于诊断。
+- 绑定手机活动将“未绑定大区/角色”识别为账号状态提示，不再记为执行失败。
+- 绑定手机活动将“error num”“10001 已领取过”等模糊重复错误视为已结算跳过，并在失败信息中附带服务端返回码。

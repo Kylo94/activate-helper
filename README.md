@@ -1,62 +1,428 @@
-# DNF 活动助手（蚊子腿助手 · 重构版）
+# dnf-helper
 
-对旧版 [蚊子腿助手](蚊子腿助手/) 的重构项目。当前处于**登录阶段**：QQ 扫码登录 → 获取 DNF 角色列表。
+DNF「蚊子腿」活动领取的**本地 CLI 工具**。把多账号、登录态、活动执行与运行记录收拢到一个命令行里，活动逻辑用 JSON 声明，不写 Python 就能加活动。
 
-## 技术栈
+- 当前版本：`0.4.0`
+- 运行形态：纯本地进程 + SQLite 文件，无服务端、无公网端口
+- 活动定义：`src/app/activities/definitions/*.json`，详见 [活动配置文档](docs/activity-config.md)
 
-- Python 3.12+
-- [Playwright](https://playwright.dev/python/)（异步）— 打开 QQ 登录页、扫码后自动提取 Cookie/Token
-- [httpx](https://www.python-httpx.org/)（异步）— 调用 DNF 活动 API 获取角色信息
-- [pydantic](https://docs.pydantic.dev/) v2 — 数据模型与会话持久化
-- [pytest](https://docs.pytest.org/) + pytest-asyncio / pytest-cov — 测试
+---
 
-## 目录结构
+## 目录
 
-```
-├── main.py          # CLI 入口（交互菜单）
-├── config.py        # 全局配置、数据模型、会话持久化
-├── api/dnf_api.py   # DNF 活动 API：角色列表、Token 过期自动刷新
-├── auth/qq_login.py # QQ 扫码登录：Playwright 浏览器 + 身份信息提取
-└── tests/           # pytest 单元测试
-```
+- [它能做什么](#它能做什么)
+- [环境要求与安装](#环境要求与安装)
+- [五分钟上手](#五分钟上手)
+- [命令总览](#命令总览)
+- [登录态](#登录态)
+- [账号与活动开关](#账号与活动开关)
+- [执行与运行记录](#执行与运行记录)
+- [配置](#配置)
+- [架构](#架构)
+- [当前活动](#当前活动)
+- [开发](#开发)
+- [安全说明](#安全说明)
+- [常见问题](#常见问题)
 
-## 快速开始
+---
+
+## 它能做什么
+
+1. **本地扫码登录**或手动导入浏览器 Cookie，登录态用 `DNF_SECRET_KEY` 加密后存在本地 SQLite。
+2. **多账号**独立管理，每个账号各自保存登录态、设备指纹和活动开关。
+3. **活动全配置化**：当前所有可用活动都由 JSON 描述，Python 只维护通用引擎、IDE 客户端和角色绑定服务。
+4. **自动角色绑定**：读取道聚城已绑定的 DNF 角色，自动完成活动页的大区/角色绑定。
+5. **失败可追溯**：每次「账号 × 活动」执行都落一条运行记录，区分业务跳过、业务失败和内部异常。
+
+### 与其他实现的关系
+
+项目从旧版 CLI 原型重构而来。核心改进是把旧版 `fzls/djc_helper` 里成对硬编码的 `check_xxx_ide()` + `xxx_ide_op()` 方法，抽成声明式 JSON 配置 + 通用执行引擎。新增一个普通活动只需写一个 JSON 文件，无需改 Python 代码。
+
+---
+
+## 环境要求与安装
+
+| 项 | 要求 |
+| --- | --- |
+| Python | 3.12+（见 `.python-version`） |
+| 包管理 | `uv` |
+| 扫码登录 | 可选依赖 `playwright` + 本机图形浏览器 |
+| 系统 | Windows / macOS / Linux |
+
+安装依赖：
 
 ```bash
-# 创建并激活虚拟环境（Python 3.12+）
-python -m venv .venv
-.venv/Scripts/activate          # Windows
-
-# 安装依赖（含测试依赖）
-pip install -e ".[test]"
-# 首次使用 Playwright 需安装 Chromium
-playwright install chromium
-
-# 运行
-python main.py
+uv sync
 ```
 
-主菜单功能：`1` QQ 扫码登录、`2` 强制重登、`3` 查看身份信息、`4` 刷新角色列表、`5` 清除登录状态、`0` 退出。
-
-登录成功后会话（含 Cookie）保存在 `data/session.json`，重启后会自动加载，可直接刷新角色列表。
-
-## 测试
+如要使用扫码登录，先装可选依赖：
 
 ```bash
-# 全部测试
-pytest tests/ -v
-
-# 带覆盖率
-pytest tests/ --cov=. --cov-report=term-missing
-
-# 仅跑单个模块
-pytest tests/test_dnf_api.py -v
+uv sync --group qr
 ```
 
-当前覆盖：`config.py` 100%、`api/dnf_api.py` ≈89%；`auth/qq_login.py`（浏览器自动化）与 `main.py`（交互主循环）仍待补充测试。
+浏览器内核**无需手动安装**：首次执行 `qr-login` 时会自动检测，缺失时自动下载（官方源失败会自动回退国内镜像）。若自动安装失败，可手动执行 `uv run playwright install chromium`。
 
-## 计划
+准备 `.env`（在项目根目录，可从 `.env.example` 复制）：
 
-- [x] 登录阶段：扫码登录 + 角色查询 + Token 过期自动刷新
-- [ ] 活动列表 / 奖励自动领取
-- [ ] 配置界面与多账号支持
+```dotenv
+DNF_SECRET_KEY=<随机长字符串，至少 16 位>
+DNF_TIMEZONE=Asia/Shanghai
+DNF_LOG_LEVEL=INFO
+DNF_DEBUG=false
+```
+
+生成密钥：
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+初始化数据库：
+
+```bash
+uv run python -m app.cli init
+```
+
+> **密钥只生成一次。** 更换 `DNF_SECRET_KEY` 后，已保存的登录态无法解密，必须重新导入。`.env` 已在 `.gitignore` 中，不会提交。
+
+---
+
+## 五分钟上手
+
+```bash
+# 1. 导入登录态（二选一）
+uv run python -m app.cli qr-login --name 大号
+uv run python -m app.cli import-cookie --name 大号 --cookie 'uin=o123456; skey=xxx'
+
+# 2. 检查登录态
+uv run python -m app.cli verify --account 1
+
+# 3. 补充道聚城凭证（自动绑定角色需要，二选一）
+uv run python -m app.cli qc-login --account 1
+uv run python -m app.cli qc-import --account 1 --cookie 'openid=xxx; access_token=yyy'
+
+# 4. 查看活动、启用并运行
+uv run python -m app.cli activities
+uv run python -m app.cli activity-enable --account 1 --activity dnf_luodiye
+uv run python -m app.cli run --account 1
+
+# 5. 看结果
+uv run python -m app.cli records
+```
+
+---
+
+## 命令总览
+
+所有命令形式：`uv run python -m app.cli <command> [options]`（安装后也可用 `uv run dnf-helper`）。
+
+| 命令 | 作用 | 主要参数 |
+| --- | --- | --- |
+| `init` | 初始化本地数据库 | — |
+| `qr-login` | 浏览器扫码登录并保存账号 | `--name` 必填，`--timeout` 默认 300 秒 |
+| `import-cookie` | 从浏览器 Cookie 导入 | `--name` 必填，`--cookie` 必填，`--uin` 可选 |
+| `qc-login` | 扫码补充道聚城 QC 凭证 | `--account` 必填，`--timeout` 默认 300 秒 |
+| `qc-import` | 手动合并 QC 凭证 | `--account`、`--cookie` 必填 |
+| `qc-clear` | 清除账号 QC 凭证 | `--account` 必填 |
+| `credential-set` | 写入扩展凭证（助手/心悦/论坛） | `--account`、`--key`、`--value` 必填 |
+| `credentials` | 列出账号扩展凭证（值脱敏） | `--account` 必填 |
+| `credential-clear` | 删除一条扩展凭证 | `--account`、`--key` 必填 |
+| `accounts` | 列出全部账号 | — |
+| `account-remove` | 删除账号及其登录态、凭证、开关、记录 | 位置参数 `account_id` |
+| `verify` | 探测两套登录态是否有效 | `--account` 必填 |
+| `activities` | 列出所有活动（含不可用及原因） | — |
+| `activity-enable` | 为账号启用活动 | `--account`、`--activity` 必填 |
+| `activity-disable` | 为账号关闭活动 | `--account`、`--activity` 必填 |
+| `run` | 执行活动 | `--account` 或 `--all` 二选一必填，`--activity` 可选 |
+| `records` | 查看运行记录 | `--limit` 默认 20 |
+| `records-clear` | 清理运行记录 | `--account` 可选，不填清全部 |
+
+---
+
+## 登录态
+
+工具使用两套相互独立的凭证，分别对应不同的接口体系：
+
+| 凭证 | 用途 | 获取方式 |
+| --- | --- | --- |
+| `uin` + `skey` | IDE 活动请求（绝大多数活动） | 扫码登录或导入浏览器 Cookie |
+| `openid` + `access_token` | 道聚城接口、自动角色绑定 | QC 登录或手动导入 |
+
+### 扫码登录
+
+需要 playwright 依赖和本机浏览器：
+
+```bash
+uv sync --group qr
+uv run python -m app.cli qr-login --name 大号 --timeout 180
+```
+
+程序打开 QQ 登录专用页面，等待扫码完成后保存 Cookie。工具严格等待真正的 `skey`，不会用 `p_skey` 代替。
+
+### 手动导入 Cookie
+
+从浏览器复制 Cookie 字符串：
+
+```bash
+uv run python -m app.cli import-cookie \
+  --name 大号 \
+  --cookie 'uin=o123456; skey=xxx; openid=yyy; access_token=zzz'
+```
+
+若 Cookie 中没有 `uin`，用 `--uin` 显式指定：
+
+```bash
+uv run python -m app.cli import-cookie \
+  --name 大号 --uin o123456 --cookie 'skey=xxx'
+```
+
+### 补充道聚城 QC 凭证
+
+QC 凭证可单独补充，**不会覆盖已有的 `uin/skey`**：
+
+```bash
+uv run python -m app.cli qc-login --account 1
+uv run python -m app.cli qc-import --account 1 --cookie 'openid=xxx; access_token=yyy'
+uv run python -m app.cli qc-clear --account 1     # 填错了清掉重来
+```
+
+QC 登录会校验浏览器中的 QQ 标识必须与目标账号一致，不一致直接拒绝，避免串号。
+
+### 扩展凭证（部分活动需要）
+
+论坛签到、土罐幸运金币、心悦特权专区等活动使用**独立于 QQ 的登录态**，与上面两套凭证分开存放在 `extra_credentials` 表，同样加密落库、按账号隔离：
+
+| 凭证名 | 用于 | 获取方式 |
+| --- | --- | --- |
+| `bbs_cookie` | 论坛签到 | 浏览器登录 dnf.gamebbs.qq.com 后复制完整 Cookie |
+| `helper_userId` / `helper_token` / `helper_roleId` | 土罐幸运金币、编年史 | DNF 助手 App 的 userId、token、uniqueRoleId（抓包获取） |
+| `xy_openid` / `xy_token` | 心悦特权专区、心悦 app | 心悦 App 扫码票据（appid 101478665 的 openid/access_token） |
+| `xyapp_body_<操作名>` | 心悦 app 兑换 | 抓 a.xinyue.qq.com 的 POST body，转成十六进制字符串 |
+
+```bash
+uv run python -m app.cli credential-set --account 1 --key bbs_cookie --value '完整cookie串'
+uv run python -m app.cli credentials --account 1       # 值脱敏显示
+uv run python -m app.cli credential-clear --account 1 --key bbs_cookie
+```
+
+缺凭证的活动会**直接跳过并写明缺哪个 key**，不会发出无效请求、也不会记 failed。
+
+### 验证登录态
+
+```bash
+uv run python -m app.cli verify --account 1
+```
+
+分别探测：
+
+- **skey**：调用 AMS 只读 flow（`iActivityId=11117` / `iFlowId=321961`），`ret=0` 为有效，`ret=101` 为失效。
+- **QC 凭证**：调用道聚城余额查询，`ret=0` 为有效，`-990301` / `-9908` 为失效。
+
+结果写入 `login_sessions` 表。退出码：两套都没有明确失效时返回 0，否则返回 1。
+
+> 注意：QC 余额查询通过只说明凭证格式和基础鉴权没问题，**不代表**依赖道聚城 App 登录态的活动（如每日签到）能跑通。
+
+---
+
+## 账号与活动开关
+
+```bash
+uv run python -m app.cli accounts               # 列出账号
+uv run python -m app.cli account-remove 1       # 删除账号
+
+uv run python -m app.cli activities             # 列出可用活动
+uv run python -m app.cli activity-enable --account 1 --activity dnf_luodiye
+uv run python -m app.cli activity-disable --account 1 --activity dnf_luodiye
+```
+
+**没有启用记录的活动不会执行**（`run --account` 和 `run --all` 都遵守这个规则）；用 `--activity` 显式指定时不受开关限制。
+
+活动配置的 `unavailable_reason` 非空时，该活动不会出现在 `activities` 结果里，也无法运行。
+
+---
+
+## 执行与运行记录
+
+```bash
+uv run python -m app.cli run --account 1 --activity dnf_luodiye  # 指定账号+活动
+uv run python -m app.cli run --account 1                          # 账号的全部已启用活动
+uv run python -m app.cli run --all                                # 所有账号的已启用活动
+
+uv run python -m app.cli records --limit 50
+uv run python -m app.cli records-clear --account 1
+```
+
+一次执行 = 一条 `RunRecord`，字段含义：
+
+| 字段 | 说明 |
+| --- | --- |
+| `status` | `running` / `success` / `failed` |
+| `category` | 失败分类：`login_invalid`、`risk_control`、`not_eligible`、`server`、`network`、`internal`、`already_done` |
+| `message` | 用户可读结论，最多 2000 字符；失败前的已完成步骤会附在后面 |
+
+失败语义有两种，写新活动时必须遵守：
+
+- **短路返回** `ActivityResult(False, ...)`：一个业务请求都没发、因配置/账号状态不该继续，算失败。
+- **抛出** `ActivityError`：请求已发出、服务端明确拒绝，由 runner 按 `kind` 分类落库。
+
+一个容易踩的点：**配置里的「跳过」场景（未导入 QC、未绑定角色、不在活动时间窗）当前按 `success=True` 返回**，所以在运行记录里算成功。要统计「真实领取成功数」时需注意区分 `message`。
+
+---
+
+## 配置
+
+所有配置通过 `DNF_` 前缀的环境变量读取；环境变量优先级高于 `.env` 文件。
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `DNF_SECRET_KEY` | 无（必填） | 登录态加密密钥，至少 16 位，不能是占位值 |
+| `DNF_TIMEZONE` | `Asia/Shanghai` | 业务时区，用于「今天/本月」判定与时间窗口 |
+| `DNF_DATABASE_URL` | `sqlite:///./data/dnf_helper_local.db` | SQLite 路径 |
+| `DNF_LOG_LEVEL` | `INFO` | 日志级别 |
+| `DNF_DEBUG` | `false` | 为 `true` 时打印 SQL |
+
+时间存储统一为 naive UTC，业务判定按 `DNF_TIMEZONE` 换算。改动时区后，活动 JSON 里的时间窗口会按新时区重新判定。
+
+---
+
+## 架构
+
+```text
+src/app/
+├── cli.py                     # 命令行入口：参数解析与命令分发
+├── config.py                  # 配置加载与启动校验（密钥、时区）
+├── accounts.py                # 账号、登录态、活动开关的增删查
+├── runner.py                  # 执行引擎：装配上下文、捕获异常、落库
+├── session_verify.py          # 登录态只读探测
+├── crypto.py / security.py    # 签名算法与 Fernet 加解密
+├── models/                    # SQLAlchemy ORM（账号/会话/开关/记录）
+├── db.py                      # engine / session / schema
+├── sessions/                  # 扫码登录、QC 登录（playwright）
+├── http/                      # HTTP 客户端与腾讯接口 URL 构造
+├── services/role_binding.py   # 道聚城角色 → 活动角色自动绑定
+├── activities/
+│   ├── base.py                # Activity 抽象、ActivityContext、ActivityResult
+│   ├── registry.py            # 活动注册表
+│   ├── step_client.py         # 步骤执行器协议（两套引擎共用）
+│   ├── ide.py                 # IDE 请求客户端（token、已领取态）
+│   ├── http_client.py         # 通用 HTTP 请求客户端（认证/渲染/JSONP）
+│   ├── config_loader.py       # JSON 配置加载与校验（ide / http）
+│   ├── configured_ide.py      # IDE 配置驱动执行引擎
+│   ├── configured_http.py     # HTTP 配置驱动执行引擎
+│   ├── builtin/               # 无法配置化的 Python 活动（小酱油、心悦 WPE）
+│   └── definitions/*.json     # ★ 活动定义（新增活动改这里）
+└── core/                      # 日志、常量、时间工具
+
+data/dnf_helper_local.db       # 本地数据库（已 gitignore）
+docs/activity-config.md        # ★ JSON 配置完整参考
+```
+
+一次 `run` 的调用链：
+
+```text
+cli.run
+  └─ runner.run_activity_for_account
+       ├─ 解密登录态 + 扩展凭证、构造 ActivityContext
+       ├─ get_activity(code)
+       │    ├─ engine=ide  → ConfiguredIdeActivity → IdeClient
+       │    ├─ engine=http → ConfiguredHttpActivity → ConfiguredHttpClient
+       │    └─ Python 活动 → builtin/（小酱油、心悦 WPE）
+       ├─ [可选] RoleBindingService 读取道聚城角色
+       ├─ Activity.run()
+       │    └─ _execute_steps() 逐条执行 JSON steps（两套引擎共用）
+       └─ 写 RunRecord（success / failed + category）
+```
+
+---
+
+## 当前活动
+
+| code | 名称 | 引擎 | 内容 | 有效期 / 前置 |
+| --- | --- | --- | --- | --- |
+| `dnf_bind_phone` | 绑定手机活动 | IDE | 首次绑定奖励、每月积分、代币券兑换 | 长期 |
+| `dnf_jinggai_pk_gift` | 井盖杯决斗场 | IDE | 见面礼、8 项每日/每周任务、30 档累计奖励、排名奖励 | 至 2026-12-27 |
+| `dnf_luodiye` | DNF 落地页活动 | IDE | 见面礼、每日活跃礼、补签任务、循环抽奖、8 档累计奖励 | 至 2027-01-06 |
+| `dnf_recall_guide` | 回流引导秘籍 | IDE | 记录浏览、领回归礼包 | 窗口已结束（待返场） |
+| `dnf_lucky_coin` | 土罐的幸运金币 | HTTP | 每日任务、快速抽奖、挑战奖、积分兑换 | 至 2026-12-06；需助手三件套 |
+| `dnf_bbs_signin` | DNF 论坛签到 | HTTP | 论坛每日签到 | 需 `bbs_cookie` |
+| `xiaojiangyou` | 小酱油周礼包 | Python | 每周礼包、生日礼包 | 需 QC + 道聚城角色 |
+| `xinyue_battle_ground` | 心悦特权专区 | Python | 按等级领周/月礼包、返利勇士币 | 需 `xy_openid`/`xy_token` |
+| `djc_daily_sign` | 道聚城每日签到 | Python | 每日签到、聚豆、累计签到奖励 | 仅需 skey；可能遇到服务端限流 |
+| `dnf_chronicle` | DNF 助手编年史 | Python | 签到奖励、任务经验、抽奖 | 需助手三件套；搭档匹配需手动组队 |
+| `xinyue_app` | 心悦 app 兑换 | Python | 抓包密文回放兑换 | 需 `xy_openid`/`xy_token` + `xyapp_body_*` 密文 |
+
+几个活动的额外说明：
+
+- **道聚城签到**：早期误用 QC 头（openid/access_token）导致 `-5315`/`88888`，一度判定为服务端只认 App 登录态。核查旧版后确认签到走的是 **uin/skey**，改用 skey 头后查询 flow 已返回 `ret=0`；签到 flow 偶发「访问人数过多」属服务端限流，重试即可。
+- **编年史**：userId/token/uniqueRoleId 需按旧版方式抓包配置（用 `credential-set`），与旧版一样是一次性配置。自动匹配搭档依赖作者自建服务，未实现，需玩家自行组队。
+- **心悦 app**：加密在 App 端完成，仓库无算法/密钥，只能像旧版一样回放用户抓包密文。把十六进制 body 存成 `xyapp_body_<操作名>` 凭证即可；密文是否与账号/时间绑定无法保证，失败需重新抓包。
+
+配置字段、两套引擎的区别、变量渲染、如何从旧版迁移活动，见 **[活动配置文档](docs/activity-config.md)**。
+
+---
+
+## 开发
+
+```bash
+uv sync                 # 安装依赖（含 dev 组）
+uv sync --group qr      # 额外装 playwright
+
+make test               # uv run pytest
+make lint               # uv run ruff check .
+make type               # uv run mypy src
+make run                # uv run python -m app.cli
+```
+
+当前测试 100 个，全部通过；静态检查 ruff 与 mypy（strict，35 文件）均无问题。
+
+新增活动：在 `src/app/activities/definitions/` 放一个 JSON 文件即可，加载器会自动注册，CLI 无需改动。配置写错会在启动时抛 `ValueError` 并指出文件和原因。
+
+---
+
+## 安全说明
+
+- 工具只在本机运行，不开放任何网络端口。
+- `skey`、`openid`、`access_token` 和完整 Cookie 经 `DNF_SECRET_KEY` 派生密钥加密后入库。
+- 不要把 `.env`、`data/` 或数据库文件提交到版本库（已配置 gitignore）。
+- 不要在公共电脑上保存他人账号登录态。
+- 登录态失效后重新扫码或导入，不要复用过期 Cookie。
+
+---
+
+## 常见问题
+
+### 启动提示 `DNF_SECRET_KEY`
+
+密钥缺失、过短或仍是占位值。生成随机字符串写入 `.env`；注意更换密钥会使旧登录态失效。
+
+### 扫码后没有保存账号
+
+确认浏览器中已完成登录且 Cookie 中存在 `uin`。若只生成了 QC 凭证而没有 `uin/skey`，改用 `import-cookie` 手动导入。
+
+### 提示「请先绑定大区」
+
+这是账号状态问题，不是登录态失效。打开对应活动页，用同一个 QQ 登录并绑定 DNF 大区/角色，再重新执行。若已绑定道聚城角色，工具会尝试自动完成活动页绑定。
+
+### 执行时报登录态失效
+
+```bash
+uv run python -m app.cli verify --account <账号ID>
+```
+
+按提示重新扫码或重新导入 Cookie。
+
+### 活动显示「当前不在活动开放时间」
+
+JSON 的 `time_windows` 没覆盖当前日期。时间窗口按 `DNF_TIMEZONE` 判定，确认时区设置和活动实际开放期。
+
+### 想换数据库位置
+
+```bash
+export DNF_DATABASE_URL=sqlite:///./data/another.db
+uv run python -m app.cli init
+```
+
+### 活动配置怎么改
+
+看 [活动配置文档](docs/activity-config.md)：包含全部顶层字段、四种步骤类型、变量系统、条件操作符、循环与提前跳出、完成码语义，以及从旧版活动迁移的具体做法。

@@ -1,0 +1,181 @@
+"""腾讯 IDE 活动通用封装：活动描述、sIdeToken、表单请求与已领取态处理。"""
+
+from __future__ import annotations
+
+import time
+import uuid
+from typing import Any
+from urllib.parse import quote_plus
+
+from app.activities.errors import ActivityError
+from app.http.client import HttpClient
+from app.http.tencent import build_headers
+
+_IDE_URL = "https://comm.ams.game.qq.com/ide/"
+_DONE_TOKENS = (
+    "上限",
+    "领完",
+    "error num",
+    "已领取",
+    "已发放",
+    "已结算",
+    "未满足领取条件",
+    "未加入过小队",
+    "10001",
+    "8001",
+)
+# 需要提前结束整组循环（而不是继续下一档）的服务端提示
+_STOP_TOKENS = ("未满足领取条件", "未加入过小队", "8001")
+
+
+def double_quote_plus(value: str) -> str:
+    """旧版对 eas_url/eas_refer 做双重 quote_plus。"""
+    return quote_plus(quote_plus(value))
+
+
+def is_ok(res: dict[str, Any]) -> bool:
+    """腾讯接口通用成功判定。"""
+    for key in ("ret", "iRet", "code", "ecode"):
+        if key in res:
+            try:
+                return int(res[key]) == 0
+            except (TypeError, ValueError):
+                return False
+    if "status" in res:
+        val = res["status"]
+        if isinstance(val, str) and not val.isdigit():
+            return False
+        try:
+            return int(val) in (0, 1, 200)
+        except (TypeError, ValueError):
+            return False
+    return False
+
+
+def extract_ide_token(desc: dict[str, Any], flow_id: str) -> str:
+    """从活动描述中提取指定 flow 的 sIdeToken。"""
+    flows: Any = desc.get("flows")
+    if not isinstance(flows, dict):
+        inner = desc.get("data")
+        flows = inner.get("flows") if isinstance(inner, dict) else None
+    if not isinstance(flows, dict):
+        raise ActivityError("活动描述格式异常，无法解析 flows")
+
+    info: Any = flows.get(str(flow_id))
+    if isinstance(info, dict) and info.get("sIdeToken"):
+        return str(info["sIdeToken"])
+
+    for flow in flows.values():
+        if isinstance(flow, dict) and str(
+            flow.get("sFlowId") or flow.get("iFlowId") or ""
+        ) == str(flow_id):
+            token = flow.get("sIdeToken")
+            if token:
+                return str(token)
+    raise ActivityError(f"活动描述中未找到 flow {flow_id} 的 sIdeToken")
+
+
+def is_done_message(exc: ActivityError) -> bool:
+    """服务端返回的“已结算/重复请求”类错误。"""
+    text = str(exc)
+    return any(token in text for token in _DONE_TOKENS)
+
+
+def is_stop_message(exc: ActivityError) -> bool:
+    """服务端提示后续档位也不必再试（未满足条件/未组队）。"""
+    text = str(exc)
+    return any(token in text for token in _STOP_TOKENS)
+
+
+class IdeClient:
+    """单个 IDE 活动执行期间的通用请求客户端。"""
+
+    def __init__(
+        self,
+        *,
+        http: HttpClient,
+        activity_id: str,
+        act_url: str,
+        uin: str,
+        skey: str,
+        device_id: str,
+        details: list[str] | None = None,
+        cache_seconds: int = 600,
+    ) -> None:
+        self.http = http
+        self.activity_id = activity_id
+        self.act_url = act_url
+        self.uin = uin
+        self.skey = skey
+        self.device_id = device_id
+        self.details = details if details is not None else []
+        self.desc_url = f"https://comm.ams.game.qq.com/ide/page/{activity_id}"
+        self.cache_seconds = cache_seconds
+        self._desc_cache: tuple[float, dict[str, Any]] | None = None
+
+    def desc(self) -> dict[str, Any]:
+        now = time.time()
+        if self._desc_cache is None or now - self._desc_cache[0] > self.cache_seconds:
+            self._desc_cache = (now, self.http.get_json(self.desc_url))
+        return self._desc_cache[1]
+
+    def _token(self, flow_id: str) -> str:
+        return extract_ide_token(self.desc(), flow_id)
+
+    def bind_config(self) -> dict[str, str] | None:
+        """从活动描述中取 bind_area 模板的 query/bind flow。"""
+        templates = self.desc().get("default_tpls")
+        if not isinstance(templates, list):
+            return None
+        for template in templates:
+            if isinstance(template, dict) and template.get("tpl") == "bind_area":
+                query_flow = str(template.get("query_map_id") or "")
+                bind_flow = str(template.get("bind_map_id") or "")
+                if query_flow and bind_flow:
+                    return {"query_flow": query_flow, "bind_flow": bind_flow}
+        return None
+
+    def op(
+        self, flow_id: str, label: str, extra: dict[str, str] | None = None
+    ) -> dict[str, Any]:
+        eas_url = self.act_url
+        eas_refer = f"{eas_url}?reqid={uuid.uuid4()}&version=24"
+        data: dict[str, str] = {
+            "e_code": "0",
+            "g_code": "0",
+            "iChartId": flow_id,
+            "iSubChartId": flow_id,
+            "sIdeToken": self._token(flow_id),
+            "eas_url": double_quote_plus(eas_url),
+            "eas_refer": double_quote_plus(eas_refer),
+        }
+        if extra:
+            data.update(extra)
+        headers = build_headers(self.uin, self.skey, self.device_id)
+        res = self.http.post_form(_IDE_URL, data, headers=headers)
+        if not is_ok(res):
+            msg = res.get("sMsg") or res.get("msg") or res.get("message") or str(res)[:200]
+            code = next(
+                (f"{key}={res[key]}" for key in ("iRet", "ret", "code", "ecode") if key in res),
+                "",
+            )
+            suffix = f" [{code}]" if code else ""
+            raise ActivityError(f"{label}失败: {msg}{suffix}", details=self.details)
+        return res
+
+    def op_expect_done(
+        self,
+        flow_id: str,
+        label: str,
+        done_detail: str,
+        already_detail: str,
+        extra: dict[str, str] | None = None,
+    ) -> None:
+        try:
+            self.op(flow_id, label, extra)
+            self.details.append(done_detail)
+        except ActivityError as exc:
+            if is_done_message(exc):
+                self.details.append(already_detail)
+            else:
+                raise

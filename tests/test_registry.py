@@ -1,0 +1,45 @@
+"""活动注册表测试：确保内置活动被正确发现与实例化。"""
+
+import pytest
+
+from app.activities import all_activities, get_activity
+from app.activities.base import Activity, ActivityContext, ActivityResult
+from app.activities.registry import available_activities, register
+
+
+def test_builtin_activity_registered() -> None:
+    codes = [cls.code for cls in all_activities()]
+    assert "dnf_bind_phone" in codes
+    assert "djc_daily_sign" in codes
+
+
+def test_get_activity_instantiates() -> None:
+    activity = get_activity("dnf_bind_phone")
+    assert activity.name == "绑定手机活动"
+    assert activity.description
+
+
+def test_get_unknown_activity_raises_value_error() -> None:
+    """未知活动必须是 ValueError，CLI 才能转成友好提示而非裸 traceback。"""
+    with pytest.raises(ValueError, match="未知活动: not_exist_act"):
+        get_activity("not_exist_act")
+
+
+def test_available_activities_excludes_unavailable() -> None:
+    """不可用活动仍应被注册（界面要展示原因），但不能出现在可运行列表里。"""
+    available = {cls.code for cls in available_activities()}
+    assert "dnf_bind_phone" in available
+    assert "djc_daily_sign" in available  # 已从误判的不可用中恢复
+
+    # 用一个临时类验证过滤逻辑本身仍然有效
+    class _Unavailable(Activity):
+        code = "__test_unavailable__"
+        name = "测试不可用"
+        unavailable_reason = "测试原因"
+
+        def run(self, ctx: ActivityContext) -> ActivityResult:
+            return ActivityResult(True, "")
+
+    register(_Unavailable)
+    assert "__test_unavailable__" not in {cls.code for cls in available_activities()}
+    assert "__test_unavailable__" in {cls.code for cls in all_activities()}

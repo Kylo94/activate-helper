@@ -1,0 +1,575 @@
+# 活动配置文档
+
+`dnf-helper` 的可用活动主要由 `src/app/activities/definitions/*.json` 定义，支持两套引擎：`engine=ide`（腾讯 AMS IDE 网关）与 `engine=http`（任意 HTTP 接口）。两者共用同一套步骤语义（`op/query/skip/repeat`、`when`、`extract`），新增活动通常不需要写 Python 代码；只有协议特别复杂的活动才用 `builtin/` 里的 Python 适配器。
+
+本文覆盖字段含义、两套引擎、步骤类型、变量与条件、循环、完成码语义，以及如何把旧版 `djc_helper` 的活动迁过来。
+
+---
+
+## 目录
+
+- [一个最小示例](#一个最小示例)
+- [顶层字段](#顶层字段)
+- [步骤通用字段](#步骤通用字段)
+- [四种步骤类型](#四种步骤类型)
+- [变量系统](#变量系统)
+- [条件 when](#条件-when)
+- [时间窗口](#时间窗口)
+- [角色绑定](#角色绑定)
+- [HTTP 引擎](#http-引擎)
+- [完成码与跳过语义](#完成码与跳过语义)
+- [加载与校验](#加载与校验)
+- [从旧版迁移活动](#从旧版迁移活动)
+- [调试技巧](#调试技巧)
+
+---
+
+## 一个最小示例
+
+```json
+{
+  "code": "dnf_jinggai_pk_gift",
+  "name": "井盖杯决斗场",
+  "description": "活动说明",
+  "engine": "ide",
+  "activity_id": "17_N2NtZ9",
+  "url": "https://dnf.qq.com/cp/a20261126covers/",
+  "role_binding": true,
+  "time_windows": [
+    { "start": "2026-12-07T00:00:00", "end": "2026-12-13T23:59:59", "vars": { "week_id": "3" } }
+  ],
+  "steps": [
+    {
+      "flow_id": "641383",
+      "label": "见面礼-{week_id}",
+      "expect_done": true,
+      "params": { "rewardId": "{week_id}" }
+    }
+  ]
+}
+```
+
+效果：在 12-07 ~ 12-13 期间，自动绑定角色后调用 flow `641383` 领取第 3 周见面礼；若服务端返回「已领取/已达上限」则记跳过。
+
+---
+
+## 顶层字段
+
+| 字段 | 必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| `code` | 是 | string | 活动唯一标识，CLI 的 `--activity` 用它；重复会启动失败 |
+| `name` | 是 | string | 显示名称，`activities` 命令输出 |
+| `description` | 否 | string | 活动说明 |
+| `engine` | 是 | string | 目前只支持 `"ide"` |
+| `activity_id` | 是 | string | IDE 活动 ID，用于拉取活动描述和 `sIdeToken` |
+| `url` | 是 | string | 活动页 URL，写入请求的 `eas_url`/`eas_refer` |
+| `role_binding` | 否 | bool | `true` 时执行前自动绑定道聚城角色 |
+| `time_windows` | 否 | array | 开放时间窗；不填表示一直有效 |
+| `unavailable_reason` | 否 | string | 非空时该活动不注册（视为不可用），用于临时下线 |
+| `steps` | 是 | array | 步骤列表，至少一步 |
+
+**URL 注意事项**：必须填去掉 `index.html` 后缀的形式（如 `https://dnf.qq.com/cp/celebration/`）。旧版工具会对 URL 做 `preprocess_eas_url` 去掉这些后缀，新版引擎不做预处理，直接原样发送。填错会导致服务端 token 校验失败。
+
+---
+
+## 步骤通用字段
+
+所有步骤都支持：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `label` | string（必填） | 步骤名称，用于详情输出和错误信息 |
+| `kind` | string | `op`（默认）/ `query` / `skip` / `repeat` |
+| `when` | object 或 array | 条件，满足才执行；见 [条件 when](#条件-when) |
+| `vars` | object | 步骤级常量变量，执行前合入变量表 |
+| `delay` | number | 执行后的等待秒数，用于限频；如 `3` |
+| `else_detail` | string | `when` 不满足时写入详情的提示 |
+
+`op` / `query` 步骤额外必填：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `flow_id` | string | IDE flow ID，支持 `{变量}` 渲染 |
+| `params` | object | 附加请求参数，值支持 `{变量}` 渲染 |
+
+---
+
+## 四种步骤类型
+
+### 1. `op` — 执行一次领取
+
+最常见的步骤。默认成功即记「已完成」；加 `expect_done: true` 后，服务端返回已领取类提示会转成跳过，不中断后续步骤。
+
+```json
+{
+  "flow_id": "641383",
+  "label": "见面礼-{week_id}",
+  "expect_done": true,
+  "params": { "rewardId": "{week_id}" },
+  "done_detail": "已领取第 {week_id} 周见面礼",
+  "already_detail": "第 {week_id} 周已领取过，跳过",
+  "delay": 3
+}
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `expect_done` | `true` 时把已达成类错误当跳过 |
+| `done_detail` | 成功时写入详情的文案 |
+| `already_detail` | 命中已达成时写入详情的文案 |
+| `on_error` | 错误关键词 → 用户提示；命中时**软跳过**（记 detail 后继续后续步骤），不中断活动 |
+
+`on_error` 适用于「玩家需手动完成的前置行为」——例如补签要先浏览文章、每日任务要在线满 30 分钟。这类提示不是已领取，也不该让整个活动失败。配置示例：
+
+```json
+{
+  "flow_id": "641389",
+  "label": "累积在线【每日任务】",
+  "expect_done": true,
+  "on_error": {
+    "今天累计登录时长尚未": "今日在线时长不足30分钟，需手动在线后再跑",
+    "参与条件尚未达成": "累积在线：玩家任务条件未达成，本次跳过"
+  }
+}
+```
+
+> 关键词按 JSON 书写顺序匹配，命中即返回。把更具体的提示放前面（如「今天累计登录时长尚未」要先于「尚未达到」），避免被宽泛关键词抢先命中。
+
+### 2. `query` — 查询并抽取变量
+
+调用一个查询 flow，从响应里取字段存进变量表，供后续步骤的 `when` / `params` 使用。
+
+```json
+{
+  "kind": "query",
+  "flow_id": "646565",
+  "label": "查询信息",
+  "extract": {
+    "lottery_left": { "path": "jData.result.iLotteryChance", "type": "int", "default": 0 },
+    "lottery_total": { "path": "jData.result.iTotalLottery", "type": "int" }
+  },
+  "detail": "剩余 {lottery_left} 次，累计 {lottery_total} 次",
+  "on_error": {
+    "绑定大区": "账号尚未绑定大区/角色，请在活动页完成绑定后再运行"
+  }
+}
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `extract` | 变量名 → 抽取规则，必填 |
+| `detail` | 抽取完成后写入详情的文案 |
+| `on_error` | 错误关键词 → 用户提示；命中时整个活动以成功状态早停 |
+
+抽取规则：
+
+| 字段 | 说明 |
+| --- | --- |
+| `path` | 点号分隔的字段路径，如 `jData.result.iLotteryChance` |
+| `type` | `int` / `float` / `str` / `bool`，默认 `str` |
+| `default` | 字段不存在时的默认值；**顶层字段缺失仍按解析失败处理** |
+
+行为约定：
+
+- 响应顶层缺少 `path` 第一段的字段 → `ActivityError`（服务端失败）。
+- 字段存在但值无法转成指定类型 → `ActivityError`。
+- 字段路径中间层缺失且配了 `default` → 用默认值。
+
+### 3. `skip` — 条件命中时成功早停
+
+用于账号状态不满足、抽奖次数为 0 等「不需要继续但不是错误」的场景。
+
+```json
+{
+  "kind": "skip",
+  "label": "检查手机绑定状态",
+  "when": [{ "var": "bound_phone", "op": "ne", "value": 0 }],
+  "message": "账号尚未绑定手机，请先在活动页绑定手机"
+}
+```
+
+命中后整个活动立即结束，返回 `success=True`，`message` 为这里的内容。
+
+### 4. `repeat` — 循环执行子步骤
+
+用于按次数抽奖、遍历多档奖励。
+
+```json
+{
+  "kind": "repeat",
+  "label": "消耗抽奖次数",
+  "count_var": "lottery_left",
+  "index_var": "draw_index",
+  "delay": 3,
+  "break_detail": "抽奖提前结束（第 {draw_index} 次）",
+  "steps": [
+    { "flow_id": "646568", "label": "第 {draw_index} 次抽奖" }
+  ]
+}
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `count` | 固定次数 |
+| `count_var` | 从变量表取次数（与 `count` 二选一必填） |
+| `index_var` | 序号变量名，默认 `index`，值为 1-based 整数 |
+| `steps` | 循环体，必填且不能为空 |
+| `break_detail` | 提前跳出时写入详情的文案 |
+| `delay` | 每轮结束后等待秒数 |
+
+规则：
+
+- 次数硬上限 **100**，防止查询返回异常大数导致失控；超过按 100 处理。
+- 循环体内任一步收到「提前跳出」类服务端提示（见下文），整组循环结束，活动继续执行后续步骤。
+- 序号变量在循环结束后从变量表移除。
+
+井盖杯 30 档奖励用循环 + `when` 实现按序号切换 flow：
+
+```json
+{
+  "kind": "repeat",
+  "label": "累计奖励",
+  "count": 30,
+  "index_var": "reward_index",
+  "steps": [
+    {
+      "flow_id": "641815",
+      "label": "单人奖励 lv {reward_index}",
+      "when": [{ "var": "reward_index", "op": "lte", "value": 10 }],
+      "params": { "rewardId": "{reward_index}" }
+    },
+    {
+      "flow_id": "645858",
+      "label": "双人奖励 lv {reward_index}",
+      "when": [
+        { "var": "reward_index", "op": "gt", "value": 10 },
+        { "var": "reward_index", "op": "lte", "value": 20 }
+      ],
+      "params": { "rewardId": "{reward_index}" }
+    }
+  ]
+}
+```
+
+---
+
+## 变量系统
+
+变量在一个活动实例内共享，按步骤顺序累积。来源有三种：
+
+| 来源 | 说明 | 示例 |
+| --- | --- | --- |
+| `time_windows[].vars` | 当前命中的时间窗注入，`_active_windows` 提供 | `{ "week_id": "3" }` |
+| `query` 步骤的 `extract` | 从查询响应抽取 | `lottery_left` |
+| 步骤的 `vars` | 步骤级常量，执行前合入 | `{ "gift_index": "2" }` |
+| `repeat` 的 `index_var` | 循环序号，1-based | `reward_index` |
+
+渲染规则：字符串里的 `{变量名}` 会被替换成变量值，用于 `label`、`flow_id`、`params` 的值、`detail` / `message` 等文案。例如 `params: {"rewardId": "{week_id}"}`，当 `week_id="3"` 时发出 `rewardId=3`。
+
+注意：
+
+- 变量值统一转成字符串渲染，条件判断时再按 `extract` 的 `type` 转成数字。
+- `when` 里写的数字字面量（如 `"value": 10`）是 JSON 数字，与抽取出的 `int` 变量同类型比较。
+- 未渲染的 `{xxx}` 保持原样，不会报错——如果日志里出现花括号，通常是变量名写错了。
+
+---
+
+## 条件 `when`
+
+不填 `when` 表示始终执行。支持两种写法。
+
+**简写**（等值判断）：
+
+```json
+"when": { "got_first": 0, "month_done": 0 }
+```
+
+等价于 `got_first == 0 且 month_done == 0`。
+
+**完整写法**（数组，全部满足才执行）：
+
+```json
+"when": [
+  { "var": "tickets", "op": "gte", "value": 2 },
+  { "var": "bound_phone", "op": "eq", "value": 0 }
+]
+```
+
+操作符：
+
+| `op` | 含义 |
+| --- | --- |
+| `eq` | 相等（默认，可省略） |
+| `ne` | 不等 |
+| `gt` / `gte` | 大于 / 大于等于 |
+| `lt` / `lte` | 小于 / 小于等于 |
+| `in` | 值在列表中 |
+| `exists` | 变量存在且非空字符串 |
+
+条件引用的变量不存在时返回 false。配合 `else_detail` 可以在不满足时留一条说明：
+
+```json
+{
+  "flow_id": "415424",
+  "label": "兑换增肥器",
+  "when": [{ "var": "tickets", "op": "gte", "value": 2 }],
+  "else_detail": "代币券不足 2（当前 {tickets}），跳过兑换"
+}
+```
+
+---
+
+## 时间窗口
+
+`time_windows` 是数组，每项：
+
+| 字段 | 说明 |
+| --- | --- |
+| `start` / `end` | ISO 格式本地时间，如 `2026-12-07T00:00:00`，按 `DNF_TIMEZONE` 判定 |
+| `vars` | 命中时注入的变量 |
+
+**关键约束**：多个窗口同时命中时，整套 `steps` 会被**重复执行**。所以时间窗必须互斥。
+
+典型用法有两种：
+
+1. **按周次切换参数**（井盖杯见面礼）：4 个互斥窗口，各注入不同的 `week_id`。
+2. **分段开放不同流程**（井盖杯排名奖）：4 个周次窗口 + 1 个后续窗口，用 `vars` 里的 `rank_open` 配合 `when` 控制某步骤只在特定段执行。
+
+时间窗只有一个且不填 `vars` 时，可省略 `time_windows` 字段（表示长期有效）。当前时间不在任何窗口内时，活动以 `success=True` 返回「当前不在活动开放时间，跳过」。
+
+---
+
+## 角色绑定
+
+顶层 `"role_binding": true` 会在步骤执行前自动绑定角色，流程：
+
+1. 校验 `ctx.openid` / `ctx.access_token` 是否存在，缺失则以成功跳过（不会记失败）。
+2. 从 IDE 活动描述 `default_tpls` 中找 `tpl=bind_area` 的模板，取 `query_map_id` / `bind_map_id`。
+3. 调道聚城接口读已绑定的 DNF 角色。
+4. 查询活动当前绑定角色，若大区和角色 ID 一致则跳过绑定。
+5. 不一致时调游戏接口取 `checkparam` / `md5str` / `forceId`，提交绑定 flow。
+
+失败处理：
+
+- 「未绑定大区」「绑定角色」相关错误 → 以成功跳过返回，提示用户去活动页绑定。
+- 其他错误 → `ActivityError`，按业务失败落库。
+
+所以配置了 `role_binding: true` 的活动，必须给账号补充 QC 凭证，否则会直接跳过全部步骤。
+
+---
+
+## HTTP 引擎
+
+IDE 引擎只适用于走 `comm.ams.game.qq.com/ide/` 统一网关的活动（参数固定为 `iChartId`/`sIdeToken`/`eas_url`）。有些活动走各自的私有接口，用 `engine=http` 描述。两套引擎共用步骤执行器，所以前面的 `when`/`extract`/`repeat` 等规则完全适用，只是步骤里的 `flow_id` 改为引用 `requests` 中的请求定义。
+
+### 顶层字段
+
+| 字段 | 说明 |
+| --- | --- |
+| `engine` | 固定 `"http"` |
+| `activity_id` | **不需要**（HTTP 活动没有 IDE activity id） |
+| `url` | 活动主页，仅作说明 |
+| `requests` | 请求定义表：`flow_id -> {url, method, ...}` |
+| `require_role` | `true` 时先读道聚城角色并注入 `{role_id}` 等变量 |
+| `required_credentials` | 必需的扩展凭证 key 列表，缺失则以成功跳过 |
+
+### 请求定义
+
+```json
+"requests": {
+  "getInfo": {
+    "url": "https://dzhu.qq.com/zangyi/activity/act",
+    "method": "POST_FORM",
+    "auth": "skey",
+    "params": { "r": "luckyBox/getInfo", "uin": "{qq}" },
+    "ok_field": "returnCode",
+    "ok_values": [0],
+    "code_field": "returnCode"
+  }
+}
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `url` / `method` | method 支持 `GET` / `GET_TEXT` / `POST_FORM` / `POST_JSON` |
+| `auth` | `none`（默认）/ `skey` / `qc` / `djc_sign` / `xinyue` |
+| `params` | query 或表单参数；步骤的 `params` 会覆盖同名项（用来传 `taskId`/`rewardId`） |
+| `body` | `POST_JSON` 的 JSON 请求体 |
+| `headers` | 额外请求头（会覆盖 auth 预设头） |
+| `text_mode` | `GET_TEXT` 的解析方式：`json` / `jsonp` / `regex` / `raw` |
+| `regex` | `text_mode=regex` 时的字段提取正则 |
+| `ok_field` / `ok_values` | 成功判定字段与值；`__nonempty__` 表示字段非空即成功 |
+| `code_field` | 失败信息里附带的状态码字段名 |
+
+### 预置变量
+
+配置里任何字符串都能用 `{变量名}` 渲染（url/headers/params/body 均支持）：
+
+- 账号：`uin` / `skey` / `openid` / `access_token` / `device_id` / `cookies` / `qq`（去掉 o 前缀的纯数字）
+- 扩展凭证：`ctx.credentials` 的所有键，如 `{helper_token}` / `{bbs_cookie}` / `{xy_openid}`
+- 角色：`require_role: true` 时注入 `{role_id}` / `{role_name}` / `{service_id}` / `{area_id}`
+
+### 认证方式
+
+| `auth` | 请求头 / 参数 |
+| --- | --- |
+| `none` | 仅配置里显式写的 headers |
+| `skey` | 腾讯 AMS 头（uin/skey） |
+| `qc` | 道聚城 QC 登录态 |
+| `djc_sign` | QC 登录态 +自动生成 `sDjcSign` 参数 |
+| `xinyue` | 心悦 `t-*` 票据头（读 `xy_openid` / `xy_token` 凭证） |
+
+### 扩展凭证
+
+独立登录态不放在 cookie 里，用 CLI 单独导入，按账号加密存储：
+
+```bash
+uv run python -m app.cli credential-set --account 1 --key bbs_cookie --value '完整cookie'
+uv run python -m app.cli credentials --account 1
+uv run python -m app.cli credential-clear --account 1 --key bbs_cookie
+```
+
+配置了 `required_credentials` 的活动在凭证缺失时直接以成功跳过，message 写明缺哪个 key，不会发出无效请求。
+
+### 什么时候改用 Python 适配器
+
+以下情况放 `builtin/` 而非 JSON：
+
+- 请求体需要程序化构造（心悦 WPE 的嵌套 JSON、小酱油的序列化角色串）
+- 响应需要多层解析再决定下一步（小酱油问答→answer→token→领奖）
+- 需要按查询结果分支选不同流程（心悦按等级选礼包 flow）
+
+现有例子：`xiaojiangyou.py`、`xinyue_wpe.py`。
+
+---
+
+## 完成码与跳过语义
+
+引擎对服务端返回的错误文案做关键词匹配，分三类：
+
+| 类别 | 关键词 | 行为 |
+| --- | --- | --- |
+| 已达成（skip） | `上限`、`领完`、`error num`、`已领取`、`已发放`、`已结算`、`未满足领取条件`、`未加入过小队`、`10001`、`8001` | `expect_done: true` 的步骤当跳过，继续执行后续步骤 |
+| 提前跳出（break） | `未满足领取条件`、`未加入过小队`、`8001` | 循环内收到时结束整组循环 |
+| 软跳过（on_error） | 各步骤 `on_error` 里自定义的关键词 | 记自定义 detail 后继续后续步骤，不中断活动 |
+| 其他失败 | 上述之外的文案 | `ActivityError`，按 `server` 分类落库 |
+
+前两类有重叠：`8001` 既是「已达成」也是「提前跳出」。在 `op` 步骤里它表现为跳过；在 `repeat` 循环里它表现为跳出循环。
+
+「软跳过」和「已达成」的区别：前者是玩家任务条件没达成（需手动去做），后者是奖励已领取/已达上限。两者都继续后续步骤，但 detail 文案不同，前者明确写出「需手动完成什么」。井盖杯的每日/每周任务、落地页的补签任务都用了这个机制。
+
+这个设计来自旧版井盖杯决斗场的行为：`rewardId` 遍历到某档返回 `8001 未满足领取条件` 时，后续档位都不必再试。
+
+**注意**：配置里的各种「跳过」最终都以 `success=True` 落到运行记录。这是有意设计——账号状态不满足不是工具故障。统计「真实领取数」时需额外解析 `message` 和 `details`。
+
+---
+
+## 加载与校验
+
+`config_loader.load_activity_configs()` 在首次访问活动注册表时读取所有 `definitions/*.json`，校验失败直接抛 `ValueError` 并指出文件名和原因。校验规则：
+
+- 顶层必须有 `code` / `name` / `engine` / `activity_id` / `url`
+- `engine` 只能是 `"ide"`
+- `steps` 是非空数组
+- 每步必须有 `label`，未知 `kind` 直接拒绝
+- `op` / `query` 必须有 `flow_id`，`query` 必须有 `extract`
+- `repeat` 必须有 `count` 或 `count_var`，且 `steps` 非空
+- `delay` 必须是非负数字
+
+注册时 `unavailable_reason` 非空的 JSON 会被跳过，不出现在 `activities` 命令里。
+
+配置改动无需装包或改 Python，重启 CLI 进程即生效（注册表是进程内缓存）。
+
+---
+
+## 从旧版迁移活动
+
+参考仓库 `fzls/djc_helper` 的活动方法 `check_xxx_ide` / `xxx_ide_op`。迁移步骤如下。
+
+### 1. 提取基本信息
+
+从旧版 `urls.py` 找：
+
+- `ide_iActivityId_xxx` → JSON 的 `activity_id`
+- `act_url_xxx` → JSON 的 `url`（**手动去掉 `index.html` 等后缀**）
+- `urls.py` 里活动有效期 → JSON 的 `time_windows`
+
+### 2. 把 IDE 调用列出成表
+
+从 `xxx_ide_op(ctx, "说明", "flow_id", 参数=值)` 的调用里提取：
+
+| 旧版代码 | JSON 字段 |
+| --- | --- |
+| `"flow_id"` 参数 | `flow_id` |
+| `"说明"` 参数 | `label` |
+| 关键字参数 `index=1` / `rewardId=3` | `params: { "index": "1" }` |
+| `now_in_range(...)` 判断 | `when` + `time_windows` |
+| `for idx in range_from_one(n)` | `repeat` + `count_var` |
+| `query_info()` 后按字段判断 | `query` + `extract` + `when` |
+| `ide_check_bind_account(...)` | 顶层 `role_binding: true` |
+
+### 3. 处理延时
+
+旧版每个 flow 后的 `time.sleep(3)` 对应 JSON 的 `"delay": 3`。不要省掉——这些等待是防风控的。
+
+### 4. 判断能不能迁
+
+适合迁移：纯 IDE 请求 + 静态参数/可枚举档位 + 简单时间判断。
+
+不适合迁移（需要 Python 活动或新增 engine）：
+
+- 依赖非 IDE 接口，如 `dzhu.qq.com/zangyi/activity/act`（助手限定活动）、`x6m5.ams.game.qq.com`（AMS 活动）
+- 参数来自其他接口查询结果且需要复杂编码（如格斗大赛报名要 `quote(role_name)`）
+- 多层状态机（如签到的补签逻辑）
+
+### 5. 写测试
+
+在 `tests/` 加一个测试文件，仿照 `test_dnf_luodiye.py`：
+
+- 用 `FakeHttp` 按 `iChartId` 返回预设响应
+- 冻结 `configured_ide.now_in_tz` 到固定日期
+- 把 `configured_ide.sleeper` 替换成 no-op，避免测试真等 3 秒
+- 断言发出的 flow 顺序和参数值
+
+### 6. 已迁活动参考
+
+| 活动 | 值得看的点 |
+| --- | --- |
+| `dnf_bind_phone.json` | `query` + `extract` + `when` + `skip` 的完整组合 |
+| `dnf_jinggai_pk_gift.json` | 多时间窗 + 序号变量 + 30 档循环 + 按序号切换 flow |
+| `dnf_luodiye.json` | 查询次数驱动的 `repeat` + 8 档条件领取 + 步骤级 `vars` |
+
+---
+
+## 调试技巧
+
+**看活动能否注册**：
+
+```bash
+uv run python -m app.cli activities
+```
+
+活动没出现，通常是 JSON 校验失败或 `unavailable_reason` 非空。校验错误会直接抛出来并带文件名。
+
+**看每步详情**：配置里的 `label`、`detail`、`done_detail`、`already_detail`、`else_detail` 会写进运行记录的 `message`，`records` 命令直接可见。把它们写清楚，排障时基本不用翻代码。
+
+**看执行结果**：
+
+```bash
+uv run python -m app.cli records --limit 10
+```
+
+`message` 末尾会附详细的每步结果；失败时 `category` 指明失败类型。
+
+**常见问题排查**：
+
+| 现象 | 原因 |
+| --- | --- |
+| 活动提示「当前不在活动开放时间」 | `time_windows` 未覆盖当前日期，或时区不对 |
+| 提示「未导入 QC 登录态」 | 配了 `role_binding: true` 但没补充 QC 凭证 |
+| 所有步骤都返回「已领取过/已结算」 | 服务端已结算，属正常幂等跳过 |
+| 日志出现 `{week_id}` 原样 | 变量名拼错，或时间窗没注入该变量 |
+| 服务端返回 token 校验失败 | `url` 没去掉 `index.html` 后缀 |
+| 循环只跑了一次 | 服务端返回 8001 等提前跳出码，或 `count_var` 抽取值为 0 |
+
+**改 JSON 不生效**：确认改的是 `src/app/activities/definitions/` 下的文件，并且 CLI 进程已重启。

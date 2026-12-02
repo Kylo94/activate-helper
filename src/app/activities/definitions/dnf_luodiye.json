@@ -1,0 +1,142 @@
+{
+  "code": "dnf_luodiye",
+  "name": "DNF落地页活动",
+  "description": "领见面礼、每日活跃好礼与补签任务，按剩余次数抽奖并领取累计抽奖奖励",
+  "engine": "ide",
+  "activity_id": "59_25Jkod",
+  "url": "https://dnf.qq.com/cp/celebration/",
+  "role_binding": true,
+  "time_windows": [
+    {
+      "start": "2026-11-26T00:00:00",
+      "end": "2027-01-06T23:59:59"
+    }
+  ],
+  "steps": [
+    {
+      "kind": "query",
+      "flow_id": "646565",
+      "label": "查询信息",
+      "extract": {
+        "lottery_left": { "path": "jData.result.iLotteryChance", "type": "int", "default": 0 },
+        "lottery_total": { "path": "jData.result.iTotalLottery", "type": "int", "default": 0 }
+      },
+      "detail": "剩余抽奖次数 {lottery_left}，累计抽奖次数 {lottery_total}",
+      "on_error": {
+        "绑定大区": "账号尚未绑定大区/角色，请先在活动页完成绑定后再运行"
+      }
+    },
+    {
+      "flow_id": "646566",
+      "label": "见面礼领取",
+      "expect_done": true
+    },
+    {
+      "flow_id": "646567",
+      "label": "每日活跃好礼领取",
+      "delay": 5,
+      "expect_done": true
+    },
+    {
+      "flow_id": "647482",
+      "label": "记录浏览指定页面",
+      "expect_done": true
+    },
+    {
+      "flow_id": "646569",
+      "label": "补签-浏览DNF助手文章",
+      "params": { "sTaskKey": "recovery1" },
+      "expect_done": true,
+      "on_error": {
+        "参与条件尚未达成": "补签-浏览DNF助手文章：需先在 DNF 助手完成浏览任务，本次跳过"
+      }
+    },
+    {
+      "flow_id": "646570",
+      "label": "补签-浏览指定页面",
+      "params": { "sTaskKey": "recovery2" },
+      "expect_done": true,
+      "on_error": {
+        "参与条件尚未达成": "补签-浏览指定页面：需先在 DNF 助手完成浏览任务，本次跳过"
+      }
+    },
+    {
+      "kind": "repeat",
+      "label": "消耗抽奖次数",
+      "count_var": "lottery_left",
+      "index_var": "draw_index",
+      "delay": 3,
+      "break_detail": "抽奖提前结束（第 {draw_index} 次）",
+      "steps": [
+        {
+          "flow_id": "646568",
+          "label": "第 {draw_index} 次抽奖"
+        }
+      ]
+    },
+    {
+      "flow_id": "646571",
+      "label": "累计抽奖奖励 {gift_index}（{threshold} 次）",
+      "when": [{ "var": "lottery_total", "op": "gte", "value": 3 }],
+      "params": { "index": "1" },
+      "vars": { "gift_index": "1", "threshold": "3" },
+      "expect_done": true
+    },
+    {
+      "flow_id": "646571",
+      "label": "累计抽奖奖励 {gift_index}（{threshold} 次）",
+      "when": [{ "var": "lottery_total", "op": "gte", "value": 6 }],
+      "params": { "index": "2" },
+      "vars": { "gift_index": "2", "threshold": "6" },
+      "expect_done": true
+    },
+    {
+      "flow_id": "646571",
+      "label": "累计抽奖奖励 {gift_index}（{threshold} 次）",
+      "when": [{ "var": "lottery_total", "op": "gte", "value": 9 }],
+      "params": { "index": "3" },
+      "vars": { "gift_index": "3", "threshold": "9" },
+      "expect_done": true
+    },
+    {
+      "flow_id": "646571",
+      "label": "累计抽奖奖励 {gift_index}（{threshold} 次）",
+      "when": [{ "var": "lottery_total", "op": "gte", "value": 12 }],
+      "params": { "index": "4" },
+      "vars": { "gift_index": "4", "threshold": "12" },
+      "expect_done": true
+    },
+    {
+      "flow_id": "646571",
+      "label": "累计抽奖奖励 {gift_index}（{threshold} 次）",
+      "when": [{ "var": "lottery_total", "op": "gte", "value": 16 }],
+      "params": { "index": "5" },
+      "vars": { "gift_index": "5", "threshold": "16" },
+      "expect_done": true
+    },
+    {
+      "flow_id": "646571",
+      "label": "累计抽奖奖励 {gift_index}（{threshold} 次）",
+      "when": [{ "var": "lottery_total", "op": "gte", "value": 20 }],
+      "params": { "index": "6" },
+      "vars": { "gift_index": "6", "threshold": "20" },
+      "expect_done": true
+    },
+    {
+      "flow_id": "646571",
+      "label": "累计抽奖奖励 {gift_index}（{threshold} 次）",
+      "when": [{ "var": "lottery_total", "op": "gte", "value": 24 }],
+      "params": { "index": "7" },
+      "vars": { "gift_index": "7", "threshold": "24" },
+      "expect_done": true
+    },
+    {
+      "flow_id": "646571",
+      "label": "累计抽奖奖励 {gift_index}（{threshold} 次）",
+      "when": [{ "var": "lottery_total", "op": "gte", "value": 28 }],
+      "params": { "index": "8" },
+      "vars": { "gift_index": "8", "threshold": "28" },
+      "expect_done": true
+    }
+  ]
+}

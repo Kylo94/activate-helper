@@ -1,0 +1,33 @@
+{
+  "code": "dnf_recall_guide",
+  "name": "回流引导秘籍",
+  "description": "记录浏览并领取回归玩家礼包；官方窗口已结束，待返场时更新时间窗即可启用",
+  "engine": "ide",
+  "activity_id": "80_yv5rVZ",
+  "url": "https://dnf.qq.com/cp/a20260107guide/",
+  "role_binding": true,
+  "time_windows": [
+    {
+      "start": "2026-06-11T00:00:00",
+      "end": "2026-11-26T23:59:59",
+      "vars": {}
+    }
+  ],
+  "steps": [
+    {
+      "flow_id": "553425",
+      "label": "记录浏览",
+      "expect_done": true,
+      "delay": 3,
+      "done_detail": "浏览记录已完成",
+      "already_detail": "浏览记录已存在，跳过"
+    },
+    {
+      "flow_id": "553424",
+      "label": "领取奖励",
+      "expect_done": true,
+      "done_detail": "回流礼包已领取",
+      "already_detail": "回流礼包已领取过，跳过"
+    }
+  ]
+}

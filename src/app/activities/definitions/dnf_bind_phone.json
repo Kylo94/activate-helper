@@ -1,0 +1,58 @@
+{
+  "code": "dnf_bind_phone",
+  "name": "绑定手机活动",
+  "description": "已绑定手机账号：领首次绑定奖励、每月积分，并用代币券兑换增肥器",
+  "engine": "ide",
+  "activity_id": "3_Rsi2sk",
+  "url": "https://dnf.qq.com/cp/a20230817info/",
+  "steps": [
+    {
+      "kind": "query",
+      "flow_id": "414203",
+      "label": "查询信息",
+      "extract": {
+        "got_first": { "path": "jData.isGetReward", "type": "int", "default": 0 },
+        "bound_phone": { "path": "jData.bindFlag", "type": "int", "default": 1 },
+        "tickets": { "path": "jData.iIntegral", "type": "int", "default": 0 },
+        "month_done": { "path": "jData.isMonthDo", "type": "int", "default": 0 }
+      },
+      "on_error": {
+        "绑定大区": "账号尚未绑定大区/角色，请先在活动页完成绑定后再运行"
+      }
+    },
+    {
+      "kind": "skip",
+      "label": "检查手机绑定状态",
+      "when": [{ "var": "bound_phone", "op": "ne", "value": 0 }],
+      "message": "账号尚未绑定手机，请先在活动页绑定手机（绑定后每月可领积分）"
+    },
+    {
+      "flow_id": "415395",
+      "label": "领取首次绑定奖励",
+      "expect_done": true,
+      "when": { "got_first": 0 },
+      "done_detail": "已领取首次绑定奖励",
+      "already_detail": "首次绑定奖励已领取过（服务端返回已领取）",
+      "else_detail": "首次绑定奖励已领取过"
+    },
+    {
+      "flow_id": "415262",
+      "label": "发送本月积分",
+      "expect_done": true,
+      "when": { "month_done": 0 },
+      "done_detail": "已发送本月积分",
+      "already_detail": "本月发送积分已达上限（服务器已结算），跳过",
+      "else_detail": "本月积分已领取过"
+    },
+    {
+      "flow_id": "415424",
+      "label": "兑换增肥器",
+      "expect_done": true,
+      "when": [{ "var": "tickets", "op": "gte", "value": 2 }],
+      "params": { "iIndex": "2" },
+      "done_detail": "已用 {tickets} 代币券兑换增肥器",
+      "already_detail": "增肥器兑换已达上限，跳过",
+      "else_detail": "代币券不足 2（当前 {tickets}），跳过兑换"
+    }
+  ]
+}

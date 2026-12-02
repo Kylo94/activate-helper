@@ -1,0 +1,174 @@
+"""执行引擎：把一次「账号 × 活动」的领取动作编排为一条运行记录。"""
+
+from sqlalchemy.orm import Session
+
+from app.accounts import load_credentials_for_run
+from app.activities.base import ActivityContext
+from app.activities.errors import ActivityError, ErrorKind
+from app.activities.registry import get_activity
+from app.config import Settings
+from app.core.timeutil import utcnow
+from app.db import create_session
+from app.http.tencent import make_device_id
+from app.models import GameAccount, LoginSession, RunRecord
+from app.security import decrypt_secret
+from app.session_verify import SessionCheckResult, verify_login_session
+
+STATUS_RUNNING = "running"
+STATUS_SUCCESS = "success"
+STATUS_FAILED = "failed"
+
+_MESSAGE_LIMIT = 2000
+
+
+class RunnerError(Exception):
+    """无法开始执行（如账号不存在、未导入登录态、活动不存在）。"""
+
+
+def _compose_message(message: str, details: list[str]) -> str:
+    text = message
+    if details:
+        text = f"{text}｜" + "；".join(details)
+    if len(text) > _MESSAGE_LIMIT:
+        text = text[:_MESSAGE_LIMIT] + "…"
+    return text
+
+
+def _load_account_and_session(
+    db: Session, account_id: int
+) -> tuple[GameAccount, LoginSession | None]:
+    account = db.get(GameAccount, account_id)
+    if account is None:
+        raise RunnerError("账号不存在")
+    login_session = (
+        db.query(LoginSession)
+        .filter(LoginSession.game_account_id == account.id)
+        .one_or_none()
+    )
+    return account, login_session
+
+
+def _decrypt_optional(encrypted: str | None, secret_key: str) -> str:
+    if not encrypted:
+        return ""
+    try:
+        return decrypt_secret(encrypted, secret_key)
+    except Exception:  # noqa: BLE001  历史密文解密失败按缺失处理
+        return ""
+
+
+def _ensure_device_id(db: Session, login_session: LoginSession) -> str:
+    if login_session.device_id:
+        return login_session.device_id
+    device_id = make_device_id()
+    login_session.device_id = device_id
+    db.flush()
+    return device_id
+
+
+def check_account_session(*, account_id: int, settings: Settings) -> SessionCheckResult:
+    """验证某账号的登录态是否仍有效，并把结果写回 login_sessions。"""
+    db = create_session()
+    try:
+        account, login_session = _load_account_and_session(db, account_id)
+        if login_session is None:
+            raise RunnerError("该账号未导入登录态，请先执行 import-cookie 或 qr-login")
+        try:
+            skey = decrypt_secret(login_session.skey_enc, settings.secret_key)
+        except Exception as exc:  # noqa: BLE001
+            raise RunnerError("登录态解密失败，请重新导入登录态") from exc
+        result = verify_login_session(
+            login_session=login_session,
+            uin=account.uin,
+            skey=skey,
+            openid=_decrypt_optional(login_session.openid_enc, settings.secret_key),
+            access_token=_decrypt_optional(
+                login_session.access_token_enc, settings.secret_key
+            ),
+        )
+        db.commit()
+        return result
+    finally:
+        db.close()
+
+
+def run_activity_for_account(
+    *,
+    account_id: int,
+    activity_code: str,
+    settings: Settings,
+) -> RunRecord:
+    """执行一次领取并落库运行记录（独立数据库会话）。"""
+    db = create_session()
+    try:
+        account, login_session = _load_account_and_session(db, account_id)
+        if login_session is None:
+            raise RunnerError("该账号未导入登录态，请先执行 import-cookie 或 qr-login")
+
+        try:
+            activity = get_activity(activity_code)
+        except ValueError as exc:
+            raise RunnerError(str(exc)) from exc
+        if not type(activity).is_available():
+            raise RunnerError(
+                f"活动「{activity.name}」当前不可用：{type(activity).unavailable_reason}"
+            )
+
+        try:
+            skey = decrypt_secret(login_session.skey_enc, settings.secret_key)
+        except Exception as exc:  # noqa: BLE001
+            raise RunnerError("登录态解密失败，请重新导入登录态") from exc
+
+        record = RunRecord(
+            game_account_id=account_id,
+            activity_code=activity_code,
+            status=STATUS_RUNNING,
+            started_at=utcnow(),
+        )
+        db.add(record)
+        db.flush()
+
+        ctx = ActivityContext(
+            account=account,
+            uin=account.uin,
+            skey=skey,
+            openid=_decrypt_optional(login_session.openid_enc, settings.secret_key),
+            access_token=_decrypt_optional(
+                login_session.access_token_enc, settings.secret_key
+            ),
+            cookies=_decrypt_optional(login_session.cookies_enc, settings.secret_key),
+            credentials=load_credentials_for_run(account_id, settings),
+            device_id=_ensure_device_id(db, login_session),
+            platform=account.platform,
+            timezone=settings.timezone,
+        )
+
+        try:
+            try:
+                result = activity.run(ctx)
+                if result.success:
+                    record.status = STATUS_SUCCESS
+                    record.category = ""
+                else:
+                    record.status = STATUS_FAILED
+                    record.category = result.category or ErrorKind.SERVER.value
+                record.message = _compose_message(result.message, result.details)
+            except ActivityError as exc:
+                record.status = STATUS_FAILED
+                record.category = exc.kind.value
+                record.message = _compose_message(str(exc), exc.details)
+            except Exception as exc:  # noqa: BLE001  活动实现不应让未捕获异常打穿
+                record.status = STATUS_FAILED
+                record.category = ErrorKind.INTERNAL.value
+                record.message = f"执行异常: {type(exc).__name__}: {exc}"
+        finally:
+            try:
+                ctx.close()
+            except Exception:  # noqa: BLE001
+                pass
+            record.finished_at = utcnow()
+            db.commit()
+            db.refresh(record)
+        return record
+    finally:
+        db.close()

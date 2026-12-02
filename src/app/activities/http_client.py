@@ -1,0 +1,259 @@
+"""配置驱动的通用 HTTP 步骤客户端。
+
+把配置里的 ``requests`` 映射当作「flow 表」：每个 flow_id 对应一条 HTTP 请求
+（url/method/params/body/headers/auth），对外暴露与 ``IdeClient`` 相同的
+``op`` / ``op_expect_done`` 接口，因此可以被配置引擎的步骤执行器直接驱动。
+
+预置变量（配置里用 ``{name}`` 引用）：
+
+- 账号：``uin`` / ``skey`` / ``openid`` / ``access_token`` / ``device_id`` / ``cookies``
+- 扩展凭证：``ctx.credentials`` 的所有键（如 ``helper_token``、``bbs_cookie``）
+- 角色：``role_id`` / ``role_name`` / ``service_id`` / ``area_id``（require_role 时注入）
+
+认证方式（``auth``）：
+
+- ``none``：只带配置里显式写的 headers
+- ``skey``：腾讯 AMS 请求头（uin/skey）
+- ``qc``：道聚城 QC 登录态
+- ``djc_sign``：QC 登录态 + sDjcSign 查询参数
+- ``xinyue``：心悦 t-* 票据头（引用 ``xy_openid`` / ``xy_token`` 凭证）
+
+响应判定：
+
+- ``ok_field`` / ``ok_values``：从响应 JSON 字段判定成功（默认复用通用判定）
+- ``done_tokens``：错误文案命中关键词视为「已达成」，供 expect_done 跳过
+- ``text_mode``：``json`` / ``jsonp`` / ``regex`` / ``raw``
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+from app.activities.base import ActivityContext
+from app.activities.errors import ActivityError
+from app.activities.ide import is_ok
+from app.crypto import make_djc_sign
+from app.http.tencent import (
+    app_version,
+    build_djc_headers,
+    build_headers,
+    qq_number,
+)
+
+_DONE_TOKENS = (
+    "上限",
+    "领完",
+    "已领取",
+    "已发放",
+    "已结算",
+    "已签到",
+    "已参与",
+    "未满足领取条件",
+    "重复",
+    "10001",
+    "8001",
+)
+
+_SKEY_HEADERS = ("uin", "skey", "openid", "access_token", "device_id", "cookies")
+
+
+def _render(value: str, variables: dict[str, Any]) -> str:
+    result = value
+    for key, item in variables.items():
+        result = result.replace("{" + key + "}", str(item))
+    return result
+
+
+def _render_tree(value: Any, variables: dict[str, Any]) -> Any:
+    """递归渲染字符串（url/headers/params/body 里的 {变量}）。"""
+    if isinstance(value, str):
+        return _render(value, variables)
+    if isinstance(value, dict):
+        return {str(k): _render_tree(v, variables) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_render_tree(item, variables) for item in value]
+    return value
+
+
+def context_variables(ctx: ActivityContext, device_id: str) -> dict[str, str]:
+    """把账号信息与扩展凭证整理成可渲染变量。"""
+    variables: dict[str, str] = {
+        "uin": ctx.uin,
+        "skey": ctx.skey,
+        "openid": ctx.openid,
+        "access_token": ctx.access_token,
+        "cookies": ctx.cookies,
+        "device_id": device_id,
+        "qq": qq_number(ctx.uin),
+    }
+    variables.update(ctx.credentials)
+    return variables
+
+
+class ConfiguredHttpClient:
+    """用配置里的请求定义执行 HTTP 步骤，接口与 ``IdeClient`` 一致。"""
+
+    def __init__(
+        self,
+        *,
+        ctx: ActivityContext,
+        requests: dict[str, dict[str, Any]],
+        variables: dict[str, Any] | None = None,
+        details: list[str] | None = None,
+    ) -> None:
+        self.ctx = ctx
+        self.requests = requests
+        self.variables: dict[str, Any] = variables or {}
+        self.details = details if details is not None else []
+        self.device_id = ctx.device_id or "http-activity"
+
+    def set_variables(self, variables: dict[str, Any]) -> None:
+        """在窗口切换/变量更新后替换渲染上下文。"""
+        self.variables = variables
+
+    def _headers(self, auth: str) -> dict[str, str]:
+        ctx = self.ctx
+        if auth == "skey":
+            return build_headers(ctx.uin, ctx.skey, self.device_id)
+        if auth in ("qc", "skey_qc", "djc_sign"):
+            return build_djc_headers(ctx.openid, ctx.access_token, self.device_id)
+        if auth == "xinyue":
+            return {
+                "t-account-type": "qc",
+                "t-mode": "true",
+                "t-appid": "101478665",
+                "t-openid": ctx.credentials.get("xy_openid", ""),
+                "t-access-token": ctx.credentials.get("xy_token", ""),
+            }
+        return {}
+
+    def _error_message(self, response: Any) -> str:
+        if isinstance(response, dict):
+            for key in ("sMsg", "msg", "message", "sErrorMsg", "errmsg", "error"):
+                if response.get(key):
+                    return str(response[key])
+        return str(response)[:200]
+
+    def _check_ok(self, response: Any, spec: dict[str, Any]) -> bool:
+        if not isinstance(response, dict):
+            return False
+        if "raw" in response and len(response) == 1:
+            # 原始文本没有统一成功码，交给 regex/extract 判断
+            return True
+        ok_field = spec.get("ok_field")
+        if ok_field:
+            ok_values = spec.get("ok_values", [0])
+            if not isinstance(ok_values, list):
+                ok_values = [ok_values]
+            actual = response.get(ok_field)
+            if "__nonempty__" in ok_values:
+                return actual is not None and actual != ""
+            return any(str(actual) == str(v) for v in ok_values)
+        return is_ok(response)
+
+    def op(
+        self, flow_id: str, label: str, extra: dict[str, str] | None = None
+    ) -> dict[str, Any]:
+        spec = self.requests.get(flow_id)
+        if spec is None:
+            raise ActivityError(f"配置中没有请求定义: {flow_id}", details=self.details)
+
+        rendered = _render_tree(spec, self.variables)
+        params = dict(rendered.get("params") or {})
+        if extra:
+            params.update(extra)
+
+        url = str(rendered.get("url") or "")
+        if not url:
+            raise ActivityError(f"请求 {flow_id} 缺少 url", details=self.details)
+        method = str(rendered.get("method", "GET")).upper()
+        auth = str(rendered.get("auth", "none"))
+        headers = {**self._headers(auth), **(rendered.get("headers") or {})}
+        body = rendered.get("body")
+
+        if auth == "djc_sign" and self.ctx.openid and self.ctx.access_token:
+            sign = make_djc_sign(
+                qq_number(self.ctx.uin), self.device_id, app_version()
+            )
+            params["sDjcSign"] = sign
+
+        try:
+            if method == "GET":
+                response = self.ctx.http.get_json(url, params=params, headers=headers)
+            elif method == "GET_TEXT":
+                text = self.ctx.http.get_text(url, params=params, headers=headers)
+                response = self._parse_text(text, spec)
+            elif method == "POST_FORM":
+                response = self.ctx.http.post_form(
+                    url,
+                    data={str(k): str(v) for k, v in params.items()},
+                    headers=headers,
+                )
+            elif method == "POST_JSON":
+                response = self.ctx.http.post_json(
+                    url, json=body if body is not None else params, headers=headers
+                )
+            else:
+                raise ActivityError(f"不支持的请求方法 {method}", details=self.details)
+        except ActivityError:
+            raise
+        except Exception as exc:  # noqa: BLE001  网络层异常归为服务错误
+            raise ActivityError(
+                f"{label}请求失败: {type(exc).__name__}: {exc}", details=self.details
+            ) from exc
+
+        if not self._check_ok(response, spec):
+            code_field = spec.get("code_field", "iRet")
+            code = response.get(code_field, "") if isinstance(response, dict) else ""
+            suffix = f" [{code_field}={code}]" if code != "" else ""
+            raise ActivityError(
+                f"{label}失败: {self._error_message(response)}{suffix}",
+                details=self.details,
+            )
+        return response
+
+    def _parse_text(self, text: str, spec: dict[str, Any]) -> dict[str, Any]:
+        mode = spec.get("text_mode", "json")
+        if mode == "raw":
+            return {"raw": text}
+        if mode == "jsonp":
+            match = re.search(r"^[^(]+\((.*)\);?\s*$", text, re.DOTALL)
+            payload = match.group(1) if match else text
+            try:
+                parsed = json.loads(payload)
+                return parsed if isinstance(parsed, dict) else {"raw": text}
+            except json.JSONDecodeError:
+                return {"raw": text}
+        if mode == "regex":
+            result: dict[str, Any] = {"raw": text}
+            for name, pattern in (spec.get("regex") or {}).items():
+                match = re.search(str(pattern), text)
+                if match:
+                    result[name] = match.group(1) if match.groups() else match.group(0)
+            return result
+        try:
+            parsed = json.loads(text)
+            return parsed if isinstance(parsed, dict) else {"raw": text}
+        except json.JSONDecodeError:
+            return {"raw": text}
+
+    def op_expect_done(
+        self,
+        flow_id: str,
+        label: str,
+        done_detail: str,
+        already_detail: str,
+        extra: dict[str, str] | None = None,
+    ) -> None:
+        spec = self.requests.get(flow_id, {})
+        tokens = tuple(spec.get("done_tokens", _DONE_TOKENS))
+        try:
+            self.op(flow_id, label, extra)
+            self.details.append(done_detail)
+        except ActivityError as exc:
+            if any(token in str(exc) for token in tokens):
+                self.details.append(already_detail)
+            else:
+                raise
