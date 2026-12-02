@@ -9,7 +9,7 @@ from sqlalchemy import delete, select
 from app.config import Settings
 from app.db import create_session
 from app.models import ActivitySetting, GameAccount, LoginSession, RunRecord
-from app.security import encrypt_secret
+from app.security import decrypt_secret, encrypt_secret
 
 
 def normalize_uin(uin: str) -> str:
@@ -84,6 +84,28 @@ def save_cookies(account_id: int, cookies: dict[str, str], settings: Settings) -
             session.status_message = None
             session.last_check_at = None
         db.commit()
+
+
+def merge_cookies(account_id: int, cookies: dict[str, str], settings: Settings) -> None:
+    """把新凭证合并进账号已有 cookie，不覆盖未提供的 skey/QC 字段。"""
+    if get_account(account_id) is None:
+        raise ValueError(f"账号 #{account_id} 不存在")
+
+    existing: dict[str, str] = {}
+    with create_session() as db:
+        row = db.execute(
+            select(LoginSession).where(LoginSession.game_account_id == account_id)
+        ).scalar_one_or_none()
+        if row is not None and row.cookies_enc:
+            try:
+                loaded = json.loads(decrypt_secret(row.cookies_enc, settings.secret_key))
+                if isinstance(loaded, dict):
+                    existing = {str(k): str(v) for k, v in loaded.items()}
+            except (ValueError, TypeError):
+                existing = {}
+
+    merged = {**existing, **cookies}
+    save_cookies(account_id, merged, settings)
 
 
 def upsert_account_with_cookies(

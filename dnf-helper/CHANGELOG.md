@@ -14,6 +14,7 @@
 - `cookies_enc` 字段，用于加密保存完整 cookie。
 - 全新项目文档 `README.md`。
 - `records-clear` 命令，支持清理全部运行记录或只清理指定账号的记录。
+- `qc-login` 与 `qc-import` 命令，用于补充道聚城 `openid/access_token`，并与已有 `uin/skey` 合并保存。
 
 ### Changed
 

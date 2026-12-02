@@ -89,6 +89,26 @@ uv run python -m app.cli import-cookie \
   --cookie 'skey=xxx; openid=yyy; access_token=zzz'
 ```
 
+### 补充道聚城 QC 登录态
+
+道聚城凭证（`openid/access_token`）可以单独补充，不会覆盖已有的 `uin/skey`。
+
+浏览器登录：
+
+```bash
+uv run python -m app.cli qc-login --account 1
+```
+
+手动合并：
+
+```bash
+uv run python -m app.cli qc-import \
+  --account 1 \
+  --cookie 'openid=xxx; access_token=yyy'
+```
+
+补充后再执行 `verify`，即可看到 QC 凭证状态。注意：`道聚城每日签到` 当前仍受服务端 App 登录态限制，补充网页 QC 凭证不保证该活动可执行。
+
 ---
 
 ## 账号管理

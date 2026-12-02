@@ -13,6 +13,7 @@ from app.accounts import (
     delete_account,
     enabled_activity_codes,
     list_accounts,
+    merge_cookies,
     parse_cookie_string,
     set_activity_enabled,
     upsert_account_with_cookies,
@@ -23,7 +24,7 @@ from app.core.logging import setup_logging
 from app.db import create_session, ensure_schema, init_db
 from app.models import RunRecord
 from app.runner import RunnerError, check_account_session, run_activity_for_account
-from app.sessions import collect_cookies
+from app.sessions import collect_cookies, collect_qc_cookies
 
 
 def _bootstrap(settings: Settings) -> None:
@@ -42,6 +43,16 @@ def _build_parser() -> argparse.ArgumentParser:
     qr = sub.add_parser("qr-login", help="打开本地浏览器扫码登录并保存登录态")
     qr.add_argument("--name", required=True, help="账号名")
     qr.add_argument("--timeout", type=float, default=300, help="等待扫码的秒数")
+
+    qc = sub.add_parser("qc-login", help="打开道聚城页面补充 openid/access_token")
+    qc.add_argument("--account", type=int, required=True, help="要更新的账号 id")
+    qc.add_argument("--timeout", type=float, default=300, help="等待登录的秒数")
+
+    qc_import = sub.add_parser("qc-import", help="手动合并 QC cookie 到指定账号")
+    qc_import.add_argument("--account", type=int, required=True)
+    qc_import.add_argument(
+        "--cookie", required=True, help="包含 openid/access_token 的 cookie 字符串"
+    )
 
     import_cookie = sub.add_parser("import-cookie", help="从浏览器复制的 cookie 导入登录态")
     import_cookie.add_argument("--name", required=True, help="账号名")
@@ -160,6 +171,16 @@ def main(argv: Sequence[str] | None = None) -> int:
                 name=args.name, uin=uin, cookies=cookies, settings=settings
             )
             print(f"账号「{args.name}」已保存（#{account_id}）")
+        elif args.command == "qc-login":
+            cookies = collect_qc_cookies(timeout=args.timeout)
+            merge_cookies(args.account, cookies, settings)
+            print(f"账号 #{args.account} 的 QC 登录态已更新")
+        elif args.command == "qc-import":
+            cookies = parse_cookie_string(args.cookie)
+            if not (cookies.get("openid") and cookies.get("access_token")):
+                raise ValueError("cookie 中必须包含 openid 和 access_token")
+            merge_cookies(args.account, cookies, settings)
+            print(f"账号 #{args.account} 的 QC 登录态已更新")
         elif args.command == "import-cookie":
             cookies = parse_cookie_string(args.cookie)
             uin = args.uin or cookies.get("uin") or cookies.get("p_uin", "")

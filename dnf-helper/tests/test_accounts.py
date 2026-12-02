@@ -1,5 +1,6 @@
 """本地账号与活动开关服务测试。"""
 
+import json
 from pathlib import Path
 
 from app.accounts import (
@@ -7,6 +8,7 @@ from app.accounts import (
     delete_account,
     enabled_activity_codes,
     list_accounts,
+    merge_cookies,
     parse_cookie_string,
     set_activity_enabled,
     upsert_account_with_cookies,
@@ -78,3 +80,29 @@ def test_clear_records(tmp_path: Path) -> None:
 
     assert clear_records(account_id) == 2
     assert clear_records() == 0
+
+
+def test_merge_cookies_preserves_existing_skey(tmp_path: Path) -> None:
+    init_db(f"sqlite:///{tmp_path / 'merge.db'}")
+    ensure_schema()
+    settings = _settings()
+    account_id = upsert_account_with_cookies(
+        name="大号",
+        uin="o10001",
+        cookies={"uin": "o10001", "skey": "raw-skey"},
+        settings=settings,
+    )
+
+    merge_cookies(
+        account_id,
+        {"openid": "raw-openid", "access_token": "raw-token"},
+        settings,
+    )
+
+    with create_session() as db:
+        row = db.query(LoginSession).one()
+        merged = json.loads(decrypt_secret(row.cookies_enc or "", settings.secret_key))
+        assert decrypt_secret(row.skey_enc, settings.secret_key) == "raw-skey"
+        assert merged["skey"] == "raw-skey"
+        assert merged["openid"] == "raw-openid"
+        assert merged["access_token"] == "raw-token"
