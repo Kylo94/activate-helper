@@ -2,6 +2,15 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.14.0] - 2026-12-04
+
+### Added
+- **定时执行示例与指南**（P0-3）：补齐自动化调度的最后一块。
+  - `docs/scheduling.md`：系统 cron / Windows 任务计划、Docker + ofelia、GitHub Actions 三种方式的完整配置，含时间调整、验证方法与"无法完全无人值守"的诚实说明。
+  - `.github/workflows/daily.yml`：每日北京时间 08:00 的定时任务示例，采用 **self-hosted runner**，凭证库永不上传 GitHub；支持手动触发与并发保护。
+  - `docker-compose.cron.yml`：ofelia 定时容器示例，与主数据卷共用登录态与运行记录。
+  - README 的 Docker 部署章节与文档树加入口链接。
+
 ## [0.13.0] - 2026-12-04
 
 ### Added

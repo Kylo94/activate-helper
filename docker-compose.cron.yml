@@ -1,0 +1,52 @@
+# 容器内定时领取示例（P0-3）
+#
+# 用法（单独使用本文件，会创建自己的数据卷和容器）：
+#   docker compose -f docker-compose.cron.yml up -d --build
+#   首次还需初始化并扫码登录一次（见下方「一次性准备」）。
+#
+# 原理：ofelia 是轻量定时器容器，通过挂载 /var/run/docker.sock 在指定时间
+# 启动一次性 dnf-helper 容器执行 `run --all`，跑完自动退出。定时任务与准备
+# 步骤共用同一个命名卷 dnf-data，登录态和运行记录因此是同一份。
+
+services:
+  # 一次性准备容器：初始化库并提示扫码（也可直接用宿主机 CLI 完成）
+  setup:
+    image: dnf-helper:latest
+    build: .
+    volumes:
+      - dnf-data:/data
+    env_file:
+      - .env
+    environment:
+      DNF_IN_DOCKER: "1"
+      DNF_DATABASE_URL: "sqlite:////data/dnf_helper_local.db"
+      TZ: "Asia/Shanghai"
+      NO_PROXY: "*"
+    profiles: ["setup"]  # 不默认启动，用 --profile setup 手动跑
+
+  scheduler:
+    image: mcuadros/ofelia:latest
+    container_name: dnf-helper-scheduler
+    command: daemon --docker
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # ofelia 用宿主机 docker CLI 启动任务容器，需能读到 .env 与命名卷
+      - ./.env:/etc/dnf/.env:ro
+    environment:
+      # 每天 UTC 00:00（北京时间 08:00）执行；改这里调整时间
+      OFELIA_JOB_DAILY_SCHEDULE: "0 0 * * *"
+      OFELIA_JOB_DAILY_COMMAND: >-
+        docker run --rm
+        --env-file /etc/dnf/.env
+        -e DNF_IN_DOCKER=1
+        -e DNF_DATABASE_URL=sqlite:////data/dnf_helper_local.db
+        -e NO_PROXY=*
+        -e TZ=Asia/Shanghai
+        -v dnf-data:/data
+        dnf-helper:latest
+        uv run --no-sync python -m app.cli run --all
+      TZ: "Asia/Shanghai"
+
+# 定时任务容器与准备步骤共用的数据卷
+volumes:
+  dnf-data:

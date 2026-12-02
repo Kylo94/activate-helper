@@ -2,7 +2,7 @@
 
 DNF「蚊子腿」活动领取工具，提供 **CLI** 与 **Web UI** 两种形态。把多账号、登录态、活动执行与运行记录收拢到一个界面里，普通活动用 JSON 声明即可新增，复杂接口保留 Python 适配器。
 
-- 当前版本：`0.13.0`
+- 当前版本：`0.14.0`
 - 运行形态：本地 CLI 或浏览器 Web UI（NiceGUI），SQLite 文件持久化；可 Docker 部署
 - 活动定义：`src/app/activities/definitions/*.json`（IDE/HTTP 引擎），详见 [活动配置文档](docs/activity-config.md) 与 [编辑器使用教程](docs/activity-editor.md)；复杂接口在 `src/app/activities/builtin/`
 
@@ -190,6 +190,10 @@ docker compose up -d --build
 - 健康检查 `/health`，异常自动重启
 
 > 容器内首次启动会下载 Chromium（约 150MB），构建镜像时需能访问 Playwright 下载源。数据库与 `.env` 中的密钥不会打进镜像。
+
+### 定时自动执行
+
+想让活动每天自动领取？三种方式（系统 cron / Docker ofelia / GitHub Actions 自托管 runner）的完整配置和注意事项见 **[定时执行指南](docs/scheduling.md)**，示例文件为 `.github/workflows/daily.yml` 与 `docker-compose.cron.yml`。
 
 ---
 
@@ -450,6 +454,9 @@ docs/activity-config.md        # ★ JSON 配置完整参考
 docs/activity-editor.md        # ★ 活动配置编辑器操作教程
 docs/app-automation-feasibility.md  # 应用宝自动化/抓包可行性评估
 docs/migration-comparison.md   # ★ 新旧两版全量功能对比与开发进度盘点
+docs/scheduling.md             # ★ 定时执行指南（cron / Docker / GitHub Actions）
+.github/workflows/daily.yml    # 每日定时执行示例（自托管 runner）
+docker-compose.cron.yml        # Docker 定时执行示例（ofelia）
 ```
 
 一次 `run` 的调用链：
