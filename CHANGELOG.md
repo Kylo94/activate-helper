@@ -2,6 +2,15 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.19.0] - 2026-12-04
+
+### Fixed
+- **文档与版本一致性清理**（P2-8）：
+  - `activity-config.md`：修正 `engine` 只写 ide 的错误（实际支持 ide/http）、补全 HTTP method 列表（`POST_FORM_TEXT`）、修正顶层必填与引擎校验规则、把"重启 CLI 生效"改为准确的"UI 保存即热重载 / CLI 下次启动读取"说明。
+  - README：修正"不开放任何网络端口"与 UI 默认监听 `0.0.0.0:8080` 的矛盾，给出本机只监听 `127.0.0.1` 的安全建议。
+  - `core/constants.py`：`APP_VERSION` 不再硬编码 0.1.0，改为从包元数据读取（回退值与当前版本一致），避免与 pyproject 漂移。
+  - `core/timeutil.py`：修正指向不存在 `docs/design/...` 的文档路径。
+
 ## [0.18.0] - 2026-12-04
 
 ### Added

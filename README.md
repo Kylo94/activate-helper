@@ -2,7 +2,7 @@
 
 DNF「蚊子腿」活动领取工具，提供 **CLI** 与 **Web UI** 两种形态。把多账号、登录态、活动执行与运行记录收拢到一个界面里，普通活动用 JSON 声明即可新增，复杂接口保留 Python 适配器。
 
-- 当前版本：`0.18.0`
+- 当前版本：`0.19.0`
 - 运行形态：本地 CLI 或浏览器 Web UI（NiceGUI），SQLite 文件持久化；可 Docker 部署
 - 活动定义：`src/app/activities/definitions/*.json`（IDE/HTTP 引擎），详见 [活动配置文档](docs/activity-config.md) 与 [编辑器使用教程](docs/activity-editor.md)；复杂接口在 `src/app/activities/builtin/`
 
@@ -543,7 +543,7 @@ make run                # uv run python -m app.cli
 
 ## 安全说明
 
-- 工具只在本机运行，不开放任何网络端口。
+- 工具默认只在本机运行；Web UI 默认监听 `0.0.0.0:8080`（便于 Docker / 局域网访问），**请不要直接暴露到公网**。只在本机使用时建议 `uv run python -m app.cli ui --host 127.0.0.1` 把监听限制在回环地址，或用防火墙/反代加访问控制。CLI 命令本身不开放任何端口。
 - `skey`、`openid`、`access_token` 和完整 Cookie 经 `DNF_SECRET_KEY` 派生密钥加密后入库。
 - 不要把 `.env`、`data/` 或数据库文件提交到版本库（已配置 gitignore）。
 - 不要在公共电脑上保存他人账号登录态。

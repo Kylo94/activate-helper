@@ -60,7 +60,7 @@
 | `code` | 是 | string | 活动唯一标识，CLI 的 `--activity` 用它；重复会启动失败 |
 | `name` | 是 | string | 显示名称，`activities` 命令输出 |
 | `description` | 否 | string | 活动说明 |
-| `engine` | 是 | string | 目前只支持 `"ide"` |
+| `engine` | 是 | string | `"ide"`（腾讯 AMS IDE 网关）或 `"http"`（任意 HTTP 接口，见后文「HTTP 引擎」） |
 | `activity_id` | 是 | string | IDE 活动 ID，用于拉取活动描述和 `sIdeToken` |
 | `url` | 是 | string | 活动页 URL，写入请求的 `eas_url`/`eas_refer` |
 | `role_binding` | 否 | bool | `true` 时执行前自动绑定道聚城角色 |
@@ -391,7 +391,7 @@ IDE 引擎只适用于走 `comm.ams.game.qq.com/ide/` 统一网关的活动（�
 
 | 字段 | 说明 |
 | --- | --- |
-| `url` / `method` | method 支持 `GET` / `GET_TEXT` / `POST_FORM` / `POST_JSON` |
+| `url` / `method` | method 支持 `GET` / `GET_TEXT` / `POST_FORM` / `POST_FORM_TEXT`（返回原始文本，Discuz 等用）/ `POST_JSON` |
 | `auth` | `none`（默认）/ `skey` / `qc` / `djc_sign` / `xinyue` |
 | `params` | query 或表单参数；步骤的 `params` 会覆盖同名项（用来传 `taskId`/`rewardId`） |
 | `body` | `POST_JSON` 的 JSON 请求体 |
@@ -468,8 +468,8 @@ uv run python -m app.cli credential-clear --account 1 --key bbs_cookie
 
 `config_loader.load_activity_configs()` 在首次访问活动注册表时读取所有 `definitions/*.json`，校验失败直接抛 `ValueError` 并指出文件名和原因。校验规则：
 
-- 顶层必须有 `code` / `name` / `engine` / `activity_id` / `url`
-- `engine` 只能是 `"ide"`
+- 顶层必须有 `code` / `name` / `engine`
+- `engine` 可以是 `"ide"` 或 `"http"`；IDE 活动还必须有 `activity_id` / `url`，HTTP 活动必须有非空的 `requests` 表
 - `steps` 是非空数组
 - 每步必须有 `label`，未知 `kind` 直接拒绝
 - `op` / `query` 必须有 `flow_id`，`query` 必须有 `extract`
@@ -478,7 +478,9 @@ uv run python -m app.cli credential-clear --account 1 --key bbs_cookie
 
 注册时 `unavailable_reason` 非空的 JSON 会被跳过，不出现在 `activities` 命令里。
 
-配置改动无需装包或改 Python，重启 CLI 进程即生效（注册表是进程内缓存）。
+配置改动无需装包或改 Python：
+- **Web UI**：在活动配置页点「保存并生效」会立即热重载注册表，无需重启；
+- **CLI**：每次启动都会重新读取 `definitions/*.json`，因此下一次执行就是用新配置（长驻的 UI 进程若手工改了文件，点一次「重新加载」即可）。
 
 ---
 
@@ -572,4 +574,4 @@ uv run python -m app.cli records --limit 10
 | 服务端返回 token 校验失败 | `url` 没去掉 `index.html` 后缀 |
 | 循环只跑了一次 | 服务端返回 8001 等提前跳出码，或 `count_var` 抽取值为 0 |
 
-**改 JSON 不生效**：确认改的是 `src/app/activities/definitions/` 下的文件，并且 CLI 进程已重启。
+**改 JSON 不生效**：确认改的是 `src/app/activities/definitions/`（或 `DNF_DEFINITIONS_DIR` 指向的目录）下的文件；CLI 每次启动重新读取，长驻的 UI 进程需在活动配置页点一次「重新加载」。
