@@ -6,6 +6,7 @@
 
 ### Added
 - **活动配置编辑器使用教程**：新增 `docs/activity-editor.md`，按界面讲表单编辑各区块（基础信息 / 时间窗口 / 请求定义 / 执行步骤）、键值表与条件抽取的填法、CRUD 与热重载、表单/JSON 互转、按步骤调试，并给出「从零做一个 HTTP 活动」的完整示例；README 目录、架构树与 FAQ 均加链接。
+- **教程配图**：`docs/images/` 下 7 张真实界面截图（总览、区块展开、步骤详情、新建弹窗、JSON 模式、调试面板、验证进度），替换原先的 ASCII 布局图，教程全部改为图文对照。
 - **登录态验证进度反馈**：`verify_login_session` / `check_account_session` / `services.verify_session` 增加可选 `on_progress` 阶段回调（CLI 不传，行为不变）。
 
 ### Changed
