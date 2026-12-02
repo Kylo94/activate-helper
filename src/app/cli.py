@@ -6,6 +6,7 @@ import argparse
 import json
 import sys
 from collections.abc import Sequence
+from typing import Any
 
 from sqlalchemy import select
 
@@ -154,6 +155,31 @@ def _build_parser() -> argparse.ArgumentParser:
     web.add_argument("--host", default="0.0.0.0", help="监听地址，默认 0.0.0.0")
     web.add_argument("--port", type=int, default=8080, help="监听端口，默认 8080")
     web.add_argument("--show", action="store_true", help="启动后自动打开浏览器")
+
+    # ---- 实验特性：活动热更新与链接转草稿 ----
+    scaffold = sub.add_parser(
+        "activity-scaffold", help="[实验] 从活动链接生成 JSON 草稿，供编辑器补全"
+    )
+    scaffold.add_argument("--url", required=True, help="活动页面链接")
+    scaffold.add_argument(
+        "--save", action="store_true", help="直接保存为本地定义（默认只打印草稿）"
+    )
+    scaffold.add_argument("--filename", help="保存文件名，如 auto_ide_123.json")
+
+    hub_check = sub.add_parser("hub-check", help="[实验] 检查远端活动更新，列出差异")
+    hub_check.add_argument("--manifest-url", help="覆盖 DNF_HUB_MANIFEST_URL")
+
+    hub_apply = sub.add_parser("hub-apply", help="[实验] 应用远端活动更新（校验+备份+热重载）")
+    hub_apply.add_argument("--manifest-url", help="覆盖 DNF_HUB_MANIFEST_URL")
+    hub_apply.add_argument(
+        "--yes", action="store_true", help="跳过交互确认（用于脚本/CI）"
+    )
+    hub_apply.add_argument("--dry-run", action="store_true", help="只列出将发生的变更")
+
+    hub_publish = sub.add_parser("hub-publish", help="[实验] 把本地定义发布到 GitHub 仓库")
+    hub_publish.add_argument("--repo", help="覆盖 DNF_HUB_REPO，形如 owner/repo")
+    hub_publish.add_argument("--branch", help="覆盖 DNF_HUB_BRANCH")
+    hub_publish.add_argument("--path", dest="hub_path", help="覆盖 DNF_HUB_PATH")
     return parser
 
 
@@ -248,6 +274,137 @@ def _cmd_records(args: argparse.Namespace) -> int:
             f"#{record.id}\t账号#{record.game_account_id}\t{record.activity_code}\t"
             f"{record.status}{category}\t{record.message or ''}"
         )
+    return 0
+
+
+def _scaffold_settings(settings: Settings) -> tuple[Any, Any]:
+    """给脚手架模块提供真实网络 fetch（延迟导入，避免无网络时影响其它命令）。"""
+    from app.hub_github import fetch_json, fetch_text
+
+    return (
+        lambda url: fetch_json(url, token=settings.hub_token),
+        lambda url: fetch_text(url, token=settings.hub_token),
+    )
+
+
+def _cmd_activity_scaffold(args: argparse.Namespace, settings: Settings) -> int:
+    from app.activities import definition_store as store
+    from app.activities.scaffold import scaffold_from_url
+
+    fetch_json, fetch_text = _scaffold_settings(settings)
+    result = scaffold_from_url(args.url, fetch_json=fetch_json, fetch_text=fetch_text)
+    text = json.dumps(result.config, ensure_ascii=False, indent=2) + "\n"
+    if not args.save:
+        print(text)
+        print()
+        print(result.report())
+        print("\n提示：加 --save 保存为本地定义后，在 UI 的活动配置页用表单模式补全。")
+        return 0
+    filename = args.filename or f"{result.config['code']}.json"
+    error = store.validate_text(text, filename)
+    if error:
+        raise ValueError(f"生成的草稿未通过校验，无法保存：{error}")
+    store.save_definition(filename, text, create=True)
+    print(f"草稿已保存：{filename}")
+    print(result.report())
+    print("可在 UI 活动配置页选择该文件并用表单模式补全，保存后立即生效。")
+    return 0
+
+
+def _resolve_manifest_url(args: argparse.Namespace, settings: Settings) -> str:
+    url = getattr(args, "manifest_url", "") or settings.hub_manifest_url
+    if not url:
+        raise ValueError(
+            "未配置远端 manifest：请设置 DNF_HUB_MANIFEST_URL，"
+            "或用 --manifest-url 指定 raw.githubusercontent.com 上的 manifest.json 地址"
+        )
+    return url
+
+
+def _cmd_hub_check(args: argparse.Namespace, settings: Settings) -> int:
+    from app.activities import definition_store as store
+    from app.hub import LocalState, parse_manifest, plan_update
+    from app.hub_github import fetch_text
+
+    url = _resolve_manifest_url(args, settings)
+    manifest = parse_manifest(fetch_text(url, token=settings.hub_token))
+    directory = store.definitions_dir()
+    plan = plan_update(manifest, directory, LocalState.load(directory))
+    print(f"远端发布时间：{manifest.published_at or '未知'}")
+    print(f"远端最低客户端版本：{manifest.min_client_version}")
+    print(f"共 {len(plan)} 个活动定义，差异如下：\n")
+    for item in plan:
+        print(f"  {item.action:10} {item.filename:40} {item.detail}")
+    return 0
+
+
+def _cmd_hub_apply(args: argparse.Namespace, settings: Settings) -> int:
+    from app.activities import definition_store as store
+    from app.hub import LocalState, apply_update, parse_manifest, plan_update
+    from app.hub_github import fetch_text
+
+    url = _resolve_manifest_url(args, settings)
+    manifest = parse_manifest(fetch_text(url, token=settings.hub_token))
+    directory = store.definitions_dir()
+    plan = [item for item in plan_update(manifest, directory, LocalState.load(directory))
+            if item.action in ("add", "update")]
+    if not plan:
+        print("没有需要更新的活动定义。")
+        return 0
+    print("将应用以下变更：")
+    for item in plan:
+        print(f"  {item.action:8} {item.filename:40} {item.detail}")
+    if not args.yes and not args.dry_run:
+        try:
+            answer = input("确认应用？[y/N] ").strip().lower()
+        except EOFError:
+            answer = ""
+        if answer not in ("y", "yes"):
+            print("已取消。")
+            return 0
+    def fetcher(target: str) -> str:
+        return fetch_text(target, token=settings.hub_token)
+
+    result = apply_update(
+        url, manifest, plan, directory, fetcher, dry_run=args.dry_run
+    )
+    for line in result.applied:
+        print(f"  ✅ {line}")
+    for line in result.skipped:
+        print(f"  ⏭ {line}")
+    if result.reloaded:
+        print(f"热重载完成，当前活动：{', '.join(result.reloaded)}")
+    if result.backup_dir:
+        print(f"被覆盖的旧文件已备份至：{result.backup_dir}")
+    return 0
+
+
+def _cmd_hub_publish(args: argparse.Namespace, settings: Settings) -> int:
+    from app.activities import definition_store
+    from app.core.constants import APP_VERSION
+    from app.hub import publish_definitions
+    from app.hub_github import fetch_json, put_json
+
+    repo = args.repo or settings.hub_repo
+    if not repo or "/" not in repo:
+        raise ValueError("请设置 DNF_HUB_REPO（形如 owner/repo）或用 --repo 指定")
+    owner, name = repo.split("/", 1)
+    directory = definition_store.definitions_dir()
+    changed = publish_definitions(
+        directory,
+        owner=owner,
+        repo=name,
+        branch=args.branch or settings.hub_branch,
+        path=args.hub_path or settings.hub_path,
+        token=settings.hub_token,
+        fetch_json=lambda url: fetch_json(url, token=settings.hub_token),
+        put_json=lambda url, body: put_json(url, body, token=settings.hub_token),
+        min_client_version=settings.hub_min_client_version or APP_VERSION,
+    )
+    print(f"已发布 {len(changed)} 个文件到 {repo}：")
+    for filename in changed:
+        print(f"  {filename}")
+    print("客户端执行 hub-apply 即可拉取（若客户端版本低于闸门版本会被拒绝并提示升级）。")
     return 0
 
 
@@ -375,6 +532,14 @@ def main(argv: Sequence[str] | None = None) -> int:
 
             print(f"Web UI 已启动：http://{args.host}:{args.port}")
             run_ui(host=args.host, port=args.port, show=args.show)
+        elif args.command == "activity-scaffold":
+            return _cmd_activity_scaffold(args, settings)
+        elif args.command == "hub-check":
+            return _cmd_hub_check(args, settings)
+        elif args.command == "hub-apply":
+            return _cmd_hub_apply(args, settings)
+        elif args.command == "hub-publish":
+            return _cmd_hub_publish(args, settings)
         return 0
     except (ValueError, RuntimeError, TimeoutError, RunnerError) as exc:
         print(f"错误：{exc}", file=sys.stderr)

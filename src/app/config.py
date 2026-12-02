@@ -51,6 +51,15 @@ class Settings(BaseSettings):
     webhook_secret: str = ""  # 钉钉加签密钥（可选）
     webhook_timeout: float = Field(default=10.0, gt=0)
 
+    # 活动热更新（实验特性）：远端用 GitHub 仓库作为"服务器"，无需自建后端。
+    # 客户端读取：hub_manifest_url 指向 raw.githubusercontent.com/.../manifest.json
+    hub_manifest_url: str = ""
+    hub_token: str = ""  # 仅发布端需要，contents:write 权限的 fine-grained PAT
+    hub_repo: str = ""  # 形如 Kylo94/activate-activities
+    hub_branch: str = "main"
+    hub_path: str = "definitions"  # 仓库内定义文件所在目录
+    hub_min_client_version: str = "0.0.0"  # 发布时写入 manifest 的客户端版本闸门
+
     @field_validator("secret_key", mode="after")
     @classmethod
     def _normalize_secret_key(cls, value: str) -> str:
