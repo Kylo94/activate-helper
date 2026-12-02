@@ -2,6 +2,14 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.20.0] - 2026-12-04
+
+### Added
+- **表单编辑器补 `break_codes` 字段**（P2-9）：repeat 步骤新增「提前结束关键词（逗号分隔）」输入，与引擎早已支持的 `break_codes` / `break_detail` 闭环；Playwright 确认字段在展开的 repeat 步骤中正常渲染。
+
+### Tests
+- `tests/test_form_editor.py` 新增校验保留与引擎跳出行为两项测试，全套 **210 passed**，ruff / mypy 全绿。
+
 ## [0.19.0] - 2026-12-04
 
 ### Fixed

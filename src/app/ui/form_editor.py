@@ -398,6 +398,12 @@ def step_fields(
             ui.input("提前结束提示", value=as_text(step.get("break_detail", ""))).on_value_change(
                 lambda e: put(step, "break_detail", e.value, changed)
             )
+            string_list_editor(
+                ui.element("div").classes("w-full"),
+                step.setdefault("break_codes", []),
+                changed,
+                "提前结束关键词（逗号分隔，响应文案命中即跳出循环）",
+            )
 
         ui.label("🔀 执行条件 when").classes("ah-form-subtitle")
         when_editor(ui.element("div").classes("w-full"), step, changed)
