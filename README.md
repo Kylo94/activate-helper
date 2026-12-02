@@ -1,10 +1,10 @@
 # dnf-helper
 
-DNF「蚊子腿」活动领取的**本地 CLI 工具**。把多账号、登录态、活动执行与运行记录收拢到一个命令行里，活动逻辑用 JSON 声明，不写 Python 就能加活动。
+DNF「蚊子腿」活动领取的**本地 CLI 工具**。把多账号、登录态、活动执行与运行记录收拢到一个命令行里，普通活动用 JSON 声明即可新增，复杂接口保留 Python 适配器。
 
-- 当前版本：`0.4.0`
+- 当前版本：`0.5.1`
 - 运行形态：纯本地进程 + SQLite 文件，无服务端、无公网端口
-- 活动定义：`src/app/activities/definitions/*.json`，详见 [活动配置文档](docs/activity-config.md)
+- 活动定义：`src/app/activities/definitions/*.json`（IDE/HTTP 引擎），详见 [活动配置文档](docs/activity-config.md)；复杂接口在 `src/app/activities/builtin/`
 
 ---
 
@@ -23,6 +23,7 @@ DNF「蚊子腿」活动领取的**本地 CLI 工具**。把多账号、登录�
 - [开发](#开发)
 - [安全说明](#安全说明)
 - [常见问题](#常见问题)
+- [变更记录](#变更记录)
 
 ---
 
@@ -30,13 +31,13 @@ DNF「蚊子腿」活动领取的**本地 CLI 工具**。把多账号、登录�
 
 1. **本地扫码登录**或手动导入浏览器 Cookie，登录态用 `DNF_SECRET_KEY` 加密后存在本地 SQLite。
 2. **多账号**独立管理，每个账号各自保存登录态、设备指纹和活动开关。
-3. **活动全配置化**：当前所有可用活动都由 JSON 描述，Python 只维护通用引擎、IDE 客户端和角色绑定服务。
+3. **双引擎 + 配置化**：IDE 活动（`engine=ide`）和 HTTP 活动（`engine=http`）都由 JSON 描述，共用同一套步骤执行器；少数需要私有签名或抓包密文回放的活动由 `builtin/` 下的 Python 适配器实现。
 4. **自动角色绑定**：读取道聚城已绑定的 DNF 角色，自动完成活动页的大区/角色绑定。
 5. **失败可追溯**：每次「账号 × 活动」执行都落一条运行记录，区分业务跳过、业务失败和内部异常。
 
 ### 与其他实现的关系
 
-项目从旧版 CLI 原型重构而来。核心改进是把旧版 `fzls/djc_helper` 里成对硬编码的 `check_xxx_ide()` + `xxx_ide_op()` 方法，抽成声明式 JSON 配置 + 通用执行引擎。新增一个普通活动只需写一个 JSON 文件，无需改 Python 代码。
+项目从旧版 CLI 原型重构而来。核心改进是把旧版 `fzls/djc_helper` 里成对硬编码的 `check_xxx_ide()` + `xxx_ide_op()` 方法，抽成声明式 JSON 配置 + 通用执行引擎。新增普通 IDE/HTTP 活动只需写一个 JSON 文件，无需改 Python 代码；涉及私有签名或抓包密文回放的活动仍用 Python 适配器。
 
 ---
 
@@ -109,6 +110,9 @@ uv run python -m app.cli run --account 1
 
 # 5. 看结果
 uv run python -m app.cli records
+
+# 6. （按需）为论坛/助手/心悦活动写入扩展凭证
+uv run python -m app.cli credential-set --account 1 --key bbs_cookie --value '完整cookie串'
 ```
 
 ---
@@ -142,12 +146,13 @@ uv run python -m app.cli records
 
 ## 登录态
 
-工具使用两套相互独立的凭证，分别对应不同的接口体系：
+工具有三类凭证，分别对应不同的接口体系；前两类存在 `login_sessions` 表，第三类存在 `extra_credentials` 表：
 
 | 凭证 | 用途 | 获取方式 |
 | --- | --- | --- |
 | `uin` + `skey` | IDE 活动请求（绝大多数活动） | 扫码登录或导入浏览器 Cookie |
-| `openid` + `access_token` | 道聚城接口、自动角色绑定 | QC 登录或手动导入 |
+| `openid` + `access_token` | 道聚城接口、自动角色绑定、小酱油 | QC 登录或手动导入 |
+| 扩展凭证（`credential-set` 写入） | 论坛、助手、心悦相关活动 | 抓包 / 浏览器 Cookie，见下表 |
 
 ### 扫码登录
 
@@ -221,7 +226,7 @@ uv run python -m app.cli verify --account 1
 
 结果写入 `login_sessions` 表。退出码：两套都没有明确失效时返回 0，否则返回 1。
 
-> 注意：QC 余额查询通过只说明凭证格式和基础鉴权没问题，**不代表**依赖道聚城 App 登录态的活动（如每日签到）能跑通。
+> 注意：QC 余额查询通过只说明凭证格式和基础鉴权没问题。道聚城每日签到已确认走 `uin/skey` 而非 QC；若它返回「访问人数过多！请稍后再试！」，是服务端限流而非凭证问题，限流解除后重试即可。
 
 ---
 
@@ -238,7 +243,7 @@ uv run python -m app.cli activity-disable --account 1 --activity dnf_luodiye
 
 **没有启用记录的活动不会执行**（`run --account` 和 `run --all` 都遵守这个规则）；用 `--activity` 显式指定时不受开关限制。
 
-活动配置的 `unavailable_reason` 非空时，该活动不会出现在 `activities` 结果里，也无法运行。
+`activities` 会列出全部活动并标注可用性；`unavailable_reason` 非空时显示「不可用：原因」且无法运行。当前 11 个活动全部可用。
 
 ---
 
@@ -296,7 +301,7 @@ src/app/
 ├── runner.py                  # 执行引擎：装配上下文、捕获异常、落库
 ├── session_verify.py          # 登录态只读探测
 ├── crypto.py / security.py    # 签名算法与 Fernet 加解密
-├── models/                    # SQLAlchemy ORM（账号/会话/开关/记录）
+├── models/                    # SQLAlchemy ORM（账号/会话/开关/扩展凭证/记录）
 ├── db.py                      # engine / session / schema
 ├── sessions/                  # 扫码登录、QC 登录（playwright）
 ├── http/                      # HTTP 客户端与腾讯接口 URL 构造
@@ -310,7 +315,7 @@ src/app/
 │   ├── config_loader.py       # JSON 配置加载与校验（ide / http）
 │   ├── configured_ide.py      # IDE 配置驱动执行引擎
 │   ├── configured_http.py     # HTTP 配置驱动执行引擎
-│   ├── builtin/               # 无法配置化的 Python 活动（小酱油、心悦 WPE）
+│   ├── builtin/               # Python 适配器（道聚城签到、编年史、心悦 WPE/app、小酱油）
 │   └── definitions/*.json     # ★ 活动定义（新增活动改这里）
 └── core/                      # 日志、常量、时间工具
 
@@ -327,7 +332,7 @@ cli.run
        ├─ get_activity(code)
        │    ├─ engine=ide  → ConfiguredIdeActivity → IdeClient
        │    ├─ engine=http → ConfiguredHttpActivity → ConfiguredHttpClient
-       │    └─ Python 活动 → builtin/（小酱油、心悦 WPE）
+       │    └─ Python 活动 → builtin/（签到、编年史、心悦 WPE/app、小酱油）
        ├─ [可选] RoleBindingService 读取道聚城角色
        ├─ Activity.run()
        │    └─ _execute_steps() 逐条执行 JSON steps（两套引擎共用）
@@ -354,7 +359,7 @@ cli.run
 
 几个活动的额外说明：
 
-- **道聚城签到**：早期误用 QC 头（openid/access_token）导致 `-5315`/`88888`，一度判定为服务端只认 App 登录态。核查旧版后确认签到走的是 **uin/skey**，改用 skey 头后查询 flow 已返回 `ret=0`；签到 flow 偶发「访问人数过多」属服务端限流，重试即可。
+- **道聚城签到**：早期误用 QC 头（openid/access_token）导致 `-5315`/`88888`，一度判定为服务端只认 App 登录态。核查旧版后确认签到走的是 **uin/skey**，改用 skey 头后查询 flow 已返回 `ret=0`；签到 flow 实测持续返回「访问人数过多！请稍后再试！」（重试 3 次仍如此），属服务端限流而非凭证问题，限流解除后即可正常签到。
 - **编年史**：userId/token/uniqueRoleId 需按旧版方式抓包配置（用 `credential-set`），与旧版一样是一次性配置。自动匹配搭档依赖作者自建服务，未实现，需玩家自行组队。
 - **心悦 app**：加密在 App 端完成，仓库无算法/密钥，只能像旧版一样回放用户抓包密文。把十六进制 body 存成 `xyapp_body_<操作名>` 凭证即可；密文是否与账号/时间绑定无法保证，失败需重新抓包。
 
@@ -374,9 +379,13 @@ make type               # uv run mypy src
 make run                # uv run python -m app.cli
 ```
 
-当前测试 100 个，全部通过；静态检查 ruff 与 mypy（strict，35 文件）均无问题。
+当前测试 117 个，全部通过；静态检查 ruff 与 mypy（strict，44 个源文件）均无问题。
 
-新增活动：在 `src/app/activities/definitions/` 放一个 JSON 文件即可，加载器会自动注册，CLI 无需改动。配置写错会在启动时抛 `ValueError` 并指出文件和原因。
+新增 IDE/HTTP 活动：在 `src/app/activities/definitions/` 放一个 JSON 文件即可，加载器会自动注册，CLI 无需改动；需要私有签名或抓包回放的活动在 `builtin/` 下写 Python 适配器。配置写错会在启动时抛 `ValueError` 并指出文件和原因。
+
+## 变更记录
+
+版本变更见 [CHANGELOG.md](CHANGELOG.md)；v0.4.1 真实运行修复的专项说明见 [docs/release-notes-0.4.1.md](docs/release-notes-0.4.1.md)。活动 JSON 配置的完整参考见 [docs/activity-config.md](docs/activity-config.md)。
 
 ---
 
