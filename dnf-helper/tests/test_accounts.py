@@ -3,12 +3,16 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from app.accounts import (
+    clear_qc_cookies,
     clear_records,
     delete_account,
     enabled_activity_codes,
     list_accounts,
     merge_cookies,
+    merge_qc_cookies,
     parse_cookie_string,
     set_activity_enabled,
     upsert_account_with_cookies,
@@ -106,3 +110,54 @@ def test_merge_cookies_preserves_existing_skey(tmp_path: Path) -> None:
         assert merged["skey"] == "raw-skey"
         assert merged["openid"] == "raw-openid"
         assert merged["access_token"] == "raw-token"
+
+
+def test_merge_qc_cookies_rejects_wrong_qq(tmp_path: Path) -> None:
+    init_db(f"sqlite:///{tmp_path / 'qc-mismatch.db'}")
+    ensure_schema()
+    settings = _settings()
+    account_id = upsert_account_with_cookies(
+        name="大号",
+        uin="o10001",
+        cookies={"uin": "o10001", "skey": "raw-skey"},
+        settings=settings,
+    )
+
+    with pytest.raises(ValueError, match="不一致"):
+        merge_qc_cookies(
+            account_id,
+            {
+                "uin": "o20002",
+                "p_uin": "o20002",
+                "openid": "other-openid",
+                "access_token": "other-token",
+            },
+            settings,
+        )
+
+
+def test_clear_qc_cookies_keeps_skey(tmp_path: Path) -> None:
+    init_db(f"sqlite:///{tmp_path / 'qc-clear.db'}")
+    ensure_schema()
+    settings = _settings()
+    account_id = upsert_account_with_cookies(
+        name="大号",
+        uin="o10001",
+        cookies={"uin": "o10001", "skey": "raw-skey"},
+        settings=settings,
+    )
+    merge_qc_cookies(
+        account_id,
+        {"uin": "o10001", "openid": "raw-openid", "access_token": "raw-token"},
+        settings,
+    )
+    clear_qc_cookies(account_id, settings)
+
+    with create_session() as db:
+        row = (
+            db.query(LoginSession)
+            .filter(LoginSession.game_account_id == account_id)
+            .one()
+        )
+        assert row.openid_enc is None
+        assert decrypt_secret(row.skey_enc, settings.secret_key) == "raw-skey"

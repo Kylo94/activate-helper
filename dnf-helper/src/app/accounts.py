@@ -108,6 +108,64 @@ def merge_cookies(account_id: int, cookies: dict[str, str], settings: Settings) 
     save_cookies(account_id, merged, settings)
 
 
+_QC_COOKIE_NAMES = ("openid", "access_token", "refresh_token", "acctype", "appid")
+_QQ_ID_COOKIE_NAMES = ("uin", "p_uin", "superuin")
+
+
+def _same_qq(left: str, right: str) -> bool:
+    return left.lstrip("oOdD") == right.lstrip("oOdD")
+
+
+def _load_cookies(account_id: int, settings: Settings) -> dict[str, str]:
+    with create_session() as db:
+        row = db.execute(
+            select(LoginSession).where(LoginSession.game_account_id == account_id)
+        ).scalar_one_or_none()
+        if row is None or not row.cookies_enc:
+            return {}
+        try:
+            loaded = json.loads(decrypt_secret(row.cookies_enc, settings.secret_key))
+        except (ValueError, TypeError):
+            return {}
+        if not isinstance(loaded, dict):
+            return {}
+        return {str(key): str(value) for key, value in loaded.items()}
+
+
+def merge_qc_cookies(account_id: int, cookies: dict[str, str], settings: Settings) -> None:
+    """只合并 QC 凭证；任何 QQ 标识不匹配都拒绝，避免账号串号。"""
+    account = get_account(account_id)
+    if account is None:
+        raise ValueError(f"账号 #{account_id} 不存在")
+
+    for key in _QQ_ID_COOKIE_NAMES:
+        value = cookies.get(key, "")
+        if value and not _same_qq(value, account.uin):
+            raise ValueError(
+                f"道聚城登录的 QQ 与账号 #{account_id} 不一致："
+                f"账号为 {account.uin}，浏览器为 {value}"
+            )
+
+    qc_cookies = {key: cookies[key] for key in _QC_COOKIE_NAMES if cookies.get(key)}
+    if not (qc_cookies.get("openid") and qc_cookies.get("access_token")):
+        raise ValueError("cookie 中必须包含 openid 和 access_token")
+
+    merge_cookies(account_id, qc_cookies, settings)
+
+
+def clear_qc_cookies(account_id: int, settings: Settings) -> None:
+    """清除账号的 QC 凭证，保留 skey 与设备指纹。"""
+    if get_account(account_id) is None:
+        raise ValueError(f"账号 #{account_id} 不存在")
+    cookies = _load_cookies(account_id, settings)
+    removable = _QC_COOKIE_NAMES + tuple(
+        key for key in _QQ_ID_COOKIE_NAMES if key != "uin"
+    )
+    for key in removable:
+        cookies.pop(key, None)
+    save_cookies(account_id, cookies, settings)
+
+
 def upsert_account_with_cookies(
     *, name: str, uin: str, cookies: dict[str, str], settings: Settings
 ) -> int:

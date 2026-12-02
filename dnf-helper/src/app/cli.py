@@ -9,11 +9,12 @@ from collections.abc import Sequence
 from sqlalchemy import select
 
 from app.accounts import (
+    clear_qc_cookies,
     clear_records,
     delete_account,
     enabled_activity_codes,
     list_accounts,
-    merge_cookies,
+    merge_qc_cookies,
     parse_cookie_string,
     set_activity_enabled,
     upsert_account_with_cookies,
@@ -53,6 +54,8 @@ def _build_parser() -> argparse.ArgumentParser:
     qc_import.add_argument(
         "--cookie", required=True, help="包含 openid/access_token 的 cookie 字符串"
     )
+    qc_clear = sub.add_parser("qc-clear", help="清除账号的 QC 登录态")
+    qc_clear.add_argument("--account", type=int, required=True)
 
     import_cookie = sub.add_parser("import-cookie", help="从浏览器复制的 cookie 导入登录态")
     import_cookie.add_argument("--name", required=True, help="账号名")
@@ -173,14 +176,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"账号「{args.name}」已保存（#{account_id}）")
         elif args.command == "qc-login":
             cookies = collect_qc_cookies(timeout=args.timeout)
-            merge_cookies(args.account, cookies, settings)
+            merge_qc_cookies(args.account, cookies, settings)
             print(f"账号 #{args.account} 的 QC 登录态已更新")
         elif args.command == "qc-import":
             cookies = parse_cookie_string(args.cookie)
-            if not (cookies.get("openid") and cookies.get("access_token")):
-                raise ValueError("cookie 中必须包含 openid 和 access_token")
-            merge_cookies(args.account, cookies, settings)
+            merge_qc_cookies(args.account, cookies, settings)
             print(f"账号 #{args.account} 的 QC 登录态已更新")
+        elif args.command == "qc-clear":
+            clear_qc_cookies(args.account, settings)
+            print(f"账号 #{args.account} 的 QC 登录态已清除")
         elif args.command == "import-cookie":
             cookies = parse_cookie_string(args.cookie)
             uin = args.uin or cookies.get("uin") or cookies.get("p_uin", "")

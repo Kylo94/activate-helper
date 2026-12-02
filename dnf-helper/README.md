@@ -107,7 +107,15 @@ uv run python -m app.cli qc-import \
   --cookie 'openid=xxx; access_token=yyy'
 ```
 
-补充后再执行 `verify`，即可看到 QC 凭证状态。注意：`道聚城每日签到` 当前仍受服务端 App 登录态限制，补充网页 QC 凭证不保证该活动可执行。
+补充后再执行 `verify`，即可看到 QC 凭证状态。QC 登录会校验浏览器中的 QQ 标识，必须与目标账号一致；不一致会拒绝保存，避免串号。
+
+清除错误 QC 凭证：
+
+```bash
+uv run python -m app.cli qc-clear --account 1
+```
+
+注意：`道聚城每日签到` 当前仍受服务端 App 登录态限制，补充网页 QC 凭证不保证该活动可执行。
 
 ---
 

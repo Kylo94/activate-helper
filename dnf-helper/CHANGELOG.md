@@ -15,6 +15,8 @@
 - 全新项目文档 `README.md`。
 - `records-clear` 命令，支持清理全部运行记录或只清理指定账号的记录。
 - `qc-login` 与 `qc-import` 命令，用于补充道聚城 `openid/access_token`，并与已有 `uin/skey` 合并保存。
+- `qc-clear` 命令，用于清除错误 QC 凭证。
+- QC 凭证导入会校验浏览器 QQ 标识与目标账号一致，避免不同 QQ 串号。
 
 ### Changed
 
