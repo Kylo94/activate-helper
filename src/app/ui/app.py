@@ -12,7 +12,13 @@ from nicegui import app, ui
 
 from app.config import Settings, get_settings
 from app.ui import navigation, services, theme
-from app.ui.pages import accounts_page, dashboard_page, records_page, runner_page
+from app.ui.pages import (
+    accounts_page,
+    activities_page,
+    dashboard_page,
+    records_page,
+    runner_page,
+)
 
 _BUILT = False
 
@@ -48,6 +54,7 @@ def _build_page(settings: Settings) -> None:
         account_tab = ui.tab("账号凭证", icon="manage_accounts")
         runner = ui.tab("执行控制", icon="play_arrow")
         records = ui.tab("运行记录", icon="history")
+        activities = ui.tab("活动配置", icon="tune")
 
     navigation.register(
         tabs,
@@ -56,6 +63,7 @@ def _build_page(settings: Settings) -> None:
             "accounts": account_tab,
             "runner": runner,
             "records": records,
+            "activities": activities,
         },
     )
 
@@ -68,6 +76,8 @@ def _build_page(settings: Settings) -> None:
             runner_page.render(settings)
         with ui.tab_panel(records):
             records_page.render(settings)
+        with ui.tab_panel(activities):
+            activities_page.render(settings)
 
 
 def build(settings: Settings | None = None) -> None:

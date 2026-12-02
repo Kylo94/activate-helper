@@ -9,11 +9,15 @@ services:
     volumes:
       # 数据库与登录态持久化；密钥单独存 .env，勿写进镜像
       - ./data:/data
+      # 需要在 UI 里改活动定义并持久化时，取消下一行注释
+      # - ./definitions:/data/definitions
     env_file:
       - .env
     environment:
       DNF_IN_DOCKER: "1"
       DNF_DATABASE_URL: "sqlite:////data/dnf_helper_local.db"
+      # 配合上面的 definitions 卷使用：首次启动自动复制内置定义作为基线
+      # DNF_DEFINITIONS_DIR: "/data/definitions"
       TZ: "Asia/Shanghai"
       # 若宿主机配了 HTTP 代理，腾讯接口必须直连（否则 502）
       NO_PROXY: "qq.com,tencent.com,127.0.0.1,localhost"

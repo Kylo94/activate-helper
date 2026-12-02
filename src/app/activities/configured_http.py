@@ -116,4 +116,4 @@ def register_configured_http_activities() -> None:
                 "config": config,
             },
         )
-        register(activity_class)
+        register(activity_class, configured=True)

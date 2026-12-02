@@ -111,6 +111,31 @@ def check_account_session(*, account_id: int, settings: Settings) -> SessionChec
         db.close()
 
 
+def build_activity_context(db: Session, account_id: int, settings: Settings) -> ActivityContext:
+    """构造一次活动执行（或调试）所需的上下文；调用方负责关闭 ctx。"""
+    account, login_session = _load_account_and_session(db, account_id)
+    if login_session is None:
+        raise RunnerError("该账号未导入登录态，请先执行 import-cookie 或 qr-login")
+    try:
+        skey = decrypt_secret(login_session.skey_enc, settings.secret_key)
+    except Exception as exc:  # noqa: BLE001
+        raise RunnerError("登录态解密失败，请重新导入登录态") from exc
+    return ActivityContext(
+        account=account,
+        uin=account.uin,
+        skey=skey,
+        openid=_decrypt_optional(login_session.openid_enc, settings.secret_key),
+        access_token=_decrypt_optional(
+            login_session.access_token_enc, settings.secret_key
+        ),
+        cookies=_decrypt_optional(login_session.cookies_enc, settings.secret_key),
+        credentials=load_credentials_for_run(account_id, settings),
+        device_id=_ensure_device_id(db, login_session),
+        platform=account.platform,
+        timezone=settings.timezone,
+    )
+
+
 def run_activity_for_account(
     *,
     account_id: int,
@@ -119,11 +144,10 @@ def run_activity_for_account(
 ) -> RunRecord:
     """执行一次领取并落库运行记录（独立数据库会话）。"""
     db = create_session()
+    ctx: ActivityContext | None = None
     try:
-        account, login_session = _load_account_and_session(db, account_id)
-        if login_session is None:
-            raise RunnerError("该账号未导入登录态，请先执行 import-cookie 或 qr-login")
-
+        # 先校验账号/登录态，再创建运行记录，避免失败时留下脏记录
+        ctx = build_activity_context(db, account_id, settings)
         try:
             activity = get_activity(activity_code)
         except ValueError as exc:
@@ -133,11 +157,6 @@ def run_activity_for_account(
                 f"活动「{activity.name}」当前不可用：{type(activity).unavailable_reason}"
             )
 
-        try:
-            skey = decrypt_secret(login_session.skey_enc, settings.secret_key)
-        except Exception as exc:  # noqa: BLE001
-            raise RunnerError("登录态解密失败，请重新导入登录态") from exc
-
         record = RunRecord(
             game_account_id=account_id,
             activity_code=activity_code,
@@ -146,21 +165,6 @@ def run_activity_for_account(
         )
         db.add(record)
         db.flush()
-
-        ctx = ActivityContext(
-            account=account,
-            uin=account.uin,
-            skey=skey,
-            openid=_decrypt_optional(login_session.openid_enc, settings.secret_key),
-            access_token=_decrypt_optional(
-                login_session.access_token_enc, settings.secret_key
-            ),
-            cookies=_decrypt_optional(login_session.cookies_enc, settings.secret_key),
-            credentials=load_credentials_for_run(account_id, settings),
-            device_id=_ensure_device_id(db, login_session),
-            platform=account.platform,
-            timezone=settings.timezone,
-        )
 
         try:
             try:
@@ -190,4 +194,9 @@ def run_activity_for_account(
             db.refresh(record)
         return record
     finally:
+        if ctx is not None:
+            try:
+                ctx.close()
+            except Exception:  # noqa: BLE001
+                pass
         db.close()

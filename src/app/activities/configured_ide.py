@@ -209,104 +209,120 @@ def _execute_steps(
 ) -> None:
     """执行一组步骤；循环内的 op 收到停止码时抛出 _BreakLoop。"""
     for step in steps:
-        # 步骤自带的常量变量先合入，供 label/params/when 渲染
-        variables.update(
-            {str(key): value for key, value in (step.get("vars") or {}).items()}
-        )
-        label = _render(step["label"], variables)
-        kind = step.get("kind", "op")
+        _execute_one_step(step, variables, client, details, in_loop=in_loop)
 
-        if not _eval_when(step.get("when"), variables):
-            else_detail = step.get("else_detail")
-            if else_detail:
-                details.append(_render(else_detail, variables))
-            continue
 
-        params = {
-            str(key): _render(str(value), variables)
-            for key, value in (step.get("params") or {}).items()
-        }
-        flow_id = _render(str(step["flow_id"]), variables) if step.get("flow_id") else ""
+def _execute_one_step(
+    step: dict[str, Any],
+    variables: dict[str, Any],
+    client: StepClient,
+    details: list[str],
+    *,
+    in_loop: bool = False,
+) -> None:
+    """执行单个步骤（与批量执行共用同一套语义，供单步调试逐条调用）。
 
-        if kind == "skip":
-            raise _SkipActivity(_render(step.get("message", "条件不满足，跳过"), variables))
+    ``repeat`` 仍在这里整体执行；调试器会把它的子步骤展开后逐条调用本函数，
+    因此两条路径的业务判定不会出现分叉。
+    """
+    # 步骤自带的常量变量先合入，供 label/params/when 渲染
+    variables.update(
+        {str(key): value for key, value in (step.get("vars") or {}).items()}
+    )
+    label = _render(step["label"], variables)
+    kind = step.get("kind", "op")
 
-        if kind == "query":
+    if not _eval_when(step.get("when"), variables):
+        else_detail = step.get("else_detail")
+        if else_detail:
+            details.append(_render(else_detail, variables))
+        return
+
+    params = {
+        str(key): _render(str(value), variables)
+        for key, value in (step.get("params") or {}).items()
+    }
+    flow_id = _render(str(step["flow_id"]), variables) if step.get("flow_id") else ""
+
+    if kind == "skip":
+        raise _SkipActivity(_render(step.get("message", "条件不满足，跳过"), variables))
+
+    if kind == "query":
+        try:
+            response = client.op(flow_id, label, extra=params or None)
+        except ActivityError as exc:
+            skip_message = _match_skip(step.get("on_error") or {}, str(exc))
+            if skip_message:
+                raise _SkipActivity(_render(skip_message, variables)) from exc
+            if in_loop and _should_break(exc, step.get("break_codes") or []):
+                raise _BreakLoop from exc
+            raise
+        variables.update(_extract_vars(response, step.get("extract") or {}, details))
+        step_detail = step.get("detail")
+        if step_detail:
+            details.append(_render(step_detail, variables))
+        _apply_delay(step)
+        return
+
+    if kind == "op":
+        on_error = step.get("on_error") or {}
+        if step.get("expect_done"):
             try:
-                response = client.op(flow_id, label, extra=params or None)
+                client.op_expect_done(
+                    flow_id,
+                    label,
+                    _render(step.get("done_detail", f"{label} 已完成"), variables),
+                    _render(
+                        step.get("already_detail", f"{label} 已领取过/已结算，跳过"),
+                        variables,
+                    ),
+                    extra=params or None,
+                )
             except ActivityError as exc:
-                skip_message = _match_skip(step.get("on_error") or {}, str(exc))
-                if skip_message:
-                    raise _SkipActivity(_render(skip_message, variables)) from exc
-                if in_loop and _should_break(exc, step.get("break_codes") or []):
+                soft = _match_skip(on_error, str(exc))
+                if soft:
+                    details.append(_render(soft, variables))
+                elif in_loop and _should_break(exc, step.get("break_codes") or []):
                     raise _BreakLoop from exc
-                raise
-            variables.update(_extract_vars(response, step.get("extract") or {}, details))
-            step_detail = step.get("detail")
-            if step_detail:
-                details.append(_render(step_detail, variables))
-            _apply_delay(step)
-            continue
-
-        if kind == "op":
-            on_error = step.get("on_error") or {}
-            if step.get("expect_done"):
-                try:
-                    client.op_expect_done(
-                        flow_id,
-                        label,
-                        _render(step.get("done_detail", f"{label} 已完成"), variables),
-                        _render(
-                            step.get("already_detail", f"{label} 已领取过/已结算，跳过"),
-                            variables,
-                        ),
-                        extra=params or None,
-                    )
-                except ActivityError as exc:
-                    soft = _match_skip(on_error, str(exc))
-                    if soft:
-                        details.append(_render(soft, variables))
-                    elif in_loop and _should_break(exc, step.get("break_codes") or []):
-                        raise _BreakLoop from exc
-                    else:
-                        raise
-            else:
-                try:
-                    client.op(flow_id, label, extra=params or None)
-                except ActivityError as exc:
-                    soft = _match_skip(on_error, str(exc))
-                    if soft:
-                        details.append(_render(soft, variables))
-                    elif in_loop and _should_break(exc, step.get("break_codes") or []):
-                        raise _BreakLoop from exc
-                    else:
-                        raise
                 else:
-                    details.append(f"{label} 已完成")
-            _apply_delay(step)
-            continue
+                    raise
+        else:
+            try:
+                client.op(flow_id, label, extra=params or None)
+            except ActivityError as exc:
+                soft = _match_skip(on_error, str(exc))
+                if soft:
+                    details.append(_render(soft, variables))
+                elif in_loop and _should_break(exc, step.get("break_codes") or []):
+                    raise _BreakLoop from exc
+                else:
+                    raise
+            else:
+                details.append(f"{label} 已完成")
+        _apply_delay(step)
+        return
 
-        if kind == "repeat":
-            count = _repeat_count(step, variables)
-            index_var = str(step.get("index_var", "index"))
-            nested = step.get("steps") or []
-            for index in range(1, count + 1):
-                variables[index_var] = index
-                try:
-                    _execute_steps(nested, variables, client, details, in_loop=True)
-                except _BreakLoop:
-                    details.append(
-                        _render(
-                            step.get("break_detail", f"{label} 提前结束（第 {index} 次）"),
-                            variables,
-                        )
+    if kind == "repeat":
+        count = _repeat_count(step, variables)
+        index_var = str(step.get("index_var", "index"))
+        nested = step.get("steps") or []
+        for index in range(1, count + 1):
+            variables[index_var] = index
+            try:
+                _execute_steps(nested, variables, client, details, in_loop=True)
+            except _BreakLoop:
+                details.append(
+                    _render(
+                        step.get("break_detail", f"{label} 提前结束（第 {index} 次）"),
+                        variables,
                     )
-                    break
-                _apply_delay(step)
-            variables.pop(index_var, None)
-            continue
+                )
+                break
+            _apply_delay(step)
+        variables.pop(index_var, None)
+        return
 
-        raise ValueError(f"不支持的步骤类型 {kind}")
+    raise ValueError(f"不支持的步骤类型 {kind}")
 
 
 def _repeat_count(step: dict[str, Any], variables: dict[str, Any]) -> int:
@@ -390,4 +406,4 @@ def register_configured_activities() -> None:
                 "config": config,
             },
         )
-        register(activity_class)
+        register(activity_class, configured=True)

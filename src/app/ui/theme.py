@@ -206,6 +206,40 @@ body {
 .ah-table thead tr { background: var(--ah-surface-2) !important; }
 .ah-table th { font-weight: 700 !important; color: var(--ah-text-dim) !important; font-size: .78rem !important; }
 
+/* 活动配置页 */
+.ah-def-list {
+  width: 300px; flex: 0 0 300px; max-height: 78vh; overflow: auto;
+  background: var(--ah-surface); border: 1px solid var(--ah-border);
+  border-radius: var(--ah-radius); box-shadow: var(--ah-shadow);
+}
+.ah-def-row {
+  display: flex; align-items: center; gap: 10px; min-width: 0;
+  padding: 9px 10px; border-radius: 11px; border: 1px solid transparent;
+  cursor: pointer; transition: all .16s ease;
+}
+.ah-def-row:hover { background: var(--ah-primary-soft); }
+.ah-def-row.is-selected {
+  background: var(--ah-primary-soft); border-color: var(--ah-primary);
+  box-shadow: inset 3px 0 0 var(--ah-primary);
+}
+.ah-json-editor { height: 440px; border: 1px solid var(--ah-border); border-radius: 12px; overflow: hidden; }
+.ah-json-editor .cm-editor { height: 440px; font-size: .82rem; }
+.ah-json-editor .cm-scroller { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+.ah-step { border-left: 4px solid var(--ah-border) !important; }
+.ah-step.is-success { border-left-color: var(--ah-positive) !important; }
+.ah-step.is-failed  { border-left-color: var(--ah-negative) !important; }
+.ah-step.is-skipped { border-left-color: var(--ah-warning) !important; }
+.ah-step.is-info    { border-left-color: var(--ah-info) !important; }
+.ah-step-index {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  color: var(--ah-text-dim); font-weight: 700;
+}
+.ah-debug-code {
+  max-height: 260px; overflow: auto; font-size: .74rem !important;
+  background: #0B1021 !important; color: #CBD5E1 !important;
+  border-radius: 10px; padding: 8px !important;
+}
+
 /* 按钮微调 */
 .ah-btn { border-radius: 10px !important; font-weight: 600; text-transform: none !important; letter-spacing: .2px; }
 

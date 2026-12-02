@@ -23,6 +23,7 @@ from app.accounts import (
     set_credential,
     upsert_account_with_cookies,
 )
+from app.activities.config_loader import ensure_definitions_dir
 from app.activities.registry import all_activities, get_activity
 from app.config import Settings, get_settings, validate_for_runtime
 from app.core.logging import setup_logging
@@ -49,6 +50,7 @@ def _bootstrap(settings: Settings) -> None:
     validate_for_runtime(settings)
     init_db(settings.database_url, debug=settings.debug)
     ensure_schema()
+    ensure_definitions_dir()
 
 
 def _build_parser() -> argparse.ArgumentParser:

@@ -101,8 +101,10 @@ class IdeClient:
         device_id: str,
         details: list[str] | None = None,
         cache_seconds: int = 600,
+        trace: list[dict[str, Any]] | None = None,
     ) -> None:
         self.http = http
+        self.trace = trace
         self.activity_id = activity_id
         self.act_url = act_url
         self.uin = uin
@@ -152,7 +154,20 @@ class IdeClient:
         if extra:
             data.update(extra)
         headers = build_headers(self.uin, self.skey, self.device_id)
+        entry: dict[str, Any] | None = None
+        if self.trace is not None:
+            entry = {
+                "flow_id": flow_id,
+                "label": label,
+                "method": "POST_FORM",
+                "url": _IDE_URL,
+                "params": {key: value for key, value in data.items() if key != "sIdeToken"},
+                "headers": {key: "***" for key in headers},
+            }
+            self.trace.append(entry)
         res = self.http.post_form(_IDE_URL, data, headers=headers)
+        if entry is not None:
+            entry["response"] = res
         if not is_ok(res):
             msg = res.get("sMsg") or res.get("msg") or res.get("message") or str(res)[:200]
             code = next(
@@ -160,7 +175,12 @@ class IdeClient:
                 "",
             )
             suffix = f" [{code}]" if code else ""
-            raise ActivityError(f"{label}失败: {msg}{suffix}", details=self.details)
+            error = f"{label}失败: {msg}{suffix}"
+            if entry is not None:
+                entry.update(ok=False, error=error)
+            raise ActivityError(error, details=self.details)
+        if entry is not None:
+            entry["ok"] = True
         return res
 
     def op_expect_done(

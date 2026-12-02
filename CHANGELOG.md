@@ -2,6 +2,27 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.9.0] - 2026-12-03
+
+### Added
+- **活动配置页（UI 第 5 个 Tab）**：按 `definitions/*.json` 结构对活动做增删改查。
+  - 左侧紧凑定义列表（引擎图标、code、步骤/请求数、校验错误标记），右侧 CodeMirror JSON 编辑器（语法高亮 + 自动换行）。
+  - 新建弹窗可生成最小可运行模板（HTTP / IDE 两种）；删除需二次确认；保存前统一校验，写盘用临时文件 + `replace` 原子替换。
+  - 保存后立即热重载注册表（不重启 UI/CLI 进程），看板与中文名缓存同步刷新；文件名/code 冲突、路径穿越均被拒绝。
+- **按步骤调试**：选账号后「开始调试 → 下一步 / 全部执行 / 重置」，`repeat` 按迭代逐条展开，`when` 不满足显示「跳过」；每步展示状态、耗时、请求详情、响应内容、变量快照。请求头/凭证/签名脱敏，界面明确提示真实请求副作用。
+- **配置目录持久化**：新增 `DNF_DEFINITIONS_DIR` 环境变量，指向挂载卷时首次启动自动复制内置定义作为基线；`docker-compose.yml` 给出挂载示例注释。
+
+### Changed
+- `config_loader` 抽出 `validate_config_data()` / `parse_config_text()`，UI 保存校验与启动加载共用同一套规则；坏配置会明确报出 JSON 行列号。
+- `configured_ide._execute_steps()` 拆出 `_execute_one_step()`，调试器与正式执行共用步骤语义，避免行为漂移。
+- `IdeClient` / `ConfiguredHttpClient` 增加可选 `trace`，记录渲染后的请求与响应供调试面板展示。
+- `runner.build_activity_context()` 抽出上下文构造，UI 调试与正式执行复用同一套登录态/凭证读取逻辑。
+- README：五个页面说明、活动配置与调试操作、Docker 定义目录持久化说明。
+
+### Tests
+- 新增 `test_definition_store.py`（CRUD/校验/冲突/路径穿越/热重载）与 `test_debugger.py`（变量提取、when 跳过、repeat 展开、 skip/failure、请求快照、脱敏），全套 **179 passed**，ruff/mypy 全绿。
+- Playwright 冒烟：活动配置页渲染、校验、真实账号单步调试（请求/响应/变量卡）；隔离临时目录下新建→保存→删除→重载全链路。
+
 ## [0.8.0] - 2026-12-03
 
 ### Changed

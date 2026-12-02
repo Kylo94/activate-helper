@@ -1,0 +1,405 @@
+"""活动配置：按 JSON 结构增删改查活动定义，并支持按步骤真实调试。"""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+from nicegui import run, ui
+
+from app.accounts import list_accounts
+from app.activities import definition_store as store
+from app.activities.config_loader import parse_config_text
+from app.activities.debugger import ActivityDebugger, StepTrace, public_variables
+from app.config import Settings
+from app.db import create_session
+from app.runner import RunnerError, build_activity_context
+from app.ui import services
+
+_STATUS_BADGE = {
+    "success": ("✅ 成功", "ah-badge-positive"),
+    "failed": ("❌ 失败", "ah-badge-negative"),
+    "skipped": ("⏭ 跳过", "ah-badge-warning"),
+    "info": ("ℹ 提示", "ah-badge-info"),
+}
+
+
+def render(settings: Settings) -> None:
+    """构建活动配置页；函数先行定义、UI 元素用 holder 承载。"""
+    accounts = list_accounts()
+    account_options = {a.id: f"#{a.id} {a.name}" for a in accounts}
+    state: dict[str, Any] = {
+        "filename": "",
+        "confirm_delete": "",
+        "account_id": accounts[0].id if accounts else None,
+        "busy": False,
+    }
+    holder: dict[str, object] = {}
+
+    # ---------- 定义列表 ----------
+
+    def select_definition(filename: str) -> None:
+        try:
+            text = store.read_definition(filename)
+        except OSError as exc:
+            ui.notify(f"读取失败: {exc}", type="negative")
+            return
+        state["filename"] = filename
+        state["confirm_delete"] = ""
+        editor = holder.get("editor")
+        if isinstance(editor, ui.codemirror):
+            editor.set_value(text)
+        info = store.get_definition_info(filename)
+        title = holder.get("title")
+        if isinstance(title, ui.label) and info:
+            title.text = f"{info.name} · {filename}"
+        meta = holder.get("meta")
+        if isinstance(meta, ui.label) and info:
+            meta.text = (
+                f"{info.engine} · {info.step_count} 步骤 · {info.request_count} 请求"
+                + (f" · ⚠ {info.error}" if info.error else "")
+            )
+            meta.classes(
+                "text-caption text-negative" if info.error else "text-caption ah-muted"
+            )
+        status = holder.get("status")
+        if isinstance(status, ui.label):
+            status.text = ""
+        refresh_list()
+
+    def refresh_list() -> None:
+        area = holder.get("list")
+        if not isinstance(area, ui.element):
+            return
+        area.clear()
+        with area:
+            for item in store.list_definitions():
+                selected = item.filename == state["filename"]
+                icon = "api" if item.engine == "http" else "bolt"
+                row = ui.row().classes(
+                    "ah-def-row" + (" is-selected" if selected else "")
+                )
+                with row:
+                    ui.icon(icon, size="18px").classes(
+                        "text-primary" if not item.error else "text-negative"
+                    )
+                    with ui.column().classes("gap-0 flex-1 min-w-0"):
+                        ui.label(item.name or item.filename).classes(
+                            "text-sm font-bold ellipsis"
+                        )
+                        ui.label(f"{item.code or '?'} · {item.filename}").classes(
+                            "ah-activity-code"
+                        )
+                    if item.error:
+                        ui.icon("error", color="negative", size="16px").tooltip(item.error)
+                row.on("click", lambda _, f=item.filename: select_definition(f))
+
+    def current_text() -> str:
+        editor = holder.get("editor")
+        return str(editor.value) if isinstance(editor, ui.codemirror) else ""
+
+    def validate(quiet: bool = False) -> str:
+        error = store.validate_text(current_text(), state["filename"] or "新活动")
+        status = holder.get("status")
+        if isinstance(status, ui.label):
+            status.text = ("⚠ " + error) if error else "✓ JSON 结构与步骤校验通过"
+            status.classes(
+                "text-caption text-negative" if error else "text-caption text-positive"
+            )
+        if not quiet:
+            ui.notify(
+                error or "配置校验通过", type="negative" if error else "positive"
+            )
+        return error
+
+    def reload_activities() -> None:
+        try:
+            codes = store.reload_activities()
+            services.invalidate_activity_cache()
+            ui.notify(f"活动定义已生效，当前共 {len(codes)} 个活动", type="positive")
+            refresh_list()
+        except ValueError as exc:
+            ui.notify(f"重载失败：{exc}", type="negative")
+
+    def save() -> None:
+        filename = state["filename"]
+        if not filename:
+            ui.notify("请先选择一个活动定义", type="warning")
+            return
+        if validate(quiet=True):
+            validate()
+            return
+        try:
+            store.save_definition(filename, current_text())
+        except ValueError as exc:
+            ui.notify(f"保存失败：{exc}", type="negative")
+            return
+        reload_activities()
+        select_definition(filename)
+        ui.notify("已保存并生效", type="positive")
+
+    def remove() -> None:
+        filename = state["filename"]
+        if not filename:
+            return
+        if state["confirm_delete"] != filename:
+            state["confirm_delete"] = filename
+            ui.notify("再点一次「删除」确认删除该定义文件", type="warning")
+            return
+        try:
+            store.delete_definition(filename)
+        except OSError as exc:
+            ui.notify(f"删除失败：{exc}", type="negative")
+            return
+        state["filename"] = ""
+        state["confirm_delete"] = ""
+        editor = holder.get("editor")
+        if isinstance(editor, ui.codemirror):
+            editor.set_value("")
+        reload_activities()
+
+    def show_create_dialog() -> None:
+        dialog = ui.dialog()
+        with dialog, ui.card().classes("ah-card q-pa-lg"):
+            ui.label("新建活动定义").classes("ah-section-title")
+            code_input = ui.input("活动 code", placeholder="my_custom_activity").classes(
+                "w-full"
+            )
+            name_input = ui.input("中文名称", placeholder="我的自定义活动").classes("w-full")
+            engine_select = ui.select(
+                {"http": "HTTP 请求（通用）", "ide": "腾讯 IDE 活动"}, value="http"
+            ).classes("w-full")
+            hint = ui.label(
+                "文件名自动用 code 生成；创建后可改动全部 JSON 字段"
+            ).classes("text-caption ah-muted")
+
+            def create() -> None:
+                code = str(code_input.value or "").strip()
+                name = str(name_input.value or "").strip()
+                if not code or not name:
+                    ui.notify("请填写 code 与名称", type="warning")
+                    return
+                if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", code):
+                    ui.notify("code 只能用小写字母、数字、下划线和连字符", type="warning")
+                    return
+                filename = f"{code}.json"
+                text = store.template(code, name)
+                if engine_select.value == "ide":
+                    payload = json.loads(text)
+                    payload.update(
+                        engine="ide",
+                        activity_id="",
+                        url="https://example.com/activity",
+                    )
+                    payload.pop("requests", None)
+                    payload["steps"] = [
+                        {
+                            "flow_id": "query",
+                            "label": "查询活动状态",
+                            "extract": {"iRet": {"path": "iRet", "type": "int"}},
+                        }
+                    ]
+                    text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+                try:
+                    store.save_definition(filename, text, create=True)
+                except ValueError as exc:
+                    ui.notify(f"创建失败：{exc}", type="negative")
+                    return
+                dialog.close()
+                reload_activities()
+                select_definition(filename)
+                hint.text = f"已创建 {filename}"
+
+            with ui.row().classes("w-full justify-end gap-2 q-mt-md"):
+                ui.button("取消", on_click=dialog.close).props("flat")
+                ui.button("创建", icon="add", on_click=create).props("color=primary")
+        dialog.open()
+
+    # ---------- 单步调试 ----------
+
+    def on_debug_account_change(event: object) -> None:
+        state["account_id"] = getattr(event, "value", None)
+
+    def append_step(step: StepTrace) -> None:
+        area = holder.get("steps")
+        if not isinstance(area, ui.element):
+            return
+        text, badge = _STATUS_BADGE.get(step.status, (step.status, "ah-badge"))
+        with area:
+            with ui.card().classes(f"ah-card w-full ah-step is-{step.status}"):
+                with ui.row().classes("w-full items-center gap-2"):
+                    ui.label(f"#{step.index}").classes("ah-step-index")
+                    ui.label(step.label).classes("font-bold text-sm flex-1")
+                    ui.label(step.elapsed).classes("text-caption ah-muted")
+                    ui.label(text).classes(badge)
+                ui.label(step.message).classes("text-caption q-mt-xs break-all")
+                if step.request is not None:
+                    with ui.expansion("请求详情", icon="call_received").classes("w-full q-mt-sm"):
+                        ui.code(
+                            json.dumps(step.request, ensure_ascii=False, indent=2)
+                        ).classes("ah-debug-code")
+                if step.response:
+                    with ui.expansion("响应内容", icon="call_made").classes("w-full"):
+                        ui.code(step.response).classes("ah-debug-code")
+                with ui.expansion("变量快照", icon="data_object").classes("w-full"):
+                    ui.code(
+                        json.dumps(step.variables, ensure_ascii=False, indent=2)
+                    ).classes("ah-debug-code")
+
+    def reset_debug() -> None:
+        debugger = holder.get("debugger")
+        if isinstance(debugger, ActivityDebugger):
+            debugger.ctx.close()
+        holder["debugger"] = None
+        area = holder.get("steps")
+        if isinstance(area, ui.element):
+            area.clear()
+        ui.notify("调试会话已重置", type="info")
+
+    async def debug_start() -> None:
+        state["busy"] = True
+        try:
+            text = current_text()
+            try:
+                config = parse_config_text(text, state["filename"] or "当前配置")
+            except ValueError as exc:
+                ui.notify(f"配置无效，无法调试：{exc}", type="negative")
+                return
+            account_id = state["account_id"]
+            if not account_id:
+                ui.notify("请先选择账号", type="warning")
+                return
+            try:
+                with create_session() as db:
+                    ctx = build_activity_context(db, account_id, settings)
+            except RunnerError as exc:
+                ui.notify(str(exc), type="negative")
+                return
+            debugger = ActivityDebugger(config, ctx)
+            debugger.prepare()
+            holder["debugger"] = debugger
+            area = holder.get("steps")
+            if isinstance(area, ui.element):
+                area.clear()
+            append_step(
+                StepTrace(
+                    index=0,
+                    label="调试会话已就绪",
+                    kind="info",
+                    flow_id="",
+                    status="info",
+                    message=(
+                        f"账号 #{account_id} · 活动 {config['name']} · "
+                        f"共 {len(config.get('steps') or [])} 个顶层步骤。"
+                        "注意：单步执行会真实调用接口，可能产生领取副作用。"
+                    ),
+                    variables=public_variables(debugger.variables),
+                )
+            )
+        finally:
+            state["busy"] = False
+
+    async def debug_next() -> None:
+        debugger = holder.get("debugger")
+        if not isinstance(debugger, ActivityDebugger):
+            ui.notify("请先点击「开始调试」", type="warning")
+            return
+        if state["busy"]:
+            return
+        state["busy"] = True
+        try:
+            step = await run.io_bound(debugger.next_step)
+            if step is None:
+                ui.notify("调试已结束", type="info")
+                return
+            append_step(step)
+        except Exception as exc:  # noqa: BLE001
+            ui.notify(f"调试异常：{exc}", type="negative")
+        finally:
+            state["busy"] = False
+
+    async def debug_all() -> None:
+        debugger = holder.get("debugger")
+        if not isinstance(debugger, ActivityDebugger):
+            ui.notify("请先点击「开始调试」", type="warning")
+            return
+        if state["busy"]:
+            return
+        state["busy"] = True
+        try:
+            steps = await run.io_bound(debugger.run_all)
+            for step in steps:
+                append_step(step)
+            ui.notify(f"调试完成，共执行 {len(steps)} 步", type="positive")
+        except Exception as exc:  # noqa: BLE001
+            ui.notify(f"调试异常：{exc}", type="negative")
+        finally:
+            state["busy"] = False
+
+    # ---------- UI 构建 ----------
+    with ui.row().classes("w-full gap-4 items-start flex-wrap"):
+        with ui.column().classes("ah-def-list q-pa-sm"):
+            with ui.row().classes("w-full items-center q-px-sm q-mb-sm"):
+                ui.label("📁 活动定义").classes("ah-section-title flex-1")
+                ui.button(icon="refresh", on_click=refresh_list).props(
+                    "flat dense size=sm"
+                ).tooltip("刷新列表")
+                ui.button(icon="add", on_click=show_create_dialog).props(
+                    "flat dense size=sm color=primary"
+                ).tooltip("新建活动")
+            holder["list"] = ui.column().classes("w-full gap-1")
+
+        with ui.column().classes("flex-1 min-w-[420px] gap-3"):
+            with ui.card().classes("ah-card q-pa-md w-full"):
+                with ui.row().classes("w-full items-center gap-2 flex-wrap"):
+                    holder["title"] = ui.label("选择左侧活动定义").classes("ah-title flex-1")
+                    ui.button("校验", icon="checklist", on_click=validate).classes(
+                        "ah-btn"
+                    ).props("flat size=sm")
+                    ui.button("保存并生效", icon="save", on_click=save).classes(
+                        "ah-btn"
+                    ).props("color=primary size=sm")
+                    ui.button("删除", icon="delete", on_click=remove).classes(
+                        "ah-btn"
+                    ).props("color=negative outline size=sm")
+                    ui.button(
+                        icon="restart_alt", on_click=reload_activities
+                    ).props("flat dense size=sm").tooltip("重新加载全部定义")
+                holder["meta"] = ui.label("").classes("text-caption ah-muted")
+                holder["status"] = ui.label("").classes("text-caption")
+                holder["editor"] = ui.codemirror(
+                    "", language="JSON", line_wrapping=True
+                ).classes("ah-json-editor w-full q-mt-sm")
+
+            with ui.card().classes("ah-card q-pa-md w-full"):
+                with ui.row().classes("w-full items-center gap-2 flex-wrap"):
+                    ui.label("🐞 按步骤调试").classes("ah-section-title flex-1")
+                    ui.select(
+                        account_options,
+                        value=state["account_id"],
+                        label="调试账号",
+                        on_change=on_debug_account_change,
+                    ).classes("w-52")
+                    ui.button("开始调试", icon="play_arrow", on_click=debug_start).classes(
+                        "ah-btn"
+                    ).props("color=primary size=sm")
+                    ui.button("下一步", icon="skip_next", on_click=debug_next).classes(
+                        "ah-btn"
+                    ).props("size=sm")
+                    ui.button("全部执行", icon="fast_forward", on_click=debug_all).classes(
+                        "ah-btn"
+                    ).props("size=sm outline")
+                    ui.button(icon="restart_alt", on_click=reset_debug).props(
+                        "flat dense size=sm"
+                    ).tooltip("重置调试会话")
+                ui.label(
+                    "⚠ 调试会真实调用接口并可能产生领取副作用；请求/响应均已脱敏，"
+                    "建议逐步查看后再继续。"
+                ).classes("text-caption ah-muted q-mt-xs")
+                holder["steps"] = ui.column().classes("w-full gap-2 q-mt-sm")
+
+    refresh_list()
+    definitions = store.list_definitions()
+    if definitions:
+        select_definition(definitions[0].filename)

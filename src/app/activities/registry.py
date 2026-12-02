@@ -10,6 +10,7 @@ __all__ = [
 ]
 
 _REGISTRY: dict[str, type[Activity]] = {}
+_CONFIGURED_CODES: set[str] = set()  # 由 definitions/*.json 动态注册的活动
 _builtin_loaded = False
 
 
@@ -22,15 +23,33 @@ def _ensure_builtin_loaded() -> None:
         _builtin_loaded = True
 
 
-def register(activity_cls: type[Activity]) -> type[Activity]:
-    """类装饰器：注册活动。"""
+def register(activity_cls: type[Activity], *, configured: bool = False) -> type[Activity]:
+    """类装饰器：注册活动。
+
+    ``configured=True`` 标记该类来自 JSON 配置，便于编辑后热重载时精确移除，
+    不影响 Python 内置活动。
+    """
     code = activity_cls.code
     if not code:
         raise ValueError(f"活动 {activity_cls.__name__} 缺少 code")
     if code in _REGISTRY:
         raise ValueError(f"活动 code 重复: {code}")
     _REGISTRY[code] = activity_cls
+    if configured:
+        _CONFIGURED_CODES.add(code)
     return activity_cls
+
+
+def unregister_configured() -> None:
+    """移除所有配置驱动的活动（热重载第一步）。"""
+    for code in _CONFIGURED_CODES:
+        _REGISTRY.pop(code, None)
+    _CONFIGURED_CODES.clear()
+
+
+def configured_codes() -> set[str]:
+    """当前由 JSON 配置注册的 code 集合。"""
+    return set(_CONFIGURED_CODES)
 
 
 def get_activity(code: str) -> Activity:

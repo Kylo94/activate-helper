@@ -59,6 +59,26 @@ _DONE_TOKENS = (
 
 _SKEY_HEADERS = ("uin", "skey", "openid", "access_token", "device_id", "cookies")
 
+# 单步调试的请求快照要能安全展示在网页上，按 key 脱敏
+_SENSITIVE_KEYS = ("skey", "token", "cookie", "secret", "authorization", "password")
+
+
+def _redact(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {
+            str(key): (
+                "***"
+                if any(k in str(key).lower() for k in _SENSITIVE_KEYS)
+                else _redact(item)
+            )
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_redact(item) for item in value]
+    if isinstance(value, str) and len(value) > 12:
+        return value[:4] + "***" + value[-2:]
+    return value
+
 
 def _render(value: str, variables: dict[str, Any]) -> str:
     result = value
@@ -103,12 +123,14 @@ class ConfiguredHttpClient:
         requests: dict[str, dict[str, Any]],
         variables: dict[str, Any] | None = None,
         details: list[str] | None = None,
+        trace: list[dict[str, Any]] | None = None,
     ) -> None:
         self.ctx = ctx
         self.requests = requests
         self.variables: dict[str, Any] = variables or {}
         self.details = details if details is not None else []
         self.device_id = ctx.device_id or "http-activity"
+        self.trace = trace
 
     def set_variables(self, variables: dict[str, Any]) -> None:
         """在窗口切换/变量更新后替换渲染上下文。"""
@@ -193,6 +215,19 @@ class ConfiguredHttpClient:
             )
             params["sDjcSign"] = sign
 
+        entry: dict[str, Any] | None = None
+        if self.trace is not None:
+            entry = {
+                "flow_id": flow_id,
+                "label": label,
+                "method": method,
+                "url": url,
+                "params": _redact(params),
+                "headers": _redact(headers),
+                "body": _redact(body),
+            }
+            self.trace.append(entry)
+
         try:
             if method == "GET":
                 response = self.ctx.http.get_json(url, params=params, headers=headers)
@@ -218,21 +253,28 @@ class ConfiguredHttpClient:
                 )
             else:
                 raise ActivityError(f"不支持的请求方法 {method}", details=self.details)
-        except ActivityError:
+        except ActivityError as exc:
+            if entry is not None:
+                entry.update(ok=False, error=str(exc))
             raise
         except Exception as exc:  # noqa: BLE001  网络层异常归为服务错误
-            raise ActivityError(
-                f"{label}请求失败: {type(exc).__name__}: {exc}", details=self.details
-            ) from exc
+            message = f"{label}请求失败: {type(exc).__name__}: {exc}"
+            if entry is not None:
+                entry.update(ok=False, error=message)
+            raise ActivityError(message, details=self.details) from exc
 
+        if entry is not None:
+            entry["response"] = response
         if not self._check_ok(response, spec):
             code_field = spec.get("code_field", "iRet")
             code = response.get(code_field, "") if isinstance(response, dict) else ""
             suffix = f" [{code_field}={code}]" if code != "" else ""
-            raise ActivityError(
-                f"{label}失败: {self._error_message(response)}{suffix}",
-                details=self.details,
-            )
+            message = f"{label}失败: {self._error_message(response)}{suffix}"
+            if entry is not None:
+                entry.update(ok=False, error=message)
+            raise ActivityError(message, details=self.details)
+        if entry is not None:
+            entry["ok"] = True
         return response
 
     def _parse_text(self, text: str, spec: dict[str, Any]) -> dict[str, Any]:

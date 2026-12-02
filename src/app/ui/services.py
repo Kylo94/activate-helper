@@ -29,7 +29,7 @@ from app.accounts import (
     set_credential,
     upsert_account_with_cookies,
 )
-from app.activities.config_loader import load_activity_configs
+from app.activities.config_loader import ensure_definitions_dir, load_activity_configs
 from app.activities.registry import all_activities
 from app.config import Settings, get_settings, validate_for_runtime
 from app.core.timeutil import format_local, now_in_tz, resolve_tz
@@ -72,12 +72,19 @@ def activity_name(code: str) -> str:
     return activity_name_map().get(code, code)
 
 
+def invalidate_activity_cache() -> None:
+    """活动定义热重载后清掉中文名缓存，避免界面继续显示旧名称。"""
+    global _NAME_CACHE
+    _NAME_CACHE = None
+
+
 def bootstrap(settings: Settings | None = None) -> Settings:
     """初始化 UI 运行环境（与 CLI _bootstrap 对齐）。"""
     settings = settings or get_settings()
     validate_for_runtime(settings)
     init_db(settings.database_url, debug=settings.debug)
     ensure_schema()
+    ensure_definitions_dir()
     return settings
 
 
