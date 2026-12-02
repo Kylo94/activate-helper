@@ -1,0 +1,80 @@
+"""本地账号与活动开关服务测试。"""
+
+from pathlib import Path
+
+from app.accounts import (
+    clear_records,
+    delete_account,
+    enabled_activity_codes,
+    list_accounts,
+    parse_cookie_string,
+    set_activity_enabled,
+    upsert_account_with_cookies,
+)
+from app.config import Settings
+from app.db import create_session, ensure_schema, init_db
+from app.models import LoginSession, RunRecord
+from app.security import decrypt_secret
+
+
+def _settings() -> Settings:
+    return Settings(_env_file=None, secret_key="test-secret-key")
+
+
+def test_parse_cookie_string() -> None:
+    assert parse_cookie_string("uin=o1; skey=abc; openid=xyz") == {
+        "uin": "o1",
+        "skey": "abc",
+        "openid": "xyz",
+    }
+
+
+def test_upsert_and_delete_account(tmp_path: Path) -> None:
+    init_db(f"sqlite:///{tmp_path / 'accounts.db'}")
+    ensure_schema()
+
+    account_id = upsert_account_with_cookies(
+        name="大号",
+        uin="o10001",
+        cookies={"uin": "o10001", "skey": "raw-skey", "openid": "raw-openid"},
+        settings=_settings(),
+    )
+    assert [account.name for account in list_accounts()] == ["大号"]
+
+    with create_session() as db:
+        row = db.query(LoginSession).one()
+        assert decrypt_secret(row.skey_enc, "test-secret-key") == "raw-skey"
+        assert decrypt_secret(row.cookies_enc or "", "test-secret-key").find("raw-openid") >= 0
+
+    set_activity_enabled(account_id, "dnf_bind_phone", True)
+    set_activity_enabled(account_id, "djc_daily_sign", False)
+    assert enabled_activity_codes(account_id) == ["dnf_bind_phone"]
+
+    assert delete_account(account_id) is True
+    assert list_accounts() == []
+    assert delete_account(account_id) is False
+
+
+def test_clear_records(tmp_path: Path) -> None:
+    init_db(f"sqlite:///{tmp_path / 'records.db'}")
+    ensure_schema()
+    account_id = upsert_account_with_cookies(
+        name="大号",
+        uin="o10001",
+        cookies={"uin": "o10001", "skey": "raw-skey"},
+        settings=_settings(),
+    )
+    with create_session() as db:
+        db.add_all(
+            [
+                RunRecord(game_account_id=account_id, activity_code="a", status="success"),
+                RunRecord(game_account_id=account_id, activity_code="b", status="failed"),
+            ]
+        )
+        db.commit()
+
+    with create_session() as db:
+        assert len(list(db.query(RunRecord))) == 2
+
+    assert clear_records(account_id) == 2
+    assert clear_records() == 0

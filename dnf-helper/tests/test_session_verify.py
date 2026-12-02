@@ -1,0 +1,174 @@
+"""登录态验证测试（注入假 HTTP 客户端，不触网）。"""
+
+from typing import Any
+
+from app.http.client import HttpError
+from app.models import LoginSession
+from app.session_verify import (
+    STATUS_INVALID,
+    STATUS_OK,
+    STATUS_UNKNOWN,
+    SessionCheckResult,
+    verify_login_session,
+)
+
+Response = dict[str, Any]
+QC_OK: Response = {"ret": 0, "msg": "ok"}
+QC_EXPIRED: Response = {"ret": "-990301", "msg": "对不起，您的登录态无效！"}
+QC_QC_FAILED: Response = {"ret": "-9908", "msg": "对不起，手Q互联登录态校验失败！"}
+# AMS 探针真实响应：有效 skey → ret=0/MODULE OK；无效 skey → ret=101/请先登录
+AMS_OK: Response = {"ret": "0", "flowRet": {"iRet": "0", "sMsg": "MODULE OK"}}
+AMS_REJECTED: Response = {"ret": "101", "flowRet": {"iRet": "101", "sMsg": "非常抱歉，请先登录！"}}
+LOGIN_EVENT: Response = {"ret": -50930, "msg": "nil"}
+
+
+class FakeHttp:
+    """按 URL 关键字返回响应的假客户端；值为异常实例时抛出。"""
+
+    def __init__(self, by_keyword: dict[str, Response | Exception]) -> None:
+        self.by_keyword = by_keyword
+        self.urls: list[str] = []
+        self.cookies: list[str] = []
+
+    def _reply(self, url: str, method: str) -> Response:
+        self.urls.append(f"{method} {url}")
+        for keyword, response in self.by_keyword.items():
+            if keyword in url:
+                if isinstance(response, Exception):
+                    raise response
+                return response
+        raise AssertionError(f"未配置的 URL: {url}")
+
+    def get_json(self, url: str, **_: Any) -> Response:
+        return self._reply(url, "GET")
+
+    def post_form(self, url: str, data: dict[str, str], **_: Any) -> Response:
+        return self._reply(url, "POST")
+
+    def cookie_names(self) -> list[str]:
+        return self.cookies
+
+    def close(self) -> None:
+        pass
+
+
+def _session() -> LoginSession:
+    return LoginSession(game_account_id=1, skey_enc="enc", device_id="device-1")
+
+
+def _responses(**overrides: Response | Exception) -> dict[str, Response | Exception]:
+    """默认全部成功；用例只覆盖关心的那一项。"""
+    base: dict[str, Response | Exception] = {
+        "app.bean.balance": QC_OK,
+        "amesvr": AMS_OK,
+        "app.login.user.first": LOGIN_EVENT,
+    }
+    base.update(overrides)
+    return base
+
+
+def _verify(**kwargs: Any) -> SessionCheckResult:
+    params: dict[str, Any] = {
+        "login_session": _session(),
+        "uin": "o10001",
+        "skey": "@skey",
+        "openid": "openid-1",
+        "access_token": "token-1",
+        "http_client": FakeHttp(_responses()),
+    }
+    params.update(kwargs)
+    return verify_login_session(**params)
+
+
+def test_both_valid() -> None:
+    session = _session()
+    result = _verify(login_session=session)
+    assert result.qc_status == STATUS_OK
+    assert result.skey_status == STATUS_OK
+    assert result.overall_ok is True
+    # 结果写回会话，供页面展示
+    assert session.status == STATUS_OK
+    assert session.last_check_at is not None
+    assert "道聚城：登录态有效" in (session.status_message or "")
+
+
+def test_qc_expired_is_invalid_with_actionable_hint() -> None:
+    session = _session()
+    http = FakeHttp(_responses(**{"app.bean.balance": QC_EXPIRED}))
+    result = _verify(login_session=session, http_client=http)
+    assert result.qc_status == STATUS_INVALID
+    assert "请重新登录道聚城后更新" in result.qc_detail
+    assert session.status == STATUS_INVALID
+    assert session.status_message is not None and "重新登录" in session.status_message
+
+
+def test_qc_qc_login_failure_code_also_invalid() -> None:
+    http = FakeHttp(_responses(**{"app.bean.balance": QC_QC_FAILED}))
+    result = _verify(http_client=http)
+    assert result.qc_status == STATUS_INVALID
+
+
+def test_skey_rejected_is_invalid() -> None:
+    http = FakeHttp(_responses(**{"amesvr": AMS_REJECTED}))
+    result = _verify(http_client=http)
+    assert result.skey_status == STATUS_INVALID
+    assert result.overall_ok is False
+
+
+def test_network_error_is_unknown_not_invalid() -> None:
+    """网络异常不能判定为登录态失效，否则会误导用户重新导入。"""
+    timeout = HttpError("连接超时")
+    http = FakeHttp(
+        _responses(
+            **{
+                "app.bean.balance": timeout,
+                "amesvr": timeout,
+                "app.login.user.first": timeout,
+            }
+        )
+    )
+    session = _session()
+    result = _verify(login_session=session, http_client=http)
+    assert result.qc_status == STATUS_UNKNOWN
+    assert result.skey_status == STATUS_UNKNOWN
+    assert result.overall_ok is True
+    assert session.status == STATUS_UNKNOWN
+    assert "网络异常" in result.qc_detail
+
+
+def test_unknown_ret_is_not_treated_as_invalid() -> None:
+    """服务端 88888 这类泛化响应只报「未通过」，不武断判定失效。"""
+    busy = {"ret": "88888", "msg": "系统繁忙,请稍后再试"}
+    http = FakeHttp(_responses(**{"app.bean.balance": busy}))
+    result = _verify(http_client=http)
+    assert result.qc_status == STATUS_UNKNOWN
+    assert "88888" in result.qc_detail
+
+
+def test_missing_qc_credentials_reported_as_unknown() -> None:
+    session = _session()
+    result = _verify(login_session=session, openid="", access_token="")
+    assert result.qc_status == STATUS_UNKNOWN
+    assert "未导入" in result.qc_detail
+    # 缺 QC 不影响 skey 侧结论
+    assert result.skey_status == STATUS_OK
+
+
+def test_missing_skey_reported_as_unknown() -> None:
+    result = _verify(skey="")
+    assert result.skey_status == STATUS_UNKNOWN
+    assert "未导入" in result.skey_detail
+
+
+def test_device_id_is_reused_and_persisted() -> None:
+    session = _session()
+    result = _verify(login_session=session)
+    assert result.device_id == "device-1"
+    assert session.device_id == "device-1"
+
+
+def test_device_id_generated_when_absent() -> None:
+    session = LoginSession(game_account_id=1, skey_enc="enc", device_id=None)
+    result = _verify(login_session=session)
+    assert result.device_id
+    assert session.device_id == result.device_id

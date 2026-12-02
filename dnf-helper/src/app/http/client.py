@@ -1,0 +1,128 @@
+"""HTTP 客户端：表单/JSON 请求、重试与错误归一。
+
+一个 ``HttpClient`` 实例持有一个 ``requests.Session``，因此同一活动内的多次请求
+复用 TCP/TLS 连接与 cookie jar，也更接近真实客户端的请求特征。使用完毕必须
+``close()``（``ActivityContext.close()`` 会代劳）。
+"""
+
+import time
+from collections.abc import Callable
+from types import TracebackType
+from typing import Any
+
+import requests
+
+
+class HttpError(Exception):
+    """网络/HTTP 层异常。"""
+
+
+class HttpClient:
+    """带有限重试的 requests 封装（Session 懒创建、可显式关闭）。"""
+
+    def __init__(self, *, timeout: float = 15.0, retries: int = 3) -> None:
+        self.timeout = timeout
+        self.retries = retries
+        self._session: requests.Session | None = None
+
+    def _get_session(self) -> requests.Session:
+        if self._session is None:
+            self._session = requests.Session()
+        return self._session
+
+    def close(self) -> None:
+        """关闭底层连接池（幂等）。"""
+        if self._session is not None:
+            self._session.close()
+            self._session = None
+
+    def cookie_names(self) -> list[str]:
+        """当前会话已累积的 cookie 名（不返回值，仅用于诊断输出）。"""
+        if self._session is None:
+            return []
+        return sorted({cookie.name for cookie in self._session.cookies})
+
+    def __enter__(self) -> "HttpClient":
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        self.close()
+
+    def post_form(
+        self,
+        url: str,
+        data: dict[str, str],
+        *,
+        cookies: str = "",
+        headers: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        """以表单格式 POST，返回解析后的 JSON 对象。"""
+        return self._do_json(
+            lambda session: session.post(
+                url,
+                data=data,
+                cookies=_parse_cookies(cookies),
+                headers=headers,
+                timeout=self.timeout,
+            )
+        )
+
+    def get_json(
+        self,
+        url: str,
+        *,
+        cookies: str = "",
+        headers: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        """GET 并解析 JSON 对象（免登录接口用）。"""
+        return self._do_json(
+            lambda session: session.get(
+                url,
+                cookies=_parse_cookies(cookies),
+                headers=headers,
+                timeout=self.timeout,
+            )
+        )
+
+    def _do_json(
+        self, request_fn: Callable[[requests.Session], requests.Response]
+    ) -> dict[str, Any]:
+        last_error: Exception | None = None
+        session = self._get_session()
+        for attempt in range(self.retries):
+            try:
+                resp = request_fn(session)
+                if resp.status_code != 200:
+                    if resp.status_code in (401, 504):
+                        # 腾讯风控常见状态，短暂等待后重试
+                        time.sleep(0.2 * (attempt + 1))
+                        last_error = HttpError(f"腾讯接口返回 {resp.status_code}，已重试")
+                        continue
+                    raise HttpError(f"HTTP {resp.status_code}: {resp.text[:200]}")
+                try:
+                    data = resp.json()
+                except ValueError as exc:
+                    raise HttpError(f"响应不是合法 JSON: {resp.text[:200]}") from exc
+                if not isinstance(data, dict):
+                    raise HttpError(f"响应不是 JSON 对象: {resp.text[:200]}")
+                return data
+            except requests.RequestException as exc:
+                last_error = HttpError(f"请求异常: {exc}")
+                time.sleep(0.2 * (attempt + 1))
+        raise HttpError(str(last_error) or "请求失败")
+
+
+def _parse_cookies(cookie_str: str) -> dict[str, str]:
+    """把 'k1=v1; k2=v2;' 形式的 cookie 串解析为 dict。"""
+    result: dict[str, str] = {}
+    for part in cookie_str.split(";"):
+        if "=" in part:
+            key, _, value = part.strip().partition("=")
+            if key:
+                result[key] = value
+    return result

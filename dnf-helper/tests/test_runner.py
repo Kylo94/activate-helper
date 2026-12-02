@@ -1,0 +1,226 @@
+"""执行引擎（runner）测试：通过替换注册表中的活动实现，隔离网络。"""
+
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from sqlalchemy import select
+
+from app.activities.base import Activity, ActivityContext, ActivityResult
+from app.activities.errors import ActivityError, ErrorKind
+from app.activities.registry import _REGISTRY
+from app.config import Settings
+from app.db import Base, create_session, get_engine, init_db
+from app.models import GameAccount, LoginSession, RunRecord
+from app.runner import RunnerError, run_activity_for_account
+from app.security import encrypt_secret
+
+SECRET_KEY = "test-secret"
+CODE_OK = "fake_ok"
+CODE_SHORT_CIRCUIT = "fake_short_circuit"
+CODE_BUSINESS_FAIL = "fake_business_fail"
+CODE_CRASH = "fake_crash"
+CODE_BOOM = "fake_boom"
+
+
+class _OkActivity(Activity):
+    code = CODE_OK
+    name = "成功活动"
+
+    def run(self, ctx: ActivityContext) -> ActivityResult:
+        return ActivityResult(True, "执行完成", details=["步骤一", "步骤二"])
+
+
+class _ShortCircuitActivity(Activity):
+    code = CODE_SHORT_CIRCUIT
+    name = "条件不足活动"
+
+    def run(self, ctx: ActivityContext) -> ActivityResult:
+        return ActivityResult(False, "缺少登录态", category=ErrorKind.NOT_ELIGIBLE.value)
+
+
+class _BusinessFailActivity(Activity):
+    code = CODE_BUSINESS_FAIL
+    name = "业务失败活动"
+
+    def run(self, ctx: ActivityContext) -> ActivityResult:
+        raise ActivityError(
+            "接口返回失败", kind=ErrorKind.RISK_CONTROL, details=["已完成步骤"]
+        )
+
+
+class _CrashActivity(Activity):
+    code = CODE_CRASH
+    name = "崩溃活动"
+
+    def run(self, ctx: ActivityContext) -> ActivityResult:
+        raise RuntimeError("boom")
+
+
+class _BoomHttp:
+    def close(self) -> None:
+        raise RuntimeError("close failed")
+
+
+class _BoomActivity(Activity):
+    code = CODE_BOOM
+    name = "收尾异常活动"
+
+    def run(self, ctx: ActivityContext) -> ActivityResult:
+        ctx.http = _BoomHttp()  # type: ignore[assignment]
+        return ActivityResult(True, "先成功，再让 close 失败")
+
+
+_FAKES: list[type[Activity]] = [
+    _OkActivity,
+    _ShortCircuitActivity,
+    _BusinessFailActivity,
+    _CrashActivity,
+    _BoomActivity,
+]
+
+
+@pytest.fixture()
+def db_url(tmp_path: Path) -> str:
+    return f"sqlite:///{tmp_path / 'runner.db'}"
+
+
+@pytest.fixture()
+def seeded(db_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[int]:
+    init_db(db_url)
+    Base.metadata.create_all(get_engine())
+    with create_session() as db:
+        account = GameAccount(name="大号", uin="o10001")
+        db.add(account)
+        db.flush()
+        db.add(
+            LoginSession(
+                game_account_id=account.id,
+                skey_enc=encrypt_secret("@skey123", SECRET_KEY),
+                openid_enc=encrypt_secret("openid-1", SECRET_KEY),
+                access_token_enc=encrypt_secret("token-1", SECRET_KEY),
+            )
+        )
+        db.commit()
+        account_id = account.id
+
+    for fake in _FAKES:
+        monkeypatch.setitem(_REGISTRY, fake.code, fake)
+    yield account_id
+
+
+def _settings(secret_key: str = SECRET_KEY) -> Settings:
+    return Settings(_env_file=None, secret_key=secret_key)
+
+
+def _run(account_id: int, code: str) -> RunRecord:
+    return run_activity_for_account(
+        account_id=account_id,
+        activity_code=code,
+        settings=_settings(),
+    )
+
+
+def _records() -> list[RunRecord]:
+    with create_session() as db:
+        return list(db.execute(select(RunRecord).order_by(RunRecord.id)).scalars())
+
+
+def test_unknown_account_raises(seeded: int) -> None:
+    with pytest.raises(RunnerError, match="账号不存在"):
+        _run(999, CODE_OK)
+
+
+def test_missing_login_session_raises(db_url: str) -> None:
+    init_db(db_url)
+    Base.metadata.create_all(get_engine())
+    with create_session() as db:
+        db.add(GameAccount(name="小号", uin="o20002"))
+        db.commit()
+        account_id = db.execute(select(GameAccount)).scalar_one().id
+
+    with pytest.raises(RunnerError, match="未导入登录态"):
+        _run(account_id, CODE_OK)
+    assert _records() == []
+
+
+def test_unknown_activity_raises(seeded: int) -> None:
+    with pytest.raises(RunnerError, match="未知活动"):
+        _run(seeded, "not_registered")
+    assert _records() == []
+
+
+def test_decrypt_failure_raises(seeded: int) -> None:
+    with pytest.raises(RunnerError, match="解密失败"):
+        run_activity_for_account(
+            account_id=seeded,
+            activity_code=CODE_OK,
+            settings=_settings("another-key"),
+        )
+    assert _records() == []
+
+
+def test_success_record(seeded: int) -> None:
+    record = _run(seeded, CODE_OK)
+    assert record.status == "success"
+    assert record.category == ""
+    assert record.message == "执行完成｜步骤一；步骤二"
+    assert record.finished_at is not None
+    assert len(_records()) == 1
+
+
+def test_short_circuit_result_is_failed(seeded: int) -> None:
+    record = _run(seeded, CODE_SHORT_CIRCUIT)
+    assert record.status == "failed"
+    assert record.category == ErrorKind.NOT_ELIGIBLE.value
+    assert record.message == "缺少登录态"
+
+
+def test_activity_error_maps_kind_and_details(seeded: int) -> None:
+    record = _run(seeded, CODE_BUSINESS_FAIL)
+    assert record.status == "failed"
+    assert record.category == ErrorKind.RISK_CONTROL.value
+    assert record.message == "接口返回失败｜已完成步骤"
+
+
+def test_unexpected_exception_is_internal(seeded: int) -> None:
+    record = _run(seeded, CODE_CRASH)
+    assert record.status == "failed"
+    assert record.category == ErrorKind.INTERNAL.value
+    assert "RuntimeError: boom" in (record.message or "")
+
+
+def test_close_failure_does_not_break_record(seeded: int) -> None:
+    record = _run(seeded, CODE_BOOM)
+    assert record.status == "success"
+    assert len(_records()) == 1
+
+
+def test_message_is_truncated(
+    seeded: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    long_detail = "x" * 5000
+
+    class _LongActivity(Activity):
+        code = "fake_long"
+        name = "超长详情活动"
+
+        def run(self, ctx: ActivityContext) -> ActivityResult:
+            return ActivityResult(True, "完成", details=[long_detail])
+
+    monkeypatch.setitem(_REGISTRY, _LongActivity.code, _LongActivity)
+    record = _run(seeded, _LongActivity.code)
+    assert record.message is not None
+    assert len(record.message) < 2100
+    assert record.message.endswith("…")
+
+
+def test_device_id_generated_and_stable(seeded: int) -> None:
+    _run(seeded, CODE_OK)
+    with create_session() as db:
+        first = db.execute(select(LoginSession)).scalar_one().device_id
+    assert first
+
+    _run(seeded, CODE_OK)
+    with create_session() as db:
+        assert db.execute(select(LoginSession)).scalar_one().device_id == first

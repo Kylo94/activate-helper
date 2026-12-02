@@ -1,0 +1,18 @@
+.venv/
+.uv-cache/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+dist/
+build/
+data/
+*.db
+*.db-journal
+.env
+.DS_Store
+
+# 扫码登录闸门脚本留档的凭证（勿提交）
+.qr_probe_creds.txt

@@ -1,0 +1,204 @@
+"""本地 CLI 入口：账号、登录态、活动、执行与记录。"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from collections.abc import Sequence
+
+from sqlalchemy import select
+
+from app.accounts import (
+    clear_records,
+    delete_account,
+    enabled_activity_codes,
+    list_accounts,
+    parse_cookie_string,
+    set_activity_enabled,
+    upsert_account_with_cookies,
+)
+from app.activities.registry import available_activities, get_activity
+from app.config import Settings, get_settings, validate_for_runtime
+from app.core.logging import setup_logging
+from app.db import create_session, ensure_schema, init_db
+from app.models import RunRecord
+from app.runner import RunnerError, check_account_session, run_activity_for_account
+from app.sessions import collect_cookies
+
+
+def _bootstrap(settings: Settings) -> None:
+    setup_logging(settings.log_level)
+    validate_for_runtime(settings)
+    init_db(settings.database_url, debug=settings.debug)
+    ensure_schema()
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="dnf-helper", description="DNF 蚊子腿助手（本地 CLI 版）")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("init", help="初始化本地数据库")
+
+    qr = sub.add_parser("qr-login", help="打开本地浏览器扫码登录并保存登录态")
+    qr.add_argument("--name", required=True, help="账号名")
+    qr.add_argument("--timeout", type=float, default=300, help="等待扫码的秒数")
+
+    import_cookie = sub.add_parser("import-cookie", help="从浏览器复制的 cookie 导入登录态")
+    import_cookie.add_argument("--name", required=True, help="账号名")
+    import_cookie.add_argument("--cookie", required=True, help="完整 cookie 字符串")
+    import_cookie.add_argument("--uin", help="可选；不填则从 cookie 中读取 uin")
+
+    sub.add_parser("accounts", help="列出本地账号")
+    remove = sub.add_parser("account-remove", help="删除本地账号")
+    remove.add_argument("account_id", type=int)
+
+    sub.add_parser("activities", help="列出已注册活动")
+
+    enable = sub.add_parser("activity-enable", help="启用账号的某个活动")
+    enable.add_argument("--account", type=int, required=True)
+    enable.add_argument("--activity", required=True)
+
+    disable = sub.add_parser("activity-disable", help="关闭账号的某个活动")
+    disable.add_argument("--account", type=int, required=True)
+    disable.add_argument("--activity", required=True)
+
+    verify = sub.add_parser("verify", help="验证账号登录态")
+    verify.add_argument("--account", type=int, required=True)
+
+    run = sub.add_parser("run", help="执行活动")
+    target = run.add_mutually_exclusive_group(required=True)
+    target.add_argument("--account", type=int, help="指定账号 id")
+    target.add_argument("--all", action="store_true", help="执行所有账号")
+    run.add_argument("--activity", help="指定活动 code；不填则执行该账号已启用活动")
+
+    records = sub.add_parser("records", help="查看最近运行记录")
+    records.add_argument("--limit", type=int, default=20)
+    clear = sub.add_parser("records-clear", help="清理运行记录")
+    clear.add_argument("--account", type=int, help="只清理指定账号；不填则清理全部")
+    return parser
+
+
+def _cmd_accounts() -> int:
+    rows = list_accounts()
+    if not rows:
+        print("暂无账号。请使用 qr-login 或 import-cookie 添加。")
+        return 0
+    for account in rows:
+        print(f"#{account.id}\t{account.name}\t{account.uin}\t{account.platform}")
+    return 0
+
+
+def _cmd_activities() -> int:
+    for cls in available_activities():
+        print(f"{cls.code}\t{cls.name}\t可用")
+    return 0
+
+
+def _cmd_run(args: argparse.Namespace) -> int:
+    account_ids = [account.id for account in list_accounts()] if args.all else [args.account]
+    if not account_ids:
+        print("暂无账号，请先导入登录态。")
+        return 0
+
+    executed = 0
+    for account_id in account_ids:
+        codes = [args.activity] if args.activity else enabled_activity_codes(account_id)
+        if not codes:
+            print(f"账号 #{account_id} 没有启用活动，请使用 activity-enable 添加。")
+            continue
+        for code in codes:
+            record = run_activity_for_account(
+                account_id=account_id, activity_code=code, settings=get_settings()
+            )
+            executed += 1
+            detail = f"｜{record.message}" if record.message else ""
+            print(f"#{record.id}\t{code}\t{record.status}{detail}")
+    if executed == 0:
+        print("没有执行任何活动。")
+    return 0
+
+
+def _cmd_verify(args: argparse.Namespace) -> int:
+    result = check_account_session(account_id=args.account, settings=get_settings())
+    print(result.summary())
+    return 0 if result.overall_ok else 1
+
+
+def _cmd_records(args: argparse.Namespace) -> int:
+    with create_session() as db:
+        rows = list(
+            db.execute(
+                select(RunRecord).order_by(RunRecord.id.desc()).limit(max(1, args.limit))
+            ).scalars()
+        )
+    if not rows:
+        print("暂无运行记录。")
+        return 0
+    for record in reversed(rows):
+        category = f" [{record.category}]" if record.category else ""
+        print(
+            f"#{record.id}\t账号#{record.game_account_id}\t{record.activity_code}\t"
+            f"{record.status}{category}\t{record.message or ''}"
+        )
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = _build_parser().parse_args(argv)
+    settings = get_settings()
+    try:
+        _bootstrap(settings)
+
+        if args.command == "init":
+            print(f"本地数据库已就绪：{settings.database_url}")
+        elif args.command == "qr-login":
+            cookies = collect_cookies(timeout=args.timeout)
+            uin = cookies.get("uin") or cookies.get("p_uin", "")
+            if not uin:
+                raise RuntimeError("扫码完成但未获取到 uin，请改用 import-cookie")
+            account_id = upsert_account_with_cookies(
+                name=args.name, uin=uin, cookies=cookies, settings=settings
+            )
+            print(f"账号「{args.name}」已保存（#{account_id}）")
+        elif args.command == "import-cookie":
+            cookies = parse_cookie_string(args.cookie)
+            uin = args.uin or cookies.get("uin") or cookies.get("p_uin", "")
+            if not uin:
+                raise ValueError("cookie 中未找到 uin，请用 --uin 指定")
+            account_id = upsert_account_with_cookies(
+                name=args.name, uin=uin, cookies=cookies, settings=settings
+            )
+            print(f"账号「{args.name}」已保存（#{account_id}）")
+        elif args.command == "accounts":
+            return _cmd_accounts()
+        elif args.command == "account-remove":
+            if not delete_account(args.account_id):
+                raise ValueError(f"账号 #{args.account_id} 不存在")
+            print(f"账号 #{args.account_id} 已删除")
+        elif args.command == "activities":
+            return _cmd_activities()
+        elif args.command == "activity-enable":
+            get_activity(args.activity)
+            set_activity_enabled(args.account, args.activity, True)
+            print(f"已启用账号 #{args.account} 的活动 {args.activity}")
+        elif args.command == "activity-disable":
+            set_activity_enabled(args.account, args.activity, False)
+            print(f"已关闭账号 #{args.account} 的活动 {args.activity}")
+        elif args.command == "verify":
+            return _cmd_verify(args)
+        elif args.command == "run":
+            return _cmd_run(args)
+        elif args.command == "records":
+            return _cmd_records(args)
+        elif args.command == "records-clear":
+            removed = clear_records(args.account)
+            target = f"账号 #{args.account} " if args.account else ""
+            print(f"已清理 {target}运行记录：{removed} 条")
+        return 0
+    except (ValueError, RuntimeError, RunnerError) as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
