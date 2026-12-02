@@ -9,6 +9,7 @@ from app.session_verify import (
     STATUS_OK,
     STATUS_UNKNOWN,
     SessionCheckResult,
+    relogin_hint,
     verify_login_session,
 )
 
@@ -188,3 +189,42 @@ def test_progress_callback_reports_each_stage() -> None:
 def test_progress_callback_absent_is_noop() -> None:
     """不传 on_progress 时行为不变（CLI 路径）。"""
     assert _verify().overall_ok is True
+
+
+def test_relogin_hint_skey_only() -> None:
+    """仅 skey 失效时只提示 QQ 重扫，不混入道聚城操作。"""
+    result = SessionCheckResult(
+        qc_status=STATUS_OK,
+        qc_detail="有效",
+        skey_status=STATUS_INVALID,
+        skey_detail="失效",
+    )
+    hint = relogin_hint(result)
+    assert "qr-login" in hint
+    assert "qc-login" not in hint
+
+
+def test_relogin_hint_qc_only() -> None:
+    """仅 QC 失效时只提示道聚城重导，不混入 QQ 重扫。"""
+    result = SessionCheckResult(
+        qc_status=STATUS_INVALID,
+        qc_detail="失效",
+        skey_status=STATUS_OK,
+        skey_detail="有效",
+    )
+    hint = relogin_hint(result)
+    assert "qc-login" in hint
+    assert "qr-login" not in hint
+
+
+def test_relogin_hint_both() -> None:
+    """两侧都失效时同时提示两种操作。"""
+    result = SessionCheckResult(
+        qc_status=STATUS_INVALID,
+        qc_detail="失效",
+        skey_status=STATUS_INVALID,
+        skey_detail="失效",
+    )
+    hint = relogin_hint(result)
+    assert "qr-login" in hint
+    assert "qc-login" in hint

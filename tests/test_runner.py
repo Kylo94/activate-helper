@@ -297,8 +297,10 @@ def test_preflight_blocks_when_session_invalid(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr("app.runner.check_account_session", _fake_check)
     reason = preflight_session(account_id=1, settings=_settings())
     assert reason
-    assert "重新登录" in reason
     assert "登录态已失效" in reason
+    # 失效的是 skey，引导应指向 qr-login / import-cookie，而不是道聚城操作
+    assert "qr-login" in reason
+    assert "import-cookie" in reason
 
 
 def test_preflight_passes_when_unknown(monkeypatch: pytest.MonkeyPatch) -> None:

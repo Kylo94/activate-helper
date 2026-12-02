@@ -132,6 +132,14 @@ body {
 .ah-stat-positive .ah-stat-value { color: var(--ah-positive); }
 .ah-stat-warning .ah-stat-value { color: var(--ah-warning); }
 .ah-stat-negative .ah-stat-value { color: var(--ah-negative); }
+.ah-relogin-hint {
+  color: var(--ah-warning);
+  background: color-mix(in srgb, var(--ah-warning) 10%, transparent);
+  border-left: 3px solid var(--ah-warning);
+  padding: 6px 10px;
+  border-radius: 4px;
+  line-height: 1.5;
+}
 
 /* 徽章 / 状态标签 */
 .ah-badge {

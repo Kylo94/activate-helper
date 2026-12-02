@@ -17,6 +17,7 @@ from nicegui import run, ui
 
 from app.accounts import list_accounts
 from app.config import Settings
+from app.session_verify import relogin_hint
 from app.ui import services
 
 
@@ -387,6 +388,9 @@ def render(settings: Settings) -> None:
         if isinstance(verify_result, ui.label):
             verify_result.text = "⏳ 正在准备检测…"
             verify_result.classes(remove="text-positive text-negative")
+        hint = holder.get("verify_hint")
+        if isinstance(hint, ui.label):
+            hint.set_visibility(False)
         try:
             result = await run.io_bound(
                 services.verify_session,
@@ -400,6 +404,14 @@ def render(settings: Settings) -> None:
                     add="text-positive" if result.overall_ok else "text-negative",
                     remove="text-negative" if result.overall_ok else "text-positive",
                 )
+            # 失效时在结果旁显示针对性重登引导，避免用户不知道下一步怎么做
+            hint = holder.get("verify_hint")
+            if isinstance(hint, ui.label):
+                if result.overall_ok:
+                    hint.set_visibility(False)
+                else:
+                    hint.text = f"⚠ {relogin_hint(result)}"
+                    hint.set_visibility(True)
         except Exception as exc:  # noqa: BLE001
             if isinstance(verify_result, ui.label):
                 verify_result.text = f"⚠ 验证失败：{exc}"
@@ -467,6 +479,9 @@ def render(settings: Settings) -> None:
                 holder["verify_result"] = ui.label(
                     "点「验证」检查道聚城与 QQ 登录态（只读探测，不影响活动）"
                 ).classes("text-caption ah-muted q-mt-sm")
+                hint_label = ui.label("").classes("text-caption q-mt-sm ah-relogin-hint")
+                hint_label.set_visibility(False)
+                holder["verify_hint"] = hint_label
 
     # 后台线程写进度 → 事件循环线程定时消费，避免跨线程更新控件
     ui.timer(0.15, drain_verify)

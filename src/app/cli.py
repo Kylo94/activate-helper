@@ -200,6 +200,11 @@ def _cmd_run(args: argparse.Namespace) -> int:
 def _cmd_verify(args: argparse.Namespace) -> int:
     result = check_account_session(account_id=args.account, settings=get_settings())
     print(result.summary())
+    if not result.overall_ok:
+        # 失效时直接给出针对性重登命令，用户复制即可执行
+        from app.session_verify import relogin_hint
+
+        print(f"→ 重登引导：{relogin_hint(result)}")
     return 0 if result.overall_ok else 1
 
 

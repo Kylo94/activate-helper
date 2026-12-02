@@ -88,6 +88,25 @@ class SessionCheckResult:
         return f"道聚城：{self.qc_detail}；skey：{self.skey_detail}"
 
 
+def relogin_hint(result: SessionCheckResult) -> str:
+    """按失效的一侧给出针对性的重登引导（含可执行命令）。
+
+    两套鉴权互相独立，必须指向正确的操作，否则用户重新扫码 QQ 后 QC 仍然失效。
+    """
+    skey_bad = result.skey_status == STATUS_INVALID
+    qc_bad = result.qc_status == STATUS_INVALID
+    if skey_bad and qc_bad:
+        return (
+            "QQ 与道聚城登录态均已失效，"
+            "请依次执行 qr-login（重扫 QQ）与 qc-login（重新导入道聚城票据）"
+        )
+    if skey_bad:
+        return "QQ 登录态（skey）已失效，请执行 qr-login 重新扫码，或 import-cookie 导入新 cookie"
+    if qc_bad:
+        return "道聚城登录态（openid/access_token）已失效，请执行 qc-login 或 qc-import 重新导入"
+    return "登录态存在未知异常，请执行 verify 后用 qr-login / qc-login 重新导入"
+
+
 def verify_login_session(
     *,
     login_session: LoginSession,

@@ -14,7 +14,11 @@ from app.db import create_session
 from app.http.tencent import make_device_id
 from app.models import GameAccount, LoginSession, RunRecord
 from app.security import decrypt_secret
-from app.session_verify import SessionCheckResult, verify_login_session
+from app.session_verify import (
+    SessionCheckResult,
+    relogin_hint,
+    verify_login_session,
+)
 
 STATUS_RUNNING = "running"
 STATUS_SUCCESS = "success"
@@ -103,10 +107,8 @@ def preflight_session(*, account_id: int, settings: Settings) -> str:
     except RunnerError as exc:
         return f"登录态检查失败：{exc}"
     if not result.overall_ok:
-        return (
-            f"登录态已失效，请先重新登录（qr-login 或 import-cookie）"
-            f"：{result.summary()}"
-        )
+        # 按失效的一侧给出针对性引导，避免"重扫 QQ 却发现 QC 仍失效"的反复挫败
+        return f"登录态已失效：{relogin_hint(result)}。详情：{result.summary()}"
     return ""
 
 

@@ -2,6 +2,17 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.13.0] - 2026-12-04
+
+### Added
+- **登录态失效预警与重登引导**（P0-2）：预检拦截时按**失效的具体一侧**给出可执行引导，不再是笼统的"请重新登录"。
+  - `relogin_hint(result)` 区分三种情况：仅 QQ（skey）失效 → `qr-login` / `import-cookie`；仅道聚城（QC）失效 → `qc-login` / `qc-import`；两侧都失效 → 依次执行。
+  - CLI `verify` 失效时打印引导命令；`run` 拦截原因同步带上针对性引导。
+  - Web UI 账号页验证结果下方就地显示醒目的橙色引导条，验证通过或重新检测时自动隐藏。
+
+### Tests
+- `test_session_verify.py` 新增 `relogin_hint` 三分支测试；`test_runner.py` 更新拦截文案断言，193 passed，ruff / mypy 全绿。
+
 ## [0.12.0] - 2026-12-04
 
 ### Added
