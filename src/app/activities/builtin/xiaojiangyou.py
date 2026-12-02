@@ -74,6 +74,27 @@ def _extract_certificate(info: dict[str, Any]) -> str:
     return _CERTIFICATE_DEFAULT
 
 
+def _extract_answer_content(answer: dict[str, Any], index: int) -> str:
+    """从 ask 响应提取指定 answer 的 content，兼容异常回包。
+
+    服务端维护/风控时 ``result`` 会返回成字符串（如「系统繁忙」），旧代码
+    ``answer['result']['answer'][i]['content']`` 会抛 ``TypeError:
+    string indices must be integers``，被外层 except 吞掉后误记为「已领取」。
+    这里逐层做类型判断，任何非预期形态统一返回空串，由调用方跳过该礼包。
+    """
+    result = answer.get("result")
+    if not isinstance(result, dict):
+        return ""
+    items = result.get("answer")
+    if not isinstance(items, list) or index >= len(items):
+        return ""
+    item = items[index]
+    if not isinstance(item, dict):
+        return ""
+    content = item.get("content")
+    return content if isinstance(content, str) else ""
+
+
 @register
 class XiaojiangyouActivity(Activity):
     """小酱油每周礼包与生日礼包。"""
@@ -147,11 +168,15 @@ class XiaojiangyouActivity(Activity):
                         "certificate": certificate,
                     },
                 )
-                content = answer["result"]["answer"][answer_index]["content"]
-                if isinstance(content, str):
+                content = _extract_answer_content(answer, answer_index)
+                if not content:
+                    details.append(f"{label}礼包无有效问答内容（异常回包或已领取），跳过")
+                    continue
+                try:
                     package = json.loads(content)
-                else:
-                    package = content
+                except json.JSONDecodeError:
+                    details.append(f"{label}礼包内容非 JSON，跳过")
+                    continue
                 if not isinstance(package, dict):
                     details.append(f"{label}礼包内容格式异常，跳过")
                     continue

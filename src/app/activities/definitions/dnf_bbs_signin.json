@@ -52,12 +52,27 @@
       },
       "text_mode": "regex",
       "regex": {
-        "message": "<div[^>]*messagetext[^>]*>\\s*<p>(?!plugin_)(.*?)</p>",
+        "message": "<div[^>]*messagetext[^>]*>\\s*<p>(.*?)</p>",
         "error": "plugin_groupontallow"
       },
+      "bad_field": "error",
+      "bad_values": [
+        "plugin_groupontallow"
+      ],
       "ok_field": "message",
       "ok_values": [
         "__nonempty__"
+      ],
+      "done_tokens": [
+        "plugin_jryq",
+        "已签到",
+        "上限",
+        "领完",
+        "已领取",
+        "已发放",
+        "已结算",
+        "已参与",
+        "重复"
       ]
     }
   },

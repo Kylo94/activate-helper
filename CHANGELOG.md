@@ -2,6 +2,25 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.7.2] - 2026-12-03
+
+### Fixed
+
+- **小酱油 `TypeError` 彻底修复**：v0.7.1 只修了 `async` 接口的 `certificate` 提取，遗漏了 `ask` 接口。`answer["result"]["answer"][i]["content"]` 同样假设 `result` 是 dict，服务端维护/风控时返回字符串触发 `TypeError: string indices must be integers`，被外层 `except` 吞掉后误记为「已领取（TypeError）」。新增 `_extract_answer_content()` 逐层做类型判断，任何非预期形态统一返回空串并明确标注「异常回包或已领取」；JSON 解析失败单独捕获标注。新增 12 条参数化测试覆盖字符串/None/缺失/空列表/越界/非 dict 元素等形态。
+- **论坛签到「今日已签到」不再误报失败**：根因是 signin 的 message 正则用了 `(?!plugin_)` 负向前瞻，把 Discuz 的「今日已签到」提示码 `plugin_jryq` 一并排除，导致 `message` 提取为空、判定失败（真实回包是完整 HTML 提示页，`messagetext` 内为 `plugin_jryq`）。参照旧版 djc_helper（只要 `messagetext` 有内容即算成功）修正：正则去掉负向前瞻；HTTP 引擎新增通用 `bad_field` / `bad_values` 失败判定（优先于 ok_field），JSON 用 `bad_field=error` + `bad_values=[plugin_groupontallow]` 精确判定权限不足；`done_tokens` 增加 `plugin_jryq` 走软跳过。真实凭证端到端验证：从 `failed` 变为 `success｜论坛签到已完成`。
+
+### Added
+
+- HTTP 引擎新增 `bad_field` / `bad_values` 失败判定能力（与 `ok_field/ok_values` 对称），用于「成功与失败共用同一响应容器」的场景。
+
+### Tests
+
+- 新增/更新 `tests/test_xiaojiangyou.py`（21 项）、`tests/test_http_activity.py`（含 `plugin_jryq` 已签到页、真实 HTML 形态、`plugin_groupontallow` 失败页）。全套 **163 passed**，ruff / mypy 全绿。
+
+### Note
+
+- 本轮依据一次完整的 11 活动运行日志分类：限流（djc_daily_sign ret=-1，旧版明确标注为「未过期」）、论坛权限（plugin_groupontallow）、前置条件未达成（iRet=2003）、窗口外跳过、已领取/绑定缺失均为正常信号；两个真实代码缺陷（小酱油 TypeError、论坛已签到误判）已在本版修复。
+
 ## [0.7.1] - 2026-12-03
 
 ### Fixed

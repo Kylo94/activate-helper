@@ -179,27 +179,46 @@ def test_activity_uses_role_variables(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_post_form_text_parses_message_and_rejects_error_page() -> None:
+    """论坛签到：plugin_jryq（今日已签到）算成功，plugin_groupontallow 判失败。"""
     url = "https://dnf.gamebbs.qq.com/plugin.php"
     spec = {
         "url": url,
         "method": "POST_FORM_TEXT",
         "text_mode": "regex",
-        "regex": {"message": r"<div[^>]*messagetext[^>]*>\s*<p>(?!plugin_)(.*?)</p>"},
+        "regex": {
+            "message": r"<div[^>]*messagetext[^>]*>\s*<p>(.*?)</p>",
+            "error": "plugin_groupontallow",
+        },
+        "bad_field": "error",
+        "bad_values": ["plugin_groupontallow"],
         "ok_field": "message",
         "ok_values": ["__nonempty__"],
+        "done_tokens": ["plugin_jryq", "已签到"],
     }
-    # 成功页
-    fake = FakeHttpClient({}, texts={url: "<div id='messagetext'><p>签到成功</p></div>"})
-    client = ConfiguredHttpClient(
-        ctx=make_context(fake),  # type: ignore[arg-type]
-        requests={"signin": spec},
-        variables={},
-    )
-    result = client.op("signin", "签到")
-    assert result["message"] == "签到成功"
-    assert fake.calls[0]["method"] == "POST_FORM_TEXT"
 
-    # 错误页：plugin_groupontallow 不该被当成成功消息
+    def run_page(page: str) -> dict[str, Any]:
+        fake = FakeHttpClient({}, texts={url: page})
+        client = ConfiguredHttpClient(
+            ctx=make_context(fake),  # type: ignore[arg-type]
+            requests={"signin": spec},
+            variables={},
+        )
+        result = client.op("signin", "签到")
+        assert fake.calls[0]["method"] == "POST_FORM_TEXT"
+        return result
+
+    # 普通成功页
+    assert run_page("<div id='messagetext'><p>签到成功</p></div>")["message"] == "签到成功"
+    # 今日已签到：旧正则会误杀，新配置正确识别为成功消息
+    assert run_page("<div id='messagetext'><p>plugin_jryq</p></div>")["message"] == "plugin_jryq"
+    # 带 JS 的真实页面形态（ messagetext 后紧跟 script，<p> 内容仍可取到 ）
+    real_like = (
+        '<div id="messagetext" class="alert_info">\n<p>plugin_jryq'
+        '<script type="text/javascript">setTimeout("x")</script></p>'
+    )
+    assert "plugin_jryq" in run_page(real_like)["message"]
+
+    # 权限不足：bad_field 命中，判失败
     error_page = "<div id='messagetext'><p>plugin_groupontallow</p></div>"
     fake2 = FakeHttpClient({}, texts={url: error_page})
     client2 = ConfiguredHttpClient(

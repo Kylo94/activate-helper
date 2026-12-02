@@ -21,6 +21,7 @@
 响应判定：
 
 - ``ok_field`` / ``ok_values``：从响应 JSON 字段判定成功（默认复用通用判定）
+- ``bad_field`` / ``bad_values``：字段值命中任一失败标记则判失败，优先于 ok_field
 - ``done_tokens``：错误文案命中关键词视为「已达成」，供 expect_done 跳过
 - ``text_mode``：``json`` / ``jsonp`` / ``regex`` / ``raw``
 """
@@ -139,6 +140,19 @@ class ConfiguredHttpClient:
     def _check_ok(self, response: Any, spec: dict[str, Any]) -> bool:
         if not isinstance(response, dict):
             return False
+        # bad_field/bad_values：命中任一失败标记即判失败，优先级高于 ok_field。
+        # 用于「成功/失败都返回同一容器」的场景（如论坛 plugin_jryq 已签到
+        # vs plugin_groupontallow 权限不足，二者都在 messagetext 里）。
+        bad_field = spec.get("bad_field")
+        if bad_field:
+            bad_values = spec.get("bad_values", [])
+            if not isinstance(bad_values, list):
+                bad_values = [bad_values]
+            actual = response.get(bad_field)
+            if actual is not None and any(
+                str(v) in str(actual) for v in bad_values
+            ):
+                return False
         ok_field = spec.get("ok_field")
         if ok_field:
             ok_values = spec.get("ok_values", [0])
