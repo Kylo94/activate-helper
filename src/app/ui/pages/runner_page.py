@@ -33,8 +33,9 @@ def request_run(account: int | None, code: str) -> None:
 def render(settings: Settings) -> None:
     accounts = list_accounts()
     account_ids = {a.id: f"#{a.id} {a.name}" for a in accounts}
-    selected_account: dict[str, int | None] = {
-        "id": accounts[0].id if accounts else None
+    # 支持多选账号：一次执行 = 勾选的活动 × 每个选中账号
+    selected_accounts: dict[str, list[int]] = {
+        "ids": [accounts[0].id] if accounts else []
     }
     activity_checks: dict[str, ui.checkbox] = {}
     activity_names: dict[str, str] = {}
@@ -68,20 +69,32 @@ def render(settings: Settings) -> None:
             return
         area.clear()
         activity_checks.clear()
-        aid = selected_account["id"]
-        if not aid:
+        aids = selected_accounts["ids"]
+        if not aids:
             return
-        cards = services.activity_cards(aid, settings)
+        # 活动取所有选中账号的并集；默认勾选 = 在任一账号启用的活动
+        merged: dict[str, tuple[str, bool]] = {}
+        for aid in aids:
+            for card in services.activity_cards(aid, settings):
+                prev = merged.get(card.code)
+                # 只要有一个账号启用，默认就勾上
+                merged[card.code] = (card.name, (prev[1] if prev else False) or card.enabled)
         with area:
-            for card in cards:
-                activity_names[card.code] = card.name
-                activity_checks[card.code] = ui.checkbox(
-                    card.name, value=card.enabled
+            for code, (name, enabled) in merged.items():
+                activity_names[code] = name
+                activity_checks[code] = ui.checkbox(
+                    name, value=enabled
                 ).classes("text-caption").props("dense")
 
     def on_account_change(event: object) -> None:
-        # NiceGUI select 的 value 通过 .value 传入事件对象
-        selected_account["id"] = getattr(event, "value", None)
+        # NiceGUI multiple select 的 value 是选中 id 的列表
+        value = getattr(event, "value", None)
+        if isinstance(value, (list, tuple, set)):
+            selected_accounts["ids"] = [int(v) for v in value]
+        elif value is None:
+            selected_accounts["ids"] = []
+        else:
+            selected_accounts["ids"] = [int(value)]
         refresh_activities()
 
     def set_all(value: bool) -> None:
@@ -100,9 +113,9 @@ def render(settings: Settings) -> None:
         if running["active"]:
             ui.notify("正在执行中", type="warning")
             return
-        aid = selected_account["id"]
-        if not aid:
-            ui.notify("请先选择账号", type="warning")
+        aids = selected_accounts["ids"]
+        if not aids:
+            ui.notify("请先选择账号（可多选）", type="warning")
             return
         codes = [code for code, chk in activity_checks.items() if chk.value]
         if not codes:
@@ -117,9 +130,12 @@ def render(settings: Settings) -> None:
         if isinstance(stop_btn, ui.button):
             stop_btn.enable()
         clear_log()
-        log(f"▶ 开始执行，共 {len(codes)} 个活动", "ah-log-info")
+        total = len(codes) * len(aids)
+        acct_desc = "、".join(account_ids.get(a, f"#{a}") for a in aids)
+        log(f"▶ 开始执行：{len(aids)} 个账号 × {len(codes)} 个活动 = {total} 项", "ah-log-info")
+        log(f"  账号：{acct_desc}", "ah-log-info")
 
-        tasks = [(aid, code) for code in codes]
+        tasks = [(aid, code) for aid in aids for code in codes]
         await run.io_bound(
             services.run_batch, tasks, settings, on_event, stop_flag.is_set
         )
@@ -154,12 +170,13 @@ def render(settings: Settings) -> None:
     # ---------- 控制区（函数已定义，可直接绑定） ----------
     with ui.card().classes("ah-card q-pa-md w-full q-mb-md"):
         with ui.row().classes("w-full items-end gap-3 flex-wrap"):
-            ui.select(
+            holder["account_select"] = ui.select(
                 account_ids,
-                value=accounts[0].id if accounts else None,
-                label="账号",
+                value=selected_accounts["ids"],
+                multiple=True,
+                label="账号（可多选）",
                 on_change=on_account_change,
-            ).classes("w-56")
+            ).classes("w-64")
             ui.button("全选", icon="select_all", on_click=lambda: set_all(True)).classes(
                 "ah-btn"
             ).props("flat size=sm")
@@ -203,8 +220,14 @@ def render(settings: Settings) -> None:
     account_override = _pending.pop("account", None)
     if pending_code:
         pending_account = account_override if isinstance(account_override, int) else None
-        if pending_account and pending_account != selected_account["id"]:
-            selected_account["id"] = pending_account
+        # 看板「执行此活动」预填：切到该账号（单选）并勾上该活动
+        new_ids = [pending_account] if pending_account else selected_accounts["ids"]
+        if new_ids != selected_accounts["ids"]:
+            selected_accounts["ids"] = new_ids
+            # 同步多选下拉的显示值
+            acct_select = holder.get("account_select")
+            if isinstance(acct_select, ui.select):
+                acct_select.value = new_ids
             refresh_activities()
         if pending_code in activity_checks:
             activity_checks[pending_code].set_value(True)

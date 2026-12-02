@@ -2,6 +2,14 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.17.0] - 2026-12-04
+
+### Changed
+- **Web UI 执行页支持多账号批量执行**（P1-6）：账号选择器改为多选，任务 = 勾选活动 × 每个选中账号（笛卡尔积），活动列表取所有选中账号的并集、默认勾选任一账号启用的活动；日志头部显示账号数与任务总数。看板「执行此活动」跳转仍按单账号预填。
+
+### Tests
+- Playwright 无头冒烟：多账号执行页渲染正常、多选下拉标注「账号（可多选）」、活动列表与按钮齐全、无 console 错误；全套 203 passed，ruff / mypy 全绿。
+
 ## [0.16.0] - 2026-12-04
 
 ### Added
