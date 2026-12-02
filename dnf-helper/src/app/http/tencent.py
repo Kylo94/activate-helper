@@ -1,6 +1,7 @@
 """腾讯系（道聚城/AMS）请求指纹：UA、cookie 构造、g_tk 派生与登录态探针。"""
 
 import secrets
+from urllib.parse import quote_plus
 
 # 旧版道聚城客户端自报版本（与旧仓 const.py 一致：appVersion=149、sVersionName=v4.7.3.0）。
 # 该值会进入 sDjcSign 的 AES 明文参与签名，且出现在 UA/Cookie/URL/body，服务端按此验签，勿随意改动。
@@ -96,6 +97,36 @@ def build_balance_url(device_id: str, djc_sign: str, request_id: str) -> str:
         f"&iAppId=1001&_app_id=1001&method=balance&page=0&w_ver=23&w_id=45"
         f"&djcRequestId={request_id}&osVersion=Android-28&ch=10000"
         f"&sVersionName={_S_VERSION_NAME}&appSource=android"
+    )
+
+
+def build_djc_role_list_url(device_id: str, djc_sign: str) -> str:
+    """道聚城已绑定角色列表 URL（需要 QC 登录态）。"""
+    return (
+        f"{DJC_IGW_BASE}?_service=app.role.bind_list"
+        f"&appVersion={_APP_VERSION}&sDeviceID={device_id}&sDjcSign={djc_sign}"
+        f"&weexVersion=0.9.4&platform=android&deviceModel=MIX%202&type=1"
+        f"&output_format=json&osVersion=Android-28&ch=10000"
+        f"&sVersionName={_S_VERSION_NAME}&appSource=android"
+    )
+
+
+def triple_quote(value: str) -> str:
+    """旧项目对大区名/角色名使用的三重 quote_plus。"""
+    return quote_plus(quote_plus(quote_plus(value)))
+
+
+def build_game_role_list_url(
+    *, area_id: str, area_name: str, service_id: str, service_name: str, callback: str
+) -> str:
+    """DNF 角色信息与校验串查询 URL（uin/skey）。"""
+    return (
+        "https://comm.aci.game.qq.com/main?game=dnf"
+        "&sCloudApiName=ams.gameattr.role"
+        f"&tempArea={area_id}&tempAreaname={quote_plus(area_name)}"
+        f"&area={service_id}&sAreaName={triple_quote(service_name)}"
+        f"&sAMSTargetAppId=&platid=&partition="
+        f"&callback={callback}&_={callback}"
     )
 
 

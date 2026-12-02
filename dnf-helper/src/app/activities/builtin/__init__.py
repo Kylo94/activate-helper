@@ -1,6 +1,9 @@
-"""内置活动实现包。新增活动 = 在此目录新增一个文件并在下方 import 注册。"""
+"""内置活动包：特殊活动用 Python，普通活动由 definitions/*.json 注册。"""
 
 from app.activities.builtin import (  # noqa: F401
     djc_daily_sign,
     dnf_bind_phone,
 )
+from app.activities.configured_ide import register_configured_activities
+
+register_configured_activities()

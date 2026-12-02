@@ -89,6 +89,43 @@ class HttpClient:
             )
         )
 
+    def get_text(
+        self,
+        url: str,
+        *,
+        cookies: str = "",
+        headers: dict[str, str] | None = None,
+    ) -> str:
+        """GET 并返回原始文本（JSONP 等场景用）。"""
+        return self._do_text(
+            lambda session: session.get(
+                url,
+                cookies=_parse_cookies(cookies),
+                headers=headers,
+                timeout=self.timeout,
+            )
+        )
+
+    def _do_text(
+        self, request_fn: Callable[[requests.Session], requests.Response]
+    ) -> str:
+        last_error: Exception | None = None
+        session = self._get_session()
+        for attempt in range(self.retries):
+            try:
+                resp = request_fn(session)
+                if resp.status_code != 200:
+                    if resp.status_code in (401, 504):
+                        time.sleep(0.2 * (attempt + 1))
+                        last_error = HttpError(f"腾讯接口返回 {resp.status_code}，已重试")
+                        continue
+                    raise HttpError(f"HTTP {resp.status_code}: {resp.text[:200]}")
+                return resp.text
+            except requests.RequestException as exc:
+                last_error = HttpError(f"请求异常: {exc}")
+                time.sleep(0.2 * (attempt + 1))
+        raise HttpError(str(last_error) or "请求失败")
+
     def _do_json(
         self, request_fn: Callable[[requests.Session], requests.Response]
     ) -> dict[str, Any]:

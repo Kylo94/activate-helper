@@ -151,6 +151,13 @@ uv run python -m app.cli verify --account 1
 uv run python -m app.cli activities
 ```
 
+当前内置：
+
+- `dnf_bind_phone`：绑定手机活动（Python 特殊逻辑）
+- `dnf_jinggai_pk_gift`：井盖杯决斗场见面礼（JSON 配置驱动，仅当前周次）
+
+新增普通活动优先写 JSON 配置，放在 `src/app/activities/definitions/`。配置描述活动 ID、URL、flow、参数、时间窗口和是否需要角色绑定；Python 只维护通用引擎和少数特殊活动。
+
 启用账号的活动：
 
 ```bash

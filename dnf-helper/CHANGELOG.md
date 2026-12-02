@@ -17,6 +17,10 @@
 - `qc-login` 与 `qc-import` 命令，用于补充道聚城 `openid/access_token`，并与已有 `uin/skey` 合并保存。
 - `qc-clear` 命令，用于清除错误 QC 凭证。
 - QC 凭证导入会校验浏览器 QQ 标识与目标账号一致，避免不同 QQ 串号。
+- 新增 `dnf_jinggai_pk_gift` 活动：按业务时区领取井盖杯决斗场当前周次见面礼。
+- 抽离 `app.activities.ide.IdeClient`，统一管理 IDE 活动描述、token、请求和已领取态。
+- 新增 `app.services.role_binding.RoleBindingService`，支持从道聚城绑定角色自动绑定到 IDE 活动。
+- 新增 JSON 活动配置加载器与通用 IDE 引擎；井盖杯见面礼已改为 `definitions/dnf_jinggai_pk_gift.json` 配置驱动。
 
 ### Changed
 
