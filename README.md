@@ -448,6 +448,7 @@ Dockerfile / docker-compose.yml # 容器部署（Web UI + 二维码扫码）
 data/dnf_helper_local.db       # 本地数据库（已 gitignore）
 docs/activity-config.md        # ★ JSON 配置完整参考
 docs/activity-editor.md        # ★ 活动配置编辑器操作教程
+docs/app-automation-feasibility.md  # 应用宝自动化/抓包可行性评估
 ```
 
 一次 `run` 的调用链：
@@ -493,6 +494,8 @@ cli.run
 凭证的四类获取方式见上文「扩展凭证」；除心悦 app 密文外都可以用命令行自动获取。
 
 配置字段、两套引擎的区别、变量渲染、如何从旧版迁移活动，见 **[活动配置文档](docs/activity-config.md)**。
+
+> 关于能否借助 Windows 应用宝（Androws 安卓子系统）自动化 App 端活动、抓包与心悦密文，见 **[应用宝自动化与抓包可行性评估](docs/app-automation-feasibility.md)**（纯评估，含成本/风险与决策路径）。
 
 ---
 
