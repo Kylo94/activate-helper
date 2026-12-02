@@ -61,6 +61,19 @@ def _jsonp_to_dict(text: str) -> dict[str, Any]:
         raise ActivityError(f"小酱油响应解析失败: {exc}") from exc
 
 
+def _extract_certificate(info: dict[str, Any]) -> str:
+    """从 async 响应提取凭证，兼容 result 为字符串/缺失的异常回包。
+
+    小酱油在维护或风控时会把 ``result`` 返回成字符串（如「系统繁忙」），
+    直接 ``info['result'].get(...)`` 会抛 AttributeError 并被记为 internal。
+    此处统一降级为内置默认凭证，让后续问答步骤自行判定是否可领。
+    """
+    result = info.get("result")
+    if isinstance(result, dict):
+        return str(result.get("certificate", _CERTIFICATE_DEFAULT))
+    return _CERTIFICATE_DEFAULT
+
+
 @register
 class XiaojiangyouActivity(Activity):
     """小酱油每周礼包与生日礼包。"""
@@ -111,9 +124,7 @@ class XiaojiangyouActivity(Activity):
 
         try:
             info = get("/xiaoyue/service/async", {})
-            certificate = str(
-                info.get("result", {}).get("certificate", _CERTIFICATE_DEFAULT)
-            )
+            certificate = _extract_certificate(info)
             details.append("已获取小酱油凭证")
         except ActivityError as exc:
             raise ActivityError(
@@ -141,6 +152,9 @@ class XiaojiangyouActivity(Activity):
                     package = json.loads(content)
                 else:
                     package = content
+                if not isinstance(package, dict):
+                    details.append(f"{label}礼包内容格式异常，跳过")
+                    continue
                 get(
                     "/xiaoyue/helper/package/get",
                     {
@@ -152,7 +166,14 @@ class XiaojiangyouActivity(Activity):
                     },
                 )
                 details.append(f"{label}已处理")
-            except (ActivityError, KeyError, IndexError, json.JSONDecodeError, TypeError) as exc:
+            except (
+                ActivityError,
+                AttributeError,
+                KeyError,
+                IndexError,
+                json.JSONDecodeError,
+                TypeError,
+            ) as exc:
                 details.append(f"{label}跳过或已领取（{type(exc).__name__}）")
 
         return ActivityResult(True, "小酱油礼包处理完成", details=details)

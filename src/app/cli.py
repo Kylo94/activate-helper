@@ -28,7 +28,12 @@ from app.config import Settings, get_settings, validate_for_runtime
 from app.core.logging import setup_logging
 from app.db import create_session, ensure_schema, init_db
 from app.models import RunRecord
-from app.runner import RunnerError, check_account_session, run_activity_for_account
+from app.runner import (
+    RunnerError,
+    check_account_session,
+    preflight_session,
+    run_activity_for_account,
+)
 from app.sessions import (
     collect_bbs_cookies,
     collect_cookies,
@@ -166,11 +171,17 @@ def _cmd_run(args: argparse.Namespace) -> int:
         print("暂无账号，请先导入登录态。")
         return 0
 
+    settings = get_settings()
     executed = 0
     for account_id in account_ids:
         codes = [args.activity] if args.activity else enabled_activity_codes(account_id)
         if not codes:
             print(f"账号 #{account_id} 没有启用活动，请使用 activity-enable 添加。")
+            continue
+        # 每个账号只探测一次登录态，失效则跳过全部活动并给出明确提示
+        reason = preflight_session(account_id=account_id, settings=settings)
+        if reason:
+            print(f"账号 #{account_id} 跳过全部活动：{reason}")
             continue
         for code in codes:
             record = run_activity_for_account(

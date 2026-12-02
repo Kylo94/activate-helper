@@ -47,3 +47,50 @@ def test_qr_session_stop_marks_done() -> None:
     session.stop()
     done, _, _ = session.wait_result(timeout=0.1)
     assert done
+
+
+def test_run_batch_preflight_cached_and_blocks(monkeypatch) -> None:
+    """失效账号每账号只探测一次，跳过全部任务且只上报一条 blocked。"""
+    from dataclasses import dataclass
+
+    from app.ui import services
+
+    @dataclass
+    class _Account:
+        id: int
+        name: str
+
+    calls: list[int] = []
+
+    def fake_preflight(*, account_id: int, settings) -> str:
+        calls.append(account_id)
+        return "登录态已失效，请先重新登录" if account_id == 1 else ""
+
+    executed: list[str] = []
+
+    def fake_run(*, account_id: int, activity_code: str, settings) -> _FakeRecord:
+        executed.append(f"{account_id}:{activity_code}")
+        return _FakeRecord("success")
+
+    monkeypatch.setattr(services, "preflight_session", fake_preflight)
+    monkeypatch.setattr(services, "run_activity_for_account", fake_run)
+    monkeypatch.setattr(services, "list_accounts", lambda: [_Account(1, "A"), _Account(2, "B")])
+
+    events: list[services.RunEvent] = []
+    services.run_batch(
+        [(1, "a1"), (1, "a2"), (2, "b1")],
+        settings=object(),  # type: ignore[arg-type]
+        on_event=events.append,
+    )
+
+    assert calls == [1, 2]  # 账号 1 两任务只探测一次
+    assert executed == ["2:b1"]  # 失效账号的任务全部跳过
+    blocked = [e for e in events if e.status == "blocked"]
+    assert len(blocked) == 1  # 只上报一次
+    assert "重新登录" in blocked[0].message
+
+
+def test_status_icon_mapping_includes_blocked() -> None:
+    from app.ui import services
+
+    assert services._STATUS_ICON["blocked"] == "🔒"

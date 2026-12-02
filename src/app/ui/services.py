@@ -35,7 +35,7 @@ from app.config import Settings, get_settings, validate_for_runtime
 from app.core.timeutil import format_local, now_in_tz, resolve_tz
 from app.db import create_session, ensure_schema, init_db
 from app.models import RunRecord
-from app.runner import check_account_session, run_activity_for_account
+from app.runner import check_account_session, preflight_session, run_activity_for_account
 from app.session_verify import SessionCheckResult
 from app.sessions import (
     collect_bbs_cookies,
@@ -47,7 +47,12 @@ from app.sessions.app_cipher import normalize_app_cipher
 from app.sessions.helper_link import parse_helper_share_url
 from app.sessions.qr_login import LOGIN_URL
 
-_STATUS_ICON = {"success": "✅", "failed": "❌", "running": "⏳"}
+_STATUS_ICON = {
+    "success": "✅",
+    "failed": "❌",
+    "running": "⏳",
+    "blocked": "🔒",  # 登录态预检未通过，未执行
+}
 
 
 def bootstrap(settings: Settings | None = None) -> Settings:
@@ -226,10 +231,32 @@ def run_batch(
     on_event 回调由页面层负责跨线程投递到 UI（NiceGUI 需在事件循环线程更新控件）。
     """
     accounts = {a.id: a.name for a in list_accounts()}
+    # 每个账号只预检一次登录态：明确失效则跳过该账号全部任务并提示
+    preflight_cache: dict[int, str] = {}
+    blocked_reported: set[int] = set()
     for account_id, code in tasks:
         if should_stop and should_stop():
             on_event(RunEvent("系统", "", "⏹", "stopped", "已用户中止", ""))
             break
+        if account_id not in preflight_cache:
+            preflight_cache[account_id] = preflight_session(
+                account_id=account_id, settings=settings
+            )
+        reason = preflight_cache[account_id]
+        if reason:
+            if account_id not in blocked_reported:
+                on_event(
+                    RunEvent(
+                        accounts.get(account_id, f"#{account_id}"),
+                        "全部活动",
+                        "🔒",
+                        "blocked",
+                        reason,
+                        "0.0s",
+                    )
+                )
+                blocked_reported.add(account_id)
+            continue
         started = time.monotonic()
         try:
             record = run_activity_for_account(

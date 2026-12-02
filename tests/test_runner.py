@@ -12,7 +12,7 @@ from app.activities.registry import _REGISTRY
 from app.config import Settings
 from app.db import Base, create_session, get_engine, init_db
 from app.models import GameAccount, LoginSession, RunRecord
-from app.runner import RunnerError, run_activity_for_account
+from app.runner import RunnerError, preflight_session, run_activity_for_account
 from app.security import encrypt_secret
 
 SECRET_KEY = "test-secret"
@@ -224,3 +224,69 @@ def test_device_id_generated_and_stable(seeded: int) -> None:
     _run(seeded, CODE_OK)
     with create_session() as db:
         assert db.execute(select(LoginSession)).scalar_one().device_id == first
+
+
+# ---- 执行前登录态预检 ----
+
+
+def test_preflight_passes_when_session_ok(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.session_verify import STATUS_OK, SessionCheckResult
+
+    def _fake_check(*, account_id: int, settings: Settings) -> SessionCheckResult:
+        return SessionCheckResult(
+            qc_status=STATUS_OK,
+            qc_detail="有效",
+            skey_status=STATUS_OK,
+            skey_detail="有效",
+        )
+
+    monkeypatch.setattr("app.runner.check_account_session", _fake_check)
+    assert preflight_session(account_id=1, settings=_settings()) == ""
+
+
+def test_preflight_blocks_when_session_invalid(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.runner import preflight_session
+    from app.session_verify import STATUS_INVALID, STATUS_OK, SessionCheckResult
+
+    def _fake_check(*, account_id: int, settings: Settings) -> SessionCheckResult:
+        return SessionCheckResult(
+            qc_status=STATUS_OK,
+            qc_detail="有效",
+            skey_status=STATUS_INVALID,
+            skey_detail="登录态已失效：请先登录",
+        )
+
+    monkeypatch.setattr("app.runner.check_account_session", _fake_check)
+    reason = preflight_session(account_id=1, settings=_settings())
+    assert reason
+    assert "重新登录" in reason
+    assert "登录态已失效" in reason
+
+
+def test_preflight_passes_when_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
+    """未导入 QC 或网络异常（unknown）不拦截，避免误杀纯凭证活动。"""
+    from app.runner import preflight_session
+    from app.session_verify import STATUS_OK, STATUS_UNKNOWN, SessionCheckResult
+
+    def _fake_check(*, account_id: int, settings: Settings) -> SessionCheckResult:
+        return SessionCheckResult(
+            qc_status=STATUS_UNKNOWN,
+            qc_detail="未导入",
+            skey_status=STATUS_OK,
+            skey_detail="有效",
+        )
+
+    monkeypatch.setattr("app.runner.check_account_session", _fake_check)
+    assert preflight_session(account_id=1, settings=_settings()) == ""
+
+
+def test_preflight_reports_check_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.runner import preflight_session
+    from app.session_verify import SessionCheckResult
+
+    def _fake_check(*, account_id: int, settings: Settings) -> SessionCheckResult:
+        raise RunnerError("该账号未导入登录态")
+
+    monkeypatch.setattr("app.runner.check_account_session", _fake_check)
+    reason = preflight_session(account_id=1, settings=_settings())
+    assert "登录态检查失败" in reason

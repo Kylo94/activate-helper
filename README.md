@@ -2,7 +2,7 @@
 
 DNF「蚊子腿」活动领取工具，提供 **CLI** 与 **Web UI** 两种形态。把多账号、登录态、活动执行与运行记录收拢到一个界面里，普通活动用 JSON 声明即可新增，复杂接口保留 Python 适配器。
 
-- 当前版本：`0.7.0`
+- 当前版本：`0.7.1`
 - 运行形态：本地 CLI 或浏览器 Web UI（NiceGUI），SQLite 文件持久化；可 Docker 部署
 - 活动定义：`src/app/activities/definitions/*.json`（IDE/HTTP 引擎），详见 [活动配置文档](docs/activity-config.md)；复杂接口在 `src/app/activities/builtin/`
 
@@ -355,6 +355,8 @@ uv run python -m app.cli records --limit 50
 uv run python -m app.cli records-clear --account 1
 ```
 
+> **执行前自动预检登录态**：每个账号在开始前做一次只读探测（与 `verify` 命令同款）。服务端明确判定失效时，跳过该账号的全部活动并提示重新登录（`qr-login` / `import-cookie`），不会让每个活动各自报业务错误；未导入 QC 或网络异常导致的「无法判定」不拦截，避免误杀纯凭证类活动。预检结果按账号缓存，批量执行只探测一次。Web UI 的批量执行同样适用，失效账号显示 🔒 标记。
+
 一次执行 = 一条 `RunRecord`，字段含义：
 
 | 字段 | 说明 |
@@ -484,7 +486,7 @@ make type               # uv run mypy src
 make run                # uv run python -m app.cli
 ```
 
-当前测试 136 个，全部通过；静态检查 ruff 与 mypy（strict，58 个源文件）均无问题。
+当前测试 149 个，全部通过；静态检查 ruff 与 mypy（strict，58 个源文件）均无问题。
 
 新增 IDE/HTTP 活动：在 `src/app/activities/definitions/` 放一个 JSON 文件即可，加载器会自动注册，CLI 无需改动；需要私有签名或抓包回放的活动在 `builtin/` 下写 Python 适配器。配置写错会在启动时抛 `ValueError` 并指出文件和原因。
 

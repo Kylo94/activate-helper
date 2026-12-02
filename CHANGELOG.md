@@ -2,6 +2,21 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.7.1] - 2026-12-03
+
+### Fixed
+
+- **小酱油活动不再因异常回包记为 internal 失败**：`xiaoyue/service/async` 在维护或风控时会把 `result` 返回成字符串（如「系统繁忙」），原代码 `info.get("result", {}).get(...)` 触发 `AttributeError: 'str' object has no attribute 'get'`，被 runner 记为 internal。新增 `_extract_certificate()` 做类型判断，非 dict 一律降级为内置默认凭证；同时加固问答环节——礼包内容解析后非 dict 直接跳过，并把 `AttributeError` 纳入预期异常捕获。新增 `tests/test_xiaojiangyou.py` 覆盖 6 种 result 形态。
+
+### Added
+
+- **执行前自动预检登录态**：CLI 与 Web UI 的批量执行在每个账号开始前调用 `preflight_session()` 做一次只读探测（复用 `verify` 的判定）。服务端明确判定失效（invalid）时跳过该账号全部活动并给出「请先重新登录」提示，不再让每个活动各自报业务错误；`unknown`（未导入 QC 凭证、网络异常）不拦截，避免误杀纯凭证类活动。预检按账号缓存，批量执行只探测一次；Web UI 失效任务显示 🔒 标记并只上报一条说明。新增 `tests/test_runner.py`（4 项）与 `tests/test_ui.py`（2 项）覆盖。
+
+### Note
+
+- 本轮依据运行日志分类排查：`risk_control` 限流、论坛 `plugin_groupontallow` 用户组权限、`iRet=2003` 前置条件未达成、时间窗跳过均为正常现象；仅小酱油 internal 异常为真实代码缺陷。
+- 参考旧版 djc_helper 确认 skey 寿命约「几小时到一天」（`check_first_run.py`），旧版每次启动与运行前都会 `check_skey_expired()` 并在失效时自动重登（`qr_login`/`auto_login`）。当前项目已具备探测与明确提示，但**未实现自动重登**，失效仍需手动执行 `qr-login` / `import-cookie`。
+
 ## [0.7.0] - 2026-12-03
 
 ### Added

@@ -66,6 +66,25 @@ def _ensure_device_id(db: Session, login_session: LoginSession) -> str:
     return device_id
 
 
+def preflight_session(*, account_id: int, settings: Settings) -> str:
+    """执行前的登录态预检，返回空串表示通过，否则返回跳过原因。
+
+    只读探测：复用 :func:`check_account_session` 的结果并写回 ``login_sessions``。
+    仅当服务端**明确判定失效**（invalid）时拦截；未导入凭证或网络异常导致的
+    unknown 不拦截，让活动自行处理，避免误杀纯凭证类活动。
+    """
+    try:
+        result = check_account_session(account_id=account_id, settings=settings)
+    except RunnerError as exc:
+        return f"登录态检查失败：{exc}"
+    if not result.overall_ok:
+        return (
+            f"登录态已失效，请先重新登录（qr-login 或 import-cookie）"
+            f"：{result.summary()}"
+        )
+    return ""
+
+
 def check_account_session(*, account_id: int, settings: Settings) -> SessionCheckResult:
     """验证某账号的登录态是否仍有效，并把结果写回 login_sessions。"""
     db = create_session()
