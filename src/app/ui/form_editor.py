@@ -750,7 +750,7 @@ def render_form(host: ui.element, config: dict[str, Any], changed: Change) -> No
                 lambda e: put(config, "description", e.value, changed)
             )
             holder["engine"] = ui.element("div").classes("w-full")
-            ui.input("不可用原因（非空则不注册）", value=as_text(config.get("unavailable_reason", ""))).on_value_change(
+            ui.input("不可用原因（非空则标记不可用，看板显示原因）", value=as_text(config.get("unavailable_reason", ""))).on_value_change(
                 lambda e: put(config, "unavailable_reason", e.value, changed)
             )
 

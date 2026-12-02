@@ -1,7 +1,8 @@
 {
   "code": "dnf_recall_guide",
   "name": "回流引导秘籍",
-  "description": "记录浏览并领取回归玩家礼包；官方窗口已结束，待返场时更新时间窗即可启用",
+  "description": "记录浏览并领取回归玩家礼包；官方窗口已结束，返场时更新时间窗并清空 unavailable_reason 即可启用",
+  "unavailable_reason": "官方活动窗口已结束（2026-06-11 ~ 11-26），待返场",
   "engine": "ide",
   "activity_id": "80_yv5rVZ",
   "url": "https://dnf.qq.com/cp/a20260107guide/",

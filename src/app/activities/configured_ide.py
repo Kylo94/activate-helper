@@ -393,7 +393,7 @@ class ConfiguredIdeActivity(Activity):
 def register_configured_activities() -> None:
     """把 engine=ide 的 definitions/*.json 注册为运行期活动类。"""
     for config in load_activity_configs():
-        if config.get("engine") != "ide" or config.get("unavailable_reason"):
+        if config.get("engine") != "ide":
             continue
         class_name = f"Configured{config['code']}"
         activity_class = type(
@@ -403,6 +403,9 @@ def register_configured_activities() -> None:
                 "code": config["code"],
                 "name": config["name"],
                 "description": config.get("description", ""),
+                # 仍然注册但标记为不可用：看板能显示「不可用：原因」，
+                # runner 的 is_available() 检查会在执行前拦截。
+                "unavailable_reason": config.get("unavailable_reason", ""),
                 "config": config,
             },
         )

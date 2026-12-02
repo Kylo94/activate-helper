@@ -103,7 +103,7 @@ def register_configured_http_activities() -> None:
     from app.activities.config_loader import load_activity_configs
 
     for config in load_activity_configs():
-        if config.get("engine") != "http" or config.get("unavailable_reason"):
+        if config.get("engine") != "http":
             continue
         class_name = f"ConfiguredHttp{config['code']}"
         activity_class = type(
@@ -113,6 +113,8 @@ def register_configured_http_activities() -> None:
                 "code": config["code"],
                 "name": config["name"],
                 "description": config.get("description", ""),
+                # 注册但标记不可用，让看板能显示原因，执行前由 runner 拦截
+                "unavailable_reason": config.get("unavailable_reason", ""),
                 "config": config,
             },
         )

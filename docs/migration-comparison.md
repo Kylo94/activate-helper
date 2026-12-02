@@ -313,7 +313,7 @@
 13. 表单编辑器缺 `break_codes` 字段（引擎和 JSON 支持，UI 编辑不了）。
 14. `activity_settings.extra_json`、`UI 调试的 device_id 持久化`、`UI 缺 qc-import/qc-clear 按钮`等小缺口。
 15. 文档过期：`activity-config.md` 仍写"engine 只支持 ide"、"重启 CLI 生效"、method 列表漏 `POST_FORM_TEXT`；`README` 一处说"不开放任何网络端口"但 UI 默认监听 `0.0.0.0:8080`；`core/constants.py` 的 `APP_VERSION` 仍是 0.1.0；`timeutil.py` 引用了不存在的文档路径。
-16. `dnf_recall_guide` 注册表显示"可用"但窗口已结束，执行会软跳过。
+16. ~~`dnf_recall_guide` 注册表显示"可用"但窗口已结束~~ → **已修正**：为其设 `unavailable_reason`，看板/CLI 明确显示「不可用：官方窗口已结束」，执行前拦截（P2-10）。
 
 ### P3 — 有意不做（不需要补）
 

@@ -2,6 +2,16 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.21.0] - 2026-12-04
+
+### Fixed
+- **不可用活动语义统一**（P2-10）：修正「配置化活动 `unavailable_reason` 非空时直接不注册」与文档「看板显示不可用原因」的矛盾——现在配置化活动（IDE/HTTP）也**仍注册但标记不可用**，看板与 `activities` 命令显示原因，runner 执行前拦截，符合注册表既有的"不可用但仍展示"语义。
+- `dnf_recall_guide`（回流引导秘籍）补 `unavailable_reason`，看板/CLI 明确显示「官方窗口已结束，待返场」，不再让人误以为可运行；返场时更新时间窗并清空该字段即可。
+- 同步修正 README / activity-config / activity-editor / 表单编辑器相关文案。
+
+### Tests
+- `tests/test_registry.py` 新增过期活动注册但不可用的断言，全套 **211 passed**，ruff / mypy 全绿。
+
 ## [0.20.0] - 2026-12-04
 
 ### Added

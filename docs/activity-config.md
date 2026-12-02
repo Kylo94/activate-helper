@@ -65,7 +65,7 @@
 | `url` | 是 | string | 活动页 URL，写入请求的 `eas_url`/`eas_refer` |
 | `role_binding` | 否 | bool | `true` 时执行前自动绑定道聚城角色 |
 | `time_windows` | 否 | array | 开放时间窗；不填表示一直有效 |
-| `unavailable_reason` | 否 | string | 非空时该活动不注册（视为不可用），用于临时下线 |
+| `unavailable_reason` | 否 | string | 非空时活动仍注册但标记为不可用：看板显示原因、执行前拦截，用于临时下线 |
 | `steps` | 是 | array | 步骤列表，至少一步 |
 
 **URL 注意事项**：必须填去掉 `index.html` 后缀的形式（如 `https://dnf.qq.com/cp/celebration/`）。旧版工具会对 URL 做 `preprocess_eas_url` 去掉这些后缀，新版引擎不做预处理，直接原样发送。填错会导致服务端 token 校验失败。
@@ -476,7 +476,7 @@ uv run python -m app.cli credential-clear --account 1 --key bbs_cookie
 - `repeat` 必须有 `count` 或 `count_var`，且 `steps` 非空
 - `delay` 必须是非负数字
 
-注册时 `unavailable_reason` 非空的 JSON 会被跳过，不出现在 `activities` 命令里。
+`unavailable_reason` 非空的 JSON 仍会注册，但在 `activities` 命令与看板里显示「不可用：原因」，执行前被 runner 拦截。这让用户能看到活动为何不可用，而不是活动凭空消失。
 
 配置改动无需装包或改 Python：
 - **Web UI**：在活动配置页点「保存并生效」会立即热重载注册表，无需重启；
@@ -551,7 +551,7 @@ uv run python -m app.cli credential-clear --account 1 --key bbs_cookie
 uv run python -m app.cli activities
 ```
 
-活动没出现，通常是 JSON 校验失败或 `unavailable_reason` 非空。校验错误会直接抛出来并带文件名。
+活动没出现，通常是 JSON 校验失败（校验错误会直接抛出并带文件名）或引擎类型未被识别。`unavailable_reason` 非空的活动仍会出现，只是标注「不可用」。
 
 **看每步详情**：配置里的 `label`、`detail`、`done_detail`、`already_detail`、`else_detail` 会写进运行记录的 `message`，`records` 命令直接可见。把它们写清楚，排障时基本不用翻代码。
 
