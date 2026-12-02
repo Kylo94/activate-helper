@@ -2,6 +2,17 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.6.2] - 2026-12-02
+
+### Fixed
+
+- **编年史签到从 401 恢复**：根因不是签名算法失效——用 2025-06 版助手 H5（calculation4.0）的真实抓包样本验证，HMAC-SHA1 算法、密钥 `nKJH89hh@...`、tghappid `1000045` 与当前实现完全一致。真正原因是签到走的 `GET /peak/list/sign`、`/peak/send/sign` 旧接口已废弃，恒返回 `api sig verification failed`（401）。签到查询改用新版 `POST /yoyo/dnf/getusersigninrecord` + `getmonthsigngifts`，签到礼物领取改用 `signcumulativereward`，均以 yoyo POST + 原参数集提交。任务经验接口（getUserTaskList/actionreport/doactionincrexp）保持不变，实测可正常领取 6 项。
+- 新增 `tests/test_dnf_chronicle.py`：用真实抓包样本锁定签名算法，防止密钥/编码被误改；并断言活动基址指向 yoyo 而非废弃的 peak。
+
+### Note
+
+- 探测过程确认：编年史所有 yoyo 只读接口（签到记录、礼物配置、活动信息、任务列表）用当前签名与旧参数集即可拿到 `returnCode:0` 和真实数据；请求体里的 `getNavUaStr` 含空格时须用 `%20` 而非 `+`（否则验签失败），当前参数集不含该字段，不受影响。
+
 ## [0.6.1] - 2026-12-02
 
 ### Fixed
