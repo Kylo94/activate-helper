@@ -52,7 +52,24 @@ _STATUS_ICON = {
     "failed": "❌",
     "running": "⏳",
     "blocked": "🔒",  # 登录态预检未通过，未执行
+    "error": "⚠️",
+    "stopped": "⏹",
 }
+
+_NAME_CACHE: dict[str, str] | None = None
+
+
+def activity_name_map() -> dict[str, str]:
+    """活动 code → 中文名映射（取注册表 ``Activity.name``，带进程内缓存）。"""
+    global _NAME_CACHE
+    if _NAME_CACHE is None:
+        _NAME_CACHE = {cls.code: cls.name for cls in all_activities()}
+    return _NAME_CACHE
+
+
+def activity_name(code: str) -> str:
+    """把活动 code 翻译成中文名；未知 code 原样返回。"""
+    return activity_name_map().get(code, code)
 
 
 def bootstrap(settings: Settings | None = None) -> Settings:
@@ -161,6 +178,7 @@ class RecordRow:
     account: str
     account_id: int
     code: str
+    name: str
     status: str
     icon: str
     category: str
@@ -191,6 +209,7 @@ def recent_records(
                 account=accounts.get(r.game_account_id, f"#{r.game_account_id}"),
                 account_id=r.game_account_id,
                 code=r.activity_code,
+                name=activity_name(r.activity_code),
                 status=r.status,
                 icon=_STATUS_ICON.get(r.status, "❔"),
                 category=r.category or "",
@@ -218,6 +237,7 @@ class RunEvent:
     status: str
     message: str
     elapsed: str
+    name: str = ""  # 中文活动名；末尾加默认值，兼容按位置构造的调用方
 
 
 def run_batch(
@@ -270,6 +290,7 @@ def run_batch(
                     record.status,
                     record.message or "",
                     f"{time.monotonic() - started:.1f}s",
+                    activity_name(code),
                 )
             )
         except Exception as exc:  # noqa: BLE001  逐项兜底，避免一个失败中断整批
@@ -281,6 +302,7 @@ def run_batch(
                     "error",
                     f"{type(exc).__name__}: {exc}",
                     f"{time.monotonic() - started:.1f}s",
+                    activity_name(code),
                 )
             )
 

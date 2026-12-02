@@ -1,4 +1,4 @@
-"""活动看板：全部活动的引擎/时间窗/启用状态/最近结果，支持勾选启用与快捷执行。"""
+"""活动看板：统计概览 + 紧凑网格卡片，展示引擎/时间窗/启用/最近结果。"""
 
 from __future__ import annotations
 
@@ -10,28 +10,47 @@ from app.accounts import list_accounts
 from app.config import Settings
 from app.ui import navigation, services
 
+_STATUS_TAG = {
+    "success": ("✅ 成功", "ah-badge-positive"),
+    "failed": ("❌ 失败", "ah-badge-negative"),
+    "running": ("⏳ 执行中", "ah-badge-info"),
+    "blocked": ("🔒 未登录", "ah-badge-warning"),
+}
+
 
 def render(settings: Settings) -> None:
     accounts = list_accounts()
     selected: dict[str, int | None] = {"id": accounts[0].id if accounts else None}
 
-    with ui.row().classes("items-center gap-3 w-full q-pa-md"):
-        ui.label("账号").classes("text-subtitle2")
+    with ui.row().classes("w-full items-center gap-3 q-mb-md flex-wrap"):
+        ui.label("📊 活动看板").classes("ah-title")
+
+    with ui.row().classes("w-full items-center gap-3 q-mb-md flex-wrap"):
+        ui.label("账号").classes("text-caption ah-muted")
+
+        account_sel = ui.select(
+            {a.id: f"#{a.id} {a.name}" for a in accounts},
+            value=selected["id"],
+        ).classes("w-56")
 
         def on_account_change(event: Any) -> None:
             selected["id"] = event.value
             refresh()
 
-        ui.select(
-            {a.id: f"#{a.id} {a.name}" for a in accounts},
-            value=selected["id"],
-            on_change=on_account_change,
-        ).classes("w-64")
-        ui.button(icon="refresh", on_click=lambda: refresh()).props("flat dense").tooltip("刷新")
+        account_sel.on_value_change(on_account_change)
+        ui.button(icon="refresh", on_click=lambda: refresh()).classes("ah-btn").props(
+            "flat dense"
+        ).tooltip("刷新")
         ui.space()
-        ui.label("每 30 秒自动刷新；状态取自最近一次运行记录").classes("text-caption opacity-60")
+        ui.label("🔄 每 30 秒自动刷新 · 状态取自最近运行记录").classes(
+            "text-caption ah-muted"
+        )
 
-    cards_container = ui.column().classes("w-full gap-2 q-px-md")
+    # 统计概览
+    stats_row = ui.row().classes("w-full gap-3 q-mb-md flex-wrap")
+
+    # 活动网格
+    grid = ui.element("div").classes("ah-activity-grid w-full")
 
     def run_one(code: str) -> None:
         from app.ui.pages import runner_page
@@ -44,52 +63,69 @@ def render(settings: Settings) -> None:
             services.set_enabled(selected["id"], code, value)
 
     def refresh() -> None:
-        cards_container.clear()
+        stats_row.clear()
+        grid.clear()
         if not selected["id"]:
-            with cards_container:
-                ui.label("暂无账号，请到「账号凭证」页添加").classes("text-warning q-pa-md")
+            with grid:
+                ui.label("暂无账号，请到「账号凭证」页添加").classes("ah-muted q-pa-md")
             return
-        with cards_container:
-            for card in services.activity_cards(selected["id"], settings):
-                status_color = (
-                    "text-positive" if card.last_status == "success"
-                    else "text-negative" if card.last_status == "failed"
-                    else "text-grey"
+        cards = services.activity_cards(selected["id"], settings)
+        enabled_n = sum(1 for c in cards if c.enabled)
+        ok_n = sum(1 for c in cards if c.last_status == "success")
+        fail_n = sum(1 for c in cards if c.last_status == "failed")
+
+        with stats_row:
+            for value, label, cls in (
+                (len(cards), "全部活动", "ah-stat-primary"),
+                (enabled_n, "已启用", "ah-stat-positive"),
+                (ok_n, "最近成功", "ah-stat-positive"),
+                (fail_n, "最近失败", "ah-stat-negative"),
+            ):
+                with ui.element("div").classes(f"ah-stat {cls}"):
+                    ui.label(str(value)).classes("ah-stat-value")
+                    ui.label(label).classes("ah-stat-label")
+
+        with grid:
+            for card in cards:
+                tag_text, tag_cls = _STATUS_TAG.get(
+                    card.last_status, ("— 未运行", "ah-badge")
                 )
-                status_text = {
-                    "success": "✅ 成功",
-                    "failed": "❌ 失败",
-                    "running": "⏳ 执行中",
-                }.get(card.last_status, "—")
-                with ui.card().classes("w-full"):
-                    with ui.row().classes("w-full items-center gap-3"):
+                state_cls = (
+                    "is-success" if card.last_status == "success"
+                    else "is-failed" if card.last_status == "failed"
+                    else "is-off"
+                )
+                with ui.card().classes(
+                    f"ah-card ah-card-hover ah-activity {state_cls}"
+                ):
+                    with ui.row().classes("w-full items-start gap-2"):
                         ui.checkbox(
-                            "启用",
-                            value=card.enabled,
+                            "", value=card.enabled,
                             on_change=lambda e, c=card.code: on_switch(c, e.value),
-                        ).classes("text-caption")
+                        ).props("dense").tooltip("启用此活动")
                         with ui.column().classes("gap-0 flex-1"):
-                            with ui.row().classes("items-center gap-2"):
-                                ui.label(card.name).classes("text-subtitle1 font-bold")
-                                ui.badge(card.engine, color="blue-grey").classes("text-caption")
+                            with ui.row().classes("items-center gap-2 flex-wrap"):
+                                ui.label(card.name).classes("ah-activity-name")
                                 if not card.available:
-                                    ui.badge("不可用", color="red")
+                                    ui.label("不可用").classes("ah-badge ah-badge-negative")
                                 if card.window_status == "窗口外":
-                                    ui.badge("窗口外", color="orange")
-                            ui.label(f"`{card.code}` · {card.window_status}").classes(
-                                "text-caption opacity-70"
-                            )
-                            detail = card.last_message or card.description or "—"
-                            if card.unavailable_reason:
-                                detail = f"不可用：{card.unavailable_reason}"
-                            ui.label(detail[:160]).classes(f"text-caption {status_color}")
-                        ui.label(status_text).classes("text-caption")
-                        if card.last_time:
-                            ui.label(card.last_time).classes("text-caption opacity-60")
+                                    ui.label("窗口外").classes("ah-badge ah-badge-warning")
+                            ui.label(card.code).classes("ah-activity-code")
                         ui.button(
                             icon="play_arrow",
                             on_click=lambda _, c=card.code: run_one(c),
-                        ).props("flat dense round").tooltip("执行此活动")
+                        ).classes("ah-btn").props("flat dense round color=primary").tooltip(
+                            "执行此活动"
+                        )
+                    with ui.row().classes("w-full items-center gap-2 q-mt-sm flex-wrap"):
+                        ui.label(card.engine.upper()).classes("ah-badge ah-badge-info")
+                        ui.label(card.window_status).classes("ah-badge")
+                        ui.space()
+                        ui.label(tag_text).classes(f"ah-badge {tag_cls}")
+                    detail = card.last_message or card.description or "—"
+                    if card.unavailable_reason:
+                        detail = f"不可用：{card.unavailable_reason}"
+                    ui.label(detail[:150]).classes("ah-activity-detail q-mt-sm")
 
-    ui.timer(30, refresh)  # 自动刷新状态
+    ui.timer(30, refresh)
     refresh()

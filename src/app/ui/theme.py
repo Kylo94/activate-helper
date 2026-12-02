@@ -1,0 +1,232 @@
+# ruff: noqa: E501  —— 下方 CSS 字符串包含长行样式规则，折行会破坏样式语义
+"""UI 主题：统一配色、渐变、卡片与终端风日志样式。
+
+集中管理所有视觉样式，通过 :func:`inject` 在页面构建时注入一次 CSS。
+配色参考现代仪表盘：靛蓝主色 + 柔和中性灰 + 语义状态色，亮/暗双主题。
+
+设计原则：
+- 用 CSS 变量承载颜色，深浅主题只覆盖变量，组件类名保持不变。
+- 卡片/徽章/日志等复用语义 class，页面层只写结构不写颜色。
+"""
+
+from __future__ import annotations
+
+from nicegui import ui
+
+# 主色板（NiceGUI/Quasar 语义色）
+PRIMARY = "#5B67F5"
+SECONDARY = "#00B8A9"
+ACCENT = "#F5A524"
+POSITIVE = "#16A34A"
+NEGATIVE = "#EF4444"
+WARNING = "#F59E0B"
+INFO = "#3B82F6"
+
+_CSS = """
+<style>
+:root {
+  --ah-primary: #5B67F5;
+  --ah-primary-soft: rgba(91,103,245,.12);
+  --ah-secondary: #00B8A9;
+  --ah-accent: #F5A524;
+  --ah-positive: #16A34A;
+  --ah-negative: #EF4444;
+  --ah-warning: #F59E0B;
+  --ah-info: #3B82F6;
+  --ah-bg: #F4F6FB;
+  --ah-surface: #FFFFFF;
+  --ah-surface-2: #F8FAFF;
+  --ah-border: #E6E9F2;
+  --ah-text: #1F2437;
+  --ah-text-dim: #717A94;
+  --ah-shadow: 0 1px 2px rgba(24,39,75,.04), 0 8px 24px rgba(24,39,75,.06);
+  --ah-shadow-hover: 0 2px 4px rgba(24,39,75,.06), 0 14px 34px rgba(91,103,245,.14);
+  --ah-radius: 16px;
+}
+body.nicegui-dark-mode, .nicegui-dark-mode {
+  --ah-primary: #8B93FF;
+  --ah-primary-soft: rgba(139,147,255,.16);
+  --ah-secondary: #2DD4BF;
+  --ah-accent: #FBBF24;
+  --ah-positive: #4ADE80;
+  --ah-negative: #F87171;
+  --ah-warning: #FBBF24;
+  --ah-info: #60A5FA;
+  --ah-bg: #0E1120;
+  --ah-surface: #191E33;
+  --ah-surface-2: #212841;
+  --ah-border: #2E3552;
+  --ah-text: #E8EBF7;
+  --ah-text-dim: #9AA3C0;
+  --ah-shadow: 0 1px 2px rgba(0,0,0,.25), 0 10px 28px rgba(0,0,0,.28);
+  --ah-shadow-hover: 0 4px 10px rgba(0,0,0,.3), 0 18px 40px rgba(91,103,245,.22);
+}
+
+/* 全局背景与字体 */
+body {
+  background: var(--ah-bg) !important;
+  color: var(--ah-text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+               "Microsoft YaHei", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.ah-page { padding: 20px clamp(16px, 4vw, 44px) 40px; max-width: 1500px; margin: 0 auto; }
+
+/* 顶部渐变导航 */
+.ah-header {
+  background: linear-gradient(115deg, #4F46E5 0%, #5B67F5 42%, #7C5CFC 100%) !important;
+  color: #fff !important;
+  box-shadow: 0 4px 24px rgba(91,103,245,.32) !important;
+}
+.ah-header .q-tab, .ah-header .q-btn { color: rgba(255,255,255,.92) !important; }
+.ah-brand-title { font-size: 1.25rem; font-weight: 700; letter-spacing: .3px; }
+.ah-brand-sub { font-size: .72rem; opacity: .82; }
+.ah-header-chip {
+  background: rgba(255,255,255,.16) !important;
+  color: #fff !important; border-radius: 999px;
+  padding: 2px 10px; font-size: .72rem; backdrop-filter: blur(8px);
+}
+.ah-tabs .q-tab {
+  text-transform: none; font-weight: 600; letter-spacing: .2px;
+  min-height: 46px; padding: 0 18px; border-radius: 12px 12px 0 0;
+  transition: background .18s ease, color .18s ease;
+}
+.ah-tabs .q-tab:hover { background: var(--ah-primary-soft); }
+.ah-tabs .q-tab--active { color: var(--ah-primary) !important; }
+.ah-tabs .q-tab__indicator { height: 3px; border-radius: 3px 3px 0 0; background: var(--ah-primary) !important; }
+
+/* 通用卡片 */
+.ah-card {
+  background: var(--ah-surface) !important;
+  border: 1px solid var(--ah-border);
+  border-radius: var(--ah-radius) !important;
+  box-shadow: var(--ah-shadow) !important;
+  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+}
+.ah-card-hover:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--ah-shadow-hover) !important;
+  border-color: var(--ah-primary);
+}
+.ah-title { font-size: 1.15rem; font-weight: 700; color: var(--ah-text); }
+.ah-section-title {
+  font-size: .95rem; font-weight: 700; color: var(--ah-text);
+  display: flex; align-items: center; gap: 8px;
+}
+.ah-section-title::before {
+  content: ""; width: 4px; height: 16px; border-radius: 4px;
+  background: linear-gradient(180deg, var(--ah-primary), var(--ah-secondary));
+}
+.ah-muted { color: var(--ah-text-dim); }
+.ah-divider { border-color: var(--ah-border) !important; }
+
+/* 统计小卡 */
+.ah-stat {
+  background: var(--ah-surface); border: 1px solid var(--ah-border);
+  border-radius: 14px; padding: 12px 18px; min-width: 110px;
+  box-shadow: var(--ah-shadow);
+}
+.ah-stat-value { font-size: 1.6rem; font-weight: 800; line-height: 1; }
+.ah-stat-label { font-size: .72rem; color: var(--ah-text-dim); margin-top: 4px; }
+.ah-stat-primary .ah-stat-value { color: var(--ah-primary); }
+.ah-stat-positive .ah-stat-value { color: var(--ah-positive); }
+.ah-stat-negative .ah-stat-value { color: var(--ah-negative); }
+
+/* 徽章 / 状态标签 */
+.ah-badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 10px; border-radius: 999px; font-size: .72rem; font-weight: 600;
+  background: var(--ah-surface-2); color: var(--ah-text-dim);
+  border: 1px solid var(--ah-border); white-space: nowrap;
+}
+.ah-badge-primary { background: var(--ah-primary-soft); color: var(--ah-primary); border-color: transparent; }
+.ah-badge-positive { background: rgba(22,163,74,.13); color: var(--ah-positive); border-color: transparent; }
+.ah-badge-negative { background: rgba(239,68,68,.13); color: var(--ah-negative); border-color: transparent; }
+.ah-badge-warning { background: rgba(245,158,11,.15); color: var(--ah-warning); border-color: transparent; }
+.ah-badge-info { background: rgba(59,130,246,.13); color: var(--ah-info); border-color: transparent; }
+
+/* 活动卡片网格 */
+.ah-activity-grid {
+  display: grid; gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+}
+.ah-activity {
+  border-left: 4px solid var(--ah-border);
+  padding: 14px 16px; min-height: 118px;
+  display: flex; flex-direction: column; justify-content: space-between;
+}
+.ah-activity.is-success { border-left-color: var(--ah-positive); }
+.ah-activity.is-failed  { border-left-color: var(--ah-negative); }
+.ah-activity.is-off     { border-left-color: var(--ah-text-dim); opacity: .82; }
+.ah-activity-name { font-weight: 700; font-size: .98rem; }
+.ah-activity-code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .7rem; color: var(--ah-text-dim); }
+.ah-activity-detail {
+  font-size: .76rem; color: var(--ah-text-dim); line-height: 1.5;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+
+/* 账号行 */
+.ah-account-row {
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+  border-radius: 12px; border: 1px solid var(--ah-border); cursor: pointer;
+  background: var(--ah-surface); transition: all .16s ease;
+}
+.ah-account-row:hover { border-color: var(--ah-primary); background: var(--ah-primary-soft); }
+.ah-account-row.is-selected {
+  border-color: var(--ah-primary); background: var(--ah-primary-soft);
+  box-shadow: inset 3px 0 0 var(--ah-primary);
+}
+.ah-avatar {
+  width: 36px; height: 36px; border-radius: 10px; flex: 0 0 auto;
+  display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(135deg, var(--ah-primary), var(--ah-secondary));
+  color: #fff; font-weight: 700; font-size: .9rem;
+}
+
+/* 终端风日志 */
+.ah-terminal {
+  background: #0B1021 !important;
+  border: 1px solid #232B45; border-radius: 14px;
+  padding: 14px 16px; height: 360px; overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, "Cascadia Code", Consolas, monospace !important;
+  font-size: .78rem !important; line-height: 1.7; color: #CBD5E1 !important;
+  box-shadow: inset 0 2px 12px rgba(0,0,0,.35);
+}
+.ah-terminal::-webkit-scrollbar { width: 8px; height: 8px; }
+.ah-terminal::-webkit-scrollbar-thumb { background: #33405F; border-radius: 8px; }
+.ah-log-ok   { color: #4ADE80 !important; }
+.ah-log-fail { color: #F87171 !important; }
+.ah-log-warn { color: #FBBF24 !important; }
+.ah-log-info { color: #7DD3FC !important; }
+.ah-log-time { color: #64748B !important; }
+.ah-log-name { color: #E2E8F0 !important; font-weight: 600; }
+
+/* 表格 */
+.ah-table { border-radius: 14px !important; overflow: hidden; }
+.ah-table thead tr { background: var(--ah-surface-2) !important; }
+.ah-table th { font-weight: 700 !important; color: var(--ah-text-dim) !important; font-size: .78rem !important; }
+
+/* 按钮微调 */
+.ah-btn { border-radius: 10px !important; font-weight: 600; text-transform: none !important; letter-spacing: .2px; }
+
+/* 滚动条 */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--ah-border); border-radius: 10px; }
+::-webkit-scrollbar-thumb:hover { background: var(--ah-text-dim); }
+</style>
+"""
+
+
+def inject() -> None:
+    """注入主题 CSS 与语义色（每个页面连接调用一次，样式幂等）。"""
+    ui.colors(
+        primary=PRIMARY,
+        secondary=SECONDARY,
+        accent=ACCENT,
+        positive=POSITIVE,
+        negative=NEGATIVE,
+        warning=WARNING,
+        info=INFO,
+    )
+    ui.add_head_html(_CSS)

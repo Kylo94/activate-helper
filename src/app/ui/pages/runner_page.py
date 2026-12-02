@@ -1,9 +1,9 @@
-"""执行控制：选账号 + 勾选活动，后台批量执行，实时滚动日志。"""
+"""执行控制：选账号 + 勾选活动，后台批量执行，终端风彩色实时日志。"""
 
 from __future__ import annotations
 
+import html
 import threading
-from typing import Any
 
 from nicegui import run, ui
 
@@ -13,6 +13,15 @@ from app.ui import navigation, services
 
 # 供看板「执行此活动」跳转时预填
 _pending: dict[str, object] = {}
+
+_STATUS_LOG_CLS = {
+    "success": "ah-log-ok",
+    "failed": "ah-log-fail",
+    "error": "ah-log-fail",
+    "blocked": "ah-log-warn",
+    "stopped": "ah-log-warn",
+    "running": "ah-log-info",
+}
 
 
 def request_run(account: int | None, code: str) -> None:
@@ -28,44 +37,63 @@ def render(settings: Settings) -> None:
         "id": accounts[0].id if accounts else None
     }
     activity_checks: dict[str, ui.checkbox] = {}
+    activity_names: dict[str, str] = {}
     stop_flag = threading.Event()
     running = {"active": False}
     event_queue: list[services.RunEvent] = []
-    log_holder: dict[str, ui.log | None] = {"obj": None}
+    log_lines: list[str] = []
+    # UI 元素用 holder 承载，函数先行定义、元素后建，避免前向引用
+    holder: dict[str, object] = {}
 
-    ui.label("执行控制").classes("text-h6 font-bold q-pa-md")
-    ui.label("选择账号与活动后开始执行；执行在后台进行，日志实时显示。").classes(
-        "text-caption q-px-md opacity-70"
-    )
+    def render_log() -> None:
+        log_el = holder.get("log")
+        if isinstance(log_el, ui.html):
+            log_el.content = "".join(log_lines)
 
-    # 先把会被引用的函数定义好
+    def log(text: str, cls: str = "") -> None:
+        safe = html.escape(text)
+        line = f'<div class="{cls}">{safe}</div>' if cls else f"<div>{safe}</div>"
+        log_lines.append(line)
+        if len(log_lines) > 300:
+            del log_lines[:-300]
+        render_log()
+
+    def clear_log() -> None:
+        log_lines.clear()
+        render_log()
+
     def refresh_activities() -> None:
-        activity_area.clear()
+        area = holder.get("area")
+        if not isinstance(area, ui.element):
+            return
+        area.clear()
         activity_checks.clear()
         aid = selected_account["id"]
         if not aid:
             return
         cards = services.activity_cards(aid, settings)
-        with activity_area:
+        with area:
             for card in cards:
+                activity_names[card.code] = card.name
                 activity_checks[card.code] = ui.checkbox(
-                    f"{card.name}（`{card.code}`）", value=card.enabled
-                ).classes("text-caption")
+                    card.name, value=card.enabled
+                ).classes("text-caption").props("dense")
+
+    def on_account_change(event: object) -> None:
+        # NiceGUI select 的 value 通过 .value 传入事件对象
+        selected_account["id"] = getattr(event, "value", None)
+        refresh_activities()
 
     def set_all(value: bool) -> None:
         for checkbox in activity_checks.values():
             checkbox.set_value(value)
-
-    def on_account_change(event: Any) -> None:
-        selected_account["id"] = event.value
-        refresh_activities()
 
     def stop() -> None:
         stop_flag.set()
         ui.notify("已请求中止，当前活动结束后停止", type="warning")
 
     def on_event(event: services.RunEvent) -> None:
-        # 后台线程只入队，UI 线程由 timer 消费（ui.log.push 非线程安全）
+        # 后台线程只入队，UI 线程由 timer 消费（控件更新必须在事件循环线程）
         event_queue.append(event)
 
     async def start() -> None:
@@ -80,51 +108,27 @@ def render(settings: Settings) -> None:
         if not codes:
             ui.notify("请至少勾选一个活动", type="warning")
             return
+        stop_btn = holder.get("stop_btn")
+        start_btn = holder.get("start_btn")
         stop_flag.clear()
         running["active"] = True
-        start_btn.disable()
-        stop_btn.enable()
-        assert log_holder["obj"] is not None
-        log_holder["obj"].clear()
-        log_holder["obj"].push(f"开始执行：账号 #{aid}，共 {len(codes)} 个活动")
+        if isinstance(start_btn, ui.button):
+            start_btn.disable()
+        if isinstance(stop_btn, ui.button):
+            stop_btn.enable()
+        clear_log()
+        log(f"▶ 开始执行，共 {len(codes)} 个活动", "ah-log-info")
 
         tasks = [(aid, code) for code in codes]
         await run.io_bound(
             services.run_batch, tasks, settings, on_event, stop_flag.is_set
         )
         running["active"] = False
-        start_btn.enable()
-        stop_btn.disable()
-        if log_holder["obj"]:
-            log_holder["obj"].push("执行完成")
-
-    with ui.card().classes("w-full q-mb-md"):
-        with ui.row().classes("w-full gap-4 items-end flex-wrap"):
-            ui.select(
-                account_ids,
-                value=accounts[0].id if accounts else None,
-                label="账号",
-                on_change=on_account_change,
-            ).classes("w-64")
-            ui.button("全选", icon="select_all", on_click=lambda: set_all(True)).props("flat")
-            ui.button("全不选", icon="select_none", on_click=lambda: set_all(False)).props("flat")
-            ui.space()
-            start_btn = ui.button("开始执行", icon="play_arrow", on_click=start).props(
-                "color=primary"
-            )
-            stop_btn = ui.button("中止", icon="stop", on_click=stop).props(
-                "color=negative outline disable"
-            )
-
-        ui.separator().classes("q-my-sm")
-        ui.label("活动列表").classes("text-subtitle2 font-bold")
-        activity_area = ui.column().classes("w-full gap-1")
-
-    with ui.card().classes("w-full"):
-        ui.label("执行日志").classes("text-subtitle2 font-bold")
-        log_holder["obj"] = ui.log(max_lines=300).classes(
-            "w-full h-80 bg-grey-2 font-mono text-caption"
-        )
+        if isinstance(start_btn, ui.button):
+            start_btn.enable()
+        if isinstance(stop_btn, ui.button):
+            stop_btn.disable()
+        log("✔ 执行完成", "ah-log-info")
 
     def drain() -> None:
         if not event_queue:
@@ -132,11 +136,62 @@ def render(settings: Settings) -> None:
         batch = list(event_queue)
         event_queue.clear()
         for event in batch:
-            if log_holder["obj"]:
-                log_holder["obj"].push(
-                    f"[{event.elapsed}] {event.icon} {event.account} / {event.code}: "
-                    f"{event.status} {event.message}"
-                )
+            name = event.name or activity_names.get(event.code, event.code)
+            cls = _STATUS_LOG_CLS.get(event.status, "")
+            name_cls = "ah-log-name"
+            safe_msg = html.escape(event.message)
+            line = (
+                f'<div><span class="ah-log-time">[{event.elapsed}]</span> '
+                f'<span class="{cls or name_cls}">{event.icon} {html.escape(name)}</span>'
+                f'<span class="ah-log-time"> · {html.escape(event.account)}</span> '
+                f'<span class="{cls}">{safe_msg}</span></div>'
+            )
+            log_lines.append(line)
+            if len(log_lines) > 300:
+                del log_lines[:-300]
+        render_log()
+
+    # ---------- 控制区（函数已定义，可直接绑定） ----------
+    with ui.card().classes("ah-card q-pa-md w-full q-mb-md"):
+        with ui.row().classes("w-full items-end gap-3 flex-wrap"):
+            ui.select(
+                account_ids,
+                value=accounts[0].id if accounts else None,
+                label="账号",
+                on_change=on_account_change,
+            ).classes("w-56")
+            ui.button("全选", icon="select_all", on_click=lambda: set_all(True)).classes(
+                "ah-btn"
+            ).props("flat size=sm")
+            ui.button("全不选", icon="select_none", on_click=lambda: set_all(False)).classes(
+                "ah-btn"
+            ).props("flat size=sm")
+            ui.space()
+            holder["stop_btn"] = ui.button("中止", icon="stop", on_click=stop).classes(
+                "ah-btn"
+            ).props("color=negative outline disable")
+            holder["start_btn"] = ui.button(
+                "开始执行", icon="play_arrow", on_click=start
+            ).classes("ah-btn").props("color=primary")
+
+        ui.separator().classes("ah-divider q-my-md")
+        with ui.row().classes("w-full items-center q-mb-sm"):
+            ui.label("⚡ 选择活动").classes("ah-section-title")
+            ui.space()
+            ui.label("勾选要批量领取的活动，默认取看板的启用状态").classes(
+                "text-caption ah-muted"
+            )
+        holder["area"] = ui.element("div").classes("ah-activity-grid w-full")
+
+    # ---------- 日志区 ----------
+    with ui.card().classes("ah-card q-pa-md w-full"):
+        with ui.row().classes("w-full items-center"):
+            ui.label("📜 执行日志").classes("ah-section-title q-mb-sm")
+            ui.space()
+            ui.button(
+                icon="delete_sweep", on_click=clear_log
+            ).props("flat dense size=sm").tooltip("清空日志")
+        holder["log"] = ui.html("").classes("ah-terminal w-full")
 
     ui.timer(0.2, drain)
     refresh_activities()

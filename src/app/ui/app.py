@@ -11,7 +11,7 @@ import os
 from nicegui import app, ui
 
 from app.config import Settings, get_settings
-from app.ui import navigation, services
+from app.ui import navigation, services, theme
 from app.ui.pages import accounts_page, dashboard_page, records_page, runner_page
 
 _BUILT = False
@@ -26,22 +26,25 @@ def _detect_container() -> bool:
 
 def _build_page(settings: Settings) -> None:
     """构建页面内容（每次客户端连接时回调）。"""
-    ui.colors(primary="#1976d2", secondary="#26a69a", accent="#ef6c00")
+    theme.inject()
     dark = ui.dark_mode()
 
-    with ui.header().classes("items-center justify-between px-6 shadow-1"):
-        ui.label("DNF 蚊子腿助手").classes("text-h6 font-bold")
+    with ui.header().classes("ah-header items-center justify-between px-6"):
+        with ui.row().classes("items-center gap-3"):
+            ui.icon("auto_awesome", size="28px").classes("text-white")
+            with ui.column().classes("gap-0"):
+                ui.label("DNF 蚊子腿助手").classes("ah-brand-title text-white")
+                ui.label("每日奖励 · 一键领取 · 状态可视").classes("ah-brand-sub")
         with ui.row().classes("items-center gap-2"):
-            ui.label(f"业务时区 {settings.timezone}").classes("text-caption opacity-70")
+            ui.label(f"🌏 {settings.timezone}").classes("ah-header-chip")
             if _detect_container():
-                ui.badge("容器模式").classes("bg-orange text-white")
-            ui.button(icon="dark_mode", on_click=lambda: dark.toggle()).props("flat dense round")
+                ui.label("🐳 容器模式").classes("ah-header-chip")
             ui.button(
-                icon="light_mode", on_click=lambda: dark.disable()
-            ).props("flat dense round")
+                icon="dark_mode", on_click=lambda: dark.toggle()
+            ).props("flat dense round").tooltip("切换亮/暗主题")
 
-    with ui.tabs().classes("w-full") as tabs:
-        dashboard = ui.tab("活动看板", icon="dashboard")
+    with ui.tabs().classes("ah-tabs w-full bg-transparent") as tabs:
+        dashboard = ui.tab("活动看板", icon="space_dashboard")
         account_tab = ui.tab("账号凭证", icon="manage_accounts")
         runner = ui.tab("执行控制", icon="play_arrow")
         records = ui.tab("运行记录", icon="history")
@@ -56,7 +59,7 @@ def _build_page(settings: Settings) -> None:
         },
     )
 
-    with ui.tab_panels(tabs, value=dashboard).classes("w-full"):
+    with ui.tab_panels(tabs, value=dashboard).classes("w-full ah-page"):
         with ui.tab_panel(dashboard):
             dashboard_page.render(settings)
         with ui.tab_panel(account_tab):

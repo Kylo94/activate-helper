@@ -94,3 +94,19 @@ def test_status_icon_mapping_includes_blocked() -> None:
     from app.ui import services
 
     assert services._STATUS_ICON["blocked"] == "🔒"
+
+
+def test_activity_name_mapping() -> None:
+    """活动 code 应翻译成中文名，未知 code 原样兜底。"""
+    assert services.activity_name("djc_daily_sign") == "道聚城每日签到"
+    assert services.activity_name("dnf_chronicle") == "DNF助手编年史"
+    assert services.activity_name("unknown_code") == "unknown_code"
+    mapping = services.activity_name_map()
+    assert mapping["xiaojiangyou"] == "小酱油周礼包"
+
+
+def test_run_event_carries_chinese_name() -> None:
+    event = services.RunEvent(
+        "大号", "djc_daily_sign", "✅", "success", "领取成功", "4.8s", "道聚城每日签到"
+    )
+    assert event.name == "道聚城每日签到"

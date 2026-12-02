@@ -2,6 +2,23 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.8.0] - 2026-12-03
+
+### Changed
+- **UI 全面改版**（用户反馈「活动显示英文、账号页太分散、主题不好看」）：
+  - **统一主题系统**：新增 `src/app/ui/theme.py`，用 CSS 变量集中管理配色/圆角/阴影，靛蓝渐变顶栏、玻璃拟态卡片、状态徽章、统计卡、终端风日志，亮/暗双主题一键切换（顶栏按钮）。
+  - **活动全链路中文名**：services 增加 `activity_name_map()/activity_name()`（取注册表 `Activity.name`，带缓存），`RunEvent`/`RecordRow` 增加 `name` 字段；执行日志、运行记录、看板、勾选列表全部显示中文名，code 降级为副标题。
+  - **账号凭证页重构**：从 5 个纵向大卡片改为左右分栏——左栏紧凑账号列表（一行一个 + 头像 + 添加弹窗），右栏凭证表格（脱敏值 + 删除）+ 7 个登录/导入按钮（一行排开）+ 验证结果条。所有表单收进弹窗，页面不再冗长。
+  - **看板**：统计概览（全部/已启用/最近成功/失败）+ 三列自适应活动网格卡片，左边框按状态着色，hover 抬升。
+  - **执行日志**：`ui.log` 改为富文本 `ui.html`，按状态着色（成功绿/失败红/跳过黄），中文活动名 + 耗时 + 账号；清空日志单独按钮。
+  - **运行记录**：中文活动名 + 彩色状态徽章（Quasar `body-cell-status` slot 渲染）。
+
+### Fixed
+- 回调前向引用：`runner_page`/`accounts_page` 改为「函数先行定义 + UI 元素 holder 承载」，消除 mypy `used-before-def` 与 ruff `F821`。
+
+### Tests
+- 新增 `test_ui.py` 中文名映射测试 2 项。全套 **165 passed**，ruff/mypy 全绿。Playwright 无头浏览器冒烟：首页/四 Tab 全部渲染、中文名可见、无 console/page 错误。
+
 ## [0.7.2] - 2026-12-03
 
 ### Fixed
