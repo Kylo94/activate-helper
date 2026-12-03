@@ -750,17 +750,42 @@ def render_form(host: ui.element, config: dict[str, Any], changed: Change) -> No
                 lambda e: put(config, "description", e.value, changed)
             )
             holder["engine"] = ui.element("div").classes("w-full")
+
+            def on_disabled_change(e: Any) -> None:
+                # 开关统一表达「是否禁用」：既有 disabled 字段，也有 unavailable_reason。
+                # 打开 → 记录 disabled=true；关闭 → 同时清空两者，确保真正恢复启用。
+                if e.value:
+                    put(config, "disabled", True, changed)
+                else:
+                    put(config, "disabled", False, changed)
+                    put(config, "unavailable_reason", "", changed)
+                    reason = holder.get("reason_input")
+                    if isinstance(reason, ui.input):
+                        reason.value = ""
+
+            reason_input: ui.input = ui.input(
+                "不可用原因（非空则标记不可用，看板显示原因）",
+                value=as_text(config.get("unavailable_reason", "")),
+            )
+            holder["reason_input"] = reason_input
+
+            def on_reason_change(e: Any) -> None:
+                put(config, "unavailable_reason", e.value, changed)
+                # 原因非空即视为禁用，同步开关 UI；清空原因但 disabled 仍为 true 时保持禁用
+                switch = holder.get("disabled_switch")
+                if isinstance(switch, ui.switch):
+                    switch.value = bool(e.value) or config.get("disabled") is True
+
+            reason_input.on_value_change(on_reason_change)
             with ui.row().classes("w-full items-center gap-4 q-mt-sm"):
-                ui.switch(
+                holder["disabled_switch"] = ui.switch(
                     "禁用此活动（看板归档、执行前拦截）",
-                    value=config.get("disabled") is True,
-                ).on_value_change(lambda e: put(config, "disabled", e.value, changed))
+                    value=config.get("disabled") is True
+                    or bool(config.get("unavailable_reason")),
+                ).on_value_change(on_disabled_change)
                 ui.label("与「不可用原因」任一生效即禁用；时间窗全部结束后看板自动归档").classes(
                     "ah-muted text-caption"
                 )
-            ui.input("不可用原因（非空则标记不可用，看板显示原因）", value=as_text(config.get("unavailable_reason", ""))).on_value_change(
-                lambda e: put(config, "unavailable_reason", e.value, changed)
-            )
 
         with ui.expansion("⏰ 时间窗口（不填表示长期有效）", icon="schedule").classes(
             "ah-form-section w-full"
