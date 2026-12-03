@@ -64,8 +64,9 @@
 | `activity_id` | 是 | string | IDE 活动 ID，用于拉取活动描述和 `sIdeToken` |
 | `url` | 是 | string | 活动页 URL，写入请求的 `eas_url`/`eas_refer` |
 | `role_binding` | 否 | bool | `true` 时执行前自动绑定道聚城角色 |
-| `time_windows` | 否 | array | 开放时间窗；不填表示一直有效 |
-| `unavailable_reason` | 否 | string | 非空时活动仍注册但标记为不可用：看板显示原因、执行前拦截，用于临时下线 |
+| `time_windows` | 否 | array | 开放时间窗；不填表示一直有效；**所有窗口结束后看板自动归档**（仅 UI 展示，不改 JSON） |
+| `disabled` | 否 | bool | `true` 时活动注册为不可用：看板归入「已归档」折叠区并灰化禁用、执行前拦截 |
+| `unavailable_reason` | 否 | string | 非空时活动仍注册但标记为不可用（与 `disabled` 任一生效即可），看板显示原因、执行前拦截 |
 | `steps` | 是 | array | 步骤列表，至少一步 |
 
 **URL 注意事项**：必须填去掉 `index.html` 后缀的形式（如 `https://dnf.qq.com/cp/celebration/`）。旧版工具会对 URL 做 `preprocess_eas_url` 去掉这些后缀，新版引擎不做预处理，直接原样发送。填错会导致服务端 token 校验失败。
@@ -336,6 +337,8 @@
 2. **分段开放不同流程**（井盖杯排名奖）：4 个周次窗口 + 1 个后续窗口，用 `vars` 里的 `rank_open` 配合 `when` 控制某步骤只在特定段执行。
 
 时间窗只有一个且不填 `vars` 时，可省略 `time_windows` 字段（表示长期有效）。当前时间不在任何窗口内时，活动以 `success=True` 返回「当前不在活动开放时间，跳过」。
+
+**到期归档**：当 `time_windows` 里所有窗口的 `end` 都早于当前时间，看板会把活动归入下方「已归档 / 不可用活动」折叠区，卡片灰化且禁用启用/执行按钮。这是纯 UI 展示逻辑，不修改 JSON；后续更新时间窗即可自动恢复。「还没开始」的活动不算归档，仍显示「窗口外」。
 
 ---
 

@@ -47,7 +47,27 @@ def test_list_and_read(defs_dir: Path) -> None:
     assert items[0].step_count == 1
     assert items[0].request_count == 1
     assert items[0].error == ""
+    assert items[0].disabled is False
+    assert items[0].unavailable_reason == ""
     assert json.loads(store.read_definition("demo.json"))["code"] == "unit_test_activity"
+
+
+def test_list_definitions_reports_disabled(defs_dir: Path) -> None:
+    """禁用/不可用状态写入 DefinitionInfo，供编辑器列表收纳。"""
+    import json as _json
+
+    cfg = dict(MINIMAL, code="disabled_activity", disabled=True)
+    (defs_dir / "disabled.json").write_text(
+        _json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    cfg2 = dict(MINIMAL, code="unavailable_activity", unavailable_reason="官方下线")
+    (defs_dir / "unavailable.json").write_text(
+        _json.dumps(cfg2, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+    by_code = {item.code: item for item in store.list_definitions()}
+    assert by_code["disabled_activity"].disabled is True
+    assert by_code["unavailable_activity"].unavailable_reason == "官方下线"
     assert store.get_definition_info("missing.json") is None
 
 

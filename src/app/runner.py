@@ -13,7 +13,7 @@ from app.config import Settings
 from app.core.timeutil import utcnow
 from app.db import create_session
 from app.http.client import HttpClient
-from app.http.tencent import make_device_id
+from app.http.tencent import is_valid_device_id, make_device_id
 from app.models import GameAccount, LoginSession, RunRecord
 from app.security import decrypt_secret
 from app.session_verify import (
@@ -89,7 +89,7 @@ def _decrypt_optional(encrypted: str | None, secret_key: str) -> str:
 
 
 def _ensure_device_id(db: Session, login_session: LoginSession) -> str:
-    if login_session.device_id:
+    if login_session.device_id and is_valid_device_id(login_session.device_id):
         return login_session.device_id
     device_id = make_device_id()
     login_session.device_id = device_id

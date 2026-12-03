@@ -12,19 +12,20 @@
 
 from __future__ import annotations
 
+import random
+import time
 from typing import Any
-from uuid import uuid4
 
 from app.activities.base import Activity, ActivityContext, ActivityResult
 from app.activities.errors import ActivityError, ErrorKind
 from app.activities.registry import register
-from app.crypto import make_djc_sign
+from app.crypto import make_djc_sign_v2
 from app.http.client import HttpError
 from app.http.tencent import (
     app_version,
     build_balance_url,
     build_djc_headers,
-    qq_number,
+    calc_g_tk,
 )
 
 _QC_INVALID_CODES = frozenset({"-990301", "-9908"})
@@ -58,12 +59,16 @@ class DjcBalanceActivity(Activity):
                 "未导入 QC 登录态，无法查询聚豆余额", details=details
             )
 
-        device_id = ctx.device_id or uuid4().hex
-        request_id = f"{device_id}-{uuid4().hex[:8]}"
+        device_id = ctx.device_id
+        now_ms = int(time.time() * 1000)
+        now_us = int(time.time() * 1_000_000)
+        request_id = f"{device_id}-{now_us}-{random.randint(0, 999)}"
+        p_tk = str(calc_g_tk(ctx.skey)) if ctx.skey else ""
         url = build_balance_url(
             device_id,
-            make_djc_sign(qq_number(ctx.uin), device_id, app_version()),
+            make_djc_sign_v2(ctx.openid, device_id, app_version(), now_ms),
             request_id,
+            p_tk,
         )
         headers = build_djc_headers(ctx.openid, ctx.access_token, device_id)
         try:

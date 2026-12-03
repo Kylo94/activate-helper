@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import random
 import re
 import time
 from dataclasses import dataclass, replace
@@ -11,14 +12,14 @@ from typing import Any
 from app.activities.base import ActivityContext
 from app.activities.errors import ActivityError
 from app.activities.ide import IdeClient
-from app.crypto import make_djc_sign
+from app.crypto import make_djc_sign_v2
 from app.http.tencent import (
     app_version,
     build_djc_headers,
     build_djc_role_list_url,
     build_game_role_list_url,
     build_headers,
-    qq_number,
+    calc_g_tk,
     triple_quote,
 )
 
@@ -69,14 +70,40 @@ class RoleBindingService:
         self.client = client
         self.device_id = ctx.device_id or "role-binding"
 
-    def resolve_role(self) -> DnfRole | None:
+    def resolve_role(self, details: list[str] | None = None) -> DnfRole | None:
         if not (self.ctx.openid and self.ctx.access_token):
+            if details is not None:
+                details.append("道聚城 QC 登录态缺失，无法查询绑定角色")
             return None
-        sign = make_djc_sign(qq_number(self.ctx.uin), self.device_id, app_version())
-        url = build_djc_role_list_url(self.device_id, sign)
+        # 新版 IGW 签名：毫秒时间戳；djcRequestId 用毫秒（与 app.sign.* 的微秒不同）
+        now_ms = int(time.time() * 1000)
+        request_id = f"{self.device_id}-{now_ms}-{random.randint(0, 999)}"
+        p_tk = str(calc_g_tk(self.ctx.skey)) if self.ctx.skey else ""
+        sign = make_djc_sign_v2(self.ctx.openid, self.device_id, app_version(), now_ms)
+        # 抓包第一条不带 _biz_code（返回全部业务），第二条才带 _biz_code=lol。
+        # 这里不传 biz_code，拿到全部后在代码里筛选 dnf。
+        url = build_djc_role_list_url(self.device_id, sign, request_id, p_tk)
         headers = build_djc_headers(self.ctx.openid, self.ctx.access_token, self.device_id)
         result = self.ctx.http.get_json(url, headers=headers)
+
+        # 诊断：把响应摘要写入 details，方便定位是鉴权失败还是解析格式变化
+        if details is not None:
+            ret = result.get("ret", result.get("code", "?"))
+            data = result.get("data")
+            data_desc = (
+                f"list[{len(data)}]"
+                if isinstance(data, list)
+                else type(data).__name__ if data is not None else "空"
+            )
+            msg = result.get("msg", "")
+            details.append(f"道聚城角色查询: ret={ret} data={data_desc} msg={msg}")
+
+        # 兼容 data 直接是列表、或包在 data.jData 里的情况
         items = result.get("data")
+        if not isinstance(items, list):
+            jdata = result.get("jData") or result.get("data")
+            if isinstance(jdata, dict):
+                items = jdata.get("data") or jdata.get("roleList") or jdata.get("list")
         if not isinstance(items, list):
             return None
         for item in items:
@@ -128,9 +155,17 @@ class RoleBindingService:
         """确保活动已绑定到道聚城角色；返回是否完成了绑定检查。"""
         config = self.client.bind_config()
         if config is None:
-            return False
+            # 活动页 desc 没返回 bind_area 模板（活动页改版/模板下线）：
+            # 仍查一次道聚城绑定角色，查到就放行活动，避免误判为「未绑定」。
+            details.append("活动页未提供绑定模板，按道聚城绑定角色继续")
+            role = self.resolve_role(details)
+            if role is None:
+                details.append("道聚城未绑定 DNF 角色，跳过活动角色绑定")
+                return False
+            details.append(f"道聚城已绑定角色（活动页无需绑定）：{role.service_name}-{role.role_name}")
+            return True
 
-        role = self.resolve_role()
+        role = self.resolve_role(details)
         if role is None:
             details.append("道聚城未绑定 DNF 角色，跳过活动角色绑定")
             return False

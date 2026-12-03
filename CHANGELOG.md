@@ -2,6 +2,49 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.25.2] - 2026-12-03
+
+### Added
+- **活动配置新增 `disabled` 字段**：编辑器基础信息区提供「禁用此活动」开关，与 `unavailable_reason` 任一生效即注册为不可用（执行前拦截）。
+- **看板归档折叠区**：不可用/手动禁用/时间窗全部结束的活动归入下方「已归档 / 不可用活动」折叠区，卡片灰化、启用与执行按钮禁用；到期归档纯 UI 展示，不修改 JSON，更新时间窗后自动恢复。
+- **编辑器定义列表禁用收纳区**：`disabled=true` 或 `unavailable_reason` 非空的活动定义灰化后收进左侧「📦 禁用收纳」折叠区，展开仍可编辑，取消禁用后自动回到主列表。
+
+### Tests
+- 新增 disabled 注册生效、归档判定（禁用/不可用/到期/未到期）、定义列表禁用字段读取等回归测试；全套 **237 passed**，ruff / mypy 全绿。
+
+## [0.25.1] - 2026-12-03
+
+### Added
+- 账号页新增「道聚城绑定角色」卡片：点击「查询绑定角色」展示当前账号绑定的 DNF 角色、角色 ID 与查询诊断详情，便于定位活动角色绑定问题。
+
+### Fixed
+- 道聚城角色列表查询（`app.role.bind_list`）迁移到新版 IGW URL/签名格式：64 位设备号、毫秒 `djcRequestId`、`p_tk`、`make_djc_sign_v2`，修复活动执行时误判「道聚城未绑定 DNF 角色」。
+- 活动页 `desc()` 未提供 `bind_area` 模板时（如活动页改版），改为继续检查道聚城绑定角色；查到则放行活动，不再直接跳过。
+- 井盖杯决斗场（`dnf_jinggai_pk_gift`）官方活动页已下线（活动 ID `85_1WsfV3` 失效、页面 404），标记 `unavailable_reason`：看板显示不可用、执行前拦截，避免每天刷失败记录。
+
+### Tests
+- 新增 UI 绑定角色查询、活动页无绑定模板时角色存在/不存在、井盖杯不可用注册等回归测试；全套 **234 passed**，ruff / mypy 全绿。
+
+## [0.25.0] - 2026-12-03
+
+### Fixed
+- **道聚城每日签到恢复可用**：通过反编译 v5.0.7.38 APK 确认 `sDjcSign` 明文拼接规则
+  （`账号标识 + "+" + sDeviceID + "+" + 毫秒时间戳 + "+" + appVersion`），
+  修复根因——此前误把微秒时间戳（仅 `djcRequestId` 用）传给了签名，导致服务端验签失败返回「访问人数过多」。
+- 签到链路从旧 AMS `amesvr` flow 迁移到新版 IGW `app.sign.query/checkin/receive/record`；
+  客户端参数更新为 `appVersion=5007038` / `sVersionName=v5.0.7.38` / `osVersion=Android-34`，
+  设备号改为 64 位 hex，URL 新增 `p_tk`（由道域 skey 派生）。
+- 重复领取的幂等响应（`获取每日签到礼包单版本new异常`）视为已领取成功，不再报错。
+- 查询签到记录（`app.sign.record`）作为诊断步骤，返回「非法请求」时只记录详情，不影响签到主流程。
+- 登录态验证（`app.bean.balance` / `app.login.user.first`）与余额查询同步切换到新版签名与 URL 格式。
+- `qc-login` / `qc-import` / Web UI 对应入口现在保存道域 `skey`/`p_skey`（用于派生 `p_tk`）；
+  旧 32 位设备号自动迁移为 64 位。
+- Proxyman 等抓包工具的系统代理会导致 Python HTTPS 证书校验失败（`self-signed certificate in certificate chain`），
+  验证前需关闭系统代理或配置 `REQUESTS_CA_BUNDLE` 信任抓包 CA。
+
+### Tests
+- 新版签到四步流程、时间戳单位、重复领取幂等、记录查询软失败等回归测试；全套 **230 passed**，ruff / mypy 全绿。
+
 ## [0.24.0] - 2026-12-04
 
 ### Added

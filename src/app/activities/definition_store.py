@@ -30,6 +30,8 @@ class DefinitionInfo:
     step_count: int
     request_count: int
     error: str = ""
+    disabled: bool = False  # disabled=true 或 unavailable_reason 非空 → 收纳区
+    unavailable_reason: str = ""
 
 
 def definitions_dir() -> Path:
@@ -85,6 +87,8 @@ def list_definitions() -> list[DefinitionInfo]:
                 step_count=len(steps) if isinstance(steps, list) else 0,
                 request_count=len(requests) if isinstance(requests, dict) else 0,
                 error=error,
+                disabled=data.get("disabled") is True,
+                unavailable_reason=str(data.get("unavailable_reason") or ""),
             )
         )
     return result

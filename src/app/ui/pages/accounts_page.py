@@ -114,6 +114,7 @@ def render(settings: Settings) -> None:
             selected["id"] = aid
             refresh_accounts()
             refresh_credentials()
+            refresh_role_area()
             verify_queue.clear()
             verifying["active"] = False
             verify_result = holder.get("verify_result")
@@ -539,6 +540,43 @@ def render(settings: Settings) -> None:
             if isinstance(verify_btn, ui.button):
                 verify_btn.props(remove="loading")
 
+    # ---------- 道聚城绑定角色 ----------
+    def refresh_role_area(view: services.BoundRoleView | None = None) -> None:
+        area = holder.get("role_area")
+        if not isinstance(area, ui.column):
+            return
+        area.clear()
+        with area:
+            if view is None:
+                ui.label("点击「查询绑定角色」查看当前账号在道聚城绑定的 DNF 角色。").classes(
+                    "ah-muted text-caption"
+                )
+                return
+            color = "text-positive" if view.found else "text-negative"
+            icon = "🎮" if view.found else "⚠"
+            ui.label(f"{icon} {view.text}").classes(f"text-sm q-mb-xs {color}")
+            for line in view.details:
+                ui.label(f"· {line}").classes("ah-muted text-caption")
+
+    async def do_query_role() -> None:
+        aid = selected["id"]
+        if not aid:
+            ui.notify("请先在左侧选择账号", type="warning")
+            return
+        refresh_role_area(services.BoundRoleView(False, "⏳ 正在查询绑定角色…"))
+        query_btn = holder.get("role_query_btn")
+        if isinstance(query_btn, ui.button):
+            query_btn.props("loading")
+        try:
+            view = await run.io_bound(services.query_bound_dnf_role, aid, settings)
+            refresh_role_area(view)
+        except Exception as exc:  # noqa: BLE001
+            refresh_role_area(services.BoundRoleView(False, f"查询失败：{exc}"))
+        finally:
+            query_btn = holder.get("role_query_btn")
+            if isinstance(query_btn, ui.button):
+                query_btn.props(remove="loading")
+
     # ================= 页面结构 =================
     with ui.row().classes("w-full items-start gap-4"):
         # ---- 左栏：账号 ----
@@ -558,6 +596,16 @@ def render(settings: Settings) -> None:
             with ui.card().classes("ah-card q-pa-md w-full"):
                 _header("扩展凭证", "🔑")
                 holder["cred_area"] = ui.column().classes("w-full q-mt-sm")
+
+            with ui.card().classes("ah-card q-pa-md w-full"):
+                with ui.row().classes("w-full items-center justify-between"):
+                    _header("道聚城绑定角色", "🎮")
+                    holder["role_query_btn"] = ui.button(
+                        "查询绑定角色",
+                        icon="search",
+                        on_click=do_query_role,
+                    ).classes("ah-btn").props("outline size=sm")
+                holder["role_area"] = ui.column().classes("w-full q-mt-sm")
 
             with ui.card().classes("ah-card q-pa-md w-full"):
                 _header("登录与凭证导入", "⚡")

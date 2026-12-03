@@ -50,8 +50,57 @@ def render(settings: Settings) -> None:
     # 统计概览
     stats_row = ui.row().classes("w-full gap-3 q-mb-md flex-wrap")
 
-    # 活动网格
+    # 活动网格（可用）/ 折叠区（归档）
     grid = ui.element("div").classes("ah-activity-grid w-full")
+    archived_area = ui.element("div").classes("w-full q-mt-lg")
+
+    def _render_card(card: services.ActivityCard) -> None:
+        tag_text, tag_cls = _STATUS_TAG.get(card.last_status, ("— 未运行", "ah-badge"))
+        state_cls = (
+            "is-success" if card.last_status == "success"
+            else "is-failed" if card.last_status == "failed"
+            else "is-off"
+        )
+        grey = " ah-archived" if card.archived else ""
+        with ui.card().classes(
+            f"ah-card ah-card-hover ah-activity {state_cls}{grey}"
+        ):
+            with ui.row().classes("w-full items-start gap-2"):
+                cb = ui.checkbox(
+                    "", value=card.enabled,
+                    on_change=lambda e, c=card.code: on_switch(c, e.value),
+                ).props("dense").tooltip(
+                    "活动已归档，不可启用" if card.archived else "启用此活动"
+                )
+                if card.archived:
+                    cb.disable()
+                with ui.column().classes("gap-0 flex-1"):
+                    with ui.row().classes("items-center gap-2 flex-wrap"):
+                        ui.label(card.name).classes("ah-activity-name")
+                        if not card.available:
+                            ui.label("不可用").classes("ah-badge ah-badge-negative")
+                        if card.archived and card.available:
+                            ui.label("已归档").classes("ah-badge ah-badge-warning")
+                        if card.window_status == "窗口外":
+                            ui.label("窗口外").classes("ah-badge ah-badge-warning")
+                    ui.label(card.code).classes("ah-activity-code")
+                run_btn = ui.button(
+                    icon="play_arrow",
+                    on_click=lambda _, c=card.code: run_one(c),
+                ).classes("ah-btn").props("flat dense round color=primary").tooltip(
+                    "活动已归档，不可执行" if card.archived else "执行此活动"
+                )
+                if card.archived:
+                    run_btn.disable()
+            with ui.row().classes("w-full items-center gap-2 q-mt-sm flex-wrap"):
+                ui.label(card.engine.upper()).classes("ah-badge ah-badge-info")
+                ui.label(card.window_status).classes("ah-badge")
+                ui.space()
+                ui.label(tag_text).classes(f"ah-badge {tag_cls}")
+            detail = card.last_message or card.description or "—"
+            if card.unavailable_reason:
+                detail = f"不可用：{card.unavailable_reason}"
+            ui.label(detail[:150]).classes("ah-activity-detail q-mt-sm")
 
     def run_one(code: str) -> None:
         from app.ui.pages import runner_page
@@ -66,69 +115,47 @@ def render(settings: Settings) -> None:
     def refresh() -> None:
         stats_row.clear()
         grid.clear()
+        archived_area.clear()
         if not selected["id"]:
             with grid:
                 ui.label("暂无账号，请到「账号凭证」页添加").classes("ah-muted q-pa-md")
             return
         cards = services.activity_cards(selected["id"], settings)
-        enabled_n = sum(1 for c in cards if c.enabled)
-        ok_n = sum(1 for c in cards if c.last_status == "success")
-        skip_n = sum(1 for c in cards if c.last_status == "skipped")
-        fail_n = sum(1 for c in cards if c.last_status == "failed")
+        active = [c for c in cards if not c.archived]
+        archived = [c for c in cards if c.archived]
+        enabled_n = sum(1 for c in active if c.enabled)
+        ok_n = sum(1 for c in active if c.last_status == "success")
+        skip_n = sum(1 for c in active if c.last_status == "skipped")
+        fail_n = sum(1 for c in active if c.last_status == "failed")
 
         with stats_row:
             for value, label, cls in (
-                (len(cards), "全部活动", "ah-stat-primary"),
+                (len(active), "可运行活动", "ah-stat-primary"),
                 (enabled_n, "已启用", "ah-stat-positive"),
                 (ok_n, "最近成功", "ah-stat-positive"),
                 (skip_n, "最近跳过", "ah-stat-warning"),
                 (fail_n, "最近失败", "ah-stat-negative"),
+                (len(archived), "已归档", "ah-stat-primary"),
             ):
                 with ui.element("div").classes(f"ah-stat {cls}"):
                     ui.label(str(value)).classes("ah-stat-value")
                     ui.label(label).classes("ah-stat-label")
 
         with grid:
-            for card in cards:
-                tag_text, tag_cls = _STATUS_TAG.get(
-                    card.last_status, ("— 未运行", "ah-badge")
-                )
-                state_cls = (
-                    "is-success" if card.last_status == "success"
-                    else "is-failed" if card.last_status == "failed"
-                    else "is-off"
-                )
-                with ui.card().classes(
-                    f"ah-card ah-card-hover ah-activity {state_cls}"
-                ):
-                    with ui.row().classes("w-full items-start gap-2"):
-                        ui.checkbox(
-                            "", value=card.enabled,
-                            on_change=lambda e, c=card.code: on_switch(c, e.value),
-                        ).props("dense").tooltip("启用此活动")
-                        with ui.column().classes("gap-0 flex-1"):
-                            with ui.row().classes("items-center gap-2 flex-wrap"):
-                                ui.label(card.name).classes("ah-activity-name")
-                                if not card.available:
-                                    ui.label("不可用").classes("ah-badge ah-badge-negative")
-                                if card.window_status == "窗口外":
-                                    ui.label("窗口外").classes("ah-badge ah-badge-warning")
-                            ui.label(card.code).classes("ah-activity-code")
-                        ui.button(
-                            icon="play_arrow",
-                            on_click=lambda _, c=card.code: run_one(c),
-                        ).classes("ah-btn").props("flat dense round color=primary").tooltip(
-                            "执行此活动"
-                        )
-                    with ui.row().classes("w-full items-center gap-2 q-mt-sm flex-wrap"):
-                        ui.label(card.engine.upper()).classes("ah-badge ah-badge-info")
-                        ui.label(card.window_status).classes("ah-badge")
-                        ui.space()
-                        ui.label(tag_text).classes(f"ah-badge {tag_cls}")
-                    detail = card.last_message or card.description or "—"
-                    if card.unavailable_reason:
-                        detail = f"不可用：{card.unavailable_reason}"
-                    ui.label(detail[:150]).classes("ah-activity-detail q-mt-sm")
+            for card in active:
+                _render_card(card)
+
+        with archived_area:
+            if archived:
+                with ui.expansion(
+                    f"📦 已归档 / 不可用活动（{len(archived)}）", icon="archive"
+                ).classes("ah-form-section w-full"):
+                    ui.label("活动到期、手动禁用或标记不可用的活动集中在此，不可启用或执行。").classes(
+                        "ah-muted text-caption q-mb-sm"
+                    )
+                    with ui.element("div").classes("ah-activity-grid w-full"):
+                        for card in archived:
+                            _render_card(card)
 
     ui.timer(30, refresh)
     refresh()

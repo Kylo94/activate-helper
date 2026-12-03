@@ -2,7 +2,7 @@
 
 DNF「蚊子腿」活动领取工具，提供 **CLI** 与 **Web UI** 两种形态。把多账号、登录态、活动执行与运行记录收拢到一个界面里，普通活动用 JSON 声明即可新增，复杂接口保留 Python 适配器。
 
-- 当前版本：`0.24.0`
+- 当前版本：`0.25.2`
 - 运行形态：本地 CLI 或浏览器 Web UI（NiceGUI），SQLite 文件持久化；可 Docker 部署
 - 活动定义：`src/app/activities/definitions/*.json`（IDE/HTTP 引擎），详见 [活动配置文档](docs/activity-config.md) 与 [编辑器使用教程](docs/activity-editor.md)；复杂接口在 `src/app/activities/builtin/`
 
@@ -352,7 +352,8 @@ uv run python -m app.cli verify --account 1
 
 结果写入 `login_sessions` 表。退出码：两套都没有明确失效时返回 0，否则返回 1。
 
-> 注意：QC 余额查询通过只说明凭证格式和基础鉴权没问题。道聚城每日签到返回「访问人数过多！请稍后再试！」并非限流——按官方项目说明这是 `sDjcSign` 签名参数问题，换时间重试无效。该活动目前已暂停适配（UI 置灰），详见下方「当前活动」。
+> 注意：QC 余额查询通过只说明凭证格式和基础鉴权没问题；道聚城每日签到还需要道域 `skey`（用于派生 `p_tk`），
+> 若扫码登录（QQ 域）未写入道域 skey，需在执行 `qc-login` / `qc-import` 时一并导入。
 
 ---
 
@@ -377,7 +378,7 @@ uv run python -m app.cli activity-extra --account 1 --activity my_exchange \
 uv run python -m app.cli activity-extra --account 1 --activity my_exchange  # 查看
 ```
 
-`activities` 会列出全部活动并标注可用性；`unavailable_reason` 非空时显示「不可用：原因」且无法运行。当前 12 个活动中，`dnf_recall_guide`（回流引导秘籍）因官方窗口结束标记为不可用，其余可用。
+`activities` 会列出全部活动并标注可用性；`unavailable_reason` 非空时显示「不可用：原因」且无法运行。当前 12 个活动中，`dnf_recall_guide`（回流引导秘籍）因官方窗口结束、`dnf_jinggai_pk_gift`（井盖杯决斗场）因官方活动页下线标记为不可用，其余可用。
 
 ---
 
@@ -507,20 +508,24 @@ cli.run
 | code | 名称 | 引擎 | 内容 | 有效期 / 前置 |
 | --- | --- | --- | --- | --- |
 | `dnf_bind_phone` | 绑定手机活动 | IDE | 首次绑定奖励、每月积分、代币券兑换 | 长期 |
-| `dnf_jinggai_pk_gift` | 井盖杯决斗场 | IDE | 见面礼、8 项每日/每周任务、30 档累计奖励、排名奖励 | 至 2026-12-27 |
+| `dnf_jinggai_pk_gift` | 井盖杯决斗场 | IDE | 见面礼、8 项每日/每周任务、30 档累计奖励、排名奖励 | 官方页已下线（待返场） |
 | `dnf_luodiye` | DNF 落地页活动 | IDE | 见面礼、每日活跃礼、补签任务、循环抽奖、8 档累计奖励 | 至 2027-01-06 |
 | `dnf_recall_guide` | 回流引导秘籍 | IDE | 记录浏览、领回归礼包 | 窗口已结束（待返场） |
 | `dnf_lucky_coin` | 土罐的幸运金币 | HTTP | 每日任务、快速抽奖、挑战奖、积分兑换 | 至 2026-12-06；需助手三件套 |
 | `dnf_bbs_signin` | DNF 论坛签到 | HTTP | 论坛每日签到 | 需 `bbs_cookie` |
 | `xiaojiangyou` | 小酱油周礼包 | Python | 每周礼包、生日礼包 | 需 QC + 道聚城角色 |
 | `xinyue_battle_ground` | 心悦特权专区 | Python | 按等级领周/月礼包、返利勇士币 | 需 `xy_openid`/`xy_token` |
-| `djc_daily_sign` | 道聚城每日签到 | Python | 每日签到、聚豆、累计签到奖励 | **暂停适配中**；服务端拒绝当前签名，UI 置灰不可用 |
+| `djc_daily_sign` | 道聚城每日签到 | Python | 每日签到、聚豆、累计签到奖励 | 需道域 `skey` + QC 登录态；新版 IGW 链路 |
 | `dnf_chronicle` | DNF 助手编年史 | Python | 签到奖励、任务经验、抽奖 | 需助手三件套；搭档匹配需手动组队 |
 | `xinyue_app` | 心悦 app 兑换 | Python | 抓包密文回放兑换 | 需 `xy_openid`/`xy_token` + `xyapp_body_*` 密文 |
 
 几个活动的额外说明：
 
-- **道聚城签到（暂停适配中）**：签到走 `uin/skey` 而非 QC 凭证。2026-12-03 起服务端拒绝当前 `sDjcSign`（返回「访问人数过多！请稍后再试！」），AES key、RSA 公钥、appVersion、签名首段、请求头均已按最新版 Android APK 反编译核对仍未通过。官方参考项目至今仍用 `QQ号 + appVersion=149` 旧签名且可用，初步怀疑差异在设备指纹格式（官方为 36 位 UUID，本项目为 32 位 hex）。活动已标记不可用，避免每天刷失败记录；拿到 Android 端真实签到请求后恢复。
+- **道聚城签到**：走新版 IGW `app.sign.query/checkin/receive/record` 链路，客户端参数对齐 Android v5.0.7.38
+  （`appVersion=5007038`、64 位 `sDeviceID`）。`sDjcSign` 明文为
+  `账号标识 + "+" + sDeviceID + "+" + 毫秒时间戳 + "+" + appVersion`，经 AES-ECB + RSA/PKCS1 加密后转 hex；
+  注意签名用**毫秒**时间戳，而 URL 里的 `djcRequestId` 用**微秒**。依赖道域 `skey`（派生 `p_tk`）与 QC 登录态，
+  两个登录态需都有效。重复领取返回「礼包单版本new异常」视为已领取。
 - **编年史**：userId/token/uniqueRoleId 需按旧版方式抓包配置（用 `credential-set`），与旧版一样是一次性配置。自动匹配搭档依赖作者自建服务，未实现，需玩家自行组队。
 - **心悦 app**：加密在 App 端完成，仓库无算法/密钥，只能像旧版一样回放用户抓包密文。把十六进制 body 存成 `xyapp_body_<操作名>` 凭证即可；密文是否与账号/时间绑定无法保证，失败需重新抓包。
 

@@ -106,6 +106,10 @@ def register_configured_http_activities() -> None:
         if config.get("engine") != "http":
             continue
         class_name = f"ConfiguredHttp{config['code']}"
+        # disabled=true 与 unavailable_reason 任一生效即不可用（runner 执行前拦截）。
+        reason = str(config.get("unavailable_reason") or "")
+        if config.get("disabled") is True and not reason:
+            reason = "已手动禁用（disabled=true）"
         activity_class = type(
             class_name,
             (ConfiguredHttpActivity,),
@@ -114,7 +118,7 @@ def register_configured_http_activities() -> None:
                 "name": config["name"],
                 "description": config.get("description", ""),
                 # 注册但标记不可用，让看板能显示原因，执行前由 runner 拦截
-                "unavailable_reason": config.get("unavailable_reason", ""),
+                "unavailable_reason": reason,
                 "config": config,
             },
         )

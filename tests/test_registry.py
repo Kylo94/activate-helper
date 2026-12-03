@@ -2,6 +2,7 @@
 
 import pytest
 
+import app.activities.configured_ide as configured_ide
 from app.activities import all_activities, get_activity
 from app.activities.base import Activity, ActivityContext, ActivityResult
 from app.activities.registry import available_activities, register
@@ -29,7 +30,7 @@ def test_available_activities_excludes_unavailable() -> None:
     """不可用活动仍应被注册（界面要展示原因），但不能出现在可运行列表里。"""
     available = {cls.code for cls in available_activities()}
     assert "dnf_bind_phone" in available
-    # djc_daily_sign 2026-12-03 因服务端签名规则变更暂停，见活动类注释
+    assert "djc_daily_sign" in available
 
     # 用一个临时类验证过滤逻辑本身仍然有效
     class _Unavailable(Activity):
@@ -51,3 +52,27 @@ def test_expired_configured_activity_registered_but_unavailable() -> None:
     assert cls.is_available() is False
     assert "窗口已结束" in cls.unavailable_reason
     assert "dnf_recall_guide" not in {c.code for c in available_activities()}
+
+
+def test_jinggai_activity_registered_but_unavailable() -> None:
+    """井盖杯官方页面已下线，仍注册但标记不可用，避免每天刷失败。"""
+    cls = next(c for c in all_activities() if c.code == "dnf_jinggai_pk_gift")
+    assert cls.is_available() is False
+    assert "下线" in cls.unavailable_reason
+    assert "dnf_jinggai_pk_gift" not in {c.code for c in available_activities()}
+
+
+def test_disabled_config_marks_activity_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
+    """配置 disabled=true 时活动注册为不可用（runner 执行前拦截）。"""
+    from app.activities import config_loader
+
+    cfg = {
+        "code": "__test_disabled__", "name": "测试禁用", "engine": "ide",
+        "activity_id": "", "url": "", "disabled": True, "steps": [],
+    }
+    monkeypatch.setattr(config_loader, "load_activity_configs", lambda: [cfg])
+    monkeypatch.setattr(configured_ide, "load_activity_configs", lambda: [cfg])
+    configured_ide.register_configured_activities()
+    cls = next(c for c in all_activities() if c.code == "__test_disabled__")
+    assert cls.is_available() is False
+    assert "禁用" in cls.unavailable_reason

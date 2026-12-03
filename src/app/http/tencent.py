@@ -3,10 +3,11 @@
 import secrets
 from urllib.parse import quote_plus
 
-# 道聚城 Android 客户端版本（2026-12 反编译 APK：versionCode=178、versionName=5.0.4.0）。
-# 该值会进入 sDjcSign 的 AES 明文参与签名，且出现在 UA/Cookie/URL/body，服务端按此验签。
-_APP_VERSION = "178"
-_S_VERSION_NAME = "v5.0.4.0"
+# 道聚城 Android 客户端版本（2026-12 Android 模拟器抓包：v5.0.7.38 / versionCode=5007038）。
+# 该值会进入 sDjcSign 的 AES 明文参与签名，且出现在 UA/Cookie/URL，服务端按此验签。
+_APP_VERSION = "5007038"
+_S_VERSION_NAME = "v5.0.7.38"
+_OS_VERSION = "Android-34"
 
 # 道聚城 igw 网关与 AMS 活动平台（旧仓 urls.py 同源）
 DJC_IGW_BASE = "https://djcapp.game.qq.com/daoju/igw/main/"
@@ -16,8 +17,13 @@ DJC_BALANCE_SERVICE = "app.bean.balance"
 
 
 def make_device_id() -> str:
-    """生成一次运行的设备指纹。"""
-    return secrets.token_hex(16)
+    """生成一次运行的设备指纹（新版 APK 为 64 位 hex）。"""
+    return secrets.token_hex(32)
+
+
+def is_valid_device_id(value: str) -> bool:
+    """新版道聚城要求 64 位 hex；旧会话的 32 位设备号需要重新生成。"""
+    return len(value) == 64 and all(ch in "0123456789abcdef" for ch in value)
 
 
 def qq_number(uin: str) -> str:
@@ -89,26 +95,105 @@ def s_version_name() -> str:
     return _S_VERSION_NAME
 
 
-def build_balance_url(device_id: str, djc_sign: str, request_id: str) -> str:
-    """道聚城聚豆余额查询 URL（只读；旧仓 urls.balance 同构）。"""
-    return (
-        f"{DJC_IGW_BASE}?_service={DJC_BALANCE_SERVICE}"
-        f"&appVersion={_APP_VERSION}&sDeviceID={device_id}&sDjcSign={djc_sign}"
-        f"&iAppId=1001&_app_id=1001&method=balance&page=0&w_ver=23&w_id=45"
-        f"&djcRequestId={request_id}&osVersion=Android-28&ch=10000"
-        f"&sVersionName={_S_VERSION_NAME}&appSource=android"
+def os_version() -> str:
+    return _OS_VERSION
+
+
+def build_igw_sign_url(
+    service: str,
+    device_id: str,
+    djc_sign: str,
+    request_id: str,
+    p_tk: str,
+    *,
+    page_name: str = "home",
+    extra: dict[str, str] | None = None,
+) -> str:
+    """构造新版道聚城 IGW 签到请求 URL（GET，参数全在 query）。
+
+    抓包模板（app.sign.checkin / query / receive / record 同构）：
+    ``djcapp.game.qq.com/daoju/igw/main/?_service=...&iAppId=1001&_app_id=1001
+    &appSource=android&appVersion=5007038&ch=10000&sDeviceID=...&osVersion=Android-34
+    &sVersionName=v5.0.7.38&djcFrom=kuikly&pageName=home&djcRequestId=...
+    &p_tk=...&sDjcSign=...``
+    """
+    params = [
+        ("_service", service),
+        ("iAppId", "1001"),
+        ("_app_id", "1001"),
+        ("appSource", "android"),
+        ("appVersion", _APP_VERSION),
+        ("ch", "10000"),
+        ("sDeviceID", device_id),
+        ("osVersion", _OS_VERSION),
+        ("sVersionName", _S_VERSION_NAME),
+        ("djcFrom", "kuikly"),
+        ("pageName", page_name),
+        ("djcRequestId", request_id),
+        ("p_tk", p_tk),
+        ("sDjcSign", djc_sign),
+    ]
+    if extra:
+        params.extend(extra.items())
+    query = "&".join(f"{key}={value}" for key, value in params)
+    return f"{DJC_IGW_BASE}?{query}"
+
+
+def build_balance_url(
+    device_id: str,
+    djc_sign: str,
+    request_id: str,
+    p_tk: str,
+    *,
+    page_name: str = "bean_view",
+) -> str:
+    """道聚城聚豆余额查询 URL（新版 IGW GET 格式）。"""
+    return build_igw_sign_url(
+        DJC_BALANCE_SERVICE,
+        device_id,
+        djc_sign,
+        request_id,
+        p_tk,
+        page_name=page_name,
+        extra={"method": "balance", "page": "0"},
     )
 
 
-def build_djc_role_list_url(device_id: str, djc_sign: str) -> str:
-    """道聚城已绑定角色列表 URL（需要 QC 登录态）。"""
-    return (
-        f"{DJC_IGW_BASE}?_service=app.role.bind_list"
-        f"&appVersion={_APP_VERSION}&sDeviceID={device_id}&sDjcSign={djc_sign}"
-        f"&weexVersion=0.9.4&platform=android&deviceModel=MIX%202&type=1"
-        f"&output_format=json&osVersion=Android-28&ch=10000"
-        f"&sVersionName={_S_VERSION_NAME}&appSource=android"
-    )
+def build_djc_role_list_url(
+    device_id: str,
+    djc_sign: str,
+    request_id: str,
+    p_tk: str,
+    *,
+    biz_code: str | None = None,
+) -> str:
+    """道聚城已绑定角色列表 URL（新版 IGW 格式，需要 QC 登录态）。
+
+    抓包模板（2026-12-03 Android v5.0.7.38）：
+    ``_service=app.role.bind_list&sDeviceID=...&djcRequestId=...&appVersion=5007038
+    &p_tk=...&output_format=json&osVersion=Android-34&ch=10000
+    &sVersionName=v5.0.7.38&[&_biz_code=lol]&appSource=android&sDjcSign=...``
+
+    注意：与 app.sign.* 不同，这里没有 iAppId/_app_id/djcFrom/pageName，
+    且 djcRequestId 第二段是 13 位毫秒时间戳。
+    """
+    params = [
+        ("_service", "app.role.bind_list"),
+        ("sDeviceID", device_id),
+        ("djcRequestId", request_id),
+        ("appVersion", _APP_VERSION),
+        ("p_tk", p_tk),
+        ("output_format", "json"),
+        ("osVersion", _OS_VERSION),
+        ("ch", "10000"),
+        ("sVersionName", _S_VERSION_NAME),
+    ]
+    if biz_code:
+        params.append(("_biz_code", biz_code))
+    params.append(("appSource", "android"))
+    params.append(("sDjcSign", djc_sign))
+    query = "&".join(f"{key}={value}" for key, value in params)
+    return f"{DJC_IGW_BASE}?{query}"
 
 
 def triple_quote(value: str) -> str:

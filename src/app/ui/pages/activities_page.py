@@ -133,32 +133,53 @@ def render(settings: Settings) -> None:
             status.text = ""
         refresh_list()
 
+    def _render_def_row(item: Any) -> None:
+        selected = item.filename == state["filename"]
+        icon = "api" if item.engine == "http" else "bolt"
+        archived = item.disabled or bool(item.unavailable_reason)
+        row = ui.row().classes(
+            "ah-def-row" + (" is-selected" if selected else "")
+            + (" ah-def-row-archived" if archived else "")
+        )
+        with row:
+            ui.icon(icon, size="18px").classes(
+                "text-primary" if not item.error else "text-negative"
+            )
+            with ui.column().classes("gap-0 flex-1 min-w-0"):
+                ui.label(item.name or item.filename).classes(
+                    "text-sm font-bold ellipsis"
+                )
+                ui.label(f"{item.code or '?'} · {item.filename}").classes(
+                    "ah-activity-code"
+                )
+            if item.error:
+                ui.icon("error", color="negative", size="16px").tooltip(item.error)
+            elif archived:
+                ui.icon("inventory_2", color="grey", size="16px").tooltip(
+                    item.unavailable_reason or "已手动禁用"
+                )
+        row.on("click", lambda _, f=item.filename: select_definition(f))
+
     def refresh_list() -> None:
         area = holder.get("list")
         if not isinstance(area, ui.element):
             return
         area.clear()
+        items = store.list_definitions()
+        active_items = [i for i in items if not (i.disabled or i.unavailable_reason)]
+        archived_items = [i for i in items if i.disabled or i.unavailable_reason]
         with area:
-            for item in store.list_definitions():
-                selected = item.filename == state["filename"]
-                icon = "api" if item.engine == "http" else "bolt"
-                row = ui.row().classes(
-                    "ah-def-row" + (" is-selected" if selected else "")
-                )
-                with row:
-                    ui.icon(icon, size="18px").classes(
-                        "text-primary" if not item.error else "text-negative"
+            for item in active_items:
+                _render_def_row(item)
+            if archived_items:
+                with ui.expansion(
+                    f"📦 禁用收纳（{len(archived_items)}）", icon="archive"
+                ).classes("w-full q-mt-sm"):
+                    ui.label("已禁用或标记不可用的活动定义，可展开编辑后重新启用。").classes(
+                        "ah-muted text-caption q-mb-xs"
                     )
-                    with ui.column().classes("gap-0 flex-1 min-w-0"):
-                        ui.label(item.name or item.filename).classes(
-                            "text-sm font-bold ellipsis"
-                        )
-                        ui.label(f"{item.code or '?'} · {item.filename}").classes(
-                            "ah-activity-code"
-                        )
-                    if item.error:
-                        ui.icon("error", color="negative", size="16px").tooltip(item.error)
-                row.on("click", lambda _, f=item.filename: select_definition(f))
+                    for item in archived_items:
+                        _render_def_row(item)
 
     def current_text() -> str:
         if state["mode"] == "form":

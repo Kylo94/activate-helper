@@ -48,9 +48,13 @@ def make_djc_sign(
 def make_djc_sign_v2(
     openid: str, device_id: str, app_version: str, now_ms: int | None = None
 ) -> str:
-    """新版道聚城签名（2026-12 反编译 APK）：openid + 设备ID + 时间戳 + appVersion。
+    """新版道聚城签名（2026-12 APK 反编译 addDjcSignParams 确认）：
 
-    与旧版唯一差别是第一段的 QQ 号换成了 QC 登录态的 openid；游客时为 ""。
+    明文 = ``strH + "+" + strE + "+" + strValueOf2 + "+" + strValueOf``
+    = ``openid + "+" + 设备ID + "+" + System.currentTimeMillis() - offset + "+" + appVersion``
+
+    注意：签名时间戳是**毫秒**（``currentTimeMillis()``），而 ``djcRequestId`` 用微秒。
+    之前把微秒传给签名导致服务端验签失败（"目前访问人数过多"）。
     """
     now_ms = now_ms if now_ms is not None else int(time.time() * 1000.0)
     raw = f"{openid}+{device_id}+{now_ms}+{app_version}".encode()

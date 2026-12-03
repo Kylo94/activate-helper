@@ -169,3 +169,89 @@ def test_run_event_carries_chinese_name() -> None:
         "大号", "djc_daily_sign", "✅", "success", "领取成功", "4.8s", "道聚城每日签到"
     )
     assert event.name == "道聚城每日签到"
+
+
+def test_query_bound_dnf_role_found(monkeypatch) -> None:
+    """UI 服务：查询到绑定角色时返回角色描述和诊断信息。"""
+    from app.services.role_binding import DnfRole
+
+    class FakeHttp:
+        def close(self) -> None:
+            pass
+
+    class FakeCtx:
+        http = FakeHttp()
+        uin = "o10001"
+        skey = "skey"
+        device_id = "a" * 64
+        openid = "openid"
+        access_token = "token"
+
+    class FakeService:
+        def __init__(self, ctx, client) -> None:
+            pass
+
+        def resolve_role(self, details=None) -> DnfRole:
+            if details is not None:
+                details.append("道聚城角色查询: ret=0 data=list[1]")
+            return DnfRole(
+                role_id="12345",
+                role_name="测试角色",
+                service_id="10",
+                service_name="广东一区",
+                area_id="1",
+                area_name="广东",
+            )
+
+    monkeypatch.setattr(services, "build_activity_context", lambda *a, **k: FakeCtx())
+    monkeypatch.setattr(services, "RoleBindingService", FakeService)
+    monkeypatch.setattr(services, "create_session", lambda: _FakeSession())
+
+    view = services.query_bound_dnf_role(1, object())  # type: ignore[arg-type]
+    assert view.found is True
+    assert "广东一区-测试角色" in view.text
+    assert "12345" in view.text
+    assert any("ret=0" in d for d in view.details)
+
+
+def test_query_bound_dnf_role_no_session(monkeypatch) -> None:
+    """UI 服务：账号无登录态时返回可读错误文案。"""
+
+    def raise_error(*a, **k):
+        raise RuntimeError("该账号未导入登录态")
+
+    monkeypatch.setattr(services, "build_activity_context", raise_error)
+    monkeypatch.setattr(services, "create_session", lambda: _FakeSession())
+
+    view = services.query_bound_dnf_role(1, object())  # type: ignore[arg-type]
+    assert view.found is False
+    assert "无法查询" in view.text
+
+
+class _FakeSession:
+    def close(self) -> None:
+        pass
+
+
+def test_is_archived_disabled_and_expired(monkeypatch) -> None:
+    """归档判定：手动禁用 / 不可用 / 时间窗全部结束。"""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    settings = Settings(_env_file=None, secret_key="k", timezone="Asia/Shanghai")
+    monkeypatch.setattr(
+        services,
+        "now_in_tz",
+        lambda _: datetime(2026, 12, 3, 12, 0, tzinfo=ZoneInfo("Asia/Shanghai")),
+    )
+
+    assert services._is_archived({"disabled": True}, True, settings) is True
+    assert services._is_archived({"unavailable_reason": "下线"}, True, settings) is True
+    assert services._is_archived({}, False, settings) is True
+
+    expired = {"time_windows": [{"start": "2026-01-01T00:00:00", "end": "2026-11-01T00:00:00"}]}
+    assert services._is_archived(expired, True, settings) is True
+
+    active = {"time_windows": [{"start": "2026-01-01T00:00:00", "end": "2026-12-31T00:00:00"}]}
+    assert services._is_archived(active, True, settings) is False
+    assert services._is_archived({}, True, settings) is False

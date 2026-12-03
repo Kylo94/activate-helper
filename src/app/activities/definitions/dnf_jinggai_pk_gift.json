@@ -1,7 +1,8 @@
 {
   "code": "dnf_jinggai_pk_gift",
   "name": "井盖杯决斗场",
-  "description": "按业务时区领取井盖杯决斗场当前周次见面礼、每日/每周任务、排名奖励与累计奖励；角色绑定自动完成",
+  "description": "按业务时区领取井盖杯决斗场当前周次见面礼、每日/每周任务、排名奖励与累计奖励；官方活动页已下线，返场时更新活动ID/URL并清空 unavailable_reason",
+  "unavailable_reason": "官方活动页已下线（活动ID 85_1WsfV3 失效、页面 404），待返场",
   "engine": "ide",
   "activity_id": "85_1WsfV3",
   "url": "https://dnf.qq.com/cp/a20261119pk/",

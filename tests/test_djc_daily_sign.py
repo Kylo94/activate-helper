@@ -1,6 +1,7 @@
 """Lv2 道聚城每日签到活动单测（mock HTTP，不触网）。"""
 
-from typing import Any
+from typing import Any, cast
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 
@@ -19,15 +20,12 @@ class FakeHttp:
 
     def __init__(self, responses: list[dict[str, Any]]) -> None:
         self._responses = responses
-        self.flow_ids: list[str] = []
-        self.bodies: list[dict[str, str]] = []
+        self.urls: list[str] = []
+        self.services: list[str] = []
 
     def get_json(self, url: str, **_: Any) -> dict[str, Any]:
-        return self._responses.pop(0)
-
-    def post_form(self, url: str, data: dict[str, str], **_: Any) -> dict[str, Any]:
-        self.flow_ids.append(data["iFlowId"])
-        self.bodies.append(dict(data))
+        self.urls.append(url)
+        self.services.append(parse_qs(urlparse(url).query).get("_service", [""])[0])
         return self._responses.pop(0)
 
 
@@ -42,8 +40,8 @@ def _ctx(http: FakeHttp, *, qc: bool = True, skey: str = "@skey123") -> Activity
         skey=skey,
         openid="OPENID1" if qc else "",
         access_token="TOKEN1" if qc else "",
-        device_id="device-1",
-        http=http,
+        device_id="a" * 64,
+        http=cast("Any", http),
     )
 
 
@@ -54,23 +52,21 @@ def _run(*responses: dict[str, Any]) -> tuple[Any, FakeHttp]:
     return result, http
 
 
-# 常见响应片段
-LOGIN_OK = {"ret": "0"}
-SIGN_OK = {"ret": "0", "flowRet": {"sMsg": ""}}
-QUERY_OK = {"ret": "0", "modRet": {"jData": {"monthNum": "3"}}}
-NOT_ENOUGH = {"ret": "1", "flowRet": {"sMsg": "签到次数不够，请多多签到哦~"}}
-ALREADY_SIGNED = {"ret": "1", "flowRet": {"sMsg": "今日已签到~"}}
-ALREADY_TAKEN = {"ret": "1", "flowRet": {"sMsg": "该奖励已领取过哦~"}}
-LOGIN_INVALID = {"ret": "-990301", "flowRet": {"sMsg": "请先登录"}}
-
-SIGN_FLOW = "96939"
-POINT_FLOW = "324410"
-QUERY_FLOW = "321961"
-FIRST_CUMULATIVE_FLOW = "322021"
+# 线上真实响应片段
+QUERY_OK = {"ret": "0", "modRet": {"msg": "查询成功"}}
+SIGN_OK = {
+    "ret": "0",
+    "flowRet": {"iRet": "0", "sMsg": ""},
+    "modRet": {"msg": "签到成功", "sMsg": "签到成功", "ret": "0"},
+}
+RECEIVE_OK = {"ret": "0", "modRet": {"msg": "领取成功"}}
+RECORD_OK = {"ret": "0", "modRet": {"jData": {"monthNum": "3"}}}
+ALREADY_SIGNED = {"ret": "1", "modRet": {"msg": "今日已签到~"}}
+ALREADY_TAKEN = {"ret": "1", "modRet": {"msg": "该奖励已领取过哦~"}}
+LOGIN_INVALID = {"ret": "-990301", "modRet": {"msg": "请先登录"}}
 
 
 def test_missing_skey_returns_not_eligible() -> None:
-    """签到走 uin/skey 头，不再需要 QC 凭证；缺 skey 才短路。"""
     http = FakeHttp([])
     activity = DjcDailySignActivity()
     result = activity.run(_ctx(http, skey=""))
@@ -80,52 +76,76 @@ def test_missing_skey_returns_not_eligible() -> None:
 
 
 def test_no_qc_credentials_still_runs() -> None:
-    """回归：无 QC 凭证时仍用 skey 头执行签到流程。"""
-    http = FakeHttp([LOGIN_OK, SIGN_OK, SIGN_OK, QUERY_OK, NOT_ENOUGH])
+    """回归：无 QC 凭证时仍用 uin/skey 头执行签到流程。"""
+    http = FakeHttp([QUERY_OK, SIGN_OK, RECEIVE_OK, RECORD_OK])
     activity = DjcDailySignActivity()
     result = activity.run(_ctx(http, qc=False))
     assert result.success is True
-    assert http.flow_ids[0] == SIGN_FLOW
+    assert http.services[1] == "app.sign.checkin"
 
 
 def test_sign_full_flow_success() -> None:
-    result, http = _run(LOGIN_OK, SIGN_OK, SIGN_OK, QUERY_OK, NOT_ENOUGH)
+    result, http = _run(QUERY_OK, SIGN_OK, RECEIVE_OK, RECORD_OK)
     assert result.success is True
-    assert result.details == [
-        "已上报 app 登录事件",
-        "已签到",
-        "已领取签到聚豆",
-        "本月累计签到 3 天",
-        "累计 3 天领取 5 聚豆：签到次数不够，请多多签到哦~",
+    assert result.details == ["已签到", "已领取签到聚豆", "本月累计签到 3 天"]
+    assert http.services == [
+        "app.sign.query",
+        "app.sign.checkin",
+        "app.sign.receive",
+        "app.sign.record",
     ]
-    # 第一个累计档位返回“次数不够”后应停止尝试
-    assert http.flow_ids == [SIGN_FLOW, POINT_FLOW, QUERY_FLOW, FIRST_CUMULATIVE_FLOW]
 
 
-def test_already_signed_is_done_not_failed() -> None:
-    result, _ = _run(LOGIN_OK, ALREADY_SIGNED, SIGN_OK, QUERY_OK, ALREADY_TAKEN, NOT_ENOUGH)
+def test_sign_request_uses_new_client_params() -> None:
+    """抓包回归：appVersion/设备号/p_tk/签名/微秒时间戳都在 URL 上。"""
+    _, http = _run(QUERY_OK, SIGN_OK, RECEIVE_OK, RECORD_OK)
+    params = parse_qs(urlparse(http.urls[1]).query)
+    assert params["appVersion"] == ["5007038"]
+    assert params["sVersionName"] == ["v5.0.7.38"]
+    assert params["osVersion"] == ["Android-34"]
+    assert params["sDeviceID"] == ["a" * 64]
+    assert params["p_tk"] and params["p_tk"][0].isdigit()
+    assert len(params["sDjcSign"][0]) == 512
+    request_id = params["djcRequestId"][0]
+    assert request_id.startswith("a" * 64 + "-")
+    # 第二段为 16 位微秒时间戳
+    assert len(request_id.split("-")[1]) == 16
+
+
+def test_already_signed_skips_checkin() -> None:
+    result, http = _run(ALREADY_SIGNED, RECEIVE_OK, RECORD_OK)
     assert result.success is True
     assert any("已签到" in d for d in result.details)
-    assert any("已领取过" in d for d in result.details)
+    assert http.services == [
+        "app.sign.query",
+        "app.sign.receive",
+        "app.sign.record",
+    ]
+
+
+def test_receive_already_taken_is_success() -> None:
+    """重复领取返回「礼包单版本new异常」是幂等响应，不算失败。"""
+    already_taken = {"ret": "-1", "modRet": {"msg": "获取每日签到礼包单版本new异常"}}
+    result, _ = _run(QUERY_OK, SIGN_OK, already_taken, RECORD_OK)
+    assert result.success is True
+    assert any("礼包单版本" in d for d in result.details)
+    assert "已领取签到聚豆" in result.details
+
+
+def test_record_soft_failure_does_not_fail_sign() -> None:
+    """查询签到记录是诊断步骤，「非法请求」不应让整个签到失败。"""
+    illegal = {"ret": "-1", "modRet": {"msg": "非法请求"}}
+    result, _ = _run(QUERY_OK, SIGN_OK, RECEIVE_OK, illegal)
+    assert result.success is True
+    assert any("签到记录查询失败" in d for d in result.details)
 
 
 def test_login_invalid_raises_classified_error() -> None:
-    http = FakeHttp([LOGIN_OK, LOGIN_INVALID])
+    http = FakeHttp([LOGIN_INVALID])
     activity = DjcDailySignActivity()
     with pytest.raises(ActivityError) as exc_info:
         activity.run(_ctx(http))
     assert exc_info.value.kind == ErrorKind.LOGIN_INVALID
-
-
-def test_month_comes_from_context_timezone(monkeypatch: pytest.MonkeyPatch) -> None:
-    """签到按自然月查询：month 必须取业务时区，而不是写死 UTC。"""
-    monkeypatch.setattr(
-        "app.activities.builtin.djc_daily_sign.local_month", lambda tz: f"M-{tz}"
-    )
-    result, http = _run(LOGIN_OK, SIGN_OK, SIGN_OK, QUERY_OK, NOT_ENOUGH)
-    assert result.success is True
-    # FakeHttp 的 post_form 只记签到类请求，第一个即每日签到
-    assert http.bodies[0]["month"] == "M-Asia/Shanghai"
 
 
 # 线上真实响应：QC 登录态过期时 flowRet 只会返回泛化文案，真实原因在 modRet
@@ -163,7 +183,7 @@ def test_message_falls_back_when_modret_missing() -> None:
     assert _message_of({"msg": "顶层消息"}) == "顶层消息"
 
 
-TOO_MANY = {"ret": "-1", "flowRet": {"sMsg": "目前访问人数过多！请稍后再试！谢谢！"}}
+TOO_MANY = {"ret": "-1", "modRet": {"msg": "目前访问人数过多！请稍后再试！谢谢！"}}
 
 
 def test_too_many_is_definite_failure_not_risk_control() -> None:
@@ -174,19 +194,19 @@ def test_too_many_is_definite_failure_not_risk_control() -> None:
 def test_too_many_is_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.activities.builtin import djc_daily_sign
 
-    monkeypatch.setattr(djc_daily_sign.time, "sleep", lambda _: None)
+    monkeypatch.setattr(cast("Any", djc_daily_sign).time, "sleep", lambda _: None)
     calls: list[int] = []
 
-    def post() -> dict[str, Any]:
+    def get() -> dict[str, Any]:
         calls.append(1)
         return TOO_MANY
 
-    assert djc_daily_sign._post_with_busy_retry(post) == TOO_MANY
+    assert djc_daily_sign._post_with_busy_retry(get) == TOO_MANY
     assert len(calls) == 1
 
 
 def test_too_many_surfaces_signature_hint() -> None:
-    http = FakeHttp([LOGIN_OK, TOO_MANY])
+    http = FakeHttp([TOO_MANY])
     with pytest.raises(ActivityError) as exc_info:
         DjcDailySignActivity().run(_ctx(http))
     assert exc_info.value.kind == ErrorKind.SERVER
@@ -196,10 +216,10 @@ def test_too_many_surfaces_signature_hint() -> None:
 
 def test_qc_expired_surfaces_actionable_message() -> None:
     """登录态过期时，用户应看到「重新登录」而不是无意义的「系统繁忙」。"""
-    http = FakeHttp([LOGIN_OK, QC_EXPIRED])
+    http = FakeHttp([QC_EXPIRED])
     with pytest.raises(ActivityError) as exc_info:
         DjcDailySignActivity().run(_ctx(http))
     assert exc_info.value.kind == ErrorKind.LOGIN_INVALID
     assert "登录信息已失效" in str(exc_info.value)
     assert "重新登录" in str(exc_info.value)
-    assert exc_info.value.details == ["已上报 app 登录事件"]
+    assert exc_info.value.details == []

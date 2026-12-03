@@ -141,13 +141,24 @@ def _load_cookies(account_id: int, settings: Settings) -> dict[str, str]:
         return {str(key): str(value) for key, value in loaded.items()}
 
 
-def merge_qc_cookies(account_id: int, cookies: dict[str, str], settings: Settings) -> None:
-    """只合并 QC 凭证；任何 QQ 标识不匹配都拒绝，避免账号串号。"""
+def merge_qc_cookies(
+    account_id: int,
+    cookies: dict[str, str],
+    settings: Settings,
+    *,
+    include_skey: bool = False,
+) -> None:
+    """合并 QC 凭证；任何 QQ 标识不匹配都拒绝，避免账号串号。
+
+    ``include_skey=True`` 用于道聚城商城登录：该页面同时下发道域 skey，
+    签到用 p_tk 必须由这份 skey 派生，不能继续用 dnf.qq.com 的 skey。
+    """
     account = get_account(account_id)
     if account is None:
         raise ValueError(f"账号 #{account_id} 不存在")
 
-    qc_cookies = {key: cookies[key] for key in _QC_COOKIE_NAMES if cookies.get(key)}
+    cookie_names = _QC_COOKIE_NAMES + (("skey", "p_skey") if include_skey else ())
+    qc_cookies = {key: cookies[key] for key in cookie_names if cookies.get(key)}
     if not (qc_cookies.get("openid") and qc_cookies.get("access_token")):
         raise ValueError("cookie 中必须包含 openid 和 access_token")
 

@@ -54,7 +54,7 @@ class FakeHttp:
 
 
 def _session() -> LoginSession:
-    return LoginSession(game_account_id=1, skey_enc="enc", device_id="device-1")
+    return LoginSession(game_account_id=1, skey_enc="enc", device_id="a" * 64)
 
 
 def _responses(**overrides: Response | Exception) -> dict[str, Response | Exception]:
@@ -164,8 +164,8 @@ def test_missing_skey_reported_as_unknown() -> None:
 def test_device_id_is_reused_and_persisted() -> None:
     session = _session()
     result = _verify(login_session=session)
-    assert result.device_id == "device-1"
-    assert session.device_id == "device-1"
+    assert result.device_id == "a" * 64
+    assert session.device_id == "a" * 64
 
 
 def test_device_id_generated_when_absent() -> None:
@@ -192,7 +192,7 @@ def test_progress_callback_absent_is_noop() -> None:
 
 
 def test_relogin_hint_skey_only() -> None:
-    """仅 skey 失效时只提示 QQ 重扫，不混入道聚城操作。"""
+    """仅 skey 失效时先提示 QQ 重扫；道域 skey 需由 qc-login 补写。"""
     result = SessionCheckResult(
         qc_status=STATUS_OK,
         qc_detail="有效",
@@ -201,7 +201,7 @@ def test_relogin_hint_skey_only() -> None:
     )
     hint = relogin_hint(result)
     assert "qr-login" in hint
-    assert "qc-login" not in hint
+    assert "qc-login" in hint
 
 
 def test_relogin_hint_qc_only() -> None:

@@ -270,12 +270,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"账号「{args.name}」已保存（#{account_id}）")
         elif args.command == "qc-login":
             cookies = collect_qc_cookies(timeout=args.timeout)
-            merge_qc_cookies(args.account, cookies, settings)
-            print(f"账号 #{args.account} 的 QC 登录态已更新")
+            merge_qc_cookies(args.account, cookies, settings, include_skey=True)
+            print(f"账号 #{args.account} 的 QC 登录态与道域 skey 已更新")
         elif args.command == "qc-import":
             cookies = parse_cookie_string(args.cookie)
-            merge_qc_cookies(args.account, cookies, settings)
-            print(f"账号 #{args.account} 的 QC 登录态已更新")
+            merge_qc_cookies(args.account, cookies, settings, include_skey=True)
+            print(f"账号 #{args.account} 的 QC 登录态与道域 skey 已更新")
         elif args.command == "qc-clear":
             clear_qc_cookies(args.account, settings)
             print(f"账号 #{args.account} 的 QC 登录态已清除")

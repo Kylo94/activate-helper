@@ -22,7 +22,7 @@
 ## 已迁移：余额查询活动 `djc_balance`
 
 - 文件：`src/app/activities/builtin/djc_balance.py`
-- 接口：`app.bean.balance`（复用 `build_balance_url` / `build_djc_headers` / `make_djc_sign`）
+- 接口：`app.bean.balance`（复用 `build_balance_url` / `build_djc_headers` / `make_djc_sign_v2`）
 - 依赖：QC 登录态（openid/access_token）；未导入时软跳过
 - 行为：只读查询，解析 `balance`（当前余额）与 `allin`（历史累计获取），写入运行详情
 - 默认不启用（诊断用途），手动执行：

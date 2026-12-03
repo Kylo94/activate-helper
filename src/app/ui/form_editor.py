@@ -750,6 +750,14 @@ def render_form(host: ui.element, config: dict[str, Any], changed: Change) -> No
                 lambda e: put(config, "description", e.value, changed)
             )
             holder["engine"] = ui.element("div").classes("w-full")
+            with ui.row().classes("w-full items-center gap-4 q-mt-sm"):
+                ui.switch(
+                    "禁用此活动（看板归档、执行前拦截）",
+                    value=config.get("disabled") is True,
+                ).on_value_change(lambda e: put(config, "disabled", e.value, changed))
+                ui.label("与「不可用原因」任一生效即禁用；时间窗全部结束后看板自动归档").classes(
+                    "ah-muted text-caption"
+                )
             ui.input("不可用原因（非空则标记不可用，看板显示原因）", value=as_text(config.get("unavailable_reason", ""))).on_value_change(
                 lambda e: put(config, "unavailable_reason", e.value, changed)
             )

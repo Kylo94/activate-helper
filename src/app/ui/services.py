@@ -14,6 +14,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 import requests
 from sqlalchemy import select
@@ -35,13 +36,20 @@ from app.accounts import (
     upsert_account_with_cookies,
 )
 from app.activities.config_loader import ensure_definitions_dir, load_activity_configs
+from app.activities.ide import IdeClient
 from app.activities.registry import all_activities
 from app.config import Settings, get_settings, validate_for_runtime
 from app.core.timeutil import format_local, now_in_tz, resolve_tz
 from app.db import create_session, ensure_schema, init_db
 from app.models import RunRecord
 from app.notify import NotifyItem, notify_summary
-from app.runner import check_account_session, preflight_session, run_activity_for_account
+from app.runner import (
+    build_activity_context,
+    check_account_session,
+    preflight_session,
+    run_activity_for_account,
+)
+from app.services.role_binding import RoleBindingService
 from app.session_verify import SessionCheckResult
 from app.sessions import (
     collect_bbs_cookies,
@@ -106,6 +114,53 @@ def mask(value: str) -> str:
 
 
 @dataclass
+class BoundRoleView:
+    """账号在道聚城绑定的 DNF 角色展示信息。"""
+
+    found: bool
+    text: str
+    details: list[str] = field(default_factory=list)
+
+
+def query_bound_dnf_role(account_id: int, settings: Settings) -> BoundRoleView:
+    """查询账号在道聚城绑定的 DNF 角色（只读，复用 RoleBindingService）。
+
+    供 UI 用 ``run.io_bound`` 在后台线程调用；函数内自行管理 db/HttpClient 生命周期。
+    """
+    details: list[str] = []
+    db = create_session()
+    try:
+        ctx = build_activity_context(db, account_id, settings)
+    except Exception as exc:  # noqa: BLE001  账号无登录态/解密失败等均转为可读文案
+        return BoundRoleView(False, f"无法查询：{exc}", [str(exc)])
+    finally:
+        db.close()
+
+    try:
+        probe = IdeClient(
+            http=ctx.http,
+            activity_id="",
+            act_url="",
+            uin=ctx.uin,
+            skey=ctx.skey,
+            device_id=ctx.device_id or "role-query",
+            details=details,
+        )
+        role = RoleBindingService(ctx, probe).resolve_role(details)
+        if role is None:
+            return BoundRoleView(False, "道聚城未绑定 DNF 角色", details)
+        text = f"{role.service_name}-{role.role_name}（{role.role_id}）"
+        return BoundRoleView(True, text, details)
+    except Exception as exc:  # noqa: BLE001  网络/解析异常转为可读文案
+        return BoundRoleView(False, f"查询失败：{exc}", details + [str(exc)])
+    finally:
+        ctx.http.close()
+
+
+# ---- 活动看板数据 ----
+
+
+@dataclass
 class ActivityCard:
     code: str
     name: str
@@ -118,12 +173,12 @@ class ActivityCard:
     last_status: str
     last_message: str
     last_time: str
+    archived: bool = False  # 到期/不可用/手动禁用 → 归入看板下方折叠区
 
 
 def _window_status(code: str, settings: Settings) -> str:
     """判断活动当前是否在时间窗内（复用配置里的 time_windows）。"""
-    configs = {c["code"]: c for c in load_activity_configs()}
-    config = configs.get(code)
+    config = _config_by_code().get(code)
     if config is None:
         return "长期有效"  # 纯 Python 活动无 JSON 配置
     windows = config.get("time_windows")
@@ -137,6 +192,27 @@ def _window_status(code: str, settings: Settings) -> str:
         if start <= now <= end:
             return f"开放中（至 {end.strftime('%m-%d')}）"
     return "窗口外"
+
+
+def _config_by_code() -> dict[str, dict[str, Any]]:
+    return {c["code"]: c for c in load_activity_configs()}
+
+
+def _is_archived(config: dict[str, Any], available: bool, settings: Settings) -> bool:
+    """活动是否应归入看板折叠区：手动禁用 / 标记不可用 / 时间窗已全部结束。"""
+    if not available or config.get("disabled") is True or config.get("unavailable_reason"):
+        return True
+    windows = config.get("time_windows")
+    if not windows:
+        return False
+    tz = resolve_tz(settings.timezone)
+    now = now_in_tz(tz)
+    ends = [
+        datetime.datetime.fromisoformat(w["end"]).replace(tzinfo=tz)
+        for w in windows
+        if w.get("end")
+    ]
+    return bool(ends) and all(end < now for end in ends)
 
 
 def _last_record(account_id: int, code: str, settings: Settings) -> RunRecord | None:
@@ -174,6 +250,7 @@ def activity_cards(account_id: int | None, settings: Settings) -> list[ActivityC
                 last_status=last.status if last else "",
                 last_message=(last.message or "") if last else "",
                 last_time=format_local(last.finished_at, settings.timezone) if last else "",
+                archived=_is_archived(config, cls.is_available(), settings),
             )
         )
     return cards
@@ -496,7 +573,7 @@ def do_password_login(
             raise RuntimeError("登录完成但未获取到 uin")
         save_cookies_for_account(account_id, uin, cookies, settings)
     elif mode == "djc":
-        merge_qc_cookies(account_id, cookies, settings)
+        merge_qc_cookies(account_id, cookies, settings, include_skey=True)
     elif mode == "xinyue":
         for key, value in cookies.items():
             set_credential(account_id, key, value, settings)
@@ -511,7 +588,7 @@ def do_bbs_login(account_id: int, timeout: float, settings: Settings) -> None:
 
 def do_qc_login(account_id: int, timeout: float, settings: Settings) -> None:
     cookies = collect_qc_cookies(timeout=timeout)
-    merge_qc_cookies(account_id, cookies, settings)
+    merge_qc_cookies(account_id, cookies, settings, include_skey=True)
 
 
 def do_qc_import(account_id: int, cookie_string: str, settings: Settings) -> None:
@@ -519,7 +596,7 @@ def do_qc_import(account_id: int, cookie_string: str, settings: Settings) -> Non
     cookies = parse_cookie_string(cookie_string)
     if not cookies:
         raise ValueError("cookie 字符串为空或格式不正确")
-    merge_qc_cookies(account_id, cookies, settings)
+    merge_qc_cookies(account_id, cookies, settings, include_skey=True)
 
 
 def do_qc_clear(account_id: int, settings: Settings) -> None:

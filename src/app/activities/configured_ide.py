@@ -396,6 +396,10 @@ def register_configured_activities() -> None:
         if config.get("engine") != "ide":
             continue
         class_name = f"Configured{config['code']}"
+        # disabled=true 与 unavailable_reason 任一生效即不可用（runner 执行前拦截）。
+        reason = str(config.get("unavailable_reason") or "")
+        if config.get("disabled") is True and not reason:
+            reason = "已手动禁用（disabled=true）"
         activity_class = type(
             class_name,
             (ConfiguredIdeActivity,),
@@ -405,7 +409,7 @@ def register_configured_activities() -> None:
                 "description": config.get("description", ""),
                 # 仍然注册但标记为不可用：看板能显示「不可用：原因」，
                 # runner 的 is_available() 检查会在执行前拦截。
-                "unavailable_reason": config.get("unavailable_reason", ""),
+                "unavailable_reason": reason,
                 "config": config,
             },
         )

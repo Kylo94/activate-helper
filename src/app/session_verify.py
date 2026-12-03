@@ -28,12 +28,13 @@ openid/access_token、同一设备指纹）：
 因此返回 ``ok`` 只说明「凭证格式与基础鉴权没问题」，不能保证活动可执行。
 """
 
+import random
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from uuid import uuid4
 
 from app.core.timeutil import utcnow
-from app.crypto import make_djc_sign
+from app.crypto import make_djc_sign_v2
 from app.http.client import HttpClient, HttpError
 from app.http.tencent import (
     DJC_IGW_BASE,
@@ -43,7 +44,9 @@ from app.http.tencent import (
     build_djc_headers,
     build_headers,
     calc_g_tk,
-    qq_number,
+    is_valid_device_id,
+    make_device_id,
+    os_version,
     s_version_name,
 )
 from app.models import LoginSession
@@ -101,7 +104,10 @@ def relogin_hint(result: SessionCheckResult) -> str:
             "请依次执行 qr-login（重扫 QQ）与 qc-login（重新导入道聚城票据）"
         )
     if skey_bad:
-        return "QQ 登录态（skey）已失效，请执行 qr-login 重新扫码，或 import-cookie 导入新 cookie"
+        return (
+            "QQ 登录态（skey）已失效，请执行 qr-login 重新扫码，或 import-cookie 导入新 cookie；"
+            "道聚城签名还需执行 qc-login 写入道域 skey"
+        )
     if qc_bad:
         return "道聚城登录态（openid/access_token）已失效，请执行 qc-login 或 qc-import 重新导入"
     return "登录态存在未知异常，请执行 verify 后用 qr-login / qc-login 重新导入"
@@ -126,18 +132,24 @@ def verify_login_session(
     ``on_progress`` 在每一步探测前后收到简短阶段说明，供 UI 展示进度；
     回调在调用方线程执行（可能在后台线程），UI 需自行切回事件循环更新控件。
     """
-    device_id = login_session.device_id or uuid4().hex
+    device_id = (
+        login_session.device_id
+        if login_session.device_id and is_valid_device_id(login_session.device_id)
+        else make_device_id()
+    )
     owns_client = http_client is None
     http = http_client or HttpClient(timeout=timeout, retries=retries)
     try:
         if on_progress:
             on_progress("正在检查道聚城登录态…")
         qc_status, qc_detail = _check_qc(
-            openid, access_token, uin, device_id, http
+            openid, access_token, uin, skey, device_id, http
         )
         if on_progress:
             on_progress("正在检查 QQ 登录态（skey）…")
-        skey_status, skey_detail, cookie_names = _check_skey(uin, skey, device_id, http)
+        skey_status, skey_detail, cookie_names = _check_skey(
+            uin, skey, openid, device_id, http
+        )
         if on_progress:
             on_progress("正在汇总检查结果…")
     finally:
@@ -171,14 +183,19 @@ def _check_qc(
     openid: str,
     access_token: str,
     uin: str,
+    skey: str,
     device_id: str,
     http: HttpClient,
 ) -> tuple[str, str]:
+    del uin
     if not (openid and access_token):
         return STATUS_UNKNOWN, "未导入 QC 登录态（openid/access_token）"
-    request_id = f"{device_id}-{uuid4().hex[:8]}"
+    now_ms = int(time.time() * 1000)
+    now_us = int(time.time() * 1_000_000)
+    request_id = f"{device_id}-{now_us}-{random.randint(0, 999)}"
+    sign = make_djc_sign_v2(openid, device_id, app_version(), now_ms)
     url = build_balance_url(
-        device_id, make_djc_sign(qq_number(uin), device_id, app_version()), request_id
+        device_id, sign, request_id, str(calc_g_tk(skey)) if skey else ""
     )
     headers = build_djc_headers(openid, access_token, device_id)
     try:
@@ -198,6 +215,7 @@ def _check_qc(
 def _check_skey(
     uin: str,
     skey: str,
+    openid: str,
     device_id: str,
     http: HttpClient,
 ) -> tuple[str, str, list[str]]:
@@ -212,7 +230,7 @@ def _check_skey(
         "sServiceDepartment": "djc",
         "g_tk": str(calc_g_tk(skey)),
         "sDeviceID": device_id,
-        "osVersion": "Android-28",
+        "osVersion": os_version(),
         "sVersionName": s_version_name(),
         "appSource": "android",
     }
@@ -225,7 +243,7 @@ def _check_skey(
     # 顺便执行签到序列第一步：既验证链路，也能看到服务端下发了哪些 cookie
     cookie_names: list[str] = []
     try:
-        http.get_json(_build_login_event_url(uin, device_id), headers=headers)
+        http.get_json(_build_login_event_url(uin, device_id, openid), headers=headers)
         cookie_names = http.cookie_names()
     except HttpError:
         pass  # 登录事件仅作诊断，不影响 skey 判定
@@ -246,11 +264,15 @@ def _check_skey(
     return STATUS_UNKNOWN, f"无法判定（ret={ret} {msg}）".strip(), cookie_names
 
 
-def _build_login_event_url(uin: str, device_id: str) -> str:
-    """签到序列第一步的用户事件上报 URL（旧仓 urls.user_login_event 同构）。"""
-    sign = make_djc_sign(qq_number(uin), device_id, app_version())
+def _build_login_event_url(uin: str, device_id: str, openid: str) -> str:
+    """签到序列第一步的用户事件上报 URL（新版 IGW 格式）。"""
+    del uin
+    now_ms = int(time.time() * 1000)
+    now_us = int(time.time() * 1_000_000)
+    request_id = f"{device_id}-{now_us}-{random.randint(0, 999)}"
+    sign = make_djc_sign_v2(openid, device_id, app_version(), now_ms)
     return (
         f"{DJC_IGW_BASE}?_service={_LOGIN_EVENT_SERVICE}&appVersion={app_version()}"
-        f"&&sDeviceID={device_id}&sDjcSign={sign}&osVersion=Android-28&ch=10000"
-        f"&sVersionName={s_version_name()}&appSource=android"
+        f"&sDeviceID={device_id}&sDjcSign={sign}&osVersion={os_version()}&ch=10000"
+        f"&sVersionName={s_version_name()}&appSource=android&djcRequestId={request_id}"
     )

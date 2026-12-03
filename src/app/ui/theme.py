@@ -167,6 +167,11 @@ body {
 .ah-activity.is-success { border-left-color: var(--ah-positive); }
 .ah-activity.is-failed  { border-left-color: var(--ah-negative); }
 .ah-activity.is-off     { border-left-color: var(--ah-text-dim); opacity: .82; }
+.ah-activity.ah-archived {
+  border-left-color: var(--ah-text-dim);
+  opacity: .55;
+  filter: grayscale(1);
+}
 .ah-activity-name { font-weight: 700; font-size: .98rem; }
 .ah-activity-code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .7rem; color: var(--ah-text-dim); }
 .ah-activity-detail {
@@ -254,6 +259,7 @@ body {
   background: var(--ah-primary-soft); border-color: var(--ah-primary);
   box-shadow: inset 3px 0 0 var(--ah-primary);
 }
+.ah-def-row.ah-def-row-archived { opacity: .6; filter: grayscale(.8); }
 .ah-json-editor { height: 440px; border: 1px solid var(--ah-border); border-radius: 12px; overflow: hidden; }
 .ah-json-editor .cm-editor { height: 440px; font-size: .82rem; }
 .ah-json-editor .cm-scroller { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
