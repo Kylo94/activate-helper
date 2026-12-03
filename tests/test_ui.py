@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
+from app.accounts import get_account
+from app.config import Settings
+from app.db import ensure_schema, init_db
 from app.ui import services
 
 
@@ -47,6 +51,27 @@ def test_qr_session_stop_marks_done() -> None:
     session.stop()
     done, _, _ = session.wait_result(timeout=0.1)
     assert done
+
+
+def test_create_empty_account_then_qr_login_writes_into_it(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """UI 服务：先建空账号，再扫码把登录态写回同一账号。"""
+    init_db(f"sqlite:///{tmp_path / 'ui-empty-account.db'}")
+    ensure_schema()
+    settings = Settings(_env_file=None, secret_key="test-secret-key")
+
+    account_id = services.create_empty_account("大号", settings)
+    monkeypatch.setattr(
+        services,
+        "collect_cookies",
+        lambda timeout: {"uin": "o10001", "skey": "scanned-skey"},
+    )
+
+    assert services.do_qr_login("大号", 1.0, settings, account_id) == account_id
+    account = get_account(account_id)
+    assert account is not None and account.uin == "o10001"
+    assert services.list_accounts() and len(services.list_accounts()) == 1
 
 
 def test_run_batch_preflight_cached_and_blocks(monkeypatch) -> None:

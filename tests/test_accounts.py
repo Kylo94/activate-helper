@@ -8,12 +8,16 @@ import pytest
 from app.accounts import (
     clear_qc_cookies,
     clear_records,
+    create_account,
     delete_account,
     enabled_activity_codes,
+    get_account,
     list_accounts,
     merge_cookies,
     merge_qc_cookies,
+    normalize_uin,
     parse_cookie_string,
+    save_cookies_for_account,
     set_activity_enabled,
     upsert_account_with_cookies,
 )
@@ -33,6 +37,102 @@ def test_parse_cookie_string() -> None:
         "skey": "abc",
         "openid": "xyz",
     }
+
+
+def test_normalize_uin_accepts_empty() -> None:
+    assert normalize_uin("") == ""
+    assert normalize_uin(" o10001 ") == "o10001"
+
+
+def test_create_account_without_login_then_scan(tmp_path: Path) -> None:
+    """仅名称建号后可扫码补登录态；串号扫码必须拒绝。"""
+    init_db(f"sqlite:///{tmp_path / 'empty-account.db'}")
+    ensure_schema()
+    settings = _settings()
+
+    account_id = create_account(name="大号")
+    account = get_account(account_id)
+    assert account is not None and account.uin == ""
+    with create_session() as db:
+        assert db.query(LoginSession).count() == 0
+
+    with pytest.raises(ValueError, match="已存在"):
+        create_account(name="大号")
+
+    assert (
+        save_cookies_for_account(
+            account_id,
+            "o10001",
+            {"uin": "o10001", "skey": "raw-skey"},
+            settings,
+        )
+        == account_id
+    )
+    account = get_account(account_id)
+    assert account is not None and account.uin == "o10001"
+    with create_session() as db:
+        row = db.query(LoginSession).one()
+        assert decrypt_secret(row.skey_enc, settings.secret_key) == "raw-skey"
+
+    with pytest.raises(ValueError, match="不一致"):
+        save_cookies_for_account(
+            account_id, "o20002", {"uin": "o20002", "skey": "other"}, settings
+        )
+
+
+def test_merge_qc_cookies_into_empty_account(tmp_path: Path) -> None:
+    """空账号导入 QC 时不报串号，并从 cookie 补上 QQ 号。"""
+    init_db(f"sqlite:///{tmp_path / 'empty-qc.db'}")
+    ensure_schema()
+    settings = _settings()
+    account_id = create_account(name="小号")
+
+    merge_qc_cookies(
+        account_id,
+        {"uin": "o30003", "openid": "raw-openid", "access_token": "raw-token"},
+        settings,
+    )
+
+    account = get_account(account_id)
+    assert account is not None and account.uin == "o30003"
+
+
+def test_qq_scan_keeps_previous_qc_credentials(tmp_path: Path) -> None:
+    """先登道聚城再扫 QQ，QC 凭证不能被整包 cookie 覆盖。"""
+    init_db(f"sqlite:///{tmp_path / 'order.db'}")
+    ensure_schema()
+    settings = _settings()
+    account_id = upsert_account_with_cookies(
+        name="大号",
+        uin="o10001",
+        cookies={"uin": "o10001", "skey": "old-skey"},
+        settings=settings,
+    )
+    merge_qc_cookies(
+        account_id,
+        {"uin": "o10001", "openid": "raw-openid", "access_token": "raw-token"},
+        settings,
+    )
+
+    save_cookies_for_account(
+        account_id,
+        "o10001",
+        {
+            "uin": "o10001",
+            "skey": "new-skey",
+            "openid": "stale-openid",
+            "access_token": "stale-token",
+        },
+        settings,
+    )
+
+    with create_session() as db:
+        row = db.query(LoginSession).one()
+        assert decrypt_secret(row.skey_enc, settings.secret_key) == "new-skey"
+        assert decrypt_secret(row.openid_enc or "", settings.secret_key) == "raw-openid"
+        assert decrypt_secret(row.access_token_enc or "", settings.secret_key) == "raw-token"
+        cookies = json.loads(decrypt_secret(row.cookies_enc or "", settings.secret_key))
+        assert cookies["openid"] == "raw-openid"
 
 
 def test_upsert_and_delete_account(tmp_path: Path) -> None:

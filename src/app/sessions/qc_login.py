@@ -64,8 +64,14 @@ def collect_qc_cookies(
         page = context.new_page()
         try:
             print(f"即将打开浏览器：{url}")
-            print("请完成道聚城登录；如果页面已登录，请先退出再重新登录。")
+            print("正在尝试自动点击道聚城登录；如未弹出扫码框，请在页面手动点右上角登录。")
             page.goto(url, wait_until="domcontentloaded", timeout=60_000)
+            try:
+                # 道聚城的 openid/access_token 只在商城登录成功后下发，
+                # 直接打开商城不能跳过这一步，这里替用户点掉手动入口。
+                page.locator("#unlogin a").first.click(timeout=15_000)
+            except Exception:  # noqa: BLE001  已登录或页面结构变化都继续轮询
+                pass
             cookies = wait_for_qc_cookies(context, timeout=timeout)
         finally:
             browser.close()

@@ -135,7 +135,8 @@ def render(settings: Settings) -> None:
                     )
                     with ui.column().classes("gap-0 flex-1"):
                         ui.label(a.name).classes("font-bold text-sm")
-                        ui.label(f"#{a.id} · QQ {a.uin} · {a.platform}").classes(
+                        uin_text = f"QQ {a.uin}" if a.uin else "未登录"
+                        ui.label(f"#{a.id} · {uin_text} · {a.platform}").classes(
                             "ah-muted text-caption"
                         )
                     ui.button(icon="delete", on_click=lambda aid=a.id: confirm_delete(aid)).props(
@@ -146,30 +147,42 @@ def render(settings: Settings) -> None:
     # ---------- 弹窗：添加账号 ----------
     def open_add_dialog() -> None:
         with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:420px"):
-            ui.label("添加账号 / 导入登录态").classes("ah-title q-mb-md")
+            ui.label("添加账号").classes("ah-title q-mb-sm")
+            ui.label("只需账号名即可创建，登录态可稍后通过「扫码登录(QQ)」补充。").classes(
+                "ah-muted text-caption q-mb-md"
+            )
             name = ui.input("账号名", placeholder="如：大号").classes("w-full")
-            uin = ui.input("QQ 号（可留空）", placeholder="自动从 cookie 读取").classes("w-full")
-            cookie = ui.textarea("Cookie 字符串").classes("w-full").props("rows=4")
+            uin = ui.input("QQ 号（选填）", placeholder="仅导入 cookie 时可填写").classes("w-full")
+            cookie = ui.textarea("Cookie 字符串（选填）").classes("w-full").props("rows=4")
 
-            def do_import() -> None:
-                if not name.value or not cookie.value:
-                    ui.notify("请填写账号名和 cookie", type="warning")
+            def do_add() -> None:
+                account_name = (name.value or "").strip()
+                if not account_name:
+                    ui.notify("请填写账号名", type="warning")
                     return
                 try:
-                    aid = services.do_import_cookie(
-                        name.value, cookie.value, uin.value or "", settings
-                    )
-                    ui.notify(f"账号「{name.value}」已导入（#{aid}）", type="positive")
+                    if (cookie.value or "").strip():
+                        aid = services.do_import_cookie(
+                            account_name, cookie.value or "", (uin.value or "").strip(), settings
+                        )
+                        message = f"账号「{account_name}」已导入（#{aid}）"
+                    else:
+                        aid = services.create_empty_account(account_name, settings)
+                        message = (
+                            f"账号「{account_name}」已创建（#{aid}），"
+                            "可点「扫码登录(QQ)」补充登录态"
+                        )
+                    ui.notify(message, type="positive")
                     selected["id"] = aid
                     dlg.close()
                     refresh_accounts()
                     refresh_credentials()
                 except Exception as exc:  # noqa: BLE001
-                    ui.notify(f"导入失败：{exc}", type="negative")
+                    ui.notify(f"添加失败：{exc}", type="negative")
 
             with ui.row().classes("w-full justify-end q-mt-md gap-2"):
                 ui.button("取消", on_click=dlg.close).classes("ah-btn").props("flat")
-                ui.button("导入", icon="login", on_click=do_import).classes("ah-btn").props(
+                ui.button("添加", icon="add", on_click=do_add).classes("ah-btn").props(
                     "color=primary"
                 )
         dlg.open()
@@ -319,7 +332,7 @@ def render(settings: Settings) -> None:
         dlg.open()
 
     # ---------- 二维码投屏 ----------
-    def open_qr_dialog(name: str) -> None:
+    def open_qr_dialog(account_id: int | None, name: str) -> None:
         timer_holder: dict[str, ui.timer | None] = {"obj": None}
 
         def on_close() -> None:
@@ -348,8 +361,15 @@ def render(settings: Settings) -> None:
                 uin = cookies.get("uin") or cookies.get("p_uin", "")
                 if uin:
                     try:
-                        aid = services.save_account_cookies(name, uin, cookies, settings)
-                        ui.notify(f"扫码成功，账号「{name}」已保存（#{aid}）", type="positive")
+                        if account_id is not None:
+                            aid = services.save_cookies_to_account(
+                                account_id, uin, cookies, settings
+                            )
+                        else:
+                            aid = services.save_account_cookies(name, uin, cookies, settings)
+                        ui.notify(
+                            f"扫码成功，登录态已写入账号「{name}」（#{aid}）", type="positive"
+                        )
                         selected["id"] = aid
                         refresh_accounts()
                         refresh_credentials()
@@ -396,15 +416,21 @@ def render(settings: Settings) -> None:
 
     async def do_qr() -> None:
         current = list_accounts()
-        label = current[0].name if current else f"账号{len(current) + 1}"
+        aid = selected["id"]
+        label = next((a.name for a in current if a.id == aid), "") if aid else ""
+        if not label:
+            label = f"账号{len(current) + 1}"
+            aid = None
         if _in_container():
-            open_qr_dialog(label)
+            open_qr_dialog(aid, label)
             return
         ui.notify("即将打开浏览器，请在页面中扫码登录…")
         try:
-            aid = await run.io_bound(services.do_qr_login, label, 300.0, settings)
-            ui.notify(f"扫码成功，账号 #{aid} 已保存", type="positive")
-            selected["id"] = aid
+            account_id = await run.io_bound(services.do_qr_login, label, 300.0, settings, aid)
+            ui.notify(
+                f"扫码成功，登录态已写入账号「{label}」（#{account_id}）", type="positive"
+            )
+            selected["id"] = account_id
             refresh_accounts()
             refresh_credentials()
         except Exception as exc:  # noqa: BLE001
@@ -492,7 +518,14 @@ def render(settings: Settings) -> None:
 
             with ui.card().classes("ah-card q-pa-md w-full"):
                 _header("登录与凭证导入", "⚡")
+                ui.label(
+                    "建议顺序：扫码登录(QQ) → 道聚城登录 → 论坛登录 → 心悦扫码 → 助手链接。"
+                    "登录态按字段合并，补登时不会互相覆盖。"
+                ).classes("ah-muted text-caption q-mt-sm")
                 with ui.row().classes("w-full gap-2 flex-wrap q-mt-sm"):
+                    ui.button("扫码登录(QQ)", icon="account_circle", on_click=do_qr).classes(
+                        "ah-btn"
+                    ).props("outline size=sm")
                     ui.button(
                         "道聚城登录",
                         icon="login",
@@ -522,9 +555,6 @@ def render(settings: Settings) -> None:
                         icon="qr_code",
                         on_click=lambda: with_account(services.do_xinyue_login),
                     ).classes("ah-btn").props("outline size=sm")
-                    ui.button("扫码登录(QQ)", icon="account_circle", on_click=do_qr).classes(
-                        "ah-btn"
-                    ).props("outline size=sm")
                     ui.button("写入凭证", icon="add", on_click=open_set_cred_dialog).classes(
                         "ah-btn"
                     ).props("outline size=sm")

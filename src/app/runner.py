@@ -128,7 +128,7 @@ def check_account_session(
     try:
         account, login_session = _load_account_and_session(db, account_id)
         if login_session is None:
-            raise RunnerError("该账号未导入登录态，请先执行 import-cookie 或 qr-login")
+            raise RunnerError("该账号未导入登录态，请先扫码登录(QQ)或导入 Cookie")
         try:
             skey = decrypt_secret(login_session.skey_enc, settings.secret_key)
         except Exception as exc:  # noqa: BLE001

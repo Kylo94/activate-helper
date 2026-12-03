@@ -21,8 +21,12 @@ def _is_logged_in(cookies: dict[str, str]) -> bool:
     return any(name.lower().endswith("_auth") and value for name, value in cookies.items())
 
 
-def wait_for_bbs_cookies(context: Any, *, timeout: float) -> str:
-    """轮询浏览器上下文，直到论坛写入登录态 cookie。"""
+def wait_for_bbs_cookies(context: Any, *, timeout: float, page: Any | None = None) -> str:
+    """轮询浏览器上下文，直到论坛写入登录态 cookie。
+
+    ``page`` 可选：论坛扫码成功后常跳到报错页，刷新一次再取 cookie，
+    避免用户必须手动刷新浏览器才能完成登录。
+    """
     deadline = time.time() + timeout
     last_tip = 0.0
     last_names: list[str] = []
@@ -31,6 +35,13 @@ def wait_for_bbs_cookies(context: Any, *, timeout: float) -> str:
         cookies = {item["name"]: item["value"] for item in context.cookies()}
         last_names = sorted(cookies)
         if _is_logged_in(cookies):
+            if page is not None:
+                try:
+                    page.reload(wait_until="domcontentloaded", timeout=20_000)
+                    time.sleep(1)
+                    cookies = {item["name"]: item["value"] for item in context.cookies()}
+                except Exception:  # noqa: BLE001  刷新失败就用已拿到的 cookie
+                    pass
             return cookie_string(cookies)
 
         now = time.time()
@@ -66,6 +77,6 @@ def collect_bbs_cookies(
             print(f"即将打开浏览器：{url}")
             print("请在页面中完成论坛登录；如果已是登录状态，请先退出再重新登录。")
             page.goto(url, wait_until="domcontentloaded", timeout=60_000)
-            return wait_for_bbs_cookies(context, timeout=timeout)
+            return wait_for_bbs_cookies(context, timeout=timeout, page=page)
         finally:
             browser.close()

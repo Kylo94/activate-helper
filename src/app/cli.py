@@ -376,6 +376,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"Web UI 已启动：http://{args.host}:{args.port}")
             run_ui(host=args.host, port=args.port, show=args.show)
         return 0
+    except KeyboardInterrupt:
+        # uvicorn/uvloop 下 Ctrl+C 会以 KeyboardInterrupt 逃出 asyncio.run，
+        # 不接住就会把 CancelledError 调用栈整段打到终端。
+        print("\n已停止。", file=sys.stderr)
+        return 130
     except (ValueError, RuntimeError, TimeoutError, RunnerError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 1

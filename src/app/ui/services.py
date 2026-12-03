@@ -22,12 +22,14 @@ from app.accounts import (
     clear_credential,
     clear_qc_cookies,
     clear_records,
+    create_account,
     enabled_activity_codes,
     get_account,
     list_accounts,
     list_credentials,
     merge_qc_cookies,
     parse_cookie_string,
+    save_cookies_for_account,
     set_activity_enabled,
     set_credential,
     upsert_account_with_cookies,
@@ -448,12 +450,22 @@ class QrSession:
 # ---- 登录入口封装（后台可调用函数） ----
 
 
-def do_qr_login(name: str, timeout: float, settings: Settings) -> int:
-    """扫码登录并保存账号（宿主机有头浏览器）。"""
+def create_empty_account(name: str, settings: Settings) -> int:
+    """仅输入名称建号；settings 保留统一调用签名。"""
+    del settings
+    return create_account(name=name)
+
+
+def do_qr_login(
+    name: str, timeout: float, settings: Settings, account_id: int | None = None
+) -> int:
+    """扫码登录（宿主机有头浏览器）；指定 account_id 时写入已有账号。"""
     cookies = collect_cookies(timeout=timeout)
     uin = cookies.get("uin") or cookies.get("p_uin", "")
     if not uin:
         raise RuntimeError("扫码完成但未获取到 uin，请改用手动导入")
+    if account_id is not None:
+        return save_cookies_for_account(account_id, uin, cookies, settings)
     return upsert_account_with_cookies(name=name, uin=uin, cookies=cookies, settings=settings)
 
 
@@ -554,3 +566,9 @@ def save_account_cookies(
     name: str, uin: str, cookies: dict[str, str], settings: Settings
 ) -> int:
     return upsert_account_with_cookies(name=name, uin=uin, cookies=cookies, settings=settings)
+
+
+def save_cookies_to_account(
+    account_id: int, uin: str, cookies: dict[str, str], settings: Settings
+) -> int:
+    return save_cookies_for_account(account_id, uin, cookies, settings)

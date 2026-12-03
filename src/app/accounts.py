@@ -21,6 +21,8 @@ from app.security import decrypt_secret, encrypt_secret
 
 def normalize_uin(uin: str) -> str:
     cleaned = uin.strip()
+    if not cleaned:
+        return ""
     if not cleaned.lstrip("oOdD").isdigit():
         raise ValueError("uin 格式不正确（应为 cookie 中的 uin，如 o123456）")
     return cleaned
@@ -145,17 +147,21 @@ def merge_qc_cookies(account_id: int, cookies: dict[str, str], settings: Setting
     if account is None:
         raise ValueError(f"账号 #{account_id} 不存在")
 
-    for key in _QQ_ID_COOKIE_NAMES:
-        value = cookies.get(key, "")
-        if value and not _same_qq(value, account.uin):
-            raise ValueError(
-                f"道聚城登录的 QQ 与账号 #{account_id} 不一致："
-                f"账号为 {account.uin}，浏览器为 {value}"
-            )
-
     qc_cookies = {key: cookies[key] for key in _QC_COOKIE_NAMES if cookies.get(key)}
     if not (qc_cookies.get("openid") and qc_cookies.get("access_token")):
         raise ValueError("cookie 中必须包含 openid 和 access_token")
+
+    qq_ids = [cookies[key] for key in _QQ_ID_COOKIE_NAMES if cookies.get(key)]
+    if account.uin:
+        for value in qq_ids:
+            if not _same_qq(value, account.uin):
+                raise ValueError(
+                    f"道聚城登录的 QQ 与账号 #{account_id} 不一致："
+                    f"账号为 {account.uin}，浏览器为 {value}"
+                )
+    elif qq_ids:
+        # 仅名称创建的账号首次补录登录态时，顺带把 QQ 号填上
+        _set_account_uin(account_id, qq_ids[0])
 
     merge_cookies(account_id, qc_cookies, settings)
 
@@ -171,6 +177,63 @@ def clear_qc_cookies(account_id: int, settings: Settings) -> None:
     for key in removable:
         cookies.pop(key, None)
     save_cookies(account_id, cookies, settings)
+
+
+def _set_account_uin(account_id: int, uin: str) -> None:
+    try:
+        normalized = normalize_uin(uin)
+    except ValueError:
+        return  # 顺带补填，格式异常不影响主流程
+    if not normalized:
+        return
+    with create_session() as db:
+        account = db.get(GameAccount, account_id)
+        if account is not None:
+            account.uin = normalized
+            db.commit()
+
+
+def create_account(*, name: str) -> int:
+    """仅按名称建号，登录态留空，稍后可通过扫码或导入补充。"""
+    name = name.strip()
+    if not name:
+        raise ValueError("账号名不能为空")
+    with create_session() as db:
+        existing = db.execute(
+            select(GameAccount).where(GameAccount.name == name)
+        ).scalar_one_or_none()
+        if existing is not None:
+            raise ValueError(f"账号「{name}」已存在")
+        account = GameAccount(name=name, uin="")
+        db.add(account)
+        db.commit()
+        return account.id
+
+
+def save_cookies_for_account(
+    account_id: int, uin: str, cookies: dict[str, str], settings: Settings
+) -> int:
+    """把扫码得到的 QQ 登录态合并进已有账号，不碰道聚城 QC 凭证。
+
+    QQ 扫码只负责 uin/skey 一侧；若用它拿到的一整包 cookie 覆盖账号，
+    之前导入的 openid/access_token 会被清掉，导致验证时道聚城失效。
+    """
+    account = get_account(account_id)
+    if account is None:
+        raise ValueError(f"账号 #{account_id} 不存在")
+    normalized = normalize_uin(uin)
+    if not normalized:
+        raise ValueError("扫码结果中没有 uin，无法保存")
+    if account.uin and not _same_qq(account.uin, normalized):
+        raise ValueError(
+            f"扫码账号与账号 #{account_id} 不一致："
+            f"账号为 {account.uin}，扫码为 {normalized}"
+        )
+    if not account.uin:
+        _set_account_uin(account_id, normalized)
+    qq_cookies = {key: value for key, value in cookies.items() if key not in _QC_COOKIE_NAMES}
+    merge_cookies(account_id, qq_cookies, settings)
+    return account_id
 
 
 def upsert_account_with_cookies(
@@ -195,7 +258,8 @@ def upsert_account_with_cookies(
         account_id = account.id
         db.commit()
 
-    save_cookies(account_id, cookies, settings)
+    # 同名账号再次导入时按字段合并，避免把此前拿到的 QC 登录态冲掉
+    merge_cookies(account_id, cookies, settings)
     return account_id
 
 

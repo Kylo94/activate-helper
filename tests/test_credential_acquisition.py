@@ -52,6 +52,23 @@ def test_wait_for_bbs_cookies_returns_cookie_string() -> None:
     assert "formhash=abc123" in result
 
 
+def test_wait_for_bbs_cookies_reloads_before_returning(monkeypatch: pytest.MonkeyPatch) -> None:
+    """论坛扫码后自动刷新一次，再按刷新后的 cookie 保存。"""
+    from app.sessions import bbs_login
+
+    monkeypatch.setattr(bbs_login.time, "sleep", lambda _: None)
+    state = {"reload": 0}
+
+    class FakePage:
+        def reload(self, **kwargs: object) -> None:
+            state["reload"] += 1
+
+    context = _context([{"name": "dh1tw_21056_auth", "value": "logged-in"}])
+    result = wait_for_bbs_cookies(context, timeout=1, page=FakePage())
+    assert state["reload"] == 1
+    assert "dh1tw_21056_auth=logged-in" in result
+
+
 def test_wait_for_bbs_cookies_times_out_without_auth() -> None:
     context = _context([{"name": "formhash", "value": "abc123"}])
     with pytest.raises(TimeoutError, match="\\*_auth"):
