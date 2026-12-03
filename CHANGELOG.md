@@ -2,6 +2,26 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.24.0] - 2026-12-04
+
+### Added
+- **账号密码登录**：账号凭证页在 QQ、道聚城、心悦三个分组新增「账密登录」按钮，复用 djc_helper 的 ptlogin 流程，`normal` / `djc` / `xinyue` 三种模式分别写入 QQ 登录态、QC 凭证、心悦票据；密码只用于本次登录，不入库。
+- **登录 UI 分组**：原横向按钮排改为分组卡片网格（QQ 扫码 / 道聚城 QC / 论坛 / 心悦 / 助手链接 / 通用凭证），每组带序号、说明和操作按钮，按钮底部对齐；窄屏自动换列。
+
+### Changed
+- 道聚城客户端版本按最新 Android APK 更新为 `appVersion=178` / `sVersionName=v5.0.4.0`；新增 `make_djc_sign_v2()`（首段用 openid），签到活动临时按新签名尝试。
+- 「访问人数过多」不再当繁忙重试，改为确定失败并提示「换时间重试无效，需更新签名密钥或 appVersion」。
+
+### Fixed
+- **道聚城聚豆余额**：实际响应把 `balance` / `allin` 放在 `data` 里，修正解析；字段缺失时报错并带响应片段，不再显示「成功但为 —」。
+- **论坛登录**：检测到 `*_auth` cookie 后自动刷新页面再取 cookie，绕过论坛扫码后跳错误页、必须手动刷新才能登录的问题。
+- **Ctrl+C 退出**：`uvicorn` / `uvloop` 下中断 Web UI 不再打印 `CancelledError` / `KeyboardInterrupt` 调用栈，改为输出「已停止。」并以 130 退出。
+
+### 道聚城签到状态（暂停适配中）
+- 服务端拒绝当前签名（「访问人数过多」）。AES key、RSA 公钥、appVersion、首段（QQ 号 / openid / 空串）、请求头（uin/skey、QC）均已按最新版 APK 反编译核对，仍未通过。
+- **关键线索**：官方 `djc_helper` 至今仍用 `QQ号 + appVersion=149` 的旧签名且能工作；我们最初用同组合失败。对比发现 `sDeviceID` 格式不同——官方用 **UUID 格式（36 位带横线）**，我们用 **32 位 hex**。下一步优先验证这一差异。
+- 活动已标记 `unavailable_reason`，UI 置灰，避免每天刷失败记录。
+
 ## [0.23.0] - 2026-12-04
 
 ### Added

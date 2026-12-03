@@ -187,6 +187,49 @@ def render(settings: Settings) -> None:
                 )
         dlg.open()
 
+    # ---------- 弹窗：账号密码登录 ----------
+    def open_password_dialog(mode: str) -> None:
+        titles = {
+            "normal": "QQ 账号密码登录",
+            "djc": "道聚城账号密码登录",
+            "xinyue": "心悦账号密码登录",
+        }
+        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style(
+            "min-width:430px"
+        ):
+            ui.label(titles.get(mode, "账号密码登录")).classes("ah-title q-mb-sm")
+            ui.label(
+                "密码只用于本次登录，不会保存；出现滑块验证请在浏览器窗口手动完成。"
+            ).classes("ah-muted text-caption q-mb-md")
+            qq = ui.input("QQ 号", placeholder="纯数字").classes("w-full")
+            password = ui.input("密码").classes("w-full").props("type=password")
+
+            def do_login() -> None:
+                aid = selected["id"]
+                qq_value = (qq.value or "").strip()
+                if aid is None:
+                    ui.notify("请先在左侧选择账号", type="warning")
+                    return
+                if not qq_value or not password.value:
+                    ui.notify("请填写 QQ 号和密码", type="warning")
+                    return
+                dlg.close()
+                ui.notify("即将打开浏览器，请按页面提示完成登录…")
+                try:
+                    services.do_password_login(aid, qq_value, password.value, mode, settings)
+                    ui.notify("登录态已更新", type="positive")
+                    refresh_accounts()
+                    refresh_credentials()
+                except Exception as exc:  # noqa: BLE001
+                    ui.notify(f"登录失败：{exc}", type="negative")
+
+            with ui.row().classes("w-full justify-end q-mt-md gap-2"):
+                ui.button("取消", on_click=dlg.close).classes("ah-btn").props("flat")
+                ui.button("登录", icon="login", on_click=do_login).classes("ah-btn").props(
+                    "color=primary"
+                )
+        dlg.open()
+
     # ---------- 弹窗：写入凭证 ----------
     def open_set_cred_dialog() -> None:
         if not selected["id"]:
@@ -518,52 +561,117 @@ def render(settings: Settings) -> None:
 
             with ui.card().classes("ah-card q-pa-md w-full"):
                 _header("登录与凭证导入", "⚡")
-                ui.label(
-                    "建议顺序：扫码登录(QQ) → 道聚城登录 → 论坛登录 → 心悦扫码 → 助手链接。"
-                    "登录态按字段合并，补登时不会互相覆盖。"
-                ).classes("ah-muted text-caption q-mt-sm")
-                with ui.row().classes("w-full gap-2 flex-wrap q-mt-sm"):
-                    ui.button("扫码登录(QQ)", icon="account_circle", on_click=do_qr).classes(
-                        "ah-btn"
-                    ).props("outline size=sm")
-                    ui.button(
-                        "道聚城登录",
-                        icon="login",
-                        on_click=lambda: with_account(services.do_qc_login),
-                    ).classes("ah-btn").props("outline size=sm")
-                    ui.button(
-                        "QC导入",
-                        icon="content_paste",
-                        on_click=open_qc_import_dialog,
-                    ).classes("ah-btn").props("outline size=sm").tooltip(
-                        "粘贴 cookie 导入道聚城登录态"
-                    )
-                    ui.button(
-                        "QC清除",
-                        icon="delete",
-                        on_click=do_qc_clear,
-                    ).classes("ah-btn").props("outline size=sm color=negative").tooltip(
-                        "清除道聚城登录态"
-                    )
-                    ui.button(
-                        "论坛登录",
-                        icon="forum",
-                        on_click=lambda: with_account(services.do_bbs_login),
-                    ).classes("ah-btn").props("outline size=sm")
-                    ui.button(
-                        "心悦扫码",
-                        icon="qr_code",
-                        on_click=lambda: with_account(services.do_xinyue_login),
-                    ).classes("ah-btn").props("outline size=sm")
-                    ui.button("写入凭证", icon="add", on_click=open_set_cred_dialog).classes(
-                        "ah-btn"
-                    ).props("outline size=sm")
-                    ui.button("助手链接", icon="link", on_click=open_helper_dialog).classes(
-                        "ah-btn"
-                    ).props("outline size=sm")
-                    ui.button(
-                        "心悦密文", icon="content_paste", on_click=open_cipher_dialog
-                    ).classes("ah-btn").props("outline size=sm")
+                ui.label("按序号依次补登；同一账号的登录态按字段合并，不会互相覆盖。").classes(
+                    "ah-muted text-caption q-mt-sm"
+                )
+                with ui.element("div").classes("ah-login-grid q-mt-sm"):
+                    with ui.element("div").classes("ah-login-group"):
+                        with ui.row().classes("ah-login-group-head"):
+                            ui.label("1").classes("ah-login-step")
+                            ui.label("QQ 扫码").classes("ah-login-group-title")
+                        ui.label("写入 uin / skey，建议最先完成").classes("ah-login-group-desc")
+                        with ui.row().classes("ah-login-actions"):
+                            ui.button(
+                                "扫码登录(QQ)", icon="account_circle", on_click=do_qr
+                            ).classes("ah-btn").props("outline size=sm")
+                            ui.button(
+                                "账密登录",
+                                icon="lock",
+                                on_click=lambda: open_password_dialog("normal"),
+                            ).classes("ah-btn").props("outline size=sm")
+
+                    with ui.element("div").classes("ah-login-group"):
+                        with ui.row().classes("ah-login-group-head"):
+                            ui.label("2").classes("ah-login-step")
+                            ui.label("道聚城 QC").classes("ah-login-group-title")
+                        ui.label("openid / access_token，可扫码或粘贴 cookie").classes(
+                            "ah-login-group-desc"
+                        )
+                        with ui.row().classes("ah-login-actions"):
+                            ui.button(
+                                "道聚城登录",
+                                icon="login",
+                                on_click=lambda: with_account(services.do_qc_login),
+                            ).classes("ah-btn").props("outline size=sm")
+                            ui.button(
+                                "账密登录",
+                                icon="lock",
+                                on_click=lambda: open_password_dialog("djc"),
+                            ).classes("ah-btn").props("outline size=sm")
+                            ui.button(
+                                "QC导入",
+                                icon="content_paste",
+                                on_click=open_qc_import_dialog,
+                            ).classes("ah-btn").props("outline size=sm").tooltip(
+                                "粘贴 cookie 导入道聚城登录态"
+                            )
+                            ui.button(
+                                "QC清除",
+                                icon="delete",
+                                on_click=do_qc_clear,
+                            ).classes("ah-btn").props(
+                                "outline size=sm color=negative"
+                            ).tooltip("清除道聚城登录态")
+
+                    with ui.element("div").classes("ah-login-group"):
+                        with ui.row().classes("ah-login-group-head"):
+                            ui.label("3").classes("ah-login-step")
+                            ui.label("DNF 论坛").classes("ah-login-group-title")
+                        ui.label("论坛签到用的 bbs_cookie").classes("ah-login-group-desc")
+                        with ui.row().classes("ah-login-actions"):
+                            ui.button(
+                                "论坛登录",
+                                icon="forum",
+                                on_click=lambda: with_account(services.do_bbs_login),
+                            ).classes("ah-btn").props("outline size=sm")
+
+                    with ui.element("div").classes("ah-login-group"):
+                        with ui.row().classes("ah-login-group-head"):
+                            ui.label("4").classes("ah-login-step")
+                            ui.label("心悦").classes("ah-login-group-title")
+                        ui.label("xy_openid / xy_token，扫码或粘贴抓包密文").classes(
+                            "ah-login-group-desc"
+                        )
+                        with ui.row().classes("ah-login-actions"):
+                            ui.button(
+                                "心悦扫码",
+                                icon="qr_code",
+                                on_click=lambda: with_account(services.do_xinyue_login),
+                            ).classes("ah-btn").props("outline size=sm")
+                            ui.button(
+                                "账密登录",
+                                icon="lock",
+                                on_click=lambda: open_password_dialog("xinyue"),
+                            ).classes("ah-btn").props("outline size=sm")
+                            ui.button(
+                                "心悦密文",
+                                icon="content_paste",
+                                on_click=open_cipher_dialog,
+                            ).classes("ah-btn").props("outline size=sm")
+
+                    with ui.element("div").classes("ah-login-group"):
+                        with ui.row().classes("ah-login-group-head"):
+                            ui.label("5").classes("ah-login-step")
+                            ui.label("助手链接").classes("ah-login-group-title")
+                        ui.label("从分享链接导入 helper_token 等凭证").classes(
+                            "ah-login-group-desc"
+                        )
+                        with ui.row().classes("ah-login-actions"):
+                            ui.button(
+                                "助手链接", icon="link", on_click=open_helper_dialog
+                            ).classes("ah-btn").props("outline size=sm")
+
+                    with ui.element("div").classes("ah-login-group"):
+                        with ui.row().classes("ah-login-group-head"):
+                            ui.label("+").classes("ah-login-step")
+                            ui.label("通用凭证").classes("ah-login-group-title")
+                        ui.label("任意 key / value，供自定义活动读取").classes(
+                            "ah-login-group-desc"
+                        )
+                        with ui.row().classes("ah-login-actions"):
+                            ui.button(
+                                "写入凭证", icon="add", on_click=open_set_cred_dialog
+                            ).classes("ah-btn").props("outline size=sm")
 
             with ui.card().classes("ah-card q-pa-md w-full"):
                 with ui.row().classes("w-full items-center gap-3"):

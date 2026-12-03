@@ -14,16 +14,15 @@ from app.activities.base import Activity, ActivityContext, ActivityResult
 from app.activities.errors import ActivityError, ErrorKind
 from app.activities.registry import register
 from app.core.timeutil import local_month
-from app.crypto import make_djc_sign
+from app.crypto import make_djc_sign_v2
 from app.http.client import HttpError
-from app.http.tencent import build_headers, calc_g_tk, qq_number
+from app.http.tencent import build_headers, calc_g_tk
 
 ACTIVITY_ID = "11117"
-# 与旧仓 const.py 一致：appVersion=149、sVersionName=v4.7.3.0。
-# 该值会进入 sDjcSign 的 AES 明文（{qq}+{device}+{ts}+{appVersion}）参与签名，
-# 若写成其它值服务端验签不通过，只会返回「系统繁忙,请稍后再试」之类的泛化错误。
-_APP_VERSION = "149"
-_S_VERSION_NAME = "v4.7.3.0"
+# 2026-12 反编译道聚城 Android APK：versionCode=178、versionName=5.0.4.0。
+# 该值会进入 sDjcSign 的 AES 明文参与签名，服务端按此验签。
+_APP_VERSION = "178"
+_S_VERSION_NAME = "v5.0.4.0"
 
 _SIGN_URL = (
     "https://comm.ams.game.qq.com/ams/ame/amesvr?ameVersion=0.3&appVersion={app_version}"
@@ -67,9 +66,17 @@ _LOGIN_KEYWORDS = (
     "失效",
     "无效",
 )
-_RISK_KEYWORDS = ("访问人数过多", "频繁")
-# 服务端繁忙/网关限流的泛化文案，短暂等待后可重试
-_BUSY_KEYWORDS = ("系统繁忙", "请稍后再试", "访问人数过多", "繁忙")
+_RISK_KEYWORDS = ("频繁", "操作过快")
+# 官方项目 note（djc_helper.py:822-826）：签到返回「目前访问人数过多！请稍后再试！谢谢！」
+# 表示 sDjcSign 的 aes_key / djc_rsa_public_key_new.der 已变更，不是限流，等待重试无效。
+_SIGNATURE_KEYWORDS = ("访问人数过多",)
+_SIGNATURE_HINT = (
+    "按官方项目说明，这通常是 sDjcSign 签名参数已变更"
+    "（aes_key / djc_rsa_public_key_new.der），不是临时限流；换时间重试无效，"
+    "需要更新签名密钥或 appVersion。"
+)
+# 服务端繁忙/网关限流的泛化文案，短暂等待后可重试（签名失效除外）
+_BUSY_KEYWORDS = ("系统繁忙", "请稍后再试", "繁忙")
 
 
 def _is_ok(res: dict[str, Any]) -> bool:
@@ -112,13 +119,27 @@ def _message_of(res: dict[str, Any]) -> str:
     )
 
 
+def _is_signature_error(res: dict[str, Any]) -> bool:
+    msg = _message_of(res)
+    return any(k in msg for k in _SIGNATURE_KEYWORDS)
+
+
 def _classify_error(res: dict[str, Any]) -> ErrorKind:
     msg = _message_of(res)
     if any(k in msg for k in _LOGIN_KEYWORDS):
         return ErrorKind.LOGIN_INVALID
+    if any(k in msg for k in _SIGNATURE_KEYWORDS):
+        return ErrorKind.SERVER  # 确定失败，不是可等待恢复的风控
     if any(k in msg for k in _RISK_KEYWORDS):
         return ErrorKind.RISK_CONTROL
     return ErrorKind.SERVER
+
+
+def _failure_message(label: str, res: dict[str, Any]) -> str:
+    msg = _message_of(res)
+    if _is_signature_error(res):
+        return f"{label}失败: {msg}｜{_SIGNATURE_HINT}"
+    return f"{label}失败: {msg}"
 
 
 def _post_with_busy_retry(
@@ -130,7 +151,7 @@ def _post_with_busy_retry(
     """执行 amesvr 请求；命中「系统繁忙/稍后再试」类泛化文案时短暂等待后重试，其余响应原样返回。"""
     for attempt in range(1, max_attempts + 1):
         res = post_fn()
-        if _is_ok(res) or attempt == max_attempts:
+        if _is_ok(res) or attempt == max_attempts or _is_signature_error(res):
             return res
         if any(k in _message_of(res) for k in _BUSY_KEYWORDS):
             time.sleep(wait_seconds)
@@ -144,11 +165,10 @@ class DjcDailySignActivity(Activity):
     code = "djc_daily_sign"
     name = "道聚城每日签到"
     description = "每日签到领取聚豆与累计签到奖励（需道聚城 openid/access_token 登录态）"
-    # 历史问题（已解决）：早期误用 QC 头（openid/access_token）导致 -5315/88888，
-    # 曾判定为「服务端要求 App 登录态」。核查旧版 sign_in_and_take_awards 发现其
-    # POST 未传 use_this_cookies，实际使用 uin/skey 的 base_cookie；g_tk 亦由 skey
-    # 派生。改用 build_headers(uin, skey) 后实测查询 flow 321961 返回 ret=0。
-    # 因此本活动可正常运行，无需 QC 凭证。
+    # 2026-12-03：服务端拒绝当前签名（「访问人数过多」），AES key / RSA 公钥 /
+    # appVersion / 首段 QQ号/openid/空串 / 请求头均已按最新 APK 反编译核对，仍未通过。
+    # 暂停运行以免每天刷失败记录；待拿到 Android 端真实签到请求后恢复。
+    unavailable_reason = "道聚城签到接口已变更，等待适配"
 
     def run(self, ctx: ActivityContext) -> ActivityResult:
         details: list[str] = []
@@ -160,13 +180,13 @@ class DjcDailySignActivity(Activity):
             )
 
         device_id = ctx.device_id
-        qq = qq_number(ctx.uin)
+        # 新版签名第一段：QC 登录用 openid，游客用空串
+        sign_openid = ctx.openid
         # 按业务时区取年月：签到是「自然月」语义，用 UTC 会在月初/月末错月
         month = local_month(ctx.timezone)
         g_tk = calc_g_tk(ctx.skey)
-        # 旧版 sign_in_and_take_awards 的 POST 没有传 use_this_cookies，
-        # 走的是 Network.base_cookies（uin/skey），不是道聚城 QC 登录态。
-        # g_tk 也由 skey 派生——因此这里必须用 skey 头，QC 头会返回 -5315/88888。
+        # 签名第一段用 openid，但 amesvr 签到接口仍要求 uin/skey 头：
+        # QC 头会触发「登录信息已失效」；g_tk 也由 skey 派生。
         headers = build_headers(ctx.uin, ctx.skey, device_id)
         sign_url = _SIGN_URL.format(
             app_version=_APP_VERSION,
@@ -177,7 +197,7 @@ class DjcDailySignActivity(Activity):
             app_version=_APP_VERSION,
             device_id=device_id,
             s_version_name=_S_VERSION_NAME,
-            s_djc_sign=make_djc_sign(qq, device_id, _APP_VERSION),
+            s_djc_sign=make_djc_sign_v2(sign_openid, device_id, _APP_VERSION),
         )
 
         def sign_body(flow_id: str) -> dict[str, str]:
@@ -187,7 +207,7 @@ class DjcDailySignActivity(Activity):
                 "iFlowId": flow_id,
                 "month": month,
                 "sDeviceID": device_id,
-                "sDjcSign": make_djc_sign(qq, device_id, _APP_VERSION),
+                "sDjcSign": make_djc_sign_v2(sign_openid, device_id, _APP_VERSION),
                 "sign_version": "1.0",
                 "ch": "10000",
                 "iActivityId": ACTIVITY_ID,
@@ -219,7 +239,7 @@ class DjcDailySignActivity(Activity):
             if any(k in msg for k in _ALREADY_KEYWORDS):
                 return False, msg
             raise ActivityError(
-                f"{label}失败: {msg}", kind=_classify_error(res), details=details
+                _failure_message(label, res), kind=_classify_error(res), details=details
             )
 
         try:
@@ -249,7 +269,7 @@ class DjcDailySignActivity(Activity):
             )
             if not _is_ok(res):
                 raise ActivityError(
-                    f"查询本月签到失败: {_message_of(res)}",
+                    _failure_message("查询本月签到", res),
                     kind=_classify_error(res),
                 )
             try:

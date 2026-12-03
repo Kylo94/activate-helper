@@ -74,6 +74,40 @@ def test_create_empty_account_then_qr_login_writes_into_it(
     assert services.list_accounts() and len(services.list_accounts()) == 1
 
 
+def test_do_password_login_normal_writes_qq_session(tmp_path: Path, monkeypatch) -> None:
+    init_db(f"sqlite:///{tmp_path / 'ui-password-qq.db'}")
+    ensure_schema()
+    settings = Settings(_env_file=None, secret_key="test-secret-key")
+    aid = services.create_empty_account("大号", settings)
+    monkeypatch.setattr(
+        services,
+        "collect_by_password",
+        lambda *a, **k: {"uin": "o10001", "skey": "scanned-skey"},
+    )
+
+    services.do_password_login(aid, "10001", "pwd", "normal", settings)
+    account = get_account(aid)
+    assert account is not None and account.uin == "o10001"
+
+
+def test_do_password_login_xinyue_writes_credentials(tmp_path: Path, monkeypatch) -> None:
+    init_db(f"sqlite:///{tmp_path / 'ui-password-xy.db'}")
+    ensure_schema()
+    settings = Settings(_env_file=None, secret_key="test-secret-key")
+    aid = services.create_empty_account("大号", settings)
+    monkeypatch.setattr(
+        services,
+        "collect_by_password",
+        lambda *a, **k: {"xy_openid": "oid", "xy_token": "tok"},
+    )
+
+    services.do_password_login(aid, "10001", "pwd", "xinyue", settings)
+    assert services.list_credential_values(aid, settings) == {
+        "xy_openid": "oid",
+        "xy_token": "tok",
+    }
+
+
 def test_run_batch_preflight_cached_and_blocks(monkeypatch) -> None:
     """失效账号每账号只探测一次，跳过全部任务且只上报一条 blocked。"""
     from dataclasses import dataclass

@@ -3,10 +3,10 @@
 import secrets
 from urllib.parse import quote_plus
 
-# 旧版道聚城客户端自报版本（与旧仓 const.py 一致：appVersion=149、sVersionName=v4.7.3.0）。
-# 该值会进入 sDjcSign 的 AES 明文参与签名，且出现在 UA/Cookie/URL/body，服务端按此验签，勿随意改动。
-_APP_VERSION = "149"
-_S_VERSION_NAME = "v4.7.3.0"
+# 道聚城 Android 客户端版本（2026-12 反编译 APK：versionCode=178、versionName=5.0.4.0）。
+# 该值会进入 sDjcSign 的 AES 明文参与签名，且出现在 UA/Cookie/URL/body，服务端按此验签。
+_APP_VERSION = "178"
+_S_VERSION_NAME = "v5.0.4.0"
 
 # 道聚城 igw 网关与 AMS 活动平台（旧仓 urls.py 同源）
 DJC_IGW_BASE = "https://djcapp.game.qq.com/daoju/igw/main/"

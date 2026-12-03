@@ -163,6 +163,37 @@ def test_message_falls_back_when_modret_missing() -> None:
     assert _message_of({"msg": "顶层消息"}) == "顶层消息"
 
 
+TOO_MANY = {"ret": "-1", "flowRet": {"sMsg": "目前访问人数过多！请稍后再试！谢谢！"}}
+
+
+def test_too_many_is_definite_failure_not_risk_control() -> None:
+    """官方说明：该文案是签名参数变更，不是风控或临时限流。"""
+    assert _classify_error(TOO_MANY) == ErrorKind.SERVER
+
+
+def test_too_many_is_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.activities.builtin import djc_daily_sign
+
+    monkeypatch.setattr(djc_daily_sign.time, "sleep", lambda _: None)
+    calls: list[int] = []
+
+    def post() -> dict[str, Any]:
+        calls.append(1)
+        return TOO_MANY
+
+    assert djc_daily_sign._post_with_busy_retry(post) == TOO_MANY
+    assert len(calls) == 1
+
+
+def test_too_many_surfaces_signature_hint() -> None:
+    http = FakeHttp([LOGIN_OK, TOO_MANY])
+    with pytest.raises(ActivityError) as exc_info:
+        DjcDailySignActivity().run(_ctx(http))
+    assert exc_info.value.kind == ErrorKind.SERVER
+    assert "签名" in str(exc_info.value)
+    assert "换时间重试无效" in str(exc_info.value)
+
+
 def test_qc_expired_surfaces_actionable_message() -> None:
     """登录态过期时，用户应看到「重新登录」而不是无意义的「系统繁忙」。"""
     http = FakeHttp([LOGIN_OK, QC_EXPIRED])

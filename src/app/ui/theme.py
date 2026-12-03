@@ -174,6 +174,29 @@ body {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 
+/* 登录方式分组卡片 */
+.ah-login-grid {
+  display: grid; gap: 12px; width: 100%;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+}
+.ah-login-group {
+  display: flex; flex-direction: column; gap: 8px; min-width: 0;
+  background: var(--ah-surface-2); border: 1px solid var(--ah-border);
+  border-radius: 14px; padding: 12px 14px;
+}
+.ah-login-group-head { display: flex; align-items: center; gap: 8px; }
+.ah-login-step {
+  width: 24px; height: 24px; border-radius: 8px; flex: 0 0 24px;
+  display: inline-flex !important; align-items: center; justify-content: center;
+  background: var(--ah-primary-soft); color: var(--ah-primary);
+  font-size: .75rem; font-weight: 800; padding: 0 !important;
+}
+.ah-login-group-title { font-size: .9rem; font-weight: 700; }
+.ah-login-group-desc {
+  flex: 1 1 auto; font-size: .74rem; line-height: 1.5; color: var(--ah-text-dim);
+}
+.ah-login-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
+
 /* 账号行 */
 .ah-account-row {
   display: flex; align-items: center; gap: 10px; padding: 10px 12px;

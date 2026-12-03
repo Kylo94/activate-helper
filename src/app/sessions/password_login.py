@@ -1,0 +1,103 @@
+"""QQ 账号密码登录：参考 djc_helper 的 ptlogin 账密流程，用 Playwright 获取登录态。
+
+密码只用于本次浏览器登录，不写入数据库或日志。验证码需要用户在浏览器窗口手动完成。
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from app.sessions.browser import ensure_browser
+from app.sessions.qc_login import MALL_URL, wait_for_qc_cookies
+from app.sessions.qr_login import LOGIN_URL, wait_for_cookies
+from app.sessions.xinyue_login import XINYUE_URL, wait_for_xinyue_tickets
+
+DEFAULT_TIMEOUT = 300
+MODES = ("normal", "djc", "xinyue")
+_MODE_URLS = {"normal": LOGIN_URL, "djc": MALL_URL, "xinyue": XINYUE_URL}
+
+
+def normalize_account(account: str) -> str:
+    """账密登录只接受纯数字 QQ 号，兼容 cookie 里的 o/d 前缀。"""
+    qq = account.strip().lstrip("oOdD")
+    if not qq.isdigit():
+        raise ValueError("QQ 号应为数字（如 123456）")
+    return qq
+
+
+def _click_if_present(frame: Any, selector: str, timeout: int = 5000) -> bool:
+    try:
+        frame.locator(selector).first.click(timeout=timeout)
+        return True
+    except Exception:  # noqa: BLE001  页面可能已是账密输入态
+        return False
+
+
+def _fill_credentials(frame: Any, account: str, password: str) -> None:
+    """在 ptlogin 页面（或 iframe）里切到账密页并填表提交。"""
+    _click_if_present(frame, "#switcher_plogin")
+    frame.locator("#u").fill(account, timeout=15_000)
+    frame.locator("#p").fill(password, timeout=15_000)
+    frame.locator("#login_button").click(timeout=15_000)
+
+
+def _login_frame(page: Any, mode: str) -> Any:
+    """返回承载 ptlogin 的页面或嵌套 iframe。"""
+    if mode == "normal":
+        return page
+    if mode == "djc":
+        return page.frame_locator(".loginframe").frame_locator("#ptlogin_iframe")
+    return page.frame_locator(".qcwx-frame-qc").frame_locator("#ptlogin_iframe")
+
+
+def collect_by_password(
+    account: str,
+    password: str,
+    *,
+    mode: str = "normal",
+    timeout: float = DEFAULT_TIMEOUT,
+    expected_uin: str = "",
+) -> dict[str, str]:
+    """用 QQ 账号密码登录，返回该场景需要的凭证。
+
+    mode:
+        normal - 整页 ptlogin，返回 uin/skey 等完整 cookie
+        djc    - 道聚城商城内嵌登录，返回 openid/access_token
+        xinyue - 心悦特权页内嵌登录，返回 xy_openid/xy_token
+    """
+    if mode not in MODES:
+        raise ValueError(f"不支持的登录方式：{mode}")
+    qq = normalize_account(account)
+    if not password:
+        raise ValueError("密码不能为空")
+
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError as exc:  # pragma: no cover - 可选依赖未被测试安装
+        raise RuntimeError(
+            "账号密码登录需要可选依赖 playwright，请先执行：uv sync --group qr"
+        ) from exc
+
+    url = _MODE_URLS[mode]
+    with sync_playwright() as playwright:
+        ensure_browser(playwright)
+        browser = playwright.chromium.launch(headless=False)
+        context = browser.new_context()
+        page = context.new_page()
+        try:
+            print(f"即将打开浏览器：{url}")
+            print("正在用账号密码登录；如出现滑块验证，请在浏览器窗口手动完成。")
+            page.goto(url, wait_until="domcontentloaded", timeout=60_000)
+            if mode == "djc":
+                _click_if_present(page, "#unlogin a", timeout=15_000)
+            _fill_credentials(_login_frame(page, mode), qq, password)
+
+            if mode == "normal":
+                return wait_for_cookies(context, timeout=timeout)
+            if mode == "djc":
+                return wait_for_qc_cookies(context, timeout=timeout)
+            return wait_for_xinyue_tickets(
+                context, timeout=timeout, expected_uin=expected_uin
+            )
+        finally:
+            browser.close()

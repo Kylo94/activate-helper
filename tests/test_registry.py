@@ -29,7 +29,7 @@ def test_available_activities_excludes_unavailable() -> None:
     """不可用活动仍应被注册（界面要展示原因），但不能出现在可运行列表里。"""
     available = {cls.code for cls in available_activities()}
     assert "dnf_bind_phone" in available
-    assert "djc_daily_sign" in available  # 已从误判的不可用中恢复
+    # djc_daily_sign 2026-12-03 因服务端签名规则变更暂停，见活动类注释
 
     # 用一个临时类验证过滤逻辑本身仍然有效
     class _Unavailable(Activity):

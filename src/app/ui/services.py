@@ -45,6 +45,7 @@ from app.runner import check_account_session, preflight_session, run_activity_fo
 from app.session_verify import SessionCheckResult
 from app.sessions import (
     collect_bbs_cookies,
+    collect_by_password,
     collect_cookies,
     collect_qc_cookies,
     collect_xinyue_tickets,
@@ -477,6 +478,30 @@ def do_import_cookie(name: str, cookie: str, uin: str, settings: Settings) -> in
     if not resolved:
         raise ValueError("cookie 中未找到 uin，请手动填写")
     return upsert_account_with_cookies(name=name, uin=resolved, cookies=cookies, settings=settings)
+
+
+def do_password_login(
+    account_id: int, qq: str, password: str, mode: str, settings: Settings
+) -> None:
+    """用 QQ 账号密码补登；密码只用于本次登录，不写入数据库。"""
+    account = get_account(account_id)
+    if account is None:
+        raise ValueError("账号不存在")
+    cookies = collect_by_password(
+        qq, password, mode=mode, timeout=300, expected_uin=account.uin
+    )
+    if mode == "normal":
+        uin = cookies.get("uin") or cookies.get("p_uin", "")
+        if not uin:
+            raise RuntimeError("登录完成但未获取到 uin")
+        save_cookies_for_account(account_id, uin, cookies, settings)
+    elif mode == "djc":
+        merge_qc_cookies(account_id, cookies, settings)
+    elif mode == "xinyue":
+        for key, value in cookies.items():
+            set_credential(account_id, key, value, settings)
+    else:
+        raise ValueError(f"不支持的登录方式：{mode}")
 
 
 def do_bbs_login(account_id: int, timeout: float, settings: Settings) -> None:

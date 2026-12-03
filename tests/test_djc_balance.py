@@ -49,6 +49,21 @@ def test_balance_parsed() -> None:
     assert "app.bean.balance" in http.urls[0]
 
 
+def test_balance_parsed_from_data_envelope() -> None:
+    """旧仓实测响应把余额放在 data 里，不能只看顶层字段。"""
+    http = FakeHttp({"ret": 0, "msg": "ok", "data": {"balance": 12, "allin": 345}})
+    result = DjcBalanceActivity().run(_ctx(http))
+    assert result.success is True
+    assert "当前余额：12 聚豆" in result.details
+    assert "历史累计获取：345 聚豆" in result.details
+
+
+def test_balance_missing_fields_raises_instead_of_dashes() -> None:
+    http = FakeHttp({"ret": 0, "msg": "ok", "data": {}})
+    with pytest.raises(ActivityError, match="balance/allin"):
+        DjcBalanceActivity().run(_ctx(http))
+
+
 def test_balance_missing_qc_is_skipped() -> None:
     result = DjcBalanceActivity().run(_ctx(FakeHttp({}), qc=False))
     assert result.skipped is True

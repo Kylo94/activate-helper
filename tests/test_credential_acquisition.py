@@ -52,6 +52,46 @@ def test_wait_for_bbs_cookies_returns_cookie_string() -> None:
     assert "formhash=abc123" in result
 
 
+def test_password_login_validates_account_and_password() -> None:
+    from app.sessions.password_login import collect_by_password, normalize_account
+
+    assert normalize_account("o123456") == "123456"
+    with pytest.raises(ValueError, match="QQ 号"):
+        normalize_account("abc")
+    with pytest.raises(ValueError, match="密码"):
+        collect_by_password("123456", "", mode="normal")
+
+
+def test_password_login_fills_and_submits() -> None:
+    from app.sessions import password_login
+
+    calls: list[tuple[object, ...]] = []
+
+    class FakeLocator:
+        def __init__(self, selector: str) -> None:
+            self.selector = selector
+
+        @property
+        def first(self) -> FakeLocator:
+            return self
+
+        def click(self, timeout: int = 0) -> None:
+            calls.append((self.selector, "click"))
+
+        def fill(self, value: str, timeout: int = 0) -> None:
+            calls.append((self.selector, "fill", value))
+
+    class FakeFrame:
+        def locator(self, selector: str) -> FakeLocator:
+            return FakeLocator(selector)
+
+    password_login._fill_credentials(FakeFrame(), "123456", "pwd")
+    assert calls[0] == ("#switcher_plogin", "click")
+    assert ("#u", "fill", "123456") in calls
+    assert ("#p", "fill", "pwd") in calls
+    assert calls[-1] == ("#login_button", "click")
+
+
 def test_wait_for_bbs_cookies_reloads_before_returning(monkeypatch: pytest.MonkeyPatch) -> None:
     """论坛扫码后自动刷新一次，再按刷新后的 cookie 保存。"""
     from app.sessions import bbs_login

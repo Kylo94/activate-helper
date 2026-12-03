@@ -37,6 +37,14 @@ def _as_number(value: Any) -> str:
     return str(value)
 
 
+def _balance_info(res: dict[str, Any]) -> dict[str, Any]:
+    """余额字段在 ``data`` 里；兼容旧接口把字段放在顶层的响应。"""
+    info = res.get("data")
+    if isinstance(info, dict):
+        return info
+    return res
+
+
 @register
 class DjcBalanceActivity(Activity):
     code = "djc_balance"
@@ -73,8 +81,16 @@ class DjcBalanceActivity(Activity):
         if ret != "0":
             raise ActivityError(f"余额查询失败：ret={ret} {msg}".strip())
 
-        balance = _as_number(res.get("balance"))
-        allin = _as_number(res.get("allin"))
+        info = _balance_info(res)
+        balance_raw = info.get("balance")
+        allin_raw = info.get("allin")
+        if balance_raw is None and allin_raw is None:
+            raise ActivityError(
+                f"余额接口未返回 balance/allin 字段：{str(res)[:200]}",
+                kind=ErrorKind.SERVER,
+            )
+        balance = _as_number(balance_raw)
+        allin = _as_number(allin_raw)
         details.append(f"当前余额：{balance} 聚豆")
         details.append(f"历史累计获取：{allin} 聚豆")
         return ActivityResult(True, f"聚豆余额 {balance}", details=details)
