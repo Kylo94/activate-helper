@@ -188,7 +188,7 @@ class DjcDailySignActivity(Activity):
 
         device_id = ctx.device_id
         sign_openid = ctx.openid
-        p_tk = str(calc_g_tk(ctx.skey))
+        p_tk = str(calc_g_tk(ctx.djc_skey or ctx.skey))
         if ctx.openid and ctx.access_token:
             headers = build_djc_headers(ctx.openid, ctx.access_token, device_id)
         else:

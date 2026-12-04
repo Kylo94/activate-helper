@@ -93,6 +93,25 @@ def test_both_valid() -> None:
     assert "道聚城：登录态有效" in (session.status_message or "")
 
 
+def test_verify_does_not_call_login_event() -> None:
+    """只读探测不再调用 app.login.user.first，避免改变服务端会话。"""
+    http = FakeHttp(_responses())
+    _verify(http_client=http)
+    assert not any("app.login.user.first" in url for url in http.urls)
+    assert len(http.urls) == 2  # 只调余额查询 + AMS 探针
+
+
+def test_verify_uses_djc_skey_for_p_tk() -> None:
+    """道域 skey 传入时用于 QC 余额查询的 p_tk（而非 QQ 域 skey）。"""
+    http = FakeHttp(_responses())
+    from app.http.tencent import calc_g_tk
+
+    _verify(http_client=http, djc_skey="djc-skey", skey="qq-skey")
+    balance_url = next(url for url in http.urls if "app.bean.balance" in url)
+    assert f"p_tk={calc_g_tk('djc-skey')}" in balance_url
+    assert f"p_tk={calc_g_tk('qq-skey')}" not in balance_url
+
+
 def test_qc_expired_is_invalid_with_actionable_hint() -> None:
     session = _session()
     http = FakeHttp(_responses(**{"app.bean.balance": QC_EXPIRED}))

@@ -119,6 +119,10 @@ def merge_cookies(account_id: int, cookies: dict[str, str], settings: Settings) 
 
 _QC_COOKIE_NAMES = ("openid", "access_token", "refresh_token", "acctype", "appid")
 _QQ_ID_COOKIE_NAMES = ("uin", "p_uin", "superuin")
+# 道聚城域 skey 单独存，避免覆盖 QQ(dnf.qq.com) 域 skey —— 两个域不能混用。
+# 老数据只有 skey，p_tk 派生时回退到 skey，兼容已导入账号。
+_DJC_SKEY_KEY = "djc_skey"
+_DJC_PSKEY_KEY = "djc_p_skey"
 
 
 def _same_qq(left: str, right: str) -> bool:
@@ -152,13 +156,19 @@ def merge_qc_cookies(
 
     ``include_skey=True`` 用于道聚城商城登录：该页面同时下发道域 skey，
     签到用 p_tk 必须由这份 skey 派生，不能继续用 dnf.qq.com 的 skey。
+    道域 skey 单独存为 ``djc_skey`` / ``djc_p_skey``，不再覆盖 QQ 域 skey。
     """
     account = get_account(account_id)
     if account is None:
         raise ValueError(f"账号 #{account_id} 不存在")
 
-    cookie_names = _QC_COOKIE_NAMES + (("skey", "p_skey") if include_skey else ())
+    cookie_names = _QC_COOKIE_NAMES
     qc_cookies = {key: cookies[key] for key in cookie_names if cookies.get(key)}
+    if include_skey:
+        if cookies.get("skey"):
+            qc_cookies[_DJC_SKEY_KEY] = cookies["skey"]
+        if cookies.get("p_skey"):
+            qc_cookies[_DJC_PSKEY_KEY] = cookies["p_skey"]
     if not (qc_cookies.get("openid") and qc_cookies.get("access_token")):
         raise ValueError("cookie 中必须包含 openid 和 access_token")
 
@@ -175,6 +185,12 @@ def merge_qc_cookies(
         _set_account_uin(account_id, qq_ids[0])
 
     merge_cookies(account_id, qc_cookies, settings)
+
+
+def get_djc_skey(account_id: int, settings: Settings) -> str:
+    """取道聚城域 skey 用于派生 p_tk；老数据回退到通用 skey。"""
+    cookies = _load_cookies(account_id, settings)
+    return cookies.get(_DJC_SKEY_KEY) or cookies.get("skey", "")
 
 
 def clear_qc_cookies(account_id: int, settings: Settings) -> None:

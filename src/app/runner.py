@@ -88,6 +88,20 @@ def _decrypt_optional(encrypted: str | None, secret_key: str) -> str:
         return ""
 
 
+def _djc_skey_from_cookies(cookies_json: str, fallback_skey: str) -> str:
+    """从完整 cookie JSON 里取道域 skey；老数据无 djc_skey 时回退到通用 skey。"""
+    if cookies_json:
+        try:
+            import json
+
+            cookies = json.loads(cookies_json)
+            if isinstance(cookies, dict) and cookies.get("djc_skey"):
+                return str(cookies["djc_skey"])
+        except (ValueError, TypeError):
+            pass
+    return fallback_skey
+
+
 def _ensure_device_id(db: Session, login_session: LoginSession) -> str:
     if login_session.device_id and is_valid_device_id(login_session.device_id):
         return login_session.device_id
@@ -137,6 +151,9 @@ def check_account_session(
             login_session=login_session,
             uin=account.uin,
             skey=skey,
+            djc_skey=_djc_skey_from_cookies(
+                _decrypt_optional(login_session.cookies_enc, settings.secret_key), skey
+            ),
             openid=_decrypt_optional(login_session.openid_enc, settings.secret_key),
             access_token=_decrypt_optional(
                 login_session.access_token_enc, settings.secret_key
@@ -184,6 +201,9 @@ def build_activity_context(
             login_session.access_token_enc, settings.secret_key
         ),
         cookies=_decrypt_optional(login_session.cookies_enc, settings.secret_key),
+        djc_skey=_djc_skey_from_cookies(
+            _decrypt_optional(login_session.cookies_enc, settings.secret_key), skey
+        ),
         credentials=credentials,
         device_id=_ensure_device_id(db, login_session),
         platform=account.platform,

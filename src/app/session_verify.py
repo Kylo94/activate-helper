@@ -37,7 +37,6 @@ from app.core.timeutil import utcnow
 from app.crypto import make_djc_sign_v2
 from app.http.client import HttpClient, HttpError
 from app.http.tencent import (
-    DJC_IGW_BASE,
     app_version,
     build_ams_probe_url,
     build_balance_url,
@@ -118,6 +117,7 @@ def verify_login_session(
     login_session: LoginSession,
     uin: str,
     skey: str,
+    djc_skey: str = "",
     openid: str,
     access_token: str,
     timeout: float = _CHECK_TIMEOUT,
@@ -143,12 +143,12 @@ def verify_login_session(
         if on_progress:
             on_progress("正在检查道聚城登录态…")
         qc_status, qc_detail = _check_qc(
-            openid, access_token, uin, skey, device_id, http
+            openid, access_token, djc_skey or skey, device_id, http
         )
         if on_progress:
             on_progress("正在检查 QQ 登录态（skey）…")
         skey_status, skey_detail, cookie_names = _check_skey(
-            uin, skey, openid, device_id, http
+            uin, skey, device_id, http
         )
         if on_progress:
             on_progress("正在汇总检查结果…")
@@ -182,12 +182,10 @@ def verify_login_session(
 def _check_qc(
     openid: str,
     access_token: str,
-    uin: str,
-    skey: str,
+    djc_skey: str,
     device_id: str,
     http: HttpClient,
 ) -> tuple[str, str]:
-    del uin
     if not (openid and access_token):
         return STATUS_UNKNOWN, "未导入 QC 登录态（openid/access_token）"
     now_ms = int(time.time() * 1000)
@@ -195,7 +193,7 @@ def _check_qc(
     request_id = f"{device_id}-{now_us}-{random.randint(0, 999)}"
     sign = make_djc_sign_v2(openid, device_id, app_version(), now_ms)
     url = build_balance_url(
-        device_id, sign, request_id, str(calc_g_tk(skey)) if skey else ""
+        device_id, sign, request_id, str(calc_g_tk(djc_skey)) if djc_skey else ""
     )
     headers = build_djc_headers(openid, access_token, device_id)
     try:
@@ -215,7 +213,6 @@ def _check_qc(
 def _check_skey(
     uin: str,
     skey: str,
-    openid: str,
     device_id: str,
     http: HttpClient,
 ) -> tuple[str, str, list[str]]:
@@ -240,13 +237,9 @@ def _check_skey(
     except HttpError as exc:
         return STATUS_UNKNOWN, f"无法判定（网络异常：{exc}）", []
 
-    # 顺便执行签到序列第一步：既验证链路，也能看到服务端下发了哪些 cookie
+    # 只读探测：不再调用 app.login.user.first 登录事件接口。
+    # 该接口可能改变服务端会话，且下发的 Set-Cookie 不会写回本地，反而加剧登录态失效。
     cookie_names: list[str] = []
-    try:
-        http.get_json(_build_login_event_url(uin, device_id, openid), headers=headers)
-        cookie_names = http.cookie_names()
-    except HttpError:
-        pass  # 登录事件仅作诊断，不影响 skey 判定
 
     ret = str(res.get("ret", "")).strip()
     flow_ret = res.get("flowRet") if isinstance(res.get("flowRet"), dict) else {}
@@ -264,15 +257,3 @@ def _check_skey(
     return STATUS_UNKNOWN, f"无法判定（ret={ret} {msg}）".strip(), cookie_names
 
 
-def _build_login_event_url(uin: str, device_id: str, openid: str) -> str:
-    """签到序列第一步的用户事件上报 URL（新版 IGW 格式）。"""
-    del uin
-    now_ms = int(time.time() * 1000)
-    now_us = int(time.time() * 1_000_000)
-    request_id = f"{device_id}-{now_us}-{random.randint(0, 999)}"
-    sign = make_djc_sign_v2(openid, device_id, app_version(), now_ms)
-    return (
-        f"{DJC_IGW_BASE}?_service={_LOGIN_EVENT_SERVICE}&appVersion={app_version()}"
-        f"&sDeviceID={device_id}&sDjcSign={sign}&osVersion={os_version()}&ch=10000"
-        f"&sVersionName={s_version_name()}&appSource=android&djcRequestId={request_id}"
-    )

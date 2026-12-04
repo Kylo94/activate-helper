@@ -78,7 +78,11 @@ class RoleBindingService:
         # 新版 IGW 签名：毫秒时间戳；djcRequestId 用毫秒（与 app.sign.* 的微秒不同）
         now_ms = int(time.time() * 1000)
         request_id = f"{self.device_id}-{now_ms}-{random.randint(0, 999)}"
-        p_tk = str(calc_g_tk(self.ctx.skey)) if self.ctx.skey else ""
+        p_tk = (
+            str(calc_g_tk(self.ctx.djc_skey or self.ctx.skey))
+            if (self.ctx.djc_skey or self.ctx.skey)
+            else ""
+        )
         sign = make_djc_sign_v2(self.ctx.openid, self.device_id, app_version(), now_ms)
         # 抓包第一条不带 _biz_code（返回全部业务），第二条才带 _biz_code=lol。
         # 这里不传 biz_code，拿到全部后在代码里筛选 dnf。

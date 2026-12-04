@@ -49,6 +49,7 @@ class ActivityContext:
     openid: str = ""  # QC 互联登录态 openid（道聚城等用）
     access_token: str = ""  # QC 互联登录态 access_token
     cookies: str = ""  # 完整 cookie 串（论坛等独立登录态用）
+    djc_skey: str = ""  # 道聚城域 skey（派生 p_tk；空则回退到 skey）
     credentials: dict[str, str] = field(default_factory=dict)  # 扩展凭证（助手/心悦/论坛）
     device_id: str = ""  # 稳定设备指纹（runner 注入；空则活动自行生成）
     http: HttpClient = field(default_factory=HttpClient)

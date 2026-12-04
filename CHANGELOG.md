@@ -2,6 +2,19 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.26.0] - 2026-12-04
+
+### Fixed
+- **账密登录无法使用**：Web UI 的 `do_login` 改为 `async` + `run.io_bound`，不再阻塞 NiceGUI 事件循环、不再与 Playwright sync API 冲突；Docker 容器无图形界面时自动禁用账密按钮并提示改用扫码投屏。
+- **每天登录态失效**：道聚城域 `skey` 单独存为 `djc_skey` / `djc_p_skey`，`qc-login` 不再覆盖 QQ(dnf.qq.com) 域 `skey`，两套票据互不顶替；`p_tk` 派生（签到/余额/角色绑定/QC 验证）统一优先用道域 `skey`，老数据自动回退。
+- **登录态探测有副作用**：移除 `verify` 里的 `app.login.user.first` 登录事件调用（可能改变服务端会话且 `Set-Cookie` 不落库），改为纯只读探测（余额查询 + AMS flow）。
+
+### Notes
+- 未实现 access_token 静默续期：道聚城 QC 登录不走标准 QQ OAuth 换票，且未保存 client_secret；过期后仍需重新扫码/`qc-login`，工具不保存密码、不自动重登。
+
+### Tests
+- 新增分域 skey 存储与老数据回退、探测无副作用、探测用道域 skey 派生 p_tk 等回归测试；全套 **241 passed**，ruff / mypy 全绿。
+
 ## [0.25.2] - 2026-12-03
 
 ### Added

@@ -202,10 +202,15 @@ def render(settings: Settings) -> None:
             ui.label(
                 "密码只用于本次登录，不会保存；出现滑块验证请在浏览器窗口手动完成。"
             ).classes("ah-muted text-caption q-mb-md")
+            if _in_container():
+                ui.label(
+                    "⚠ 当前运行在容器中，无图形界面，账密登录需要有头浏览器无法使用；"
+                    "请改用「扫码登录」（投屏模式）。"
+                ).classes("ah-badge ah-badge-warning q-mb-sm")
             qq = ui.input("QQ 号", placeholder="纯数字").classes("w-full")
             password = ui.input("密码").classes("w-full").props("type=password")
 
-            def do_login() -> None:
+            async def do_login() -> None:
                 aid = selected["id"]
                 qq_value = (qq.value or "").strip()
                 if aid is None:
@@ -214,10 +219,16 @@ def render(settings: Settings) -> None:
                 if not qq_value or not password.value:
                     ui.notify("请填写 QQ 号和密码", type="warning")
                     return
+                if _in_container():
+                    ui.notify("容器内不支持账密登录，请改用扫码登录", type="warning")
+                    return
                 dlg.close()
                 ui.notify("即将打开浏览器，请按页面提示完成登录…")
                 try:
-                    services.do_password_login(aid, qq_value, password.value, mode, settings)
+                    await run.io_bound(
+                        services.do_password_login,
+                        aid, qq_value, password.value, mode, settings,
+                    )
                     ui.notify("登录态已更新", type="positive")
                     refresh_accounts()
                     refresh_credentials()
@@ -226,9 +237,11 @@ def render(settings: Settings) -> None:
 
             with ui.row().classes("w-full justify-end q-mt-md gap-2"):
                 ui.button("取消", on_click=dlg.close).classes("ah-btn").props("flat")
-                ui.button("登录", icon="login", on_click=do_login).classes("ah-btn").props(
-                    "color=primary"
-                )
+                login_btn = ui.button(
+                    "登录", icon="login", on_click=do_login
+                ).classes("ah-btn").props("color=primary")
+                if _in_container():
+                    login_btn.disable()
         dlg.open()
 
     # ---------- 弹窗：写入凭证 ----------

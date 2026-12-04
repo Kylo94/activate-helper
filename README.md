@@ -2,7 +2,7 @@
 
 DNF「蚊子腿」活动领取工具，提供 **CLI** 与 **Web UI** 两种形态。把多账号、登录态、活动执行与运行记录收拢到一个界面里，普通活动用 JSON 声明即可新增，复杂接口保留 Python 适配器。
 
-- 当前版本：`0.25.2`
+- 当前版本：`0.26.0`
 - 运行形态：本地 CLI 或浏览器 Web UI（NiceGUI），SQLite 文件持久化；可 Docker 部署
 - 活动定义：`src/app/activities/definitions/*.json`（IDE/HTTP 引擎），详见 [活动配置文档](docs/activity-config.md) 与 [编辑器使用教程](docs/activity-editor.md)；复杂接口在 `src/app/activities/builtin/`
 
@@ -255,6 +255,8 @@ uv run python -m app.cli qr-login --name 大号 --timeout 180
 
 账号凭证页在 QQ、道聚城 QC、心悦三个分组提供「账密登录」按钮，填入 QQ 号和密码即可在浏览器中完成登录并回写对应凭证。密码只用于本次登录，**不写入数据库或日志**；出现滑块验证时需在浏览器窗口手动完成。CLI 暂未提供账密登录命令。
 
+> 账密登录需要有头浏览器（手动完成滑块验证），**Docker 容器内不可用**，按钮会自动禁用并提示改用「扫码登录（投屏模式）」。本地运行时登录在后台线程执行，不阻塞界面。
+
 ### 手动导入 Cookie
 
 从浏览器复制 Cookie 字符串：
@@ -354,6 +356,8 @@ uv run python -m app.cli verify --account 1
 
 > 注意：QC 余额查询通过只说明凭证格式和基础鉴权没问题；道聚城每日签到还需要道域 `skey`（用于派生 `p_tk`），
 > 若扫码登录（QQ 域）未写入道域 skey，需在执行 `qc-login` / `qc-import` 时一并导入。
+> 道域 skey 单独存为 `djc_skey`，不会覆盖 QQ 域 `skey`；两套登录态互不干扰，避免每天互相顶掉。
+> `verify` 为纯只读探测，不会调用登录事件接口改变服务端会话；登录态过期后请重新扫码或 `qc-login`，工具不保存密码、不自动重登。
 
 ---
 

@@ -12,6 +12,7 @@ from app.accounts import (
     delete_account,
     enabled_activity_codes,
     get_account,
+    get_djc_skey,
     list_accounts,
     merge_cookies,
     merge_qc_cookies,
@@ -234,6 +235,55 @@ def test_merge_qc_cookies_rejects_wrong_qq(tmp_path: Path) -> None:
             },
             settings,
         )
+
+
+def test_qc_skey_does_not_overwrite_qq_skey(tmp_path: Path) -> None:
+    """道域 skey 单独存为 djc_skey，QQ 域 skey 不被覆盖；p_tk 用道域那份。"""
+    init_db(f"sqlite:///{tmp_path / 'dual-skey.db'}")
+    ensure_schema()
+    settings = _settings()
+    account_id = upsert_account_with_cookies(
+        name="大号",
+        uin="o10001",
+        cookies={"uin": "o10001", "skey": "qq-domain-skey"},
+        settings=settings,
+    )
+
+    merge_qc_cookies(
+        account_id,
+        {
+            "uin": "o10001",
+            "skey": "daoju-domain-skey",
+            "p_skey": "daoju-pskey",
+            "openid": "raw-openid",
+            "access_token": "raw-token",
+        },
+        settings,
+        include_skey=True,
+    )
+
+    with create_session() as db:
+        row = db.query(LoginSession).one()
+        assert decrypt_secret(row.skey_enc, settings.secret_key) == "qq-domain-skey"
+        cookies = json.loads(decrypt_secret(row.cookies_enc or "", settings.secret_key))
+        assert cookies["djc_skey"] == "daoju-domain-skey"
+        assert cookies["djc_p_skey"] == "daoju-pskey"
+
+    assert get_djc_skey(account_id, settings) == "daoju-domain-skey"
+
+
+def test_get_djc_skey_falls_back_to_legacy(tmp_path: Path) -> None:
+    """老数据只有 skey 时，p_tk 派生回退到 skey。"""
+    init_db(f"sqlite:///{tmp_path / 'legacy-skey.db'}")
+    ensure_schema()
+    settings = _settings()
+    account_id = upsert_account_with_cookies(
+        name="大号",
+        uin="o10001",
+        cookies={"uin": "o10001", "skey": "legacy-skey"},
+        settings=settings,
+    )
+    assert get_djc_skey(account_id, settings) == "legacy-skey"
 
 
 def test_clear_qc_cookies_keeps_skey(tmp_path: Path) -> None:

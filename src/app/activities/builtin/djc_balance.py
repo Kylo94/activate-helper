@@ -63,7 +63,7 @@ class DjcBalanceActivity(Activity):
         now_ms = int(time.time() * 1000)
         now_us = int(time.time() * 1_000_000)
         request_id = f"{device_id}-{now_us}-{random.randint(0, 999)}"
-        p_tk = str(calc_g_tk(ctx.skey)) if ctx.skey else ""
+        p_tk = str(calc_g_tk(ctx.djc_skey or ctx.skey)) if (ctx.djc_skey or ctx.skey) else ""
         url = build_balance_url(
             device_id,
             make_djc_sign_v2(ctx.openid, device_id, app_version(), now_ms),
