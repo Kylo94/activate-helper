@@ -150,6 +150,19 @@ def test_clsq_verify_header_and_post_params() -> None:
         assert key not in binds[0]
 
 
+def test_h5_params_clean_dirty_credentials() -> None:
+    """助手链接带空格、uin 带前导 0、uniqueRoleId 误用 roleId 都会导致签名 401。"""
+    role = DnfRole("48100914", "x", "13", "东北一区", "1", "东北")
+    common = chronicle_mod._h5_common(
+        "4 43716527", "DPvVdygN", "1644324338", "0903467977",
+        role, "app-openid", "qc-token",
+    )
+    assert common["userId"] == "443716527"
+    assert common["uin"] == "903467977"
+    assert common["uniqueRoleId"] == "1644324338"
+    assert common["sRoleId"] == "48100914"
+
+
 def test_unfinished_game_task_is_reported() -> None:
     """刷图等游戏内任务未完成时，服务端提示需要透传给用户。"""
     fake = FakeHttp(

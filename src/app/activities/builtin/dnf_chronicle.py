@@ -70,11 +70,19 @@ def _to_int(value: Any, default: int = 0) -> int:
         return default
 
 
+def _clean_h5_value(value: Any, *, strip_zeros: bool = False) -> str:
+    """清洗助手链接/cookie 解析出的脏值：去空白，可选去前导 0。"""
+    cleaned = "".join(str(value).split())
+    return (cleaned.lstrip("0") or "0") if strip_zeros else cleaned
+
+
 def _h5_headers(
     qq: str, skey: str, token: str, user_id: str, openid: str, access_token: str
 ) -> dict[str, str]:
     """H5 请求头：Clsq-Verify 是服务端鉴权关键，缺失会返回 401。"""
-    verify = base64.b64encode(f"{token};{qq};{user_id}".encode()).decode()
+    clean_qq = _clean_h5_value(qq, strip_zeros=True)
+    clean_user_id = _clean_h5_value(user_id)
+    verify = base64.b64encode(f"{token};{clean_qq};{clean_user_id}".encode()).decode()
     return {
         "User-Agent": _H5_UA,
         "Charset": "UTF-8",
@@ -86,7 +94,7 @@ def _h5_headers(
         "Access-Control-Request-Headers": "Clsq-Verify",
         "Cookie": (
             f"access_token={access_token}; openid={openid}; appOpenid={openid}; "
-            f"appid={_H5_APPID}; uin={qq}; skey={skey}"
+            f"appid={_H5_APPID}; uin={clean_qq}; skey={skey}"
         ),
     }
 
@@ -94,6 +102,7 @@ def _h5_headers(
 def _h5_common(
     user_id: str,
     token: str,
+    unique_role_id: str,
     qq: str,
     role: Any,
     openid: str,
@@ -101,13 +110,20 @@ def _h5_common(
 ) -> dict[str, Any]:
     """构造 H5 的公共参数 c["a"]（GET/POST 都带）。"""
     s_plat_id, s_area = _H5_PLAT_AREA.get(str(role.area_id), (1, 2))
+    # userId 来自助手链接；历史链接可能解析出 "4 43716527" 这类带空格的脏值，
+    # H5 用的是纯数字，签名必须一致，这里去掉所有空白。
+    clean_user_id = _clean_h5_value(user_id)
+    # cookie uin 常带前导 0 padding（如 o0903467977），H5 URL 里是纯数字 903467977
+    clean_qq = _clean_h5_value(qq, strip_zeros=True)
     return {
-        "userId": user_id,
+        "userId": clean_user_id,
         "sPartition": role.service_id,
         "sRoleId": role.role_id,
-        "uin": qq,
+        "uin": clean_qq,
         "token": token,
-        "uniqueRoleId": role.role_id,
+        # uniqueRoleId 是助手链接里的独立字段（helper_roleId 存的就是它），
+        # 不是道聚城绑定角色的 roleId，两者不同（1644324338 vs 48100914）。
+        "uniqueRoleId": _clean_h5_value(unique_role_id),
         "gameId": 1006,
         "game_code": "dnf",
         "openid": openid,
@@ -181,7 +197,7 @@ def fetch_exchange_items(account_id: int, settings: Settings) -> list[ChronicleE
         raise ActivityError("道聚城未绑定 DNF 角色，无法读取兑换列表")
 
     qq = qq_number(ctx.uin)
-    common = _h5_common(user_id, token, qq, role, ctx.openid, ctx.access_token)
+    common = _h5_common(user_id, token, role_id, qq, role, ctx.openid, ctx.access_token)
     headers = _h5_headers(qq, ctx.skey, token, user_id, ctx.openid, ctx.access_token)
     res = ctx.http.get_json(
         _PEAK + "list/exchange",
@@ -271,7 +287,7 @@ class DnfChronicleActivity(Activity):
         emit("道聚城绑定角色", "success", role_detail)
 
         qq = qq_number(ctx.uin)
-        common = _h5_common(user_id, token, qq, role, ctx.openid, ctx.access_token)
+        common = _h5_common(user_id, token, role_id, qq, role, ctx.openid, ctx.access_token)
         headers = _h5_headers(qq, ctx.skey, token, user_id, ctx.openid, ctx.access_token)
 
         def post(api: str, **extra: Any) -> dict[str, Any]:
