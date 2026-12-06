@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import os
 from collections.abc import Callable
 
@@ -386,6 +387,96 @@ def render(settings: Settings) -> None:
             with ui.row().classes("w-full justify-end q-mt-md gap-2"):
                 ui.button("取消", on_click=dlg.close).classes("ah-btn").props("flat")
                 ui.button("导入", icon="link", on_click=do_import).classes("ah-btn").props(
+                    "color=primary"
+                )
+        dlg.open()
+
+    # ---------- 弹窗：编年史设置 ----------
+    def open_chronicle_dialog() -> None:
+        aid = selected["id"]
+        if not aid:
+            ui.notify("请先在左侧选择账号", type="warning")
+            return
+        creds = services.list_credential_values(aid, settings)
+        trio_ready = all(creds.get(k) for k in ("helper_userId", "helper_token", "helper_roleId"))
+        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:560px"):
+            ui.label("DNF 助手编年史设置").classes("ah-title q-mb-sm")
+            ui.label(
+                "固定搭档、兑换清单与抽奖开关；助手三件套请先用「助手链接」导入。"
+            ).classes("ah-muted text-caption q-mb-md")
+            ui.label(
+                "助手三件套：" + ("已配置" if trio_ready else "未配置，请先导入助手链接")
+            ).classes(
+                "ah-badge ah-badge-positive" if trio_ready else "ah-badge ah-badge-warning"
+            )
+
+            partner_id = ui.input(
+                "固定搭档 userId",
+                value=creds.get("helper_partner_userId", ""),
+            ).classes("w-full")
+            partner_name = ui.input(
+                "搭档昵称（可选，仅用于日志）", value=creds.get("helper_partner_name", "")
+            ).classes("w-full")
+            exchange = ui.textarea(
+                "兑换清单（JSON 数组）",
+                value=creds.get("helper_exchange_items", "[]"),
+                placeholder='[{"sLbcode":"ex_0001","count":2}]',
+            ).classes("w-full")
+            ui.label(
+                "留空数组表示不兑换；count 为最多兑换次数，实际受等级/碎片/上限限制。"
+            ).classes("ah-muted text-caption")
+            lottery_on = str(creds.get("helper_lottery", "")).strip().lower() in {
+                "1", "true", "yes", "on"
+            }
+            lottery = ui.switch("碎片抽奖", value=lottery_on).classes("q-mt-sm")
+
+            def save_field(key: str, value: str) -> None:
+                if value.strip():
+                    services.set_credential_value(aid, key, value.strip(), settings)
+                else:
+                    services.clear_credential_value(aid, key)
+
+            def do_save() -> None:
+                raw = (exchange.value or "").strip() or "[]"
+                try:
+                    items = json.loads(raw)
+                    if not isinstance(items, list):
+                        raise ValueError("兑换清单必须是 JSON 数组")
+                    normalized: list[dict[str, object]] = []
+                    for item in items:
+                        if not isinstance(item, dict):
+                            raise ValueError("每一项必须是对象")
+                        code = str(item.get("sLbcode", "")).strip()
+                        if not code:
+                            raise ValueError("缺少 sLbcode")
+                        try:
+                            count = int(item.get("count", 1))
+                        except (TypeError, ValueError) as exc:
+                            raise ValueError("count 必须是整数") from exc
+                        if count <= 0:
+                            raise ValueError("count 必须大于 0")
+                        normalized.append({"sLbcode": code, "count": count})
+                except (ValueError, TypeError) as exc:
+                    ui.notify(f"兑换清单格式错误：{exc}", type="warning")
+                    return
+
+                try:
+                    save_field("helper_partner_userId", partner_id.value or "")
+                    save_field("helper_partner_name", partner_name.value or "")
+                    exchange_json = (
+                        json.dumps(normalized, ensure_ascii=False) if normalized else ""
+                    )
+                    save_field("helper_exchange_items", exchange_json)
+                    save_field("helper_lottery", "1" if lottery.value else "")
+                    ui.notify("编年史设置已保存", type="positive")
+                    dlg.close()
+                    refresh_credentials()
+                except Exception as exc:  # noqa: BLE001
+                    ui.notify(f"保存失败：{exc}", type="negative")
+
+            with ui.row().classes("w-full justify-end q-mt-md gap-2"):
+                ui.button("取消", on_click=dlg.close).classes("ah-btn").props("flat")
+                ui.button("保存", icon="save", on_click=do_save).classes("ah-btn").props(
                     "color=primary"
                 )
         dlg.open()
@@ -857,6 +948,11 @@ def render(settings: Settings) -> None:
                                 "登录方式", icon="settings", on_click=open_login_mode_dialog
                             ).classes("ah-btn").props("outline size=sm").tooltip(
                                 "设置 skey 失效后的重登方式，可加密保存 QQ 密码"
+                            )
+                            ui.button(
+                                "编年史设置", icon="tune", on_click=open_chronicle_dialog
+                            ).classes("ah-btn").props("outline size=sm").tooltip(
+                                "设置固定搭档、兑换清单与抽奖开关"
                             )
                             ui.button(
                                 "账密登录", icon="lock", on_click=open_password_dialog

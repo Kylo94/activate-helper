@@ -2,6 +2,14 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.32.1] - 2026-12-06
+
+### Added
+- **编年史设置 UI 入口**：账号凭证页「通用凭证」区新增「编年史设置」弹窗，可直接配置固定搭档 userId/昵称、兑换清单 JSON 与碎片抽奖开关；保存时校验 JSON 格式并写入/清除对应凭证，无需手记 credential key。
+
+### Tests
+- 全套 **260 passed**，ruff / mypy 全绿。
+
 ## [0.32.0] - 2026-12-06
 
 ### Added
