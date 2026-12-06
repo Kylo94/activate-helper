@@ -2,6 +2,11 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.33.2] - 2026-12-07
+
+### Fixed
+- **adb 查找不再依赖 PATH**：`helper-cdp-import` 在交互式终端里报「未找到 adb（PATH 里没有）」，即使 `~/Library/Android/sdk/platform-tools/adb` 存在。现在按 PATH → `ANDROID_HOME`/`ANDROID_SDK_ROOT` → 各平台默认 SDK 路径自动查找，并新增 `--adb /绝对路径/adb` 显式指定。实测精简 PATH 环境仍能正常找到 adb 并列出 WebView 页面。
+
 ## [0.33.1] - 2026-12-07
 
 ### Fixed

@@ -133,6 +133,7 @@ def _build_parser() -> argparse.ArgumentParser:
     helper_cdp.add_argument(
         "--timeout", type=float, default=120.0, help="等待打开编年史页的秒数"
     )
+    helper_cdp.add_argument("--adb", help="adb 可执行文件路径（PATH 找不到时指定）")
 
     bbs = sub.add_parser("bbs-login", help="浏览器登录 DNF 论坛并写入 bbs_cookie")
     bbs.add_argument("--account", type=int, required=True)
@@ -383,7 +384,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 raise ValueError(f"账号 #{args.account} 不存在")
             print("请在手机 DNF 助手 App 里打开「编年有礼 / 编年史」页面，正在等待…")
             try:
-                cdp_tickets = capture_helper_tickets(timeout=args.timeout)
+                cdp_tickets = capture_helper_tickets(
+                    timeout=args.timeout, adb=args.adb or None
+                )
                 check_uin_matches(cdp_tickets, account.uin)
             except (CDPUnavailable, CDPTargetNotFound) as exc:
                 print(f"自动抓取失败：{exc}")

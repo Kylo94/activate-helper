@@ -10,12 +10,14 @@ uniqueRoleId/openid/access_token/uin，比「三国谋定天下」分享链接�
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import socket
 import subprocess
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urlparse
 
 import requests
@@ -56,10 +58,34 @@ class HelperTickets:
     nickname: str
 
 
-def _run_adb(*args: str, timeout: float = 15.0) -> str:
-    adb = shutil.which("adb")
-    if not adb:
-        raise CDPUnavailable("未找到 adb，请安装 Android SDK platform-tools 并加入 PATH")
+def find_adb() -> str:
+    """找 adb：PATH → 环境变量 → 各平台默认 SDK 路径。"""
+    found = shutil.which("adb")
+    if found:
+        return found
+    candidates = [
+        os.environ.get("ANDROID_HOME"),
+        os.environ.get("ANDROID_SDK_ROOT"),
+        str(Path.home() / "Library/Android/sdk/platform-tools/adb"),  # macOS
+        str(Path.home() / "Android/Sdk/platform-tools/adb"),  # Windows 默认
+        "/opt/android-sdk/platform-tools/adb",
+        "/usr/local/bin/adb",
+        "/opt/homebrew/bin/adb",
+    ]
+    for base in candidates:
+        if not base:
+            continue
+        path = Path(base) / "adb" if Path(base).is_dir() else Path(base)
+        if path.is_file() and os.access(path, os.X_OK):
+            return str(path)
+    raise CDPUnavailable(
+        "未找到 adb。请安装 Android SDK platform-tools，"
+        "或设 ANDROID_HOME，或用 --adb 指定绝对路径"
+    )
+
+
+def _run_adb(*args: str, timeout: float = 15.0, adb: str | None = None) -> str:
+    adb = adb or find_adb()
     try:
         proc = subprocess.run(
             [adb, *args], capture_output=True, text=True, timeout=timeout, check=False
@@ -71,9 +97,9 @@ def _run_adb(*args: str, timeout: float = 15.0) -> str:
     return proc.stdout
 
 
-def discover_webview_sockets() -> list[str]:
+def discover_webview_sockets(*, adb: str | None = None) -> list[str]:
     """列出设备上所有 WebView DevTools socket 名（不含 @ 前缀）。"""
-    out = _run_adb("shell", "cat", "/proc/net/unix")
+    out = _run_adb("shell", "cat", "/proc/net/unix", adb=adb)
     names: list[str] = []
     for line in out.splitlines():
         match = re.search(r"@((?:browser_)?webview_devtools_remote_\d+)", line)
@@ -88,15 +114,13 @@ def device_online() -> bool:
     return online
 
 
-def device_status() -> tuple[bool, str]:
+def device_status(*, adb: str | None = None) -> tuple[bool, str]:
     """返回 (是否在线, 诊断信息)。失败时诊断信息含 adb 路径与 devices 原始输出。"""
-    adb = shutil.which("adb")
-    if not adb:
-        return False, "未找到 adb（PATH 里没有），请安装 Android SDK platform-tools"
     try:
-        out = _run_adb("devices")
+        adb = adb or find_adb()
+        out = _run_adb("devices", adb=adb)
     except CDPUnavailable as exc:
-        return False, f"adb 执行失败（{adb}）：{exc}"
+        return False, str(exc)
     lines = [line.strip() for line in out.splitlines()[1:] if line.strip()]
     online = any(line.endswith("\tdevice") for line in lines)
     if online:
@@ -169,17 +193,17 @@ def parse_h5_url(url: str) -> HelperTickets:
 
 
 def capture_helper_tickets(
-    *, timeout: float = 120.0, poll_interval: float = 1.0
+    *, timeout: float = 120.0, poll_interval: float = 1.0, adb: str | None = None
 ) -> HelperTickets:
     """等待用户在 App 里打开编年史页，自动抓取 URL 并解析凭证。
 
     只做只读的 adb forward，抓取后立即移除端口映射。
     timeout 内没找到目标页抛 CDPTargetNotFound。
     """
-    online, diag = device_status()
+    online, diag = device_status(adb=adb)
     if not online:
         raise CDPUnavailable(f"没有已授权的 adb 设备。诊断：{diag}")
-    sockets = discover_webview_sockets()
+    sockets = discover_webview_sockets(adb=adb)
     if not sockets:
         raise CDPUnavailable(
             "未发现 WebView DevTools 通道，请打开 DNF 助手 App 的编年史页面后重试"
@@ -193,7 +217,7 @@ def capture_helper_tickets(
     try:
         while time.monotonic() < deadline:
             # socket 会随 WebView 进程重建而变化，每轮重新发现并按需换端口映射
-            current = discover_webview_sockets()
+            current = discover_webview_sockets(adb=adb)
             if not current:
                 last_error = "WebView DevTools 通道消失，请保持助手 App 在前台"
                 time.sleep(poll_interval)
@@ -202,11 +226,13 @@ def capture_helper_tickets(
             if target != forwarded_to:
                 if forwarded_to:
                     try:
-                        _run_adb("forward", "--remove", f"tcp:{port}")
+                        _run_adb("forward", "--remove", f"tcp:{port}", adb=adb)
                     except CDPUnavailable:
                         pass
                 try:
-                    _run_adb("forward", f"tcp:{port}", f"localabstract:{target}")
+                    _run_adb(
+                        "forward", f"tcp:{port}", f"localabstract:{target}", adb=adb
+                    )
                     forwarded_to = target
                 except CDPUnavailable as exc:
                     last_error = str(exc)
@@ -227,7 +253,7 @@ def capture_helper_tickets(
     finally:
         if forwarded_to:
             try:
-                _run_adb("forward", "--remove", f"tcp:{port}")
+                _run_adb("forward", "--remove", f"tcp:{port}", adb=adb)
             except CDPUnavailable:
                 pass
     pages_seen = ", ".join(f"{url} ({title})" for url, title in seen.items()) or "无"

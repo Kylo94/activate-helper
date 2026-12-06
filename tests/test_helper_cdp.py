@@ -39,6 +39,21 @@ def test_parse_h5_url_requires_all_three() -> None:
     ).credentials == {}
 
 
+def test_find_adb_falls_back_to_sdk_path(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    """PATH 里没有 adb 时，从默认 SDK 路径兜底找到。"""
+    import app.sessions.helper_cdp as cdp
+
+    fake_sdk = tmp_path / "Library/Android/sdk/platform-tools"
+    fake_sdk.mkdir(parents=True)
+    fake_adb = fake_sdk / "adb"
+    fake_adb.write_text("")
+    fake_adb.chmod(0o755)
+
+    monkeypatch.setattr(cdp.shutil, "which", lambda _: None)
+    monkeypatch.setattr(cdp.Path, "home", lambda: tmp_path)
+    assert cdp.find_adb() == str(fake_adb)
+
+
 def test_device_status_reports_diagnostics(monkeypatch: pytest.MonkeyPatch) -> None:
     """adb 不可用时给出可诊断信息，而不是笼统报「无设备」。"""
     import app.sessions.helper_cdp as cdp
