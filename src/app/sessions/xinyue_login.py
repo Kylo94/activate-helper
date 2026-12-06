@@ -6,11 +6,12 @@ import time
 from typing import Any
 
 from app.sessions.browser import (
-    OAUTH_VIEWPORT,
+    LOGIN_VIEWPORT,
     close_login_context,
     ensure_browser,
     new_login_context,
     reveal_captcha,
+    reveal_login_frame,
 )
 
 XINYUE_URL = "https://act.xinyue.qq.com/act/a20231103dnf/index.html"
@@ -57,6 +58,7 @@ def wait_for_xinyue_tickets(
 
     while time.time() < deadline:
         if page is not None:
+            reveal_login_frame(page)
             reveal_captcha(page)
         cookies = {item["name"]: item["value"] for item in context.cookies()}
         tickets = _tickets(cookies)
@@ -105,7 +107,7 @@ def collect_xinyue_tickets(
 
     with sync_playwright() as playwright:
         ensure_browser(playwright)
-        browser, context = new_login_context(playwright, viewport=OAUTH_VIEWPORT)
+        browser, context = new_login_context(playwright, viewport=LOGIN_VIEWPORT)
         page = context.new_page()
         try:
             print(f"即将打开浏览器：{url}")

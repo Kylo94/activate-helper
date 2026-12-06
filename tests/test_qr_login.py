@@ -12,6 +12,7 @@ from app.sessions.browser import (
     OAUTH_VIEWPORT,
     close_login_context,
     reveal_captcha,
+    reveal_login_frame,
 )
 from app.sessions.qr_login import LOGIN_URL, _ensure_browser, wait_for_cookies
 
@@ -83,6 +84,39 @@ def test_reveal_captcha_scrolls_nested_frame() -> None:
     )
     assert reveal_captcha(page) is True
     assert calls == ["scroll", "center"]
+
+
+def test_reveal_login_frame_enlarges_when_clipped() -> None:
+    """400×400 的二维码 iframe 超出小窗口时，放大视口并滚动居中。"""
+    calls: list[str] = []
+
+    evaluated: list[str] = []
+
+    def evaluate(script: str) -> bool:
+        evaluated.append(script)
+        return True
+
+    first = SimpleNamespace(evaluate=evaluate)
+    page = SimpleNamespace(
+        locator=lambda sel: SimpleNamespace(count=lambda: 1, first=first),
+        set_viewport_size=lambda size: calls.append(("size", size["width"])),
+    )
+    assert reveal_login_frame(page) is True
+    assert calls == [("size", LOGIN_VIEWPORT["width"])]
+    assert len(evaluated) == 2  # 先判断是否被裁切，再执行居中定位
+    assert "style.left" in evaluated[1]
+
+
+def test_reveal_login_frame_skips_when_visible() -> None:
+    """登录 iframe 完整可见时不做任何调整。"""
+    calls: list[str] = []
+    first = SimpleNamespace(evaluate=lambda script: False)
+    page = SimpleNamespace(
+        locator=lambda sel: SimpleNamespace(count=lambda: 1, first=first),
+        set_viewport_size=lambda size: calls.append("size"),
+    )
+    assert reveal_login_frame(page) is False
+    assert calls == []
 
 
 def test_wait_for_cookies_accepts_uin_and_skey() -> None:

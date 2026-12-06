@@ -6,11 +6,12 @@ import time
 from typing import Any
 
 from app.sessions.browser import (
-    OAUTH_VIEWPORT,
+    LOGIN_VIEWPORT,
     close_login_context,
     ensure_browser,
     new_login_context,
     reveal_captcha,
+    reveal_login_frame,
 )
 
 BBS_URL = "https://dnf.gamebbs.qq.com/plugin.php?id=k_misign:sign"
@@ -39,6 +40,8 @@ def wait_for_bbs_cookies(context: Any, *, timeout: float, page: Any | None = Non
 
     while time.time() < deadline:
         if page is not None:
+            # 二维码 iframe 400×400，小窗口会裁掉右半边导致扫不到；验证码出现时也要放大。
+            reveal_login_frame(page)
             reveal_captcha(page)
         cookies = {item["name"]: item["value"] for item in context.cookies()}
         last_names = sorted(cookies)
@@ -78,7 +81,7 @@ def collect_bbs_cookies(
 
     with sync_playwright() as playwright:
         ensure_browser(playwright)
-        browser, context = new_login_context(playwright, viewport=OAUTH_VIEWPORT)
+        browser, context = new_login_context(playwright, viewport=LOGIN_VIEWPORT)
         page = context.new_page()
         try:
             print(f"即将打开浏览器：{url}")

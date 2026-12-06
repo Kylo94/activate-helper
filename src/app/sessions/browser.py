@@ -57,6 +57,46 @@ def close_login_context(browser: Any | None, context: Any) -> None:
         pass
 
 
+def reveal_login_frame(page: Any) -> bool:
+    """若 QQ 登录/二维码 iframe 超出视口，放大窗口并滚动居中。
+
+    论坛等页面的 ptlogin iframe 固定 400×400；小窗口下右半边会被裁掉，
+    二维码因此扫不到。检测到 iframe 不完整可见时切到大 viewport 并居中。
+    """
+    selector = "iframe[src*='ptlogin']"
+    try:
+        locator = page.locator(selector)
+        if locator.count() == 0:
+            return False
+        # 在页面内用浏览器实际视口判断，避免 Playwright viewport 与窗口不符。
+        clipped = locator.first.evaluate(
+            """el => {
+                const r = el.getBoundingClientRect();
+                return r.width > 0 && r.height > 0 &&
+                    (r.x < 0 || r.y < 0 ||
+                     r.right > window.innerWidth || r.bottom > window.innerHeight);
+            }"""
+        )
+        if not clipped:
+            return False
+        page.set_viewport_size(LOGIN_VIEWPORT)
+        # ptlogin iframe 是 fixed 定位，scrollIntoView 不会移动它；
+        # 直接改写 left/top 并取消 transform，确保二维码真正落在窗口中央。
+        locator.first.evaluate(
+            """el => {
+                const r = el.getBoundingClientRect();
+                el.style.position = 'fixed';
+                el.style.left = `${Math.max(0, (window.innerWidth - r.width) / 2)}px`;
+                el.style.top = `${Math.max(0, (window.innerHeight - r.height) / 2)}px`;
+                el.style.transform = 'none';
+                el.style.zIndex = '2147483647';
+            }"""
+        )
+        return True
+    except Exception:  # noqa: BLE001  页面结构未知时不阻断登录流程
+        return False
+
+
 def reveal_captcha(page: Any) -> bool:
     """若页面（含嵌套 iframe）出现腾讯滑动验证码，放大窗口并滚动到可视区域。
 
