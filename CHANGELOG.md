@@ -2,6 +2,11 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.35.2] - 2026-12-07
+
+### Fixed
+- **文档与代码对齐**：CLI 命令表补上 `helper-cdp-import`；活动清单补上 `djc_balance` 并标注 `dnf_lucky_coin` 已禁用；修正不可用活动数为 3 个；mypy 源文件数 65 → 70；配置表补充 `DNF_APP_NAME`/`DNF_IN_DOCKER` 并修正数据库默认路径表述。
+
 ## [0.35.1] - 2026-12-07
 
 ### Changed

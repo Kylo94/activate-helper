@@ -17,6 +17,7 @@
 | `credential-clear` | 删除一条扩展凭证 | `--account`、`--key` 必填 |
 | `login-mode` | 查看/设置登录方式与自动重登密码 | `--account` 必填；`--mode` / `--password` / `--clear-password` 可选 |
 | `helper-link-import` | 从助手分享链接导入 helper 三件套 | `--account`、`--url` 必填 |
+| `helper-cdp-import` | 实验性：从助手 WebView 抓取票据（多数 release 版不可用） | `--account` 必填，`--timeout` 默认 120 秒，`--adb` 可选 |
 | `bbs-login` | 浏览器登录论坛并写入 `bbs_cookie` | `--account` 必填，`--timeout` 默认 300 秒 |
 | `xinyue-login` | 浏览器扫码心悦页面并写入票据 | `--account` 必填，`--timeout` 默认 300 秒 |
 | `xyapp-import` | 整理并写入心悦 app 抓包密文 | `--account`、`--key`、`--body` 必填 |
@@ -53,7 +54,7 @@ uv run python -m app.cli activity-extra --account 1 --activity my_exchange \
 uv run python -m app.cli activity-extra --account 1 --activity my_exchange  # 查看
 ```
 
-`activities` 会列出全部活动并标注可用性；`unavailable_reason` 非空时显示「不可用：原因」且无法运行。当前 12 个活动中，`dnf_recall_guide`（回流引导秘籍）因官方窗口结束、`dnf_jinggai_pk_gift`（井盖杯决斗场）因官方活动页下线标记为不可用，其余可用。
+`activities` 会列出全部活动并标注可用性；`unavailable_reason` 非空或 JSON 里设了 `disabled=true` 时显示不可用且无法运行。当前 12 个活动中，`dnf_recall_guide`（回流引导秘籍，官方窗口结束）、`dnf_jinggai_pk_gift`（井盖杯决斗场，官方活动页下线）和 `dnf_lucky_coin`（土罐的幸运金币，时间窗已过且 `disabled=true`）不可用，其余可用。
 
 ## 执行与运行记录
 

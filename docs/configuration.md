@@ -10,7 +10,9 @@
 | --- | --- | --- |
 | `DNF_SECRET_KEY` | 无（必填） | 登录态加密密钥，至少 16 位，不能是占位值 |
 | `DNF_TIMEZONE` | `Asia/Shanghai` | 业务时区，用于「今天/本月」判定与时间窗口 |
-| `DNF_DATABASE_URL` | `sqlite:///./data/dnf_helper_local.db` | SQLite 路径 |
+| `DNF_DATABASE_URL` | 项目根 `data/dnf_helper_local.db`（绝对路径） | SQLite 路径 |
+| `DNF_APP_NAME` | `dnf-helper` | 应用名（内部使用） |
+| `DNF_IN_DOCKER` | 空 | 由 `docker-compose.yml` 设为 `1`，UI 据此切换容器模式（二维码投屏、禁用账密登录） |
 | `DNF_LOG_LEVEL` | `INFO` | 日志级别 |
 | `DNF_DEBUG` | `false` | 为 `true` 时打印 SQL |
 | `DNF_HTTP_TIMEOUT` | `15` | 单请求超时秒数 |

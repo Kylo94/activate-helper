@@ -69,11 +69,12 @@ cli.run
 | `dnf_jinggai_pk_gift` | 井盖杯决斗场 | IDE | 见面礼、8 项每日/每周任务、30 档累计奖励、排名奖励 | 官方页已下线（待返场） |
 | `dnf_luodiye` | DNF 落地页活动 | IDE | 见面礼、每日活跃礼、补签任务、循环抽奖、8 档累计奖励 | 至 2027-01-06 |
 | `dnf_recall_guide` | 回流引导秘籍 | IDE | 记录浏览、领回归礼包 | 窗口已结束（待返场） |
-| `dnf_lucky_coin` | 土罐的幸运金币 | HTTP | 每日任务、快速抽奖、挑战奖、积分兑换 | 至 2026-12-06；需助手三件套 |
+| `dnf_lucky_coin` | 土罐的幸运金币 | HTTP | 每日任务、快速抽奖、挑战奖、积分兑换 | 至 2026-12-06；需助手三件套；当前 `disabled=true`（窗口已结束） |
 | `dnf_bbs_signin` | DNF 论坛签到 | HTTP | 论坛每日签到 | 需 `bbs_cookie` |
 | `xiaojiangyou` | 小酱油周礼包 | Python | 每周礼包、生日礼包 | 需 QC + 道聚城角色 |
 | `xinyue_battle_ground` | 心悦特权专区 | Python | 按等级领周/月礼包、返利勇士币 | 需 `xy_openid`/`xy_token` |
 | `djc_daily_sign` | 道聚城每日签到 | Python | 每日签到、聚豆、累计签到奖励 | 需道域 `skey` + QC 登录态；新版 IGW 链路 |
+| `djc_balance` | 道聚城余额诊断 | Python | 只读查询聚豆余额（诊断用途，默认不启用） | 需 QC 登录态 |
 | `dnf_chronicle` | DNF 助手编年史 | Python | 签到奖励、任务经验、等级奖励、兑换、抽奖、QQ 绑定、固定搭档绑定 | 需助手三件套；自动匹配搭档服务已下线 |
 | `xinyue_app` | 心悦 app 兑换 | Python | 抓包密文回放兑换 | 需 `xy_openid`/`xy_token` + `xyapp_body_*` 密文 |
 
