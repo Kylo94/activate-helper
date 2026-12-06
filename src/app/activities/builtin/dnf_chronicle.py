@@ -28,6 +28,7 @@ from app.activities.errors import ActivityError
 from app.activities.registry import register
 from app.chronicle_sign import sign_params
 from app.config import Settings
+from app.http.client import HttpError
 from app.http.tencent import qq_number
 
 _YOYO = "https://dzhu.qq.com/yoyo/dnf/"
@@ -277,19 +278,25 @@ class DnfChronicleActivity(Activity):
             """yoyo POST：公共参数直接参与签名（H5 实测注入参数反致 401）。"""
             path = f"/yoyo/dnf/{api}"
             body = sign_params("POST", path, {**common, **extra})
-            return ctx.http.post_form(
-                _YOYO + api,
-                data={str(k): str(v) for k, v in body.items()},
-                headers=headers,
-            )
+            try:
+                return ctx.http.post_form(
+                    _YOYO + api,
+                    data={str(k): str(v) for k, v in body.items()},
+                    headers=headers,
+                )
+            except HttpError as exc:
+                return {"returnCode": -1, "returnMsg": str(exc)}
 
         def get_peak(api: str, **extra: Any) -> dict[str, Any]:
-            """原工程 peak GET：兑换/等级/抽奖类接口仍走这条签名链路。"""
-            return ctx.http.get_json(
-                _PEAK + api,
-                headers=headers,
-                params=_peak_params(common, api, **extra),
-            )
+            """peak GET：兑换/等级/抽奖类接口；401/网络异常转为失败 dict 不打断活动。"""
+            try:
+                return ctx.http.get_json(
+                    _PEAK + api,
+                    headers=headers,
+                    params=_peak_params(common, api, **extra),
+                )
+            except HttpError as exc:
+                return {"returnCode": -1, "returnMsg": str(exc)}
 
         def ok(res: dict[str, Any]) -> bool:
             for key in ("returnCode", "ret", "code"):
@@ -311,7 +318,13 @@ class DnfChronicleActivity(Activity):
         try:
             bind_res = post("getcheatguardbinding")
             bind_data = bind_res.get("data", {}) or {}
-            if not isinstance(bind_data, dict) or not bind_data.get("is_need_transfer", False):
+            if not ok(bind_res):
+                record(
+                    "查询编年史 QQ 绑定",
+                    "skipped",
+                    f"编年史登录态失效（{_response_msg(bind_res)}），请重新导入助手链接",
+                )
+            elif not isinstance(bind_data, dict) or not bind_data.get("is_need_transfer", False):
                 record("查询编年史 QQ 绑定", "success", "编年史已绑定当前 QQ")
             else:
                 bound = post("bindcheatguard", bindUin=qq)
