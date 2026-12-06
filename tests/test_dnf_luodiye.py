@@ -155,6 +155,34 @@ def test_recovery_condition_unmet_soft_skips_and_continues() -> None:
     assert any("浏览任务" in detail for detail in result.details)
 
 
+def test_daily_gift_condition_unmet_soft_skips_and_continues() -> None:
+    """每日活跃好礼条件未达成时记友好 detail，并继续后续步骤。"""
+    http = FakeHttp(
+        overrides={"646567": {"iRet": 2003, "sMsg": "抱歉，参与条件尚未达成"}}
+    )
+    result = _activity().run(_ctx(http))
+    assert result.success is True, result.message
+    ids = _flow_ids(http)
+    assert ids.count("646567") == 1
+    assert "647482" in ids
+    assert ids.count("646568") == 2
+    assert any("每日活跃好礼" in d and "通关太初之路" in d for d in result.details)
+
+
+def test_visit_condition_unmet_soft_skips_and_continues() -> None:
+    """记录浏览指定页面条件未达成时软跳过，后续补签与抽奖照常执行。"""
+    http = FakeHttp(
+        overrides={"647482": {"iRet": 2003, "sMsg": "抱歉，参与条件尚未达成"}}
+    )
+    result = _activity().run(_ctx(http))
+    assert result.success is True, result.message
+    ids = _flow_ids(http)
+    assert ids.count("647482") == 1
+    assert "646569" in ids
+    assert ids.count("646568") == 2
+    assert any("浏览指定页面" in d for d in result.details)
+
+
 def test_config_is_valid_json() -> None:
     """确保 definitions 里的 JSON 都可被解析（防止手写语法错误）。"""
     from app.activities.config_loader import DEFINITIONS_DIR

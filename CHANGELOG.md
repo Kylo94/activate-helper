@@ -2,6 +2,14 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.29.2] - 2026-12-06
+
+### Fixed
+- **DNF通关太初之路日志过早中断**：`dnf_luodiye.json` 的「每日活跃好礼领取」与「记录浏览指定页面」两步在服务端返回 `参与条件尚未达成 [iRet=2003]` 时按失败处理，导致后续补签、抽奖与累计奖励全部不执行，日志只留下前几步 detail。现在为这两步补充 `on_error` 软跳过规则，记录明确提示后继续执行后续步骤。
+
+### Tests
+- 新增两条回归测试；全套 **248 passed**，ruff / mypy 全绿。
+
 ## [0.29.1] - 2026-12-06
 
 ### Changed
