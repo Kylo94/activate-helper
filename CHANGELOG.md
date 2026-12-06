@@ -2,6 +2,11 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.32.4-fix4] - 2026-12-07
+
+### Fixed
+- **任务完成判定修正**：抓真实任务列表确认 H5 规则：只有 `taskType=2 && mStatus=0` 的任务点"去完成"才调 `actionreport`（`008` 例外），`taskType=1` 的浏览/排行榜/游戏内任务靠真实打开页面点亮，之前误对全部任务上报导致"上报成功但一个没完成"。现在按 H5 规则上报，并明确列出需打开 App 页面（可 auto.js）和需游戏内完成的任务 ID。领取经验只对 `mStatus=2` 的真实可领任务调用。
+
 ## [0.32.4-fix3] - 2026-12-07
 
 ### Fixed

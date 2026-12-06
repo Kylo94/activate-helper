@@ -418,29 +418,37 @@ class DnfChronicleActivity(Activity):
                 record("领取任务经验", "skipped", "查询任务列表失败，跳过任务经验")
             else:
                 task_list = (tasks.get("data", {}) or {}).get("taskList", []) or []
-                # 阶段 1：H5 的"去完成"按钮会先 actionreport(actionId) 再跳转。
-                # 这里只上报服务端认可的交互类任务；刷图 009 等游戏内行为任务
-                # 也照常上报，但经验能否领取由服务端根据游戏内完成状态判定。
+                # H5 规则（6jt0 模块 d 函数）：只有 taskType=2 && mStatus=0
+                # 的任务点"去完成"才 actionreport(actionId)，008 是例外。
+                # taskType=1 的任务（排行榜/浏览/游戏内）靠真实打开页面点亮，
+                # actionreport 对它们无效，只能提示手动/auto.js 完成。
                 reported: list[str] = []
-                emitted: list[str] = []
+                manual_app: list[str] = []
+                manual_game: list[str] = []
                 for task in task_list:
                     if not isinstance(task, dict) or _to_int(task.get("mStatus")) != 0:
                         continue
                     action_id = str(task.get("mActionId", ""))
-                    if not action_id or action_id == "008":
+                    if not action_id:
                         continue
-                    emitted.append(action_id)
-                    res = post("actionreport", actionId=action_id)
-                    if ok(res):
-                        reported.append(action_id)
-                        time.sleep(0.3)
+                    task_type = _to_int(task.get("taskType"), -1)
+                    jump_url = str(task.get("jumpUrl", "") or "")
+                    if task_type == 2 and action_id != "008":
+                        res = post("actionreport", actionId=action_id)
+                        if ok(res):
+                            reported.append(action_id)
+                            time.sleep(0.3)
+                    elif not jump_url:
+                        manual_game.append(action_id)
+                    else:
+                        manual_app.append(f"{action_id}({jump_url[:50]})")
 
-                # 阶段 2：上报会改变任务状态，刷新一次再领取（H5 finishTask 同款）
+                # 上报会改变任务状态，刷新一次再领取（H5 finishTask 同款）
                 refreshed = post("getUserTaskList")
                 if ok(refreshed):
                     task_list = (refreshed.get("data", {}) or {}).get("taskList", []) or task_list
 
-                # 阶段 3：mStatus=2（可领取）或签到任务，调 doactionincrexp 领经验
+                # 领取只对 mStatus=2（可领取）的任务；任务没完成时服务端会拒绝
                 emit("领取任务经验", "running")
                 gained = 0
                 unfinished: list[str] = []
@@ -450,8 +458,7 @@ class DnfChronicleActivity(Activity):
                     action_id = str(task.get("mActionId", ""))
                     if not action_id:
                         continue
-                    status = _to_int(task.get("mStatus"))
-                    if status != 2 and action_id != "001":
+                    if _to_int(task.get("mStatus")) != 2:
                         continue
                     res = post(
                         "doactionincrexp",
@@ -465,19 +472,20 @@ class DnfChronicleActivity(Activity):
                         gained += 1
                         time.sleep(0.5)
                     else:
-                        msg = _response_msg(res)
-                        markers = ("未完成", "未达成", "未完成游戏", "任务未完成")
-                        if any(word in msg for word in markers):
-                            unfinished.append(f"{action_id}: {msg}")
+                        unfinished.append(f"{action_id}: {_response_msg(res)}")
 
                 detail = (
-                    f"点击去完成 {len(emitted)} 项（上报成功 {len(reported)} 项）；"
+                    f"上报点亮 {len(reported)} 项（{','.join(reported) or '无'}）；"
                     f"领取经验 {gained} 项"
                 )
+                if manual_app:
+                    detail += f"；需打开App页面 {len(manual_app)} 项（{','.join(manual_app[:3])}）"
+                if manual_game:
+                    detail += f"；需游戏内完成 {len(manual_game)} 项（{','.join(manual_game[:3])}）"
                 if unfinished:
-                    detail += f"；任务未完成 {len(unfinished)} 项（{'；'.join(unfinished[:3])}）"
-                for item in unfinished:
-                    details.append(f"任务未完成：{item}")
+                    detail += f"；未完成 {len(unfinished)} 项（{'；'.join(unfinished[:3])}）"
+                    for item in unfinished:
+                        details.append(f"任务未完成：{item}")
                 record("领取任务经验", "success" if gained else "skipped", detail)
         except (ActivityError, KeyError, ValueError, TypeError) as exc:
             record("领取任务经验", "skipped", f"任务处理跳过（{type(exc).__name__}）")
@@ -629,7 +637,7 @@ class DnfChronicleActivity(Activity):
         record(
             "手动任务提示",
             "skipped",
-            "签到/分享/排行榜/浏览/圈子详情已模拟点击上报；"
-            "刷图 3 次仍需游戏内完成（切换频道后重试）",
+            "taskType=1 的浏览/排行榜类需真实打开 App 页面（可用 auto.js 模拟点击）；"
+            "刷图 3 次需在游戏内通关（切换频道后重试），助手无法代完成",
         )
         return ActivityResult(True, "编年史处理完成", details=details)

@@ -103,16 +103,18 @@ def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(chronicle_mod.time, "sleep", lambda _: None)
 
 
-def test_all_clickable_tasks_are_reported_except_008() -> None:
-    """所有 mStatus=0 的"去完成"都上报（H5 6jt0 同款），008 是例外。"""
+def test_only_task_type_2_is_reported() -> None:
+    """H5 6jt0 规则：只有 taskType=2 && mStatus=0 的任务 actionreport，008 例外。"""
     fake = FakeHttp(
         {
             "getUserTaskList": _ok(
                 {
                     "taskList": [
-                        {"mActionId": "043", "mStatus": 0},
-                        {"mActionId": "047", "mStatus": 0},
-                        {"mActionId": "008", "mStatus": 2},
+                        {"mActionId": "043", "mStatus": 0, "taskType": 1, "jumpUrl": "app://x"},
+                        {"mActionId": "047", "mStatus": 0, "taskType": 2, "jumpUrl": "app://x"},
+                        {"mActionId": "008", "mStatus": 0, "taskType": 2, "jumpUrl": "https://x"},
+                        {"mActionId": "009", "mStatus": 0, "taskType": 1, "jumpUrl": ""},
+                        {"mActionId": "050", "mStatus": 2, "taskType": 1},
                     ]
                 }
             ),
@@ -123,11 +125,13 @@ def test_all_clickable_tasks_are_reported_except_008() -> None:
 
     assert result.success is True
     reported = [data["actionId"] for data in _apis(fake, "actionreport")]
-    assert reported == ["043", "047"]
-    assert "008" not in reported
+    assert reported == ["047"]
+    assert "043" not in reported and "008" not in reported
     claimed = [data["actionId"] for data in _apis(fake, "doactionincrexp")]
-    assert "008" in claimed
-    assert any("点击去完成 2 项（上报成功 2 项）" in d for d in result.details)
+    assert claimed == ["050"]
+    detail = next(d for d in result.details if "上报点亮" in d)
+    assert "需打开App页面 2 项" in detail
+    assert "需游戏内完成 1 项" in detail
 
 
 def test_clsq_verify_header_and_post_params() -> None:
