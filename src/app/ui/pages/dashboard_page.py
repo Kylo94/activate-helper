@@ -32,6 +32,12 @@ _STATUS_LOG_CLS = {
     "stopped": "ah-log-warn",
     "running": "ah-log-info",
 }
+# 浏览器端直接滚动到日志区。卡片「运行」走 asyncio.create_task 后台任务，
+# 后台协程没有客户端上下文，ui.run_javascript 会失败，故用 js_handler 绑定。
+_SCROLL_LOG_JS = (
+    "() => document.querySelector('.ah-log-card')"
+    "?.scrollIntoView({behavior: 'smooth', block: 'start'})"
+)
 
 
 def brief_task_message(message: str, has_steps: bool) -> str:
@@ -348,6 +354,8 @@ def render(settings: Settings) -> None:
                     ).classes("ah-btn").props("flat dense round color=primary").tooltip(
                         "立即执行此活动"
                     )
+                    # 浏览器端滚动日志，不依赖后台任务的客户端上下文
+                    run_btn.on("click", js_handler=_SCROLL_LOG_JS)
                     if card.archived or not card.available:
                         run_btn.disable()
                     ui.button(

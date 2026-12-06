@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.37.1] - 2026-12-07
+
+### 修复
+
+- **工作台卡片「运行」也会聚焦执行日志**：此前只有顶部「开始」会自动滚动到日志区；卡片运行走 `asyncio.create_task` 后台任务，缺少客户端上下文导致 `ui.run_javascript` 静默失败。改为在按钮上叠加浏览器端 `js_handler` 直接滚动，两个入口行为一致。
+
 ## [0.37.0] - 2026-12-07
 
 ### 新增
