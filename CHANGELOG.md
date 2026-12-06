@@ -2,6 +2,11 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.32.10] - 2026-12-07
+
+### Fixed
+- **peak 接口 401 根因修复**：等级奖励的 `list/basic` 一直返回 401 `api sig verification failed`。用真实凭证复现确认：GET 签名被 `make_signature` 提前 `quote_plus`，再由 requests 对 params 编码一次，导致 `sig` 里的 `+`/`/`/`=` 被二次编码成 `%2B`/`%2F`/`%3D`。改为 GET/POST 都返回原始 base64，由 requests 编码一次。实测 `list/basic` 从 401 恢复为 200。同时新增回归测试防止签名再次被提前编码。
+
 ## [0.32.9] - 2026-12-07
 
 ### Added

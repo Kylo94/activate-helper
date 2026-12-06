@@ -2,7 +2,7 @@
 
 DNF「蚊子腿」活动领取工具，提供 **CLI** 与 **Web UI** 两种形态。把多账号、登录态、活动执行与运行记录收拢到一个界面里，普通活动用 JSON 声明即可新增，复杂接口保留 Python 适配器。
 
-- 当前版本：`0.32.9`
+- 当前版本：`0.32.10`
 - 运行形态：本地 CLI 或浏览器 Web UI（NiceGUI），SQLite 文件持久化；可 Docker 部署
 - 活动定义：`src/app/activities/definitions/*.json`（IDE/HTTP 引擎），详见 [活动配置文档](docs/activity-config.md) 与 [编辑器使用教程](docs/activity-editor.md)；复杂接口在 `src/app/activities/builtin/`
 

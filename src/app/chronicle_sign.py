@@ -1,7 +1,9 @@
 """DNF 助手编年史 HMAC-SHA1 签名（移植自旧版 encrypt.py）。
 
 签名 = base64(HMAC-SHA1(secret, "METHOD&encodeURIComponent(path)&encodeURIComponent(data)"))
-GET 时签名再做 quote_plus。参数按 key 升序拼成 k=v&...。
+GET/POST 都返回原始 base64：sig 作为 URL 参数交给 requests 编码一次即可。
+提前 quote_plus 会让 sig 被二次编码，服务端返回 401 api sig verification failed。
+参数按 key 升序拼成 k=v&...。
 """
 
 from __future__ import annotations
@@ -10,7 +12,7 @@ import base64
 import hashlib
 import hmac
 from typing import Any
-from urllib.parse import quote, quote_plus
+from urllib.parse import quote
 
 HMAC_SECRET = "nKJH89hh@8yoHJ98y&IOhIUt9hbOh98ht"
 TG_HAPP_ID = "1000045"
@@ -30,10 +32,9 @@ def make_signature(method: str, api_path: str, post_data: str) -> str:
     payload = "&".join(
         [method, encode_uri_component(api_path), encode_uri_component(post_data)]
     )
-    signature = base64.b64encode(
+    return base64.b64encode(
         hmac.new(HMAC_SECRET.encode(), payload.encode(), hashlib.sha1).digest()
     ).decode()
-    return quote_plus(signature) if method == "GET" else signature
 
 
 def sign_params(method: str, api_path: str, params: dict[str, Any]) -> dict[str, Any]:

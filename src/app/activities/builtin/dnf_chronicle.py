@@ -2,13 +2,15 @@
 
 走 dzhu.qq.com/yoyo/dnf/ 的 POST 与 /peak/ 的 GET，共用 HMAC-SHA1 签名。
 
-401 根因（2026-12 用真实凭证复现请求确认）：
-服务端返回 `api sig verification failed` 401 的唯一原因是签名参数集不匹配。
-yoyo POST 的 data 只能是 yvOp 公共参数（userId/gameId/sPartition/sRoleId/
-game_code/token/uin/uniqueRoleId/openid/appOpenid/env/accessToken），
-**不能**注入 cGameId/cCurrentGameId/cClientVersionCode/getNavUaStr
-（注入必 401，真实凭证实测）。`Clsq-Verify` 头非必需，保留以贴近 H5。
-签名算法与密钥一直正确（HMAC-SHA1 + `decodeURIComponent` 变体）。
+401 根因（2026-12 用真实凭证复现请求确认，两类）：
+1) yoyo POST：data 只能是 yvOp 公共参数（userId/gameId/sPartition/sRoleId/
+   game_code/token/uin/uniqueRoleId/openid/appOpenid/env/accessToken），
+   **不能**注入 cGameId/cCurrentGameId/cClientVersionCode/getNavUaStr（注入必 401）。
+   `Clsq-Verify` 头非必需，保留以贴近 H5。
+2) peak GET：sig 不能提前 quote_plus。原始 base64 交给 requests 编码一次即可；
+   提前编码会被二次编码成 %2B/%2F/%3D，服务端返回 401 api sig verification failed。
+   peak 还需要 common 鉴权参数，只带 appidTask 会返回 auth verification failed。
+签名算法与密钥本身正确（HMAC-SHA1 + `decodeURIComponent` 变体）。
 
 任务按钮：H5 的"去完成"会 actionreport(actionId)，"领取"会
 doactionincrexp(actionId, accType, accessToken)，本模块按同款流程模拟。
@@ -33,7 +35,8 @@ from app.http.tencent import qq_number
 
 _YOYO = "https://dzhu.qq.com/yoyo/dnf/"
 _PEAK = "https://dzhu.qq.com/peak/"
-# 原工程 peak GET 模板里的空参数，签名时必须带上
+# 原工程 peak GET 模板里的空参数；实测空值可省略，但 common 鉴权参数必须带，
+# 保留模板以贴近旧版请求形态
 _PEAK_TEMPLATE_KEYS = (
     "openid", "isLock", "amsid", "iLbSel1", "num", "mold", "exNum", "iCard", "iNum",
     "date_chronicle_sign_in", "accessToken", "appOpenid", "appid",

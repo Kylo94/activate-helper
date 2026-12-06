@@ -159,6 +159,20 @@ def test_clsq_verify_header_and_post_params() -> None:
         assert key not in binds[0]
 
 
+def test_peak_get_sig_is_not_pre_encoded() -> None:
+    """GET 的 sig 必须保持原始 base64；提前 quote_plus 会被二次编码导致 401。"""
+    from app.chronicle_sign import sign_params
+
+    params = {"userId": "u", "appidTask": "1000042"}
+    for method, path in (
+        ("GET", "/peak/list/basic"),
+        ("POST", "/yoyo/dnf/getUserTaskList"),
+    ):
+        sig = sign_params(method, path, params)["sig"]
+        assert "%" not in sig, f"{method} sig 被提前 URL 编码: {sig}"
+        assert base64.b64decode(sig, validate=True)
+
+
 def test_signs_in_before_claiming_gift(monkeypatch: pytest.MonkeyPatch) -> None:
     """当天未签到时，先 doactionincrexp(001) 签到再领礼物（H5 同款）。"""
     import datetime
