@@ -687,6 +687,42 @@ def verify_session(
     )
 
 
+def verify_session_with_relogin(
+    account_id: int,
+    settings: Settings,
+    on_progress: Callable[[str], None] | None = None,
+    *,
+    allow_relogin: bool = True,
+) -> tuple[SessionCheckResult, str]:
+    """验证登录态；auto_login 且 skey 明确失效时用保存密码自动重登一次并复验。
+
+    返回 ``(最终结果, 自动重登说明)``；说明为空表示没有触发自动重登。
+    """
+    from app.session_verify import STATUS_INVALID
+    from app.sessions.relogin import auto_relogin, get_login_mode, has_login_password
+
+    result = verify_session(account_id, settings, on_progress)
+    if (
+        not allow_relogin
+        or result.overall_ok
+        or result.skey_status != STATUS_INVALID
+        or get_login_mode(account_id, settings) != "auto_login"
+        or not has_login_password(account_id, settings)
+    ):
+        return result, ""
+
+    if on_progress:
+        on_progress("skey 已失效，正在用保存的密码自动重登…")
+    ok, detail = auto_relogin(account_id, settings)
+    if not ok:
+        if on_progress:
+            on_progress(f"自动重登失败：{detail}")
+        return result, detail
+    if on_progress:
+        on_progress("自动重登成功，正在重新验证…")
+    return verify_session(account_id, settings, on_progress), f"已自动重登：{detail}"
+
+
 # ---- 显式转发：供页面层通过 services.* 访问（mypy strict 要求显式导出）----
 
 

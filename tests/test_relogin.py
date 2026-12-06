@@ -72,3 +72,66 @@ def test_auto_relogin_requires_password(tmp_path: Path) -> None:
     ok, detail = auto_relogin(aid, settings)
     assert ok is False
     assert "未保存 QQ 密码" in detail
+
+
+def test_verify_auto_relogs_in_once_and_rechecks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import app.sessions.relogin as relogin_mod
+    from app.session_verify import SessionCheckResult
+    from app.ui import services
+
+    aid = _account(tmp_path)
+    settings = _settings()
+    set_login_mode(aid, "auto_login", settings)
+    set_login_password(aid, "pwd", settings)
+
+    invalid = SessionCheckResult("ok", "有效", "invalid", "已失效")
+    valid = SessionCheckResult("ok", "有效", "ok", "有效")
+    calls: list[str] = []
+
+    def fake_verify(account_id: int, settings_arg: Settings, on_progress=None):
+        calls.append("verify")
+        return invalid if calls.count("verify") == 1 else valid
+
+    def fake_relogin(account_id: int, settings_arg: Settings) -> tuple[bool, str]:
+        calls.append("relogin")
+        return True, "自动重登成功"
+
+    monkeypatch.setattr(services, "verify_session", fake_verify)
+    monkeypatch.setattr(relogin_mod, "auto_relogin", fake_relogin)
+
+    result, detail = services.verify_session_with_relogin(aid, settings)
+    assert result.skey_status == "ok"
+    assert "已自动重登" in detail
+    assert calls == ["verify", "relogin", "verify"]
+
+
+def test_verify_does_not_relogin_without_auto_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import app.sessions.relogin as relogin_mod
+    from app.session_verify import SessionCheckResult
+    from app.ui import services
+
+    aid = _account(tmp_path)
+    settings = _settings()
+    set_login_password(aid, "pwd", settings)  # 默认仍是 qr_login
+    invalid = SessionCheckResult("ok", "有效", "invalid", "已失效")
+    calls: list[str] = []
+
+    monkeypatch.setattr(
+        services,
+        "verify_session",
+        lambda account_id, settings_arg, on_progress=None: (calls.append("verify"), invalid)[1],
+    )
+    monkeypatch.setattr(
+        relogin_mod,
+        "auto_relogin",
+        lambda account_id, settings_arg: (calls.append("relogin"), (True, "ok"))[1],
+    )
+
+    result, detail = services.verify_session_with_relogin(aid, settings)
+    assert result.skey_status == "invalid"
+    assert detail == ""
+    assert calls == ["verify"]

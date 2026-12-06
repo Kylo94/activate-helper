@@ -2,6 +2,15 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.31.1] - 2026-12-06
+
+### Changed
+- **Web UI「登录态验证」支持自动重登**：账号凭证页点「验证」后，若 `skey` 明确失效且该账号为 `auto_login` 并已保存密码，会自动账密重登一次并重新验证，不再只给提示。其他登录方式（`qr_login` / `by_hand`）仍保持只读探测，展示重登引导。CLI `verify` 行为不变，仍是纯只读探测。
+- 手动「一键重登」后的复验不再重复触发自动重登，避免循环。
+
+### Tests
+- 新增 2 项自动重登时机测试；全套 **259 passed**，ruff / mypy 全绿。
+
 ## [0.31.0] - 2026-12-06
 
 ### Changed

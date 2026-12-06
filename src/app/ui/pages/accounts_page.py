@@ -610,7 +610,7 @@ def render(settings: Settings) -> None:
                     return
                 ui.notify(f"{detail}，正在重新验证…", type="positive")
                 refresh_credentials()
-                await do_verify()
+                await do_verify(allow_relogin=False)
                 return
             except Exception as exc:  # noqa: BLE001
                 ui.notify(f"自动重登失败：{exc}", type="negative")
@@ -626,11 +626,11 @@ def render(settings: Settings) -> None:
             ui.notify("扫码成功，登录态已更新，正在重新验证…", type="positive")
             refresh_accounts()
             refresh_credentials()
-            await do_verify()
+            await do_verify(allow_relogin=False)
         except Exception as exc:  # noqa: BLE001
             ui.notify(f"重登失败：{exc}", type="negative")
 
-    async def do_verify() -> None:
+    async def do_verify(allow_relogin: bool = True) -> None:
         aid = selected["id"]
         if not aid:
             ui.notify("请先在左侧选择账号", type="warning")
@@ -652,12 +652,17 @@ def render(settings: Settings) -> None:
             hint.set_visibility(False)
         show_relogin_button(False)
         try:
-            result = await run.io_bound(
-                services.verify_session,
+            result, relogin_detail = await run.io_bound(
+                services.verify_session_with_relogin,
                 aid,
                 settings,
                 verify_queue.append,
+                allow_relogin=allow_relogin,
             )
+            if relogin_detail:
+                ui.notify(relogin_detail, type="positive" if result.overall_ok else "warning")
+                refresh_accounts()
+                refresh_credentials()
             if isinstance(verify_result, ui.label):
                 verify_result.text = f"🛡 {result.summary()}"
                 verify_result.classes(
@@ -868,7 +873,7 @@ def render(settings: Settings) -> None:
                         .props("color=primary size=sm")
                     )
                 holder["verify_result"] = ui.label(
-                    "点「验证」检查道聚城与 QQ 登录态（只读探测，不影响活动）"
+                    "点「验证」检查登录态；auto_login 模式下 skey 失效会自动重登一次"
                 ).classes("text-caption ah-muted q-mt-sm")
                 hint_label = ui.label("").classes("text-caption q-mt-sm ah-relogin-hint")
                 hint_label.set_visibility(False)
