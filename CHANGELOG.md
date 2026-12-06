@@ -2,6 +2,11 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.32.4-fix5] - 2026-12-07
+
+### Fixed
+- **签到动作补全**：H5 领签到礼物前，若当天未签到会先点签到任务（001）走 `doactionincrexp` 完成签到，再领礼物。之前脚本直接领礼物跳过了签到动作，导致未签到日领不到礼物、任务不点亮。现在按 H5 同款流程先签到再领。
+
 ## [0.32.4-fix4] - 2026-12-07
 
 ### Fixed

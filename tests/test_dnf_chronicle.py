@@ -154,6 +154,32 @@ def test_clsq_verify_header_and_post_params() -> None:
         assert key not in binds[0]
 
 
+def test_signs_in_before_claiming_gift(monkeypatch: pytest.MonkeyPatch) -> None:
+    """当天未签到时，先 doactionincrexp(001) 签到再领礼物（H5 同款）。"""
+    import datetime
+
+    today = datetime.date.today().isoformat()
+    fake = FakeHttp(
+        {
+            "getusersigninrecord": _ok({today: 0}),
+            "getmonthsigngifts": _ok(
+                {today: {"sDays": today.replace("-", ""), "sLbcode": "g1", "giftStatus": 0}}
+            ),
+            "getUserTaskList": _ok(
+                {"taskList": [{"mActionId": "001", "mStatus": 0, "taskType": 1}]}
+            ),
+            "signcumulativereward": _ok(),
+            "doactionincrexp": _ok(10),
+        }
+    )
+    monkeypatch.setattr(chronicle_mod.time, "strftime", lambda fmt: today)
+    result = chronicle_mod.DnfChronicleActivity().run(_ctx(fake))
+
+    assert result.success is True
+    exp_calls = _apis(fake, "doactionincrexp")
+    assert any(d["actionId"] == "001" for d in exp_calls)
+
+
 def test_h5_params_clean_dirty_credentials() -> None:
     """助手链接带空格、uin 带前导 0、uniqueRoleId 误用 roleId 都会导致签名 401。"""
     role = DnfRole("48100914", "x", "13", "东北一区", "1", "东北")

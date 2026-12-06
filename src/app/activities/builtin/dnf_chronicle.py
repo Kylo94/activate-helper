@@ -384,6 +384,27 @@ class DnfChronicleActivity(Activity):
                 signed: dict[str, Any] = records.get("data", {}) or {}
                 gifts: dict[str, Any] = gifts_res.get("data", {}) or {}
                 emit("领取签到礼物", "running")
+
+                # H5 领礼物前若当天未签到，会先点签到任务（actionId=001 走
+                # doactionincrexp）完成签到。补上这一步，否则未签到时领不到礼物。
+                today = time.strftime("%Y-%m-%d")
+                if _to_int(signed.get(today)) == 0:
+                    sign_task = None
+                    task_res = post("getUserTaskList")
+                    if ok(task_res):
+                        for t in (task_res.get("data", {}) or {}).get("taskList", []) or []:
+                            if isinstance(t, dict) and str(t.get("mActionId", "")) == "001":
+                                sign_task = t
+                                break
+                    if sign_task is not None and _to_int(sign_task.get("mStatus")) == 0:
+                        post(
+                            "doactionincrexp",
+                            actionId="001",
+                            accType="qc",
+                            accessToken=ctx.access_token,
+                        )
+                        time.sleep(0.5)
+
                 claimed = 0
                 for day, gift in sorted(gifts.items()):
                     if not isinstance(gift, dict):
