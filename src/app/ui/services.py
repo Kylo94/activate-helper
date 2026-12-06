@@ -210,6 +210,68 @@ def query_bound_dnf_role(account_id: int, settings: Settings) -> BoundRoleView:
 
 
 @dataclass
+class ActivitySettingItem:
+    """活动设置页列表项：JSON 脚本活动与 Python 固定活动统一展示。"""
+
+    code: str
+    name: str
+    description: str
+    engine: str
+    source: str  # "script" = definitions/*.json；"builtin" = Python 适配器
+    filename: str  # 脚本活动对应定义文件名；固定活动为空
+    available: bool
+    unavailable_reason: str
+    archived: bool
+    error: str = ""
+
+
+def activity_setting_items() -> list[ActivitySettingItem]:
+    """全部活动（含 Python 固定活动），供活动设置页列表与齿轮跳转定位。"""
+    from app.activities import definition_store as store
+
+    configs = {c["code"]: c for c in load_activity_configs()}
+    defs = {d.code: d for d in store.list_definitions()}
+    items: list[ActivitySettingItem] = []
+    for cls in all_activities():
+        code = cls.code
+        config = configs.get(code, {})
+        definition = defs.get(code)
+        available = cls.is_available()
+        if definition is not None:
+            reason = definition.unavailable_reason or cls.unavailable_reason
+            items.append(
+                ActivitySettingItem(
+                    code=code,
+                    name=definition.name or cls.name,
+                    description=definition.description or cls.description,
+                    engine=definition.engine or config.get("engine", "python"),
+                    source="script",
+                    filename=definition.filename,
+                    available=available,
+                    unavailable_reason=reason,
+                    archived=definition.disabled or bool(reason) or not available,
+                    error=definition.error,
+                )
+            )
+        else:
+            reason = str(config.get("unavailable_reason") or "") or cls.unavailable_reason
+            items.append(
+                ActivitySettingItem(
+                    code=code,
+                    name=cls.name,
+                    description=cls.description,
+                    engine=config.get("engine", "python"),
+                    source="builtin",
+                    filename="",
+                    available=available,
+                    unavailable_reason=reason,
+                    archived=config.get("disabled") is True or bool(reason) or not available,
+                )
+            )
+    return items
+
+
+@dataclass
 class ActivityCard:
     code: str
     name: str

@@ -94,3 +94,12 @@ def test_set_selected_account_id_invalid_becomes_none(
     monkeypatch.setattr(state, "notify_account_changed", lambda: None)
     state.set_selected_account_id("bad")
     assert user_storage["selected_account_id"] is None
+
+
+def test_request_focus_stores_activity_code() -> None:
+    """工作台齿轮跳转：记录目标活动 code，供活动设置页 timer 消费。"""
+    from app.ui.pages import activities_page
+
+    activities_page.request_focus("dnf_chronicle")
+    assert activities_page._FOCUS_REQUEST["code"] == "dnf_chronicle"
+    activities_page._FOCUS_REQUEST.clear()

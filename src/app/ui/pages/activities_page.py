@@ -25,6 +25,14 @@ _STATUS_BADGE = {
     "info": ("ℹ 提示", "ah-badge-info"),
 }
 
+# 工作台齿轮跳转：预填要选中的活动 code，render 侧 timer 消费
+_FOCUS_REQUEST: dict[str, str] = {}
+
+
+def request_focus(code: str) -> None:
+    """工作台「活动设置」入口：跳转后自动选中指定活动（脚本或固定均可）。"""
+    _FOCUS_REQUEST["code"] = code
+
 
 def render(settings: Settings) -> None:
     """构建活动配置页；函数先行定义、UI 元素用 holder 承载。"""
@@ -32,6 +40,8 @@ def render(settings: Settings) -> None:
     account_options = {a.id: f"#{a.id} {a.name}" for a in accounts}
     state: dict[str, Any] = {
         "filename": "",
+        "code": "",
+        "source": "script",
         "confirm_delete": "",
         "account_id": accounts[0].id if accounts else None,
         "busy": False,
@@ -99,13 +109,66 @@ def render(settings: Settings) -> None:
     # ---------- 定义列表 ----------
 
     def select_definition(filename: str) -> None:
+        """兼容旧入口：按文件名选中定义；固定活动请用 select_activity。"""
+        item = next(
+            (i for i in services.activity_setting_items() if i.filename == filename), None
+        )
+        if item is None:
+            ui.notify(f"未找到定义: {filename}", type="negative")
+            return
+        select_activity(item.code)
+
+    def select_activity(code: str) -> None:
+        """统一选中：脚本活动显示 JSON 编辑区，固定活动只显示专属参数与说明。"""
+        item = next(
+            (i for i in services.activity_setting_items() if i.code == code), None
+        )
+        if item is None:
+            ui.notify(f"未找到活动: {code}", type="warning")
+            return
+        state["filename"] = item.filename
+        state["code"] = code
+        state["source"] = item.source
+        state["confirm_delete"] = ""
+        fixed = item.source == "builtin"
+        editor_card = holder.get("editor_card")
+        debug_card = holder.get("debug_card")
+        if isinstance(editor_card, ui.card):
+            editor_card.set_visibility(not fixed)
+        if isinstance(debug_card, ui.card):
+            # 固定活动没有 JSON 步骤定义，单步调试不适用
+            debug_card.set_visibility(not fixed)
+            if fixed:
+                _reset_debug(quiet=True)
+        title = holder.get("title")
+        meta = holder.get("meta")
+        if fixed:
+            if isinstance(title, ui.label):
+                title.text = f"{item.name} · 固定活动"
+            if isinstance(meta, ui.label):
+                meta.text = (
+                    f"{item.code} · Python 适配器实现（无 JSON 定义可编辑）"
+                    + (f" · ⚠ {item.unavailable_reason}" if item.unavailable_reason else "")
+                )
+                meta.classes(
+                    "text-caption text-negative"
+                    if item.unavailable_reason else "text-caption ah-muted"
+                )
+        else:
+            select_script_definition(item.filename)
+        status = holder.get("status")
+        if isinstance(status, ui.label):
+            status.text = ""
+        refresh_list()
+        refresh_activity_settings()
+
+    def select_script_definition(filename: str) -> None:
+        """脚本活动：读取 JSON 定义并填充表单 / 源码编辑器。"""
         try:
             text = store.read_definition(filename)
         except OSError as exc:
             ui.notify(f"读取失败: {exc}", type="negative")
             return
-        state["filename"] = filename
-        state["confirm_delete"] = ""
         state["form_text"] = text
         try:
             parsed = json.loads(text)
@@ -129,16 +192,12 @@ def render(settings: Settings) -> None:
             meta.classes(
                 "text-caption text-negative" if info.error else "text-caption ah-muted"
             )
-        status = holder.get("status")
-        if isinstance(status, ui.label):
-            status.text = ""
-        refresh_list()
-        refresh_activity_settings()
 
     def _render_def_row(item: Any) -> None:
-        selected = item.filename == state["filename"]
-        icon = "api" if item.engine == "http" else "bolt"
-        archived = item.disabled or bool(item.unavailable_reason)
+        selected = item.code == state["code"]
+        fixed = item.source == "builtin"
+        icon = "code" if fixed else ("api" if item.engine == "http" else "bolt")
+        archived = item.archived
         row = ui.row().classes(
             "ah-def-row" + (" is-selected" if selected else "")
             + (" ah-def-row-archived" if archived else "")
@@ -148,28 +207,25 @@ def render(settings: Settings) -> None:
                 "text-primary" if not item.error else "text-negative"
             )
             with ui.column().classes("gap-0 flex-1 min-w-0"):
-                ui.label(item.name or item.filename).classes(
-                    "text-sm font-bold ellipsis"
-                )
-                ui.label(f"{item.code or '?'} · {item.filename}").classes(
-                    "ah-activity-code"
-                )
+                ui.label(item.name or item.code).classes("text-sm font-bold ellipsis")
+                suffix = "固定活动" if fixed else item.filename
+                ui.label(f"{item.code} · {suffix}").classes("ah-activity-code")
             if item.error:
                 ui.icon("error", color="negative", size="16px").tooltip(item.error)
             elif archived:
                 ui.icon("inventory_2", color="grey", size="16px").tooltip(
-                    item.unavailable_reason or "已手动禁用"
+                    item.unavailable_reason or "已手动禁用 / 不可用"
                 )
-        row.on("click", lambda _, f=item.filename: select_definition(f))
+        row.on("click", lambda _, c=item.code: select_activity(c))
 
     def refresh_list() -> None:
         area = holder.get("list")
         if not isinstance(area, ui.element):
             return
         area.clear()
-        items = store.list_definitions()
-        active_items = [i for i in items if not (i.disabled or i.unavailable_reason)]
-        archived_items = [i for i in items if i.disabled or i.unavailable_reason]
+        items = services.activity_setting_items()
+        active_items = [i for i in items if not i.archived]
+        archived_items = [i for i in items if i.archived]
         with area:
             for item in active_items:
                 _render_def_row(item)
@@ -177,7 +233,7 @@ def render(settings: Settings) -> None:
                 with ui.expansion(
                     f"📦 禁用收纳（{len(archived_items)}）", icon="archive"
                 ).classes("w-full q-mt-sm"):
-                    ui.label("已禁用或标记不可用的活动定义，可展开编辑后重新启用。").classes(
+                    ui.label("已禁用或不可用的活动，可展开查看；脚本活动可在此重新启用。").classes(
                         "ah-muted text-caption q-mb-xs"
                     )
                     for item in archived_items:
@@ -340,7 +396,7 @@ def render(settings: Settings) -> None:
                         json.dumps(step.variables, ensure_ascii=False, indent=2)
                     ).classes("ah-debug-code")
 
-    def reset_debug() -> None:
+    def _reset_debug(*, quiet: bool = False) -> None:
         debugger = holder.get("debugger")
         if isinstance(debugger, ActivityDebugger):
             debugger.ctx.close()
@@ -348,7 +404,8 @@ def render(settings: Settings) -> None:
         area = holder.get("steps")
         if isinstance(area, ui.element):
             area.clear()
-        ui.notify("调试会话已重置", type="info")
+        if not quiet:
+            ui.notify("调试会话已重置", type="info")
 
     async def debug_start() -> None:
         state["busy"] = True
@@ -438,8 +495,8 @@ def render(settings: Settings) -> None:
     # ---------- 活动专属参数（随当前定义 + 顶部账号联动） ----------
 
     def current_code() -> str:
-        config = state["config"]
-        return str(config.get("code", "")) if isinstance(config, dict) else ""
+        # 固定活动没有 JSON config，统一用选中项 code（脚本活动由 select_activity 同步）
+        return str(state.get("code") or "")
 
     def refresh_activity_settings() -> None:
         area = holder.get("activity_settings")
@@ -466,6 +523,11 @@ def render(settings: Settings) -> None:
                         aid, settings, refresh_activity_settings
                     ),
                 ).classes("ah-btn").props("outline size=sm")
+            elif state.get("source") == "builtin":
+                ui.label(
+                    "该固定活动由 Python 适配器实现，无需 JSON 定义；"
+                    "登录态与凭证请到「账号」页补齐。"
+                ).classes("ah-muted text-caption")
             else:
                 ui.label("该活动暂无专属参数，全部配置都在左侧定义里。").classes(
                     "ah-muted text-caption"
@@ -490,7 +552,9 @@ def render(settings: Settings) -> None:
             holder["list"] = ui.column().classes("w-full gap-1")
 
         with ui.column().classes("flex-1 min-w-[420px] gap-3"):
-            with ui.card().classes("ah-card q-pa-md w-full"):
+            editor_card = ui.card().classes("ah-card q-pa-md w-full")
+            holder["editor_card"] = editor_card
+            with editor_card:
                 with ui.row().classes("w-full items-center gap-2 flex-wrap"):
                     holder["title"] = ui.label("选择左侧活动定义").classes("ah-title flex-1")
                     holder["form_btn"] = ui.button(
@@ -528,7 +592,9 @@ def render(settings: Settings) -> None:
                     ui.label("⚙ 活动专属参数").classes("ah-section-title flex-1")
                 holder["activity_settings"] = ui.column().classes("w-full q-mt-sm")
 
-            with ui.card().classes("ah-card q-pa-md w-full"):
+            debug_card = ui.card().classes("ah-card q-pa-md w-full")
+            holder["debug_card"] = debug_card
+            with debug_card:
                 with ui.row().classes("w-full items-center gap-2 flex-wrap"):
                     ui.label("🐞 按步骤调试").classes("ah-section-title flex-1")
                     ui.select(
@@ -546,7 +612,7 @@ def render(settings: Settings) -> None:
                     ui.button("全部执行", icon="fast_forward", on_click=debug_all).classes(
                         "ah-btn"
                     ).props("size=sm outline")
-                    ui.button(icon="restart_alt", on_click=reset_debug).props(
+                    ui.button(icon="restart_alt", on_click=lambda: _reset_debug()).props(
                         "flat dense size=sm"
                     ).tooltip("重置调试会话")
                 ui.label(
@@ -555,8 +621,14 @@ def render(settings: Settings) -> None:
                 ).classes("text-caption ah-muted q-mt-xs")
                 holder["steps"] = ui.column().classes("w-full gap-2 q-mt-sm")
 
+    def consume_focus() -> None:
+        code = _FOCUS_REQUEST.pop("code", None)
+        if isinstance(code, str) and code:
+            select_activity(code)
+
     ui_state.subscribe(on_global_account_change)
     refresh_list()
-    definitions = store.list_definitions()
-    if definitions:
-        select_definition(definitions[0].filename)
+    items = services.activity_setting_items()
+    if items:
+        select_activity(items[0].code)
+    ui.timer(0.2, consume_focus)

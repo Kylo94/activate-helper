@@ -160,14 +160,14 @@ body {
 .ah-badge-warning { background: rgba(245,158,11,.15); color: var(--ah-warning); border-color: transparent; }
 .ah-badge-info { background: rgba(59,130,246,.13); color: var(--ah-info); border-color: transparent; }
 
-/* 活动卡片网格 */
+/* 活动卡片网格（紧凑：一屏尽量多放几个活动） */
 .ah-activity-grid {
-  display: grid; gap: 14px;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  display: grid; gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
 }
 .ah-activity {
-  border-left: 4px solid var(--ah-border);
-  padding: 14px 16px; min-height: 118px;
+  border-left: 3px solid var(--ah-border);
+  padding: 9px 12px; min-height: 0;
   display: flex; flex-direction: column; justify-content: space-between;
 }
 .ah-activity.is-success { border-left-color: var(--ah-positive); }
@@ -178,11 +178,11 @@ body {
   opacity: .55;
   filter: grayscale(1);
 }
-.ah-activity-name { font-weight: 700; font-size: .98rem; }
-.ah-activity-code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .7rem; color: var(--ah-text-dim); }
+.ah-activity-name { font-weight: 700; font-size: .88rem; }
+.ah-activity-code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .65rem; color: var(--ah-text-dim); }
 .ah-activity-detail {
-  font-size: .76rem; color: var(--ah-text-dim); line-height: 1.5;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  font-size: .7rem; color: var(--ah-text-dim); line-height: 1.4;
+  display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden;
 }
 
 /* 登录方式分组卡片 */

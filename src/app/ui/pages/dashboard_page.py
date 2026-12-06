@@ -248,6 +248,9 @@ def render(settings: Settings) -> None:
         asyncio.create_task(launch())
 
     def open_settings(code: str) -> None:
+        from app.ui.pages import activities_page
+
+        activities_page.request_focus(code)
         navigation.go("activities")
 
     def render_grid() -> None:
@@ -353,31 +356,33 @@ def render(settings: Settings) -> None:
 
     # ---------- 页面结构 ----------
 
-    with ui.row().classes("w-full items-center gap-3 q-mb-md flex-wrap"):
+    with ui.row().classes("w-full items-center gap-3 q-mb-sm flex-wrap"):
         ui.label("📊 工作台").classes("ah-title")
+        ui.label("🔄 每 30 秒自动刷新 · 勾选会记住").classes("text-caption ah-muted")
         ui.space()
         ui.button(icon="refresh", on_click=refresh).classes("ah-btn").props(
             "flat dense"
         ).tooltip("刷新")
-        ui.label("🔄 每 30 秒自动刷新 · 勾选会记住").classes("text-caption ah-muted")
+
+    # 操作栏置顶：全选 / 全不选 / 中止 / 开始执行，卡片区不再重复按钮
+    with ui.card().classes("ah-card q-pa-sm w-full q-mb-md"):
+        with ui.row().classes("w-full items-center gap-2 flex-wrap"):
+            ui.button("全选", icon="select_all", on_click=lambda: set_all(True)).classes(
+                "ah-btn"
+            ).props("flat size=sm")
+            ui.button(
+                "全不选", icon="check_box_outline_blank", on_click=lambda: set_all(False)
+            ).classes("ah-btn").props("flat size=sm")
+            ui.space()
+            holder["stop_btn"] = ui.button("终止", icon="stop", on_click=stop).classes(
+                "ah-btn"
+            ).props("color=negative outline disable")
+            holder["start_btn"] = ui.button(
+                "开始", icon="play_arrow", on_click=lambda: start()
+            ).classes("ah-btn").props("color=primary")
 
     holder["stats"] = ui.row().classes("w-full gap-3 q-mb-md flex-wrap")
     holder["area"] = ui.element("div").classes("ah-activity-grid w-full")
-
-    with ui.row().classes("w-full items-center gap-3 q-mt-md q-mb-sm flex-wrap"):
-        ui.button("全选", icon="select_all", on_click=lambda: set_all(True)).classes(
-            "ah-btn"
-        ).props("flat size=sm")
-        ui.button(
-            "全不选", icon="check_box_outline_blank", on_click=lambda: set_all(False)
-        ).classes("ah-btn").props("flat size=sm")
-        ui.space()
-        holder["stop_btn"] = ui.button("中止", icon="stop", on_click=stop).classes(
-            "ah-btn"
-        ).props("color=negative outline disable")
-        holder["start_btn"] = ui.button(
-            "开始执行", icon="play_arrow", on_click=lambda: start()
-        ).classes("ah-btn").props("color=primary")
 
     with ui.card().classes("ah-card q-pa-md w-full q-mt-md"):
         with ui.row().classes("w-full items-center"):

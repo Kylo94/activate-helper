@@ -270,3 +270,23 @@ def test_is_archived_disabled_and_expired(monkeypatch) -> None:
     active = {"time_windows": [{"start": "2026-01-01T00:00:00", "end": "2026-12-31T00:00:00"}]}
     assert services._is_archived(active, True, settings) is False
     assert services._is_archived({}, True, settings) is False
+
+
+def test_activity_setting_items_include_builtin_activities() -> None:
+    """活动设置页列表必须同时含 JSON 脚本活动与 Python 固定活动。"""
+    items = services.activity_setting_items()
+    by_code = {item.code: item for item in items}
+    assert "dnf_luodiye" in by_code  # definitions/*.json
+    assert by_code["dnf_luodiye"].source == "script"
+    assert by_code["dnf_luodiye"].filename == "dnf_luodiye.json"
+    assert "dnf_chronicle" in by_code  # builtin Python 适配器
+    assert by_code["dnf_chronicle"].source == "builtin"
+    assert by_code["dnf_chronicle"].filename == ""
+    assert by_code["dnf_chronicle"].name
+
+
+def test_activity_setting_items_cover_all_registered_activities() -> None:
+    from app.activities.registry import all_activities
+
+    codes = {item.code for item in services.activity_setting_items()}
+    assert codes == {cls.code for cls in all_activities()}
