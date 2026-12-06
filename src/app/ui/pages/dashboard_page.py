@@ -39,10 +39,16 @@ def brief_task_message(message: str, has_steps: bool) -> str:
     return message.split("｜", 1)[0] if has_steps else message
 
 
+def selectable_checked(selectable: list[str], values: dict[str, bool]) -> list[str]:
+    """只返回可运行且被勾选的活动 code；归档活动即使被置真也不得执行。"""
+    return [code for code in selectable if values.get(code, False)]
+
+
 def render(settings: Settings) -> None:
     holder: dict[str, object] = {}
     cards: list[services.ActivityCard] = []
     checks: dict[str, ui.checkbox] = {}
+    selectable_codes: list[str] = []  # 仅未归档活动参与全选与批量执行
     stop_flag = threading.Event()
     running = {"active": False}
     event_queue: list[services.RunEvent] = []
@@ -191,7 +197,9 @@ def render(settings: Settings) -> None:
         state.remember_activities(aid, checked_codes(), settings)
 
     def checked_codes() -> list[str]:
-        return [code for code, chk in checks.items() if chk.value]
+        # 归档 / 不可用活动即使被脚本置为勾选，也不得进入批量执行
+        values = {code: bool(chk.value) for code, chk in checks.items()}
+        return selectable_checked(selectable_codes, values)
 
     # ---------- 卡片与执行 ----------
 
@@ -220,6 +228,14 @@ def render(settings: Settings) -> None:
         if isinstance(stop_btn, ui.button):
             stop_btn.enable()
         clear_log()
+        # 开始执行后自动把执行日志滚动到视野内，省得手动往下翻
+        try:
+            await ui.run_javascript(
+                "document.querySelector('.ah-log-card')?.scrollIntoView("
+                "{behavior:'smooth', block:'start'})"
+            )
+        except RuntimeError:
+            pass  # 后台任务可能没有客户端上下文，滚动失败不影响执行
         account = next((a for a in services_list_accounts() if a.id == aid), None)
         acct_name = account.name if account else f"#{aid}"
         log(f"▶ 开始执行：账号 #{aid} {acct_name} × {len(selected)} 个活动", "ah-log-info")
@@ -256,12 +272,20 @@ def render(settings: Settings) -> None:
     def render_grid() -> None:
         area = holder.get("area")
         stats_row = holder.get("stats")
-        if not isinstance(area, ui.element) or not isinstance(stats_row, ui.element):
+        archive_area = holder.get("archive_area")
+        if (
+            not isinstance(area, ui.element)
+            or not isinstance(stats_row, ui.element)
+            or not isinstance(archive_area, ui.element)
+        ):
             return
         restoring["active"] = True
         area.clear()
         stats_row.clear()
+        if isinstance(archive_area, ui.element):
+            archive_area.clear()
         checks.clear()
+        selectable_codes.clear()
         aid = state.selected_account_id()
         if aid is None:
             with area:
@@ -342,10 +366,13 @@ def render(settings: Settings) -> None:
         with area:
             for card in active:
                 render_card(card)
+        selectable_codes.extend(card.code for card in active)
+        # 归档区独立于活动网格渲染：展开时不会再撑高正常卡片
+        with archive_area:
             if archived:
                 with ui.expansion(
                     f"📦 已归档 / 不可用活动（{len(archived)}）", icon="archive"
-                ).classes("ah-form-section w-full q-mt-lg"):
+                ).classes("ah-form-section w-full q-mt-md"):
                     with ui.element("div").classes("ah-activity-grid w-full"):
                         for card in archived:
                             render_card(card)
@@ -383,8 +410,9 @@ def render(settings: Settings) -> None:
 
     holder["stats"] = ui.row().classes("w-full gap-3 q-mb-md flex-wrap")
     holder["area"] = ui.element("div").classes("ah-activity-grid w-full")
+    holder["archive_area"] = ui.element("div").classes("w-full")
 
-    with ui.card().classes("ah-card q-pa-md w-full q-mt-md"):
+    with ui.card().classes("ah-card ah-log-card q-pa-md w-full q-mt-md"):
         with ui.row().classes("w-full items-center"):
             ui.label("📜 执行日志").classes("ah-section-title q-mb-sm")
             ui.space()
@@ -394,8 +422,11 @@ def render(settings: Settings) -> None:
         holder["log"] = ui.html("").classes("ah-terminal w-full")
 
     def set_all(value: bool) -> None:
-        for chk in checks.values():
-            chk.set_value(value)
+        # 只切换可运行活动；归档 / 不可用活动的勾选框保持禁用与未勾选
+        for code in selectable_codes:
+            chk = checks.get(code)
+            if chk is not None:
+                chk.set_value(value)
         persist_selection()
 
     def consume_pending() -> None:

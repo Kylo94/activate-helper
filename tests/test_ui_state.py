@@ -103,3 +103,17 @@ def test_request_focus_stores_activity_code() -> None:
     activities_page.request_focus("dnf_chronicle")
     assert activities_page._FOCUS_REQUEST["code"] == "dnf_chronicle"
     activities_page._FOCUS_REQUEST.clear()
+
+
+def test_selectable_checked_excludes_archived() -> None:
+    """全选 / 勾选记忆不得把归档活动带入批量执行。"""
+    from app.ui.pages.dashboard_page import selectable_checked
+
+    selectable = ["dnf_luodiye", "dnf_bbs_signin"]
+    all_values = {
+        "dnf_luodiye": True,
+        "dnf_bbs_signin": True,
+        "dnf_lucky_coin": True,  # 归档活动被全选置真
+    }
+    assert selectable_checked(selectable, all_values) == selectable
+    assert selectable_checked(selectable, {"dnf_lucky_coin": True}) == []
