@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import datetime
 import time
+from collections.abc import Callable
 from typing import Any
 
 from app.activities.base import Activity, ActivityContext, ActivityResult
@@ -199,6 +200,17 @@ def _apply_delay(step: dict[str, Any]) -> None:
         sleeper(float(seconds))
 
 
+def _emit_step(
+    on_step: Callable[[str, str, str], None] | None,
+    label: str,
+    status: str,
+    detail: str = "",
+) -> None:
+    """把步骤状态投递给 UI；没有回调时静默。"""
+    if on_step:
+        on_step(label, status, detail)
+
+
 def _execute_steps(
     steps: list[dict[str, Any]],
     variables: dict[str, Any],
@@ -206,10 +218,11 @@ def _execute_steps(
     details: list[str],
     *,
     in_loop: bool = False,
+    on_step: Callable[[str, str, str], None] | None = None,
 ) -> None:
     """执行一组步骤；循环内的 op 收到停止码时抛出 _BreakLoop。"""
     for step in steps:
-        _execute_one_step(step, variables, client, details, in_loop=in_loop)
+        _execute_one_step(step, variables, client, details, in_loop=in_loop, on_step=on_step)
 
 
 def _execute_one_step(
@@ -219,6 +232,7 @@ def _execute_one_step(
     details: list[str],
     *,
     in_loop: bool = False,
+    on_step: Callable[[str, str, str], None] | None = None,
 ) -> None:
     """执行单个步骤（与批量执行共用同一套语义，供单步调试逐条调用）。
 
@@ -231,11 +245,14 @@ def _execute_one_step(
     )
     label = _render(step["label"], variables)
     kind = step.get("kind", "op")
+    detail_start = len(details)
+    _emit_step(on_step, label, "running")
 
     if not _eval_when(step.get("when"), variables):
-        else_detail = step.get("else_detail")
-        if else_detail:
-            details.append(_render(else_detail, variables))
+        else_detail = _render(step.get("else_detail") or "条件不满足，跳过", variables)
+        if step.get("else_detail"):
+            details.append(else_detail)
+        _emit_step(on_step, label, "skipped", else_detail)
         return
 
     params = {
@@ -245,7 +262,9 @@ def _execute_one_step(
     flow_id = _render(str(step["flow_id"]), variables) if step.get("flow_id") else ""
 
     if kind == "skip":
-        raise _SkipActivity(_render(step.get("message", "条件不满足，跳过"), variables))
+        text = _render(step.get("message", "条件不满足，跳过"), variables)
+        _emit_step(on_step, label, "skipped", text)
+        raise _SkipActivity(text)
 
     if kind == "query":
         try:
@@ -253,14 +272,20 @@ def _execute_one_step(
         except ActivityError as exc:
             skip_message = _match_skip(step.get("on_error") or {}, str(exc))
             if skip_message:
-                raise _SkipActivity(_render(skip_message, variables)) from exc
+                text = _render(skip_message, variables)
+                _emit_step(on_step, label, "skipped", text)
+                raise _SkipActivity(text) from exc
             if in_loop and _should_break(exc, step.get("break_codes") or []):
+                _emit_step(on_step, label, "skipped", str(exc))
                 raise _BreakLoop from exc
+            _emit_step(on_step, label, "failed", str(exc))
             raise
         variables.update(_extract_vars(response, step.get("extract") or {}, details))
         step_detail = step.get("detail")
-        if step_detail:
-            details.append(_render(step_detail, variables))
+        text = _render(step_detail, variables) if step_detail else ""
+        if text:
+            details.append(text)
+        _emit_step(on_step, label, "success", text)
         _apply_delay(step)
         return
 
@@ -281,24 +306,40 @@ def _execute_one_step(
             except ActivityError as exc:
                 soft = _match_skip(on_error, str(exc))
                 if soft:
-                    details.append(_render(soft, variables))
+                    text = _render(soft, variables)
+                    details.append(text)
+                    _emit_step(on_step, label, "skipped", text)
                 elif in_loop and _should_break(exc, step.get("break_codes") or []):
+                    _emit_step(on_step, label, "skipped", str(exc))
                     raise _BreakLoop from exc
                 else:
+                    _emit_step(on_step, label, "failed", str(exc))
                     raise
+            else:
+                added = details[detail_start:]
+                text = added[-1] if added else ""
+                done_words = ("已领取", "已结算", "已发放", "上限", "跳过", "已参与", "已签到")
+                status = "skipped" if any(word in text for word in done_words) else "success"
+                _emit_step(on_step, label, status, text)
         else:
             try:
                 client.op(flow_id, label, extra=params or None)
             except ActivityError as exc:
                 soft = _match_skip(on_error, str(exc))
                 if soft:
-                    details.append(_render(soft, variables))
+                    text = _render(soft, variables)
+                    details.append(text)
+                    _emit_step(on_step, label, "skipped", text)
                 elif in_loop and _should_break(exc, step.get("break_codes") or []):
+                    _emit_step(on_step, label, "skipped", str(exc))
                     raise _BreakLoop from exc
                 else:
+                    _emit_step(on_step, label, "failed", str(exc))
                     raise
             else:
-                details.append(f"{label} 已完成")
+                text = f"{label} 已完成"
+                details.append(text)
+                _emit_step(on_step, label, "success", text)
         _apply_delay(step)
         return
 
@@ -306,11 +347,14 @@ def _execute_one_step(
         count = _repeat_count(step, variables)
         index_var = str(step.get("index_var", "index"))
         nested = step.get("steps") or []
+        broke = False
         for index in range(1, count + 1):
             variables[index_var] = index
             try:
-                _execute_steps(nested, variables, client, details, in_loop=True)
+                # 循环子步骤不单独刷列表，整组循环作为一行展示，避免几十行噪音
+                _execute_steps(nested, variables, client, details, in_loop=True, on_step=None)
             except _BreakLoop:
+                broke = True
                 details.append(
                     _render(
                         step.get("break_detail", f"{label} 提前结束（第 {index} 次）"),
@@ -320,6 +364,9 @@ def _execute_one_step(
                 break
             _apply_delay(step)
         variables.pop(index_var, None)
+        added = details[detail_start:]
+        text = "；".join(added) if added else f"共执行 {count} 次"
+        _emit_step(on_step, label, "skipped" if broke else "success", text)
         return
 
     raise ValueError(f"不支持的步骤类型 {kind}")
@@ -383,7 +430,13 @@ class ConfiguredIdeActivity(Activity):
         for window_vars in windows:
             variables: dict[str, Any] = dict(window_vars)
             try:
-                _execute_steps(config["steps"], variables, client, details)
+                _execute_steps(
+                    config["steps"],
+                    variables,
+                    client,
+                    details,
+                    on_step=getattr(ctx, "on_step", None),
+                )
             except _SkipActivity as exc:
                 return ActivityResult.skip(str(exc), details=details)
 

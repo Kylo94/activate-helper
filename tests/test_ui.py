@@ -20,6 +20,7 @@ def test_mask() -> None:
 @dataclass
 class _FakeRecord:
     status: str
+    message: str = ""
 
 
 def test_status_icon_mapping() -> None:
@@ -127,8 +128,14 @@ def test_run_batch_preflight_cached_and_blocks(monkeypatch) -> None:
 
     executed: list[str] = []
 
-    def fake_run(*, account_id: int, activity_code: str, settings) -> _FakeRecord:
+    def fake_run(
+        *, account_id: int, activity_code: str, settings, on_step=None
+    ) -> _FakeRecord:
         executed.append(f"{account_id}:{activity_code}")
+        if on_step:
+            on_step("步骤A", "running", "")
+            on_step("步骤A", "success", "领取成功")
+            on_step("步骤B", "skipped", "已领取过，跳过")
         return _FakeRecord("success")
 
     monkeypatch.setattr(services, "preflight_session", fake_preflight)
@@ -147,6 +154,14 @@ def test_run_batch_preflight_cached_and_blocks(monkeypatch) -> None:
     blocked = [e for e in events if e.status == "blocked"]
     assert len(blocked) == 1  # 只上报一次
     assert "重新登录" in blocked[0].message
+
+    started = [e for e in events if e.kind == "task" and e.status == "running"]
+    steps = [e for e in events if e.kind == "step"]
+    done = [e for e in events if e.kind == "task" and e.status == "success"]
+    assert len(started) == 1  # 任务一开始就上报，不必等完成
+    assert [s.step_status for s in steps] == ["running", "success", "skipped"]
+    assert all(s.task_id == started[0].task_id for s in steps)
+    assert events.index(started[0]) < events.index(steps[0]) < events.index(done[0])
 
 
 def test_status_icon_mapping_includes_blocked() -> None:

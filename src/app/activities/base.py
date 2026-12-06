@@ -27,6 +27,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from types import TracebackType
 
@@ -56,6 +57,8 @@ class ActivityContext:
     platform: str = "qq"
     # 业务时区：活动内凡「今天/本月」类判断按它换算（存储仍是 naive UTC）
     timezone: str = DEFAULT_TIMEZONE
+    # 步骤进度回调：(label, status, detail)；status 取 running/success/skipped/failed
+    on_step: Callable[[str, str, str], None] | None = None
 
     def __enter__(self) -> ActivityContext:
         return self

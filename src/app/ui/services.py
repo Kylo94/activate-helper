@@ -329,6 +329,10 @@ class RunEvent:
     message: str
     elapsed: str
     name: str = ""  # 中文活动名；末尾加默认值，兼容按位置构造的调用方
+    kind: str = "task"  # task / step / system
+    task_id: str = ""  # 同一次「账号 × 活动」的唯一键，用于把步骤归到任务下
+    step: str = ""  # 步骤名称
+    step_status: str = ""  # running / success / skipped / failed
 
 
 def run_batch(
@@ -337,7 +341,7 @@ def run_batch(
     on_event: Callable[[RunEvent], None],
     should_stop: Callable[[], bool] | None = None,
 ) -> None:
-    """在后台线程里批量执行；每个活动完成后通过 on_event 回报。
+    """在后台线程里批量执行；任务开始、每个步骤与任务完成都通过 on_event 回报。
 
     on_event 回调由页面层负责跨线程投递到 UI（NiceGUI 需在事件循环线程更新控件）。
     """
@@ -346,80 +350,115 @@ def run_batch(
     # 每个账号只预检一次登录态：明确失效则跳过该账号全部任务并提示
     preflight_cache: dict[int, str] = {}
     blocked_reported: set[int] = set()
+    task_seq = 0
     for account_id, code in tasks:
         if should_stop and should_stop():
-            on_event(RunEvent("系统", "", "⏹", "stopped", "已用户中止", ""))
+            on_event(RunEvent("系统", "", "⏹", "stopped", "已用户中止", "", kind="system"))
             break
         if account_id not in preflight_cache:
             preflight_cache[account_id] = preflight_session(
                 account_id=account_id, settings=settings
             )
         reason = preflight_cache[account_id]
+        account_name = accounts.get(account_id, f"#{account_id}")
+        act_name = activity_name(code)
         if reason:
             if account_id not in blocked_reported:
                 on_event(
                     RunEvent(
-                        accounts.get(account_id, f"#{account_id}"),
+                        account_name,
                         "全部活动",
                         "🔒",
                         "blocked",
                         reason,
                         "0.0s",
+                        task_id=f"blocked:{account_id}",
                     )
                 )
                 blocked_reported.add(account_id)
-                notifications.append(
-                    NotifyItem(
-                        accounts.get(account_id, f"#{account_id}"),
-                        "全部活动",
-                        "blocked",
-                        reason,
-                    )
-                )
+                notifications.append(NotifyItem(account_name, "全部活动", "blocked", reason))
             continue
+
+        task_seq += 1
+        task_key = f"{account_id}:{code}:{task_seq}"
         started = time.monotonic()
+        # 先报「正在执行」，UI 立刻能看到当前任务，不必等它跑完
+        on_event(
+            RunEvent(
+                account_name,
+                code,
+                "⏳",
+                "running",
+                "正在执行…",
+                "0.0s",
+                act_name,
+                task_id=task_key,
+            )
+        )
+
+        def emit_step(
+            label: str,
+            status: str,
+            detail: str,
+            _key: str = task_key,
+            _acc: str = account_name,
+            _name: str = act_name,
+            _code: str = code,
+            _start: float = started,
+        ) -> None:
+            on_event(
+                RunEvent(
+                    _acc,
+                    _code,
+                    "",
+                    status,
+                    detail,
+                    f"{time.monotonic() - _start:.1f}s",
+                    _name,
+                    kind="step",
+                    task_id=_key,
+                    step=label,
+                    step_status=status,
+                )
+            )
+
         try:
             record = run_activity_for_account(
-                account_id=account_id, activity_code=code, settings=settings
+                account_id=account_id,
+                activity_code=code,
+                settings=settings,
+                on_step=emit_step,
             )
             on_event(
                 RunEvent(
-                    accounts.get(account_id, f"#{account_id}"),
+                    account_name,
                     code,
                     _STATUS_ICON.get(record.status, "❔"),
                     record.status,
                     record.message or "",
                     f"{time.monotonic() - started:.1f}s",
-                    activity_name(code),
+                    act_name,
+                    task_id=task_key,
                 )
             )
             notifications.append(
-                NotifyItem(
-                    accounts.get(account_id, f"#{account_id}"),
-                    activity_name(code),
-                    record.status,
-                    record.message or "",
-                )
+                NotifyItem(account_name, act_name, record.status, record.message or "")
             )
         except Exception as exc:  # noqa: BLE001  逐项兜底，避免一个失败中断整批
             on_event(
                 RunEvent(
-                    accounts.get(account_id, f"#{account_id}"),
+                    account_name,
                     code,
                     "❌",
                     "error",
                     f"{type(exc).__name__}: {exc}",
                     f"{time.monotonic() - started:.1f}s",
-                    activity_name(code),
+                    act_name,
+                    task_id=task_key,
                 )
             )
             notifications.append(
-                NotifyItem(
-                    accounts.get(account_id, f"#{account_id}"),
-                    activity_name(code),
-                    "error",
-                    f"{type(exc).__name__}: {exc}",
-                )
+                NotifyItem(account_name, act_name, "error", f"{type(exc).__name__}: {exc}")
             )
     # 整批结束后推送一次汇总（通知失败不影响执行结果）
     notify_summary(settings, notifications)

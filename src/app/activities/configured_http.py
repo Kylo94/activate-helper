@@ -91,7 +91,13 @@ class ConfiguredHttpActivity(Activity):
             variables.update(window_vars)
             client.set_variables(variables)
             try:
-                engine._execute_steps(config["steps"], variables, client, details)
+                engine._execute_steps(
+                    config["steps"],
+                    variables,
+                    client,
+                    details,
+                    on_step=getattr(ctx, "on_step", None),
+                )
             except engine._SkipActivity as exc:
                 return ActivityResult.skip(str(exc), details=details)
 

@@ -238,6 +238,16 @@ body {
 .ah-log-time { color: #64748B !important; }
 .ah-log-name { color: #E2E8F0 !important; font-weight: 600; }
 
+/* 执行日志：任务下的步骤列表 */
+.ah-task-head { margin-top: 4px; }
+.ah-step-list {
+  margin: 2px 0 8px 18px;
+  padding-left: 10px;
+  border-left: 1px solid #33405F;
+}
+.ah-step-row { display: flex; align-items: baseline; gap: 6px; line-height: 1.6; }
+.ah-step-icon { width: 1.2em; flex: none; }
+
 /* 表格 */
 .ah-table { border-radius: 14px !important; overflow: hidden; }
 .ah-table thead tr { background: var(--ah-surface-2) !important; }

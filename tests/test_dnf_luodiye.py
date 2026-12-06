@@ -183,6 +183,22 @@ def test_visit_condition_unmet_soft_skips_and_continues() -> None:
     assert any("浏览指定页面" in d for d in result.details)
 
 
+def test_step_progress_reports_running_and_results() -> None:
+    """步骤引擎实时上报 running 与最终状态，软跳过也要带明确说明。"""
+    http = FakeHttp(
+        overrides={"646567": {"iRet": 2003, "sMsg": "抱歉，参与条件尚未达成"}}
+    )
+    seen: list[tuple[str, str, str]] = []
+    ctx = _ctx(http)
+    ctx.on_step = lambda label, status, detail: seen.append((label, status, detail))
+    result = _activity().run(ctx)
+    assert result.success is True, result.message
+    daily = [row for row in seen if row[0] == "每日活跃好礼领取"]
+    assert [row[1] for row in daily] == ["running", "skipped"]
+    assert "太初之路" in daily[-1][2]
+    assert any(row[1] == "success" for row in seen)
+
+
 def test_config_is_valid_json() -> None:
     """确保 definitions 里的 JSON 都可被解析（防止手写语法错误）。"""
     from app.activities.config_loader import DEFINITIONS_DIR

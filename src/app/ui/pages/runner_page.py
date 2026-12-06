@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import threading
+from typing import Any
 
 from nicegui import run, ui
 
@@ -42,25 +43,66 @@ def render(settings: Settings) -> None:
     stop_flag = threading.Event()
     running = {"active": False}
     event_queue: list[services.RunEvent] = []
-    log_lines: list[str] = []
+    # 日志项：普通行是 HTML 字符串；任务是可展开的步骤列表对象
+    log_items: list[str | dict[str, Any]] = []
+    tasks: dict[str, dict[str, Any]] = {}
     # UI 元素用 holder 承载，函数先行定义、元素后建，避免前向引用
     holder: dict[str, object] = {}
+
+    def step_icon(status: str) -> str:
+        return {
+            "running": "⏳",
+            "success": "✅",
+            "skipped": "⏭",
+            "failed": "❌",
+            "pending": "⚪",
+        }.get(status, "·")
+
+    def task_html(task: dict[str, Any]) -> str:
+        cls = _STATUS_LOG_CLS.get(str(task["status"]), "")
+        name_cls = cls or "ah-log-name"
+        icon = html.escape(str(task["icon"]))
+        name = html.escape(str(task["name"]))
+        account = html.escape(str(task["account"]))
+        message = html.escape(str(task["message"]))
+        head = (
+            f'<div class="ah-task-head"><span class="ah-log-time">[{task["elapsed"]}]</span> '
+            f'<span class="{name_cls}">{icon} {name}</span>'
+            f'<span class="ah-log-time"> · {account}</span> '
+            f'<span class="{cls}">{message}</span></div>'
+        )
+        rows: list[str] = []
+        for step in task["steps"]:
+            step_cls = _STATUS_LOG_CLS.get(str(step["status"]), "")
+            detail = html.escape(str(step["detail"]))
+            suffix = f'<span class="ah-log-time"> · {detail}</span>' if detail else ""
+            rows.append(
+                f'<div class="ah-step-row"><span class="ah-step-icon {step_cls}">'
+                f'{step_icon(str(step["status"]))}</span>'
+                f'<span>{html.escape(str(step["label"]))}</span>{suffix}</div>'
+            )
+        if not rows:
+            return head + '<div class="ah-step-list ah-log-time">等待步骤开始…</div>'
+        return head + '<div class="ah-step-list">' + "".join(rows) + "</div>"
 
     def render_log() -> None:
         log_el = holder.get("log")
         if isinstance(log_el, ui.html):
-            log_el.content = "".join(log_lines)
+            log_el.content = "".join(
+                item if isinstance(item, str) else task_html(item) for item in log_items
+            )
 
     def log(text: str, cls: str = "") -> None:
         safe = html.escape(text)
         line = f'<div class="{cls}">{safe}</div>' if cls else f"<div>{safe}</div>"
-        log_lines.append(line)
-        if len(log_lines) > 300:
-            del log_lines[:-300]
+        log_items.append(line)
+        if len(log_items) > 300:
+            del log_items[:-300]
         render_log()
 
     def clear_log() -> None:
-        log_lines.clear()
+        log_items.clear()
+        tasks.clear()
         render_log()
 
     def refresh_activities() -> None:
@@ -142,10 +184,12 @@ def render(settings: Settings) -> None:
         log(f"▶ 开始执行：{len(aids)} 个账号 × {len(codes)} 个活动 = {total} 项", "ah-log-info")
         log(f"  账号：{acct_desc}", "ah-log-info")
 
-        tasks = [(aid, code) for aid in aids for code in codes]
+        task_pairs = [(aid, code) for aid in aids for code in codes]
         await run.io_bound(
-            services.run_batch, tasks, settings, on_event, stop_flag.is_set
+            services.run_batch, task_pairs, settings, on_event, stop_flag.is_set
         )
+        # 先把后台已完成但尚未投递的事件刷进日志，再写「执行完成」
+        drain()
         running["active"] = False
         if isinstance(start_btn, ui.button):
             start_btn.enable()
@@ -158,21 +202,91 @@ def render(settings: Settings) -> None:
             return
         batch = list(event_queue)
         event_queue.clear()
+        changed = False
         for event in batch:
-            name = event.name or activity_names.get(event.code, event.code)
-            cls = _STATUS_LOG_CLS.get(event.status, "")
-            name_cls = "ah-log-name"
-            safe_msg = html.escape(event.message)
-            line = (
-                f'<div><span class="ah-log-time">[{event.elapsed}]</span> '
-                f'<span class="{cls or name_cls}">{event.icon} {html.escape(name)}</span>'
-                f'<span class="ah-log-time"> · {html.escape(event.account)}</span> '
-                f'<span class="{cls}">{safe_msg}</span></div>'
-            )
-            log_lines.append(line)
-            if len(log_lines) > 300:
-                del log_lines[:-300]
-        render_log()
+            if event.kind == "step":
+                task = tasks.get(event.task_id)
+                if task is None:
+                    continue
+                steps: list[dict[str, Any]] = task["steps"]
+                row = next((s for s in steps if s["label"] == event.step), None)
+                if row is None:
+                    steps.append(
+                        {
+                            "label": event.step,
+                            "status": event.step_status or "running",
+                            "detail": event.message,
+                            "elapsed": event.elapsed,
+                        }
+                    )
+                else:
+                    row["status"] = event.step_status or row["status"]
+                    if event.message:
+                        row["detail"] = event.message
+                    row["elapsed"] = event.elapsed
+                changed = True
+                continue
+
+            if event.kind == "system" or not event.task_id:
+                name = event.name or activity_names.get(event.code, event.code)
+                cls = _STATUS_LOG_CLS.get(event.status, "")
+                name_cls = cls or "ah-log-name"
+                safe_msg = html.escape(event.message)
+                log_items.append(
+                    f'<div><span class="ah-log-time">[{event.elapsed}]</span> '
+                    f'<span class="{name_cls}">{event.icon} {html.escape(name)}</span>'
+                    f'<span class="ah-log-time"> · {html.escape(event.account)}</span> '
+                    f'<span class="{cls}">{safe_msg}</span></div>'
+                )
+                changed = True
+                continue
+
+            task = tasks.get(event.task_id)
+            if task is None:
+                task = {
+                    "id": event.task_id,
+                    "name": event.name or activity_names.get(event.code, event.code),
+                    "account": event.account,
+                    "icon": event.icon,
+                    "status": event.status,
+                    "message": event.message,
+                    "elapsed": event.elapsed,
+                    "steps": [],
+                }
+                tasks[event.task_id] = task
+                log_items.append(task)
+            else:
+                task.update(
+                    icon=event.icon,
+                    status=event.status,
+                    message=event.message,
+                    elapsed=event.elapsed,
+                )
+                if event.name:
+                    task["name"] = event.name
+                # 内置 Python 活动没有 JSON 步骤，补一行汇总，保证每个任务都有列表
+                if not task["steps"] and event.status != "running":
+                    step_status = {
+                        "success": "success",
+                        "skipped": "skipped",
+                        "blocked": "skipped",
+                        "failed": "failed",
+                        "error": "failed",
+                    }.get(event.status, "success")
+                    task["steps"].append(
+                        {
+                            "label": "执行完成",
+                            "status": step_status,
+                            "detail": event.message,
+                            "elapsed": event.elapsed,
+                        }
+                    )
+            changed = True
+
+        if len(log_items) > 300:
+            del log_items[:-300]
+        if changed:
+            render_log()
 
     # ---------- 控制区（函数已定义，可直接绑定） ----------
     with ui.card().classes("ah-card q-pa-md w-full q-mb-md"):

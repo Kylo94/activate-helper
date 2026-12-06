@@ -189,6 +189,7 @@ def build_activity_context(
     settings: Settings,
     *,
     activity_code: str = "",
+    on_step: Callable[[str, str, str], None] | None = None,
 ) -> ActivityContext:
     """构造一次活动执行（或调试）所需的上下文；调用方负责关闭 ctx。
 
@@ -225,6 +226,7 @@ def build_activity_context(
         device_id=_ensure_device_id(db, login_session),
         platform=account.platform,
         timezone=settings.timezone,
+        on_step=on_step,
         http=HttpClient(
             timeout=settings.http_timeout,
             retries=settings.http_retries,
@@ -238,13 +240,16 @@ def run_activity_for_account(
     account_id: int,
     activity_code: str,
     settings: Settings,
+    on_step: Callable[[str, str, str], None] | None = None,
 ) -> RunRecord:
     """执行一次领取并落库运行记录（独立数据库会话）。"""
     db = create_session()
     ctx: ActivityContext | None = None
     try:
         # 先校验账号/登录态，再创建运行记录，避免失败时留下脏记录
-        ctx = build_activity_context(db, account_id, settings, activity_code=activity_code)
+        ctx = build_activity_context(
+            db, account_id, settings, activity_code=activity_code, on_step=on_step
+        )
         try:
             activity = get_activity(activity_code)
         except ValueError as exc:
