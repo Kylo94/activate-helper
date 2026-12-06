@@ -256,8 +256,7 @@ def test_unfinished_game_task_is_reported() -> None:
     assert any("任务未完成" in d and "009" in d for d in result.details)
     claimed = _apis(fake, "doactionincrexp")
     assert claimed and claimed[0]["actionId"] == "009"
-    assert claimed[0]["accType"] == "qc"
-    assert claimed[0]["accessToken"] == "qc-token"
+    assert "accType" not in claimed[0]
 
 
 def test_basic_level_rewards_are_claimed() -> None:

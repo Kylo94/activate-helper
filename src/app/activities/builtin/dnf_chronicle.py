@@ -490,12 +490,14 @@ class DnfChronicleActivity(Activity):
                             browsed.append(action_id)
                             time.sleep(0.3)
 
-                # 上报会改变任务状态，刷新一次再领取（H5 finishTask 同款）
+                # 点亮后服务端状态同步有延迟，等 1 秒再刷新（实测立刻刷新会拿到旧状态）
+                time.sleep(1)
                 refreshed = post("getUserTaskList")
                 if ok(refreshed):
                     task_list = (refreshed.get("data", {}) or {}).get("taskList", []) or task_list
 
-                # 领取只对 mStatus=2（可领取）的任务；任务没完成时服务端会拒绝
+                # 领取 mStatus=2 的任务。实测 doactionincrexp 只需 actionId，
+                # 多传 accType/accessToken 时可能返回 data=0 假成功，故不传。
                 emit("领取任务经验", "running")
                 gained = 0
                 unfinished: list[str] = []
@@ -507,15 +509,10 @@ class DnfChronicleActivity(Activity):
                         continue
                     if _to_int(task.get("mStatus")) != 2:
                         continue
-                    res = post(
-                        "doactionincrexp",
-                        actionId=action_id,
-                        accType="qc",
-                        accessToken=ctx.access_token,
-                    )
+                    res = post("doactionincrexp", actionId=action_id)
                     exp_value = res.get("data")
                     exp_gained = _to_int(exp_value) if isinstance(exp_value, (int, str)) else 0
-                    if ok(res) or exp_gained > 0:
+                    if exp_gained > 0 or ok(res):
                         gained += 1
                         time.sleep(0.5)
                     else:

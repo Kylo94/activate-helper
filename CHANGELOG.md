@@ -2,6 +2,11 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.32.7] - 2026-12-07
+
+### Fixed
+- **任务经验领取失败修复**：实测发现点亮后服务端状态同步有延迟，立刻刷新会拿到旧状态（mStatus=0）导致不领取；现在点亮后等 1 秒再刷新。另外 `doactionincrexp` 只传 `actionId` 就能领到经验（实测返回 data=562），多传 `accType`/`accessToken` 会干扰判定，已去掉。
+
 ## [0.32.6] - 2026-12-07
 
 ### Added
