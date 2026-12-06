@@ -2,6 +2,13 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.34.0] - 2026-12-07
+
+### Fixed
+- **签到礼物自动领取打通**：之前调用 yoyo `signcumulativereward` 返回成功但 `giftStatus` 不变。读 H5 bundle 确认真实路径是 peak `/peak/send/sign`，参数由 `sendGifts(type=3)` 构造：`sLbcode`（礼物 code）、`serverName`/`roleName`（来自当前角色）、`exNum=1`、`date=YYYY-MM-DD`（礼物 `sDays` 转格式）。不再依赖抓包/逆向。
+  - 实测接口行为：日期格式错 → `date format err`；未来日期 → `date gt now`；已领 → `200007 已经领取过了`，证明参数正确。
+  - 代码跳过未来日期礼物，`code in (0, 200, 200007)` 视为成功，兼容已领状态与本地 `giftStatus` 滞后。
+
 ## [0.33.3] - 2026-12-07
 
 ### Fixed

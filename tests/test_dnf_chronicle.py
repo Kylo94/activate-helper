@@ -187,7 +187,7 @@ def test_signs_in_before_claiming_gift(monkeypatch: pytest.MonkeyPatch) -> None:
             "getUserTaskList": _ok(
                 {"taskList": [{"mActionId": "001", "mStatus": 0, "taskType": 1}]}
             ),
-            "signcumulativereward": _ok(),
+            "send/sign": _ok(),
             "doactionincrexp": _ok(10),
         }
     )
@@ -197,6 +197,11 @@ def test_signs_in_before_claiming_gift(monkeypatch: pytest.MonkeyPatch) -> None:
     assert result.success is True
     exp_calls = _apis(fake, "doactionincrexp")
     assert any(d["actionId"] == "001" for d in exp_calls)
+    sign_calls = _apis(fake, "send/sign")
+    assert len(sign_calls) == 1
+    assert sign_calls[0]["date"] == today
+    assert sign_calls[0]["sLbcode"] == "g1"
+    assert sign_calls[0]["exNum"] == "1"
 
 
 def test_claim_log_lists_signin_and_task_status() -> None:
@@ -218,7 +223,7 @@ def test_claim_log_lists_signin_and_task_status() -> None:
                     ]
                 }
             ),
-            "signcumulativereward": _ok(),
+            "send/sign": _ok(),
             "doactionincrexp": _ok(5),
         }
     )

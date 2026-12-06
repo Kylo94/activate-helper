@@ -417,21 +417,34 @@ class DnfChronicleActivity(Activity):
                     f"礼物{'已领' if gift_status == 1 else ('待领' if gift_status == 0 else '无')}]"
                 )
                 claimed = 0
-                for day, gift in sorted(gifts.items()):
+                for _day, gift in sorted(gifts.items()):
                     if not isinstance(gift, dict):
                         continue
-                    # signStatus=1 表示当天已签到；giftStatus=0 表示礼物未领取
-                    if _to_int(signed.get(day)) != 1:
-                        continue
+                    # H5 实测：签到礼物走 peak /send/sign，不是 yoyo signcumulativereward。
+                    # 参数来自 H5 sendGifts(type=3)：item 的 sDays/sLbcode +
+                    # getAppParams 的 serverName/roleName + exNum=1 + date=YYYY-MM-DD。
                     if _to_int(gift.get("giftStatus"), -1) != 0:
                         continue
-                    res = post(
-                        "signcumulativereward",
-                        sDays=str(gift.get("sDays", "")),
+                    raw_date = str(gift.get("sDays", ""))
+                    if len(raw_date) != 8 or not raw_date.isdigit():
+                        continue
+                    date_fmt = f"{raw_date[:4]}-{raw_date[4:6]}-{raw_date[6:]}"
+                    # 未到日期的礼物服务端会返回 date gt now，直接跳过避免无效请求
+                    if date_fmt > time.strftime("%Y-%m-%d"):
+                        continue
+                    res = get_peak(
+                        "send/sign",
                         sLbcode=str(gift.get("sLbcode", "")),
-                        num=1,
+                        serverName=role.service_name,
+                        roleName=role.role_name,
+                        exNum=1,
+                        date=date_fmt,
                     )
-                    if ok(res):
+                    # 200=领取成功；200007=已领取过（本地 giftStatus 滞后时无害）
+                    gift_code = _to_int(
+                        res.get("code", res.get("result", res.get("returnCode"))), -1
+                    )
+                    if gift_code in (0, 200, 200007):
                         claimed += 1
                         time.sleep(1)
                 record(
