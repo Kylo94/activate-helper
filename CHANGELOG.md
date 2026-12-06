@@ -2,6 +2,19 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.32.0] - 2026-12-06
+
+### Added
+- **编年史扩展能力**：在原有签到礼物、任务经验、累计签到奖励基础上，新增等级奖励领取（`list/basic` + `send/basic`）、按配置兑换道具（`list/exchange` + `send/exchange`）、碎片抽奖（`send/lottery`）、编年史与 QQ 自动绑定/查询（`getcheatguardbinding` + `bindcheatguard`）、固定搭档绑定（`bindUserPartner`）。
+- 新增可选凭证：`helper_partner_userId` / `helper_partner_name`（固定搭档）、`helper_exchange_items`（JSON 兑换清单）、`helper_lottery`（`1`/`true` 开启抽奖）。
+- 编年史活动补齐步骤级进度显示，每个阶段都能在日志里看到完成/跳过状态。
+
+### Changed
+- **任务上报白名单**：只对 `047/008/049` 三个已确认有效的周任务调用 `actionreport`；其余任务只尝试领取经验，不再发无效上报。
+
+### Tests
+- 新增 4 项编年史回归测试；全套 **260 passed**，ruff / mypy 全绿。
+
 ## [0.31.1] - 2026-12-06
 
 ### Changed

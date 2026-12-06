@@ -5,7 +5,11 @@
   "engine": "http",
   "url": "https://dzhu.qq.com/fe/dnf/lucky-coin-nov/",
   "require_role": true,
-  "required_credentials": ["helper_userId", "helper_token", "helper_roleId"],
+  "required_credentials": [
+    "helper_userId",
+    "helper_token",
+    "helper_roleId"
+  ],
   "time_windows": [
     {
       "start": "2026-11-03T10:00:00",
@@ -35,8 +39,14 @@
         "getNavUaStr": "GameHelper GameHelper_1006/2103080309"
       },
       "ok_field": "returnCode",
-      "ok_values": [0],
-      "code_field": "returnCode"
+      "ok_values": [
+        0
+      ],
+      "code_field": "returnCode",
+      "headers": {},
+      "bad_values": [],
+      "done_tokens": [],
+      "regex": {}
     },
     "taskComplete": {
       "url": "https://dzhu.qq.com/zangyi/activity/act",
@@ -59,8 +69,14 @@
         "getNavUaStr": "GameHelper GameHelper_1006/2103080309"
       },
       "ok_field": "returnCode",
-      "ok_values": [0],
-      "code_field": "returnCode"
+      "ok_values": [
+        0
+      ],
+      "code_field": "returnCode",
+      "headers": {},
+      "bad_values": [],
+      "done_tokens": [],
+      "regex": {}
     },
     "pickUpTaskReward": {
       "url": "https://dzhu.qq.com/zangyi/activity/act",
@@ -83,8 +99,14 @@
         "getNavUaStr": "GameHelper GameHelper_1006/2103080309"
       },
       "ok_field": "returnCode",
-      "ok_values": [0],
-      "code_field": "returnCode"
+      "ok_values": [
+        0
+      ],
+      "code_field": "returnCode",
+      "headers": {},
+      "bad_values": [],
+      "done_tokens": [],
+      "regex": {}
     },
     "lottery": {
       "url": "https://dzhu.qq.com/zangyi/activity/act",
@@ -107,8 +129,14 @@
         "getNavUaStr": "GameHelper GameHelper_1006/2103080309"
       },
       "ok_field": "returnCode",
-      "ok_values": [0],
-      "code_field": "returnCode"
+      "ok_values": [
+        0
+      ],
+      "code_field": "returnCode",
+      "headers": {},
+      "bad_values": [],
+      "done_tokens": [],
+      "regex": {}
     },
     "pickUpCumReward": {
       "url": "https://dzhu.qq.com/zangyi/activity/act",
@@ -131,8 +159,14 @@
         "getNavUaStr": "GameHelper GameHelper_1006/2103080309"
       },
       "ok_field": "returnCode",
-      "ok_values": [0],
-      "code_field": "returnCode"
+      "ok_values": [
+        0
+      ],
+      "code_field": "returnCode",
+      "headers": {},
+      "bad_values": [],
+      "done_tokens": [],
+      "regex": {}
     },
     "exchange": {
       "url": "https://dzhu.qq.com/zangyi/activity/act",
@@ -155,8 +189,14 @@
         "getNavUaStr": "GameHelper GameHelper_1006/2103080309"
       },
       "ok_field": "returnCode",
-      "ok_values": [0],
-      "code_field": "returnCode"
+      "ok_values": [
+        0
+      ],
+      "code_field": "returnCode",
+      "headers": {},
+      "bad_values": [],
+      "done_tokens": [],
+      "regex": {}
     }
   },
   "steps": [
@@ -165,38 +205,62 @@
       "flow_id": "getInfo",
       "label": "查询信息",
       "extract": {
-        "remain": { "path": "data.remainTimes", "type": "int", "default": 0 },
-        "challenge": { "path": "data.challengeTimes", "type": "int", "default": 0 },
-        "point": { "path": "data.point", "type": "int", "default": 0 }
+        "remain": {
+          "path": "data.remainTimes",
+          "type": "int",
+          "default": 0
+        },
+        "challenge": {
+          "path": "data.challengeTimes",
+          "type": "int",
+          "default": 0
+        },
+        "point": {
+          "path": "data.point",
+          "type": "int",
+          "default": 0
+        }
       },
       "on_error": {
         "-30003": "助手 token 已过期，请用 credential-set 更新 helper_token"
       },
-      "detail": "剩余抽奖 {remain} 次，挑战 {challenge} 次，金币 {point}"
+      "detail": "剩余抽奖 {remain} 次，挑战 {challenge} 次，金币 {point}",
+      "vars": {},
+      "params": {}
     },
     {
       "flow_id": "taskComplete",
       "label": "完成登录任务",
-      "params": { "taskId": "luckybox_times_login" },
-      "expect_done": true
+      "params": {
+        "taskId": "luckybox_times_login"
+      },
+      "expect_done": true,
+      "vars": {},
+      "on_error": {}
     },
     {
       "flow_id": "pickUpTaskReward",
       "label": "领登录任务奖励",
-      "params": { "taskId": "luckybox_times_login" },
+      "params": {
+        "taskId": "luckybox_times_login"
+      },
       "expect_done": true,
       "on_error": {
         "参与条件尚未达成": "领登录任务奖励：登录任务条件未达成，本次跳过"
-      }
+      },
+      "vars": {}
     },
     {
       "flow_id": "pickUpTaskReward",
       "label": "领分享任务奖励",
-      "params": { "taskId": "luckybox_times_share" },
+      "params": {
+        "taskId": "luckybox_times_share"
+      },
       "expect_done": true,
       "on_error": {
         "参与条件尚未达成": "领分享任务奖励：需先在活动页完成分享，本次跳过"
-      }
+      },
+      "vars": {}
     },
     {
       "kind": "repeat",
@@ -207,52 +271,120 @@
         {
           "flow_id": "lottery",
           "label": "第 {draw_index} 次抽奖",
-          "delay": 1
+          "delay": 1,
+          "vars": {},
+          "params": {},
+          "on_error": {}
         }
       ],
-      "break_detail": "抽奖提前结束（第 {draw_index} 次）"
+      "break_detail": "抽奖提前结束（第 {draw_index} 次）",
+      "break_codes": [],
+      "vars": {},
+      "params": {},
+      "on_error": {}
     },
     {
       "flow_id": "pickUpCumReward",
       "label": "挑战10次奖励",
-      "params": { "rewardId": "luckybox_cum_10" },
-      "when": [{ "var": "challenge", "op": "gte", "value": 10 }],
-      "expect_done": true
+      "params": {
+        "rewardId": "luckybox_cum_10"
+      },
+      "when": [
+        {
+          "var": "challenge",
+          "op": "gte",
+          "value": 10
+        }
+      ],
+      "expect_done": true,
+      "vars": {},
+      "on_error": {}
     },
     {
       "flow_id": "pickUpCumReward",
       "label": "挑战25次奖励",
-      "params": { "rewardId": "luckybox_cum_25" },
-      "when": [{ "var": "challenge", "op": "gte", "value": 25 }],
-      "expect_done": true
+      "params": {
+        "rewardId": "luckybox_cum_25"
+      },
+      "when": [
+        {
+          "var": "challenge",
+          "op": "gte",
+          "value": 25
+        }
+      ],
+      "expect_done": true,
+      "vars": {},
+      "on_error": {}
     },
     {
       "flow_id": "pickUpCumReward",
       "label": "挑战70次奖励",
-      "params": { "rewardId": "luckybox_cum_70" },
-      "when": [{ "var": "challenge", "op": "gte", "value": 70 }],
-      "expect_done": true
+      "params": {
+        "rewardId": "luckybox_cum_70"
+      },
+      "when": [
+        {
+          "var": "challenge",
+          "op": "gte",
+          "value": 70
+        }
+      ],
+      "expect_done": true,
+      "vars": {},
+      "on_error": {}
     },
     {
       "flow_id": "pickUpCumReward",
       "label": "挑战130次奖励",
-      "params": { "rewardId": "luckybox_cum_130" },
-      "when": [{ "var": "challenge", "op": "gte", "value": 130 }],
-      "expect_done": true
+      "params": {
+        "rewardId": "luckybox_cum_130"
+      },
+      "when": [
+        {
+          "var": "challenge",
+          "op": "gte",
+          "value": 130
+        }
+      ],
+      "expect_done": true,
+      "vars": {},
+      "on_error": {}
     },
     {
       "flow_id": "exchange",
       "label": "兑换 +10增幅券",
-      "params": { "rewardId": "luckybox_ex_100000_amp10" },
-      "when": [{ "var": "point", "op": "gte", "value": 100000 }],
-      "expect_done": true
+      "params": {
+        "rewardId": "luckybox_ex_100000_amp10"
+      },
+      "when": [
+        {
+          "var": "point",
+          "op": "gte",
+          "value": 100000
+        }
+      ],
+      "expect_done": true,
+      "vars": {},
+      "on_error": {}
     },
     {
       "flow_id": "exchange",
       "label": "兑换 30天黑钻",
-      "params": { "rewardId": "luckybox_ex_50000_diamond30" },
-      "when": [{ "var": "point", "op": "gte", "value": 50000 }],
-      "expect_done": true
+      "params": {
+        "rewardId": "luckybox_ex_50000_diamond30"
+      },
+      "when": [
+        {
+          "var": "point",
+          "op": "gte",
+          "value": 50000
+        }
+      ],
+      "expect_done": true,
+      "vars": {},
+      "on_error": {}
     }
-  ]
+  ],
+  "disabled": true
 }

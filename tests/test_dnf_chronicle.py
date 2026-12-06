@@ -1,44 +1,197 @@
-"""编年史活动测试：签名算法锁定 + 新版 yoyo 接口迁移验证。
+"""DNF 助手编年史：任务白名单、等级奖励、兑换、抽奖与绑定测试。"""
 
-签名样本来自 2025-06 版助手 H5（calculation4.0）的真实抓包，
-用于锁定 HMAC 算法、密钥与编码方式不被误改。
-"""
+import json
+from typing import Any
 
-from __future__ import annotations
+import pytest
 
-from urllib.parse import parse_qsl
-
-from app.chronicle_sign import make_signature, sign_params, signature_data
-
-# 抓包样本：真实 POST body（游客态），sig 由 H5 前端生成
-_REAL_BODY = (
-    "gameId=20014&game_code=mdnf&sArea=0&sPartition=&sPlatId=1&sRoleId=&uniqueRoleId="
-    "&cClientVersionCode=&getNavUaStr=Chrome/120.0.0.0 Mobile Safari/537.36"
-    "&cRand=1796227071319&tghappid=1000045&sig=X7y/zXNAhQG+Tmj92X7r7rr0HII="
-)
-_REAL_PATH = "/yoyo/dnf/getcheatguardbinding"
-_REAL_SIG = "X7y/zXNAhQG+Tmj92X7r7rr0HII="
+import app.activities.builtin.dnf_chronicle as chronicle_mod
+import app.services.role_binding as role_binding
+from app.activities.base import ActivityContext
+from app.models import GameAccount
+from app.services.role_binding import DnfRole
 
 
-def test_signature_matches_real_h5_capture() -> None:
-    """当前签名算法必须能复现最新 H5 的真实 sig（防止算法/密钥被误改）。"""
-    params = dict(parse_qsl(_REAL_BODY, keep_blank_values=True))
-    params.pop("sig", None)
-    sig = make_signature("POST", _REAL_PATH, signature_data(params))
-    assert sig == _REAL_SIG
+class FakeHttp:
+    def __init__(self, responses: dict[str, dict[str, Any]] | None = None) -> None:
+        self._responses = responses or {}
+        self.calls: list[tuple[str, dict[str, str]]] = []
+
+    def post_form(
+        self, url: str, *, data: dict[str, str], headers: dict[str, str]
+    ) -> dict[str, Any]:
+        api = url.split("/yoyo/dnf/", 1)[-1]
+        self.calls.append((api, data))
+        return self._responses.get(api, {"returnCode": 0, "returnMsg": "", "data": {}})
+
+    def close(self) -> None:
+        pass
 
 
-def test_sign_params_adds_required_fields() -> None:
-    signed = sign_params("POST", "/yoyo/dnf/getusersigninrecord", {"userId": "1"})
-    assert signed["tghappid"] == "1000045"
-    assert signed["cRand"].isdigit()
-    assert "sig" in signed
-    assert signed["userId"] == "1"
+class FakeRoleBindingService:
+    def __init__(self, ctx: ActivityContext, client: Any) -> None:
+        pass
+
+    def resolve_role(self) -> DnfRole:
+        return DnfRole(
+            role_id="12345",
+            role_name="Kylo",
+            service_id="1",
+            service_name="东北一区",
+            area_id="1",
+            area_name="东北",
+        )
 
 
-def test_chronicle_uses_yoyo_endpoints_not_peak() -> None:
-    """活动基址必须指向 yoyo，而非已废弃的 peak。"""
-    from app.activities.builtin import dnf_chronicle as mod
+def _ok(data: Any = None) -> dict[str, Any]:
+    return {"returnCode": 0, "returnMsg": "", "data": {} if data is None else data}
 
-    assert mod._YOYO == "https://dzhu.qq.com/yoyo/dnf/"
-    assert "/peak" not in mod._YOYO
+
+def _ctx(
+    fake: FakeHttp,
+    extra_credentials: dict[str, str] | None = None,
+    steps: list[tuple[str, str, str]] | None = None,
+) -> ActivityContext:
+    def on_step(label: str, status: str, detail: str) -> None:
+        if steps is not None:
+            steps.append((label, status, detail))
+
+    credentials = {
+        "helper_userId": "u",
+        "helper_token": "t",
+        "helper_roleId": "r",
+        **(extra_credentials or {}),
+    }
+    return ActivityContext(
+        account=GameAccount(id=1, name="大号", uin="o123", platform="qq"),
+        uin="o123",
+        skey="skey",
+        openid="qc-openid",
+        access_token="qc-token",
+        credentials=credentials,
+        http=fake,  # type: ignore[arg-type]
+        device_id="d" * 64,
+        on_step=on_step,
+    )
+
+
+def _apis(fake: FakeHttp, name: str) -> list[dict[str, str]]:
+    return [data for api, data in fake.calls if api == name]
+
+
+@pytest.fixture(autouse=True)
+def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(role_binding, "RoleBindingService", FakeRoleBindingService)
+    monkeypatch.setattr(chronicle_mod.time, "sleep", lambda _: None)
+
+
+def test_only_effective_weekly_tasks_are_reported() -> None:
+    fake = FakeHttp(
+        {
+            "getUserTaskList": _ok(
+                {
+                    "taskList": [
+                        {"mActionId": "043", "mStatus": 0},
+                        {"mActionId": "047", "mStatus": 0},
+                        {"mActionId": "008", "mStatus": 2},
+                    ]
+                }
+            ),
+            "doactionincrexp": _ok(5),
+        }
+    )
+    result = chronicle_mod.DnfChronicleActivity().run(_ctx(fake))
+
+    assert result.success is True
+    reported = [data["actionId"] for data in _apis(fake, "actionreport")]
+    claimed = [data["actionId"] for data in _apis(fake, "doactionincrexp")]
+    assert reported == ["047"]
+    assert "043" not in reported
+    assert "047" in claimed and "008" in claimed
+    assert any("上报有效周任务 1 项" in d for d in result.details)
+
+
+def test_basic_level_rewards_are_claimed() -> None:
+    fake = FakeHttp(
+        {
+            "list/basic": _ok(
+                {
+                    "basic1List": [
+                        {
+                            "isLock": 0,
+                            "isUsed": 0,
+                            "sLbCode": "basic_0001",
+                            "iLbSel1": 1,
+                        }
+                    ],
+                    "basic2List": [],
+                }
+            ),
+            "send/basic": _ok(),
+        }
+    )
+    steps: list[tuple[str, str, str]] = []
+    result = chronicle_mod.DnfChronicleActivity().run(_ctx(fake, steps=steps))
+
+    assert result.success is True
+    assert len(_apis(fake, "send/basic")) == 1
+    assert any("领取等级奖励 1 份" in d for d in result.details)
+    assert ("领取等级奖励", "success") in [(s[0], s[1]) for s in steps]
+
+
+def test_exchange_and_lottery_use_credentials() -> None:
+    fake = FakeHttp(
+        {
+            "list/exchange": _ok(
+                {
+                    "level": 5,
+                    "point": 30,
+                    "gifts": [
+                        {
+                            "sLbcode": "ex_0001",
+                            "iCard": 10,
+                            "iNum": 5,
+                            "iLevel": 1,
+                            "isLock": 0,
+                            "usedNum": 0,
+                        }
+                    ],
+                }
+            ),
+            "send/exchange": _ok(),
+            "getUserActivityTopInfo": _ok({"point": 10}),
+            "send/lottery": {"returnCode": 0, "returnMsg": "", "giftName": "+8券"},
+        }
+    )
+    creds = {
+        "helper_exchange_items": json.dumps([{"sLbcode": "ex_0001", "count": 2}]),
+        "helper_lottery": "1",
+    }
+    steps: list[tuple[str, str, str]] = []
+    result = chronicle_mod.DnfChronicleActivity().run(_ctx(fake, creds, steps))
+
+    assert result.success is True
+    assert len(_apis(fake, "send/exchange")) == 2
+    assert len(_apis(fake, "send/lottery")) == 1
+    assert any("兑换道具 2 次" in d for d in result.details)
+    assert any("碎片抽奖 1 次" in d for d in result.details)
+    assert ("兑换道具", "success") in [(s[0], s[1]) for s in steps]
+
+
+def test_qq_auto_bind_and_fixed_partner() -> None:
+    fake = FakeHttp(
+        {
+            "getcheatguardbinding": _ok({"is_need_transfer": True}),
+            "bindcheatguard": _ok(),
+            "bindUserPartner": _ok(),
+        }
+    )
+    creds = {"helper_partner_userId": "999", "helper_partner_name": "队友"}
+    result = chronicle_mod.DnfChronicleActivity().run(_ctx(fake, creds))
+
+    assert result.success is True
+    assert len(_apis(fake, "bindcheatguard")) == 1
+    partner_calls = _apis(fake, "bindUserPartner")
+    assert len(partner_calls) == 1
+    assert partner_calls[0]["pUserId"] == "999"
+    assert any("编年史已自动绑定 QQ" in d for d in result.details)

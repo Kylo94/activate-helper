@@ -2,7 +2,7 @@
 
 DNF「蚊子腿」活动领取工具，提供 **CLI** 与 **Web UI** 两种形态。把多账号、登录态、活动执行与运行记录收拢到一个界面里，普通活动用 JSON 声明即可新增，复杂接口保留 Python 适配器。
 
-- 当前版本：`0.31.1`
+- 当前版本：`0.32.0`
 - 运行形态：本地 CLI 或浏览器 Web UI（NiceGUI），SQLite 文件持久化；可 Docker 部署
 - 活动定义：`src/app/activities/definitions/*.json`（IDE/HTTP 引擎），详见 [活动配置文档](docs/activity-config.md) 与 [编辑器使用教程](docs/activity-editor.md)；复杂接口在 `src/app/activities/builtin/`
 
@@ -328,6 +328,9 @@ QC 登录会校验浏览器中的 QQ 标识必须与目标账号一致，不一�
 | 凭证名 | 用于 | 推荐获取方式 |
 | --- | --- | --- |
 | `helper_userId` / `helper_token` / `helper_roleId` | 土罐幸运金币、编年史 | `helper-link-import` 解析助手分享链接（无需抓包） |
+| `helper_partner_userId` / `helper_partner_name` | 编年史固定搭档 | 手动填入搭档 userId（可选，昵称仅用于日志） |
+| `helper_exchange_items` | 编年史兑换清单 | JSON 数组，如 `[{"sLbcode":"ex_0001","count":2}]` |
+| `helper_lottery` | 编年史碎片抽奖 | `1` / `true` 开启，默认关闭 |
 | `bbs_cookie` | 论坛签到 | `bbs-login` 浏览器登录自动写入 |
 | `xy_openid` / `xy_token` | 心悦特权专区、心悦 app | `xinyue-login` 浏览器扫码自动写入 |
 | `xyapp_body_<操作名>` | 心悦 app 兑换 | 手机抓包 + `xyapp-import` 整理导入（无法自动） |
@@ -552,7 +555,7 @@ cli.run
 | `xiaojiangyou` | 小酱油周礼包 | Python | 每周礼包、生日礼包 | 需 QC + 道聚城角色 |
 | `xinyue_battle_ground` | 心悦特权专区 | Python | 按等级领周/月礼包、返利勇士币 | 需 `xy_openid`/`xy_token` |
 | `djc_daily_sign` | 道聚城每日签到 | Python | 每日签到、聚豆、累计签到奖励 | 需道域 `skey` + QC 登录态；新版 IGW 链路 |
-| `dnf_chronicle` | DNF 助手编年史 | Python | 签到奖励、任务经验、抽奖 | 需助手三件套；搭档匹配需手动组队 |
+| `dnf_chronicle` | DNF 助手编年史 | Python | 签到奖励、任务经验、等级奖励、兑换、抽奖、QQ 绑定、固定搭档绑定 | 需助手三件套；自动匹配搭档服务已下线 |
 | `xinyue_app` | 心悦 app 兑换 | Python | 抓包密文回放兑换 | 需 `xy_openid`/`xy_token` + `xyapp_body_*` 密文 |
 
 几个活动的额外说明：
@@ -562,7 +565,7 @@ cli.run
   `账号标识 + "+" + sDeviceID + "+" + 毫秒时间戳 + "+" + appVersion`，经 AES-ECB + RSA/PKCS1 加密后转 hex；
   注意签名用**毫秒**时间戳，而 URL 里的 `djcRequestId` 用**微秒**。依赖道域 `skey`（派生 `p_tk`）与 QC 登录态，
   两个登录态需都有效。重复领取返回「礼包单版本new异常」视为已领取。
-- **编年史**：userId/token/uniqueRoleId 需按旧版方式抓包配置（用 `credential-set`），与旧版一样是一次性配置。自动匹配搭档依赖作者自建服务，未实现，需玩家自行组队。
+- **编年史**：userId/token/uniqueRoleId 需按旧版方式配置（推荐 `helper-link-import`），与旧版一样是账号级配置。脚本可完成签到/礼物、任务经验领取、等级奖励、兑换、抽奖、QQ 绑定与固定搭档绑定；只有周任务 `047/008/049` 会 `actionreport`，其余任务只尝试领取经验不做无效上报。助手签到、浏览资讯、游戏内行为任务无法脚本完成，需手动或 auto.js。自动匹配搭档依赖作者自建服务，现已不可用；有固定搭档时可用 `helper_partner_userId` 让脚本绑定。
 - **心悦 app**：加密在 App 端完成，仓库无算法/密钥，只能像旧版一样回放用户抓包密文。把十六进制 body 存成 `xyapp_body_<操作名>` 凭证即可；密文是否与账号/时间绑定无法保证，失败需重新抓包。
 
 凭证的四类获取方式见上文「扩展凭证」；除心悦 app 密文外都可以用命令行自动获取。
