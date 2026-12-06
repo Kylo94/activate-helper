@@ -191,25 +191,28 @@ def render(settings: Settings) -> None:
                 )
         dlg.open()
 
-    # ---------- 弹窗：账号密码登录 ----------
-    def open_password_dialog(mode: str) -> None:
-        titles = {
-            "normal": "QQ 账号密码登录",
-            "djc": "道聚城账号密码登录",
-            "xinyue": "心悦账号密码登录",
+    # ---------- 弹窗：一次性账密登录（统一入口） ----------
+    def open_password_dialog() -> None:
+        mode_labels = {
+            "normal": "QQ（写入 uin / skey）",
+            "djc": "道聚城 QC（写入 openid / access_token）",
+            "xinyue": "心悦（写入 xy_openid / xy_token）",
         }
         with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style(
             "min-width:430px"
         ):
-            ui.label(titles.get(mode, "账号密码登录")).classes("ah-title q-mb-sm")
+            ui.label("一次性账密登录").classes("ah-title q-mb-sm")
             ui.label(
-                "密码只用于本次登录，不会保存；出现滑块验证请在浏览器窗口手动完成。"
+                "密码只用于本次登录，不会保存；如需 skey 失效后自动重登，"
+                "请在「登录方式」中保存密码。"
             ).classes("ah-muted text-caption q-mb-md")
             if _in_container():
                 ui.label(
                     "⚠ 当前运行在容器中，无图形界面，账密登录需要有头浏览器无法使用；"
                     "请改用「扫码登录」（投屏模式）。"
                 ).classes("ah-badge ah-badge-warning q-mb-sm")
+            ui.label("登录目标").classes("ah-muted text-caption")
+            mode_select = ui.select(mode_labels, value="normal").classes("w-full")
             qq = ui.input("QQ 号", placeholder="纯数字").classes("w-full")
             password = ui.input("密码").classes("w-full").props("type=password")
 
@@ -230,7 +233,7 @@ def render(settings: Settings) -> None:
                 try:
                     await run.io_bound(
                         services.do_password_login,
-                        aid, qq_value, password.value, mode, settings,
+                        aid, qq_value, password.value, str(mode_select.value), settings,
                     )
                     ui.notify("登录态已更新", type="positive")
                     refresh_accounts()
@@ -762,11 +765,6 @@ def render(settings: Settings) -> None:
                             ui.button(
                                 "扫码登录(QQ)", icon="account_circle", on_click=do_qr
                             ).classes("ah-btn").props("outline size=sm")
-                            ui.button(
-                                "账密登录",
-                                icon="lock",
-                                on_click=lambda: open_password_dialog("normal"),
-                            ).classes("ah-btn").props("outline size=sm")
 
                     with ui.element("div").classes("ah-login-group"):
                         with ui.row().classes("ah-login-group-head"):
@@ -780,11 +778,6 @@ def render(settings: Settings) -> None:
                                 "道聚城登录",
                                 icon="login",
                                 on_click=lambda: with_account(services.do_qc_login),
-                            ).classes("ah-btn").props("outline size=sm")
-                            ui.button(
-                                "账密登录",
-                                icon="lock",
-                                on_click=lambda: open_password_dialog("djc"),
                             ).classes("ah-btn").props("outline size=sm")
                             ui.button(
                                 "QC导入",
@@ -827,11 +820,6 @@ def render(settings: Settings) -> None:
                                 on_click=lambda: with_account(services.do_xinyue_login),
                             ).classes("ah-btn").props("outline size=sm")
                             ui.button(
-                                "账密登录",
-                                icon="lock",
-                                on_click=lambda: open_password_dialog("xinyue"),
-                            ).classes("ah-btn").props("outline size=sm")
-                            ui.button(
                                 "心悦密文",
                                 icon="content_paste",
                                 on_click=open_cipher_dialog,
@@ -853,7 +841,7 @@ def render(settings: Settings) -> None:
                         with ui.row().classes("ah-login-group-head"):
                             ui.label("+").classes("ah-login-step")
                             ui.label("通用凭证").classes("ah-login-group-title")
-                        ui.label("任意 key / value，供自定义活动读取").classes(
+                        ui.label("凭证写入与登录设置统一入口").classes(
                             "ah-login-group-desc"
                         )
                         with ui.row().classes("ah-login-actions"):
@@ -862,7 +850,14 @@ def render(settings: Settings) -> None:
                             ).classes("ah-btn").props("outline size=sm")
                             ui.button(
                                 "登录方式", icon="settings", on_click=open_login_mode_dialog
-                            ).classes("ah-btn").props("outline size=sm")
+                            ).classes("ah-btn").props("outline size=sm").tooltip(
+                                "设置 skey 失效后的重登方式，可加密保存 QQ 密码"
+                            )
+                            ui.button(
+                                "账密登录", icon="lock", on_click=open_password_dialog
+                            ).classes("ah-btn").props("outline size=sm").tooltip(
+                                "一次性账密登录，不保存密码；可选 QQ / 道聚城 / 心悦"
+                            )
 
             with ui.card().classes("ah-card q-pa-md w-full"):
                 with ui.row().classes("w-full items-center gap-3"):

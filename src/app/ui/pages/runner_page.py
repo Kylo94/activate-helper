@@ -72,14 +72,21 @@ def render(settings: Settings) -> None:
         aids = selected_accounts["ids"]
         if not aids:
             return
-        # 活动取所有选中账号的并集；默认勾选 = 在任一账号启用的活动
+        # 活动取所有选中账号的并集；默认勾选 = 在任一账号启用的活动。
+        # 已归档（禁用/不可用/时间窗全结束）的活动不展示，避免误选后白跑。
         merged: dict[str, tuple[str, bool]] = {}
         for aid in aids:
             for card in services.activity_cards(aid, settings):
+                if card.archived:
+                    continue
                 prev = merged.get(card.code)
                 # 只要有一个账号启用，默认就勾上
                 merged[card.code] = (card.name, (prev[1] if prev else False) or card.enabled)
         with area:
+            if not merged:
+                ui.label("所选账号没有可执行的活动（已禁用/到期活动已隐藏）").classes(
+                    "ah-muted text-caption q-pa-sm"
+                )
             for code, (name, enabled) in merged.items():
                 activity_names[code] = name
                 activity_checks[code] = ui.checkbox(
