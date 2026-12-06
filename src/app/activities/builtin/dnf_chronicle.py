@@ -371,6 +371,7 @@ class DnfChronicleActivity(Activity):
                 record(label, "skipped", f"固定搭档绑定跳过（{type(exc).__name__}）")
 
         # ---- 签到：新版 yoyo 接口 ----
+        sign_summary = ""  # 签到状态摘要，供任务领取日志一并展示
         emit("查询签到信息", "running")
         try:
             records = post("getusersigninrecord")
@@ -405,6 +406,18 @@ class DnfChronicleActivity(Activity):
                         )
                         time.sleep(0.5)
 
+                today = time.strftime("%Y-%m-%d")
+                today_signed = _to_int(signed.get(today))
+                today_gift = gifts.get(today)
+                gift_status = (
+                    _to_int(today_gift.get("giftStatus"), -1)
+                    if isinstance(today_gift, dict)
+                    else -1
+                )
+                sign_summary = (
+                    f"签到[{today} {'已签' if today_signed == 1 else '未签'},"
+                    f"礼物{'已领' if gift_status == 1 else ('待领' if gift_status == 0 else '无')}]"
+                )
                 claimed = 0
                 for day, gift in sorted(gifts.items()):
                     if not isinstance(gift, dict):
@@ -439,6 +452,17 @@ class DnfChronicleActivity(Activity):
                 record("领取任务经验", "skipped", "查询任务列表失败，跳过任务经验")
             else:
                 task_list = (tasks.get("data", {}) or {}).get("taskList", []) or []
+                # 领取前状态快照（ID→名称/状态），用于日志展示任务列表状态
+                task_snapshot: dict[str, dict[str, Any]] = {}
+                for t in task_list:
+                    if isinstance(t, dict):
+                        aid = str(t.get("mActionId", ""))
+                        if aid:
+                            task_snapshot[aid] = {
+                                "name": str(t.get("name", "")),
+                                "status": _to_int(t.get("mStatus")),
+                                "type": _to_int(t.get("taskType"), -1),
+                            }
                 # 任务点亮有两条路径（真实抓包验证）：
                 # 1) taskType=2 → yoyo actionreport(actionId)（008 例外但也可点亮）
                 # 2) taskType=1 且 jumpUrl 非空 → 主站业务访问行为：
@@ -503,6 +527,7 @@ class DnfChronicleActivity(Activity):
                 # 只传 actionId（多传 accType/accessToken 会返回 data=0 假成功）。
                 emit("领取任务经验", "running")
                 gained = 0
+                claim_results: dict[str, int] = {}
                 for task in task_list:
                     if not isinstance(task, dict):
                         continue
@@ -512,14 +537,31 @@ class DnfChronicleActivity(Activity):
                     res = post("doactionincrexp", actionId=action_id)
                     exp_value = res.get("data")
                     exp_gained = _to_int(exp_value) if isinstance(exp_value, (int, str)) else 0
+                    claim_results[action_id] = exp_gained
                     if exp_gained > 0:
                         gained += 1
                         time.sleep(0.5)
 
+                # 任务列表 + 领取状态明细（每个任务一行）
+                for aid, snap in task_snapshot.items():
+                    got = claim_results.get(aid, 0)
+                    status_text = {0: "未完成", 1: "已领取", 2: "可领取"}.get(
+                        snap["status"], str(snap["status"])
+                    )
+                    mark = "✓领取" if got > 0 else ("已领过/未点亮" if got == 0 else "")
+                    details.append(
+                        f"任务 {aid} {snap['name']}：初始={status_text}，"
+                        f"type={snap['type']}，领取经验={got}{('（' + mark + '）') if mark else ''}"
+                    )
+                claimed_summary = (
+                    ",".join(f"{aid}+{got}" for aid, got in claim_results.items() if got > 0)
+                    or "无"
+                )
                 detail = (
+                    f"{sign_summary}；"
                     f"上报点亮 {len(reported)} 项（{','.join(reported) or '无'}）；"
                     f"浏览点亮 {len(browsed)} 项（{','.join(browsed) or '无'}）；"
-                    f"领取经验 {gained} 项"
+                    f"领取经验 {gained} 项（{claimed_summary}）"
                 )
                 if manual_game:
                     detail += f"；需游戏内完成 {len(manual_game)} 项（{','.join(manual_game[:3])}）"

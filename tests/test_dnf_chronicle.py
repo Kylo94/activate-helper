@@ -185,6 +185,39 @@ def test_signs_in_before_claiming_gift(monkeypatch: pytest.MonkeyPatch) -> None:
     assert any(d["actionId"] == "001" for d in exp_calls)
 
 
+def test_claim_log_lists_signin_and_task_status() -> None:
+    """领取日志需列出助手签到状态与每个任务的领取明细。"""
+    import datetime
+
+    today = datetime.date.today().isoformat()
+    fake = FakeHttp(
+        {
+            "getusersigninrecord": _ok({today: 1}),
+            "getmonthsigngifts": _ok(
+                {today: {"sDays": today.replace("-", ""), "sLbcode": "g1", "giftStatus": 1}}
+            ),
+            "getUserTaskList": _ok(
+                {
+                    "taskList": [
+                        {"mActionId": "001", "mStatus": 2, "taskType": 1, "name": "签到"},
+                        {"mActionId": "043", "mStatus": 2, "taskType": 1, "name": "浏览内容"},
+                    ]
+                }
+            ),
+            "signcumulativereward": _ok(),
+            "doactionincrexp": _ok(5),
+        }
+    )
+    result = chronicle_mod.DnfChronicleActivity().run(_ctx(fake))
+
+    assert result.success is True
+    claim_detail = next(d for d in result.details if "签到[" in d and "领取经验" in d)
+    assert "已签" in claim_detail
+    assert "领取经验 2 项" in claim_detail
+    assert any("任务 001" in d and "领取经验=5" in d for d in result.details)
+    assert any("任务 043" in d and "领取经验=5" in d for d in result.details)
+
+
 def test_h5_params_clean_dirty_credentials() -> None:
     """助手链接带空格、uin 带前导 0、uniqueRoleId 误用 roleId 都会导致签名 401。"""
     role = DnfRole("48100914", "x", "13", "东北一区", "1", "东北")
