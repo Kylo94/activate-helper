@@ -1,0 +1,128 @@
+"""心悦特权专区（WPE）等级映射与领取结果判定测试。"""
+
+import json
+from typing import Any
+
+import pytest
+
+import app.activities.builtin.xinyue_wpe as xinyue_wpe
+import app.services.role_binding as role_binding
+from app.activities.base import ActivityContext
+from app.models import GameAccount
+from app.services.role_binding import DnfRole
+
+
+class FakeHttp:
+    def __init__(self, responses: dict[int, dict[str, Any]]) -> None:
+        self._responses = responses
+        self.calls: list[int] = []
+
+    def post_json(self, url: str, *, json: dict[str, Any], headers: dict[str, str]) -> dict:
+        flow = int(json["flow_id"])
+        self.calls.append(flow)
+        return self._responses.get(flow, {"ret": 0, "msg": "", "data": '{"ret":0}'})
+
+    def close(self) -> None:
+        pass
+
+
+class FakeRoleBindingService:
+    def __init__(self, ctx: ActivityContext, client: Any) -> None:
+        pass
+
+    def resolve_role(self) -> DnfRole:
+        return DnfRole(
+            role_id="12345",
+            role_name="Kylo",
+            service_id="1",
+            service_name="东北一区",
+            area_id="1",
+            area_name="东北",
+        )
+
+
+def _ok(value: int | None = None) -> dict[str, Any]:
+    data: dict[str, Any] = {"ret": 0}
+    if value is not None:
+        data["value"] = value
+    return {"ret": 0, "msg": "", "data": json.dumps(data)}
+
+
+def _ctx(fake: FakeHttp, steps: list[tuple[str, str, str]]) -> ActivityContext:
+    def on_step(label: str, status: str, detail: str) -> None:
+        steps.append((label, status, detail))
+
+    return ActivityContext(
+        account=GameAccount(id=1, name="大号", uin="o123", platform="qq"),
+        uin="o123",
+        skey="skey",
+        openid="qc-openid",
+        access_token="qc-token",
+        credentials={"xy_openid": "oid", "xy_token": "tok"},
+        http=fake,  # type: ignore[arg-type]
+        device_id="d" * 64,
+        on_step=on_step,
+    )
+
+
+@pytest.fixture(autouse=True)
+def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(role_binding, "RoleBindingService", FakeRoleBindingService)
+    monkeypatch.setattr(xinyue_wpe.time, "sleep", lambda _: None)
+
+
+def test_vip1_xytype_selects_vip1_gifts(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = FakeHttp({131053: _ok(3), 131143: _ok(), 130742: _ok(), 130746: _ok()})
+    steps: list[tuple[str, str, str]] = []
+    result = xinyue_wpe.XinyueBattleGroundActivity().run(_ctx(fake, steps))
+
+    assert result.success is True
+    assert any("心悦会员类型=3（心悦VIP1）" in d for d in result.details)
+    assert 130742 in fake.calls and 130746 in fake.calls
+    assert 130718 not in fake.calls
+    assert ("周礼包-心悦VIP1", "success") in [(s[0], s[1]) for s in steps]
+
+
+def test_special_member_xytype_selects_special_gifts() -> None:
+    fake = FakeHttp({131053: _ok(10), 131143: _ok(), 130718: _ok(), 130745: _ok()})
+    result = xinyue_wpe.XinyueBattleGroundActivity().run(_ctx(fake, []))
+
+    assert result.success is True
+    assert any("特邀会员" in d for d in result.details)
+    assert 130718 in fake.calls and 130745 in fake.calls
+    assert 130742 not in fake.calls
+
+
+def test_inner_ret_failure_is_not_reported_as_claimed() -> None:
+    fake = FakeHttp(
+        {
+            131053: _ok(3),
+            131143: _ok(),
+            130742: {"ret": 0, "msg": "", "data": '{"ret":40006,"msg":"参数错误"}'},
+            130746: _ok(),
+        }
+    )
+    steps: list[tuple[str, str, str]] = []
+    result = xinyue_wpe.XinyueBattleGroundActivity().run(_ctx(fake, steps))
+
+    assert result.success is True
+    assert not any("周礼包-心悦VIP1已领取" in d for d in result.details)
+    assert any("周礼包-心悦VIP1未领取成功" in d and "参数错误" in d for d in result.details)
+    assert ("周礼包-心悦VIP1", "failed") in [(s[0], s[1]) for s in steps]
+
+
+def test_maintenance_outer_msg_skips() -> None:
+    fake = FakeHttp(
+        {
+            131053: _ok(3),
+            131143: {
+                "ret": 0,
+                "msg": "正在维护，详情请查看官网公告",
+                "data": '{"ret":40006,"msg":"正在维护"}',
+            },
+        }
+    )
+    result = xinyue_wpe.XinyueBattleGroundActivity().run(_ctx(fake, []))
+
+    assert result.skipped is True
+    assert "维护" in result.message

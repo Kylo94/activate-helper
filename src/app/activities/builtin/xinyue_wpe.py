@@ -24,9 +24,37 @@ _WPE_URL = "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex"
 _ACT_ID = "15488"
 _BIZ_ID = "tgclub"
 
+# 与原工程 dao.XinYueInfo 对齐：131053 返回的 value 是 xytype，不是 VIP 等级
+_XIN_YUE_MIN_LEVEL = 3
+_SPECIAL_MEMBER_LEVEL = 10
+_LEVEL_NAMES = {
+    1: "游戏家",
+    2: "游戏家PRO",
+    3: "心悦VIP1",
+    4: "心悦VIP2",
+    5: "心悦VIP3",
+    6: "心悦VIP4",
+    7: "心悦VIP5",
+    _SPECIAL_MEMBER_LEVEL: "特邀会员",
+}
+_ALREADY_DONE_WORDS = ("已领取", "已发放", "已结算", "已达上限", "上限")
+
 
 def _b64(text: str) -> str:
     return base64.b64encode(text.encode("utf-8")).decode("ascii")
+
+
+def _parse_data(data: Any) -> dict[str, Any]:
+    """WPE 的 data 常是 JSON 字符串；外层 ret=0 不代表业务成功。"""
+    if isinstance(data, dict):
+        return data
+    if isinstance(data, str):
+        try:
+            parsed = json.loads(data)
+        except (ValueError, TypeError):
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return {}
 
 
 @register
@@ -73,7 +101,12 @@ class XinyueBattleGroundActivity(Activity):
             "device": "pc",
             "flag": 0,
         }
+        def emit(label: str, status: str, detail: str = "") -> None:
+            if ctx.on_step:
+                ctx.on_step(label, status, detail)
+
         details.append(f"使用角色：{role.service_name}-{role.role_name}")
+        emit("道聚城绑定角色", "success", f"{role.service_name}-{role.role_name}")
 
         headers = {
             "t-account-type": "qc",
@@ -101,50 +134,97 @@ class XinyueBattleGroundActivity(Activity):
                 ),
             }
             res = ctx.http.post_json(_WPE_URL, json=payload, headers=headers)
+            outer_msg = str(res.get("msg", ""))
             if str(res.get("ret", "-1")) != "0":
-                msg = str(res.get("msg", ""))
-                raise ActivityError(f"{label}失败: {msg}", kind=ErrorKind.SERVER, details=details)
+                raise ActivityError(
+                    f"{label}失败: {outer_msg}", kind=ErrorKind.SERVER, details=details
+                )
+            # 外层 ret=0 也可能把业务失败塞在 msg / data.ret 里，不能当成领取成功
+            if "正在维护" in outer_msg or "操作过于频繁" in outer_msg:
+                raise ActivityError(
+                    f"{label}失败: {outer_msg}", kind=ErrorKind.SERVER, details=details
+                )
+            data = _parse_data(res.get("data"))
+            inner_ret = data.get("ret")
+            inner_msg = str(data.get("msg") or "")
+            if inner_ret is not None and str(inner_ret) != "0":
+                text = inner_msg or outer_msg or f"ret={inner_ret}"
+                raise ActivityError(
+                    f"{label}失败: {text}", kind=ErrorKind.SERVER, details=details
+                )
             return res
 
         def query(flow_id: int) -> int:
             try:
                 res = wpe(flow_id, f"查询 {flow_id}")
-                data = json.loads(res["data"])
+                data = _parse_data(res.get("data"))
                 return int(data.get("value", data.get("remain", 0)))
             except (ActivityError, KeyError, ValueError, TypeError):
                 return 0
 
+        # 131053 返回的是 xytype（3=心悦VIP1...7=心悦VIP5，10=特邀），不是 VIP 数字
+        level = query(131053)
+        level_name = _LEVEL_NAMES.get(level, "获取失败" if level == 0 else f"未知类型({level})")
+        level_detail = f"心悦会员类型={level}（{level_name}）"
+        details.append(level_detail)
+        emit("查询心悦会员类型", "success" if level else "skipped", level_detail)
+
         try:
-            level = query(131053)
-            details.append(f"心悦等级类型={level}")
-        except Exception:  # noqa: BLE001
-            level = 0
+            wpe(131143, "维护检测")
+            emit("维护检测", "success", "活动正常")
+        except ActivityError as exc:
+            text = str(exc)
+            if "正在维护" in text:
+                emit("维护检测", "skipped", "活动维护中")
+                return ActivityResult.skip("心悦战场正在维护，跳过", details=details)
+            emit("维护检测", "skipped", text[:60])
+            details.append(f"维护检测异常（{text[:60]}）")
 
-        if "正在维护" in str(wpe(131143, "维护检测")):
-            return ActivityResult.skip("心悦战场正在维护，跳过", details=details)
-
-        # 按等级选礼包 flow：特邀/1/2-3/4-5
-        if level == 0:
-            gift_flows = [(130718, "周礼包-特邀"), (130745, "月礼包-特邀")]
-        elif level == 1:
-            gift_flows = [(130742, "周礼包-心悦1"), (130746, "月礼包-心悦1")]
-        elif level in (2, 3):
-            gift_flows = [(130743, "周礼包-心悦2-3"), (130785, "月礼包-心悦2-3")]
+        # 与原工程一致：xytype < 3 或特邀走特邀礼包；3/4-5/6-7 对应 VIP1/2-3/4-5
+        if level < _XIN_YUE_MIN_LEVEL or level == _SPECIAL_MEMBER_LEVEL:
+            gift_flows = [(130718, "周礼包-特邀会员"), (130745, "月礼包-特邀会员")]
+        elif level == 3:
+            gift_flows = [(130742, "周礼包-心悦VIP1"), (130746, "月礼包-心悦VIP1")]
+        elif level in (4, 5):
+            gift_flows = [(130743, "周礼包-心悦VIP2-3"), (130785, "月礼包-心悦VIP2-3")]
+        elif level in (6, 7):
+            gift_flows = [(130744, "周礼包-心悦VIP4-5"), (130786, "月礼包-心悦VIP4-5")]
         else:
-            gift_flows = [(130744, "周礼包-心悦4-5"), (130786, "月礼包-心悦4-5")]
+            gift_flows = []
+
+        if not gift_flows:
+            detail = f"未知会员类型 {level}，不盲领周/月礼包"
+            details.append(detail)
+            emit("周/月礼包", "skipped", detail)
 
         for flow_id, label in gift_flows:
+            emit(label, "running")
             try:
                 wpe(flow_id, label)
-                details.append(f"{label}已领取")
+                detail = f"{label}已领取"
+                details.append(detail)
+                emit(label, "success", detail)
             except ActivityError as exc:
-                details.append(f"{label}跳过（{str(exc)[:40]}）")
+                text = str(exc)
+                if any(word in text for word in _ALREADY_DONE_WORDS):
+                    detail = f"{label}已领取过，跳过（{text[:60]}）"
+                    status = "skipped"
+                else:
+                    detail = f"{label}未领取成功（{text[:60]}）"
+                    status = "failed"
+                details.append(detail)
+                emit(label, status, detail)
             time.sleep(2)
 
+        emit("返利勇士币", "running")
         try:
             wpe(131143, "返利勇士币")
-            details.append("返利勇士币已处理")
+            detail = "返利勇士币已处理"
+            details.append(detail)
+            emit("返利勇士币", "success", detail)
         except ActivityError as exc:
-            details.append(f"返利勇士币跳过（{str(exc)[:40]}）")
+            detail = f"返利勇士币跳过（{str(exc)[:60]}）"
+            details.append(detail)
+            emit("返利勇士币", "skipped", detail)
 
         return ActivityResult(True, "心悦特权专区处理完成", details=details)
