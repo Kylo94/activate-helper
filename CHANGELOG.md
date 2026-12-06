@@ -2,6 +2,13 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.35.4] - 2026-12-07
+
+### Fixed
+- **编年史兑换列表读取为空**：真实 `list/exchange` 响应把 `gifts`/`level`/`point` 放在顶层（与 `list/basic` 同款坑），旧代码只读 `data.gifts`，导致设置弹窗显示 0 项、活动执行也找不到兑换项。新增 `_exchange_payload()` 兼容顶层/嵌套两种结构，UI 读取与活动兑换段统一使用；实测账号 1 从 0 项恢复到 10 项。
+- **编年史设置弹窗打开慢**：原来在 async 函数里 `await` 网络请求完成后才 `dlg.open()`，窗口迟迟不出现。现在同步构建完整弹窗并立即打开，列表区显示转圈占位，再用 `ui.timer(0, ..., once=True)` 在后台加载并填充，不阻塞界面。
+- 新增 2 项回归测试（顶层 gifts 解析 / 活动兑换读取顶层 gifts），全套 **292 passed**，ruff / mypy 全绿。
+
 ## [0.35.3] - 2026-12-07
 
 ### Fixed

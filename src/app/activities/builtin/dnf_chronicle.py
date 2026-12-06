@@ -137,6 +137,21 @@ def _response_msg(res: dict[str, Any], default: str = "?") -> str:
     return str(res.get("returnMsg") or res.get("msg") or res.get("return_msg") or default)
 
 
+def _exchange_payload(res: dict[str, Any]) -> dict[str, Any]:
+    """兑换列表响应兼容：新版把 gifts/level/point 放在顶层，旧版在 data 里。
+
+    2026-12 用真实凭证确认 list/exchange 返回
+    ``{"code":200,"level":16,"gifts":[...]}``；旧代码只读 data.gifts，
+    导致 UI 列表为空、活动兑换也找不到任何道具。
+    """
+    data = res.get("data")
+    if not isinstance(data, dict):
+        data = {}
+    merged = dict(res)
+    merged.update(data)
+    return merged
+
+
 def _peak_params(common: dict[str, Any], api: str, **extra: Any) -> dict[str, Any]:
     """H5 同款参数：yvOp 公共参数 + appidTask + 业务参数。
 
@@ -210,7 +225,7 @@ def fetch_exchange_items(account_id: int, settings: Settings) -> list[ChronicleE
     if not success:
         msg = res.get("returnMsg") or res.get("msg") or "?"
         raise ActivityError(f"查询兑换列表失败：{msg}")
-    data = res.get("data", {}) or {}
+    data = _exchange_payload(res)
     options: list[ChronicleExchangeOption] = []
     for gift in data.get("gifts") or []:
         if not isinstance(gift, dict):
@@ -663,7 +678,7 @@ class DnfChronicleActivity(Activity):
                         msg = f"查询兑换列表失败（{res.get('returnMsg', '?')}）"
                         record("兑换道具", "skipped", msg)
                     else:
-                        data = res.get("data", {}) or {}
+                        data = _exchange_payload(res)
                         gifts = {
                             str(g.get("sLbcode", "")): g
                             for g in (data.get("gifts") or [])

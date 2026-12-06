@@ -13,6 +13,7 @@ import base64
 import json
 import os
 from collections.abc import Callable
+from typing import Any
 
 from nicegui import run, ui
 
@@ -479,17 +480,15 @@ def render(settings: Settings) -> None:
             )
             exchange_area = ui.column().classes("w-full ah-scroll-area").style("max-height:260px")
             exchange_rows: list[tuple[str, ui.checkbox, ui.number]] = []
-            try:
-                options = await run.io_bound(
-                    services.fetch_chronicle_exchange_items, aid, settings
-                )
-            except Exception as exc:  # noqa: BLE001
-                options = []
-                with exchange_area:
-                    ui.label(f"读取兑换列表失败：{exc}").classes(
-                        "ah-badge ah-badge-warning text-caption"
-                    )
             with exchange_area:
+                spinner = ui.spinner(size="sm")
+                loading_label = ui.label("正在读取兑换列表…").classes(
+                    "ah-muted text-caption"
+                )
+
+            def fill_exchange(options: list[Any]) -> None:
+                spinner.delete()
+                loading_label.delete()
                 for opt in options:
                     remaining = max(0, opt.limit - opt.used)
                     count_value = min(saved_counts.get(opt.code, 1), max(1, remaining))
@@ -510,6 +509,19 @@ def render(settings: Settings) -> None:
                     ui.label("没有可兑换道具（或读取失败），可稍后重试").classes(
                         "ah-muted text-caption"
                     )
+
+            async def load_exchange() -> None:
+                # 已在 UI 事件循环：await 后台线程不阻塞界面，回来后直接更新控件。
+                try:
+                    options = await run.io_bound(
+                        services.fetch_chronicle_exchange_items, aid, settings
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    spinner.delete()
+                    loading_label.set_text(f"读取兑换列表失败：{exc}")
+                    loading_label.classes("ah-badge ah-badge-warning text-caption")
+                    return
+                fill_exchange(list(options))
 
             lottery_on = str(creds.get("helper_lottery", "")).strip().lower() in {
                 "1", "true", "yes", "on"
@@ -552,6 +564,7 @@ def render(settings: Settings) -> None:
                 ui.button("保存", icon="save", on_click=do_save).classes("ah-btn").props(
                     "color=primary"
                 )
+            ui.timer(0, load_exchange, once=True)  # 弹窗打开后再异步加载列表
         dlg.open()
 
     # ---------- 弹窗：道聚城 cookie 导入 ----------

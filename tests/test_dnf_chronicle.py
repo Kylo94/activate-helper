@@ -467,6 +467,78 @@ def test_fetch_exchange_items_uses_peak_get(monkeypatch: pytest.MonkeyPatch) -> 
     assert [api for api, _ in fake.calls] == ["list/exchange"]
 
 
+def test_exchange_reads_top_level_gifts() -> None:
+    """活动执行时同样要能从顶层 gifts 找到兑换项。"""
+    fake = FakeHttp(
+        {
+            "list/exchange": {
+                "code": 200,
+                "level": 16,
+                "point": 100,
+                "gifts": [
+                    {
+                        "sLbcode": "ex_0001",
+                        "iCard": 10,
+                        "iNum": 5,
+                        "iLevel": 1,
+                        "isLock": 0,
+                        "usedNum": 0,
+                    }
+                ],
+            },
+            "send/exchange": _ok(),
+        }
+    )
+    creds = {"helper_exchange_items": json.dumps([{"sLbcode": "ex_0001", "count": 1}])}
+    result = chronicle_mod.DnfChronicleActivity().run(_ctx(fake, creds))
+    assert any("兑换道具 1 次" in d for d in result.details)
+
+
+def test_fetch_exchange_items_accepts_top_level_gifts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """真实 list/exchange 把 gifts/level 放响应顶层，旧版只读 data 会得到空列表。"""
+    import app.db as db_module
+    import app.runner as runner
+    from app.config import Settings
+
+    class DummySession:
+        def __enter__(self) -> "DummySession":
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+    fake = FakeHttp(
+        {
+            "list/exchange": {
+                "code": 200,
+                "msg": "success",
+                "level": 16,
+                "gifts": [
+                    {
+                        "sLbcode": "ex_0001",
+                        "sName": "神秘契约礼包",
+                        "iCard": "20",
+                        "iNum": "5",
+                        "iLevel": "5",
+                        "usedNum": 0,
+                    }
+                ],
+            }
+        }
+    )
+    ctx = _ctx(fake)
+    settings = Settings(_env_file=None, secret_key="test-secret-key")
+    monkeypatch.setattr(db_module, "create_session", lambda: DummySession())
+    monkeypatch.setattr(
+        runner,
+        "build_activity_context",
+        lambda db, account_id, settings_arg, activity_code="": ctx,
+    )
+
+    options = chronicle_mod.fetch_exchange_items(1, settings)
+    assert [(o.code, o.card, o.level) for o in options] == [("ex_0001", 20, 5)]
+
+
 def test_qq_auto_bind_and_fixed_partner() -> None:
     fake = FakeHttp(
         {
