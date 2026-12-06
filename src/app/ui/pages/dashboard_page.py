@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from nicegui import ui
 
 from app.accounts import list_accounts
 from app.config import Settings
 from app.ui import navigation, services
+from app.ui.activity_picker import ActivityPicker
 
 _STATUS_TAG = {
     "success": ("✅ 成功", "ah-badge-positive"),
@@ -23,22 +22,18 @@ def render(settings: Settings) -> None:
     accounts = list_accounts()
     selected: dict[str, int | None] = {"id": accounts[0].id if accounts else None}
 
+    def account_changed() -> None:
+        selected["id"] = picker.selected_ids[0] if picker.selected_ids else None
+        refresh()
+
+    # 账号选择共用执行控制页的组件，两项活动页保持同一套账号展示与切换规则
+    picker = ActivityPicker(settings, accounts, on_account_change=account_changed)
+
     with ui.row().classes("w-full items-center gap-3 q-mb-md flex-wrap"):
         ui.label("📊 活动看板").classes("ah-title")
 
     with ui.row().classes("w-full items-center gap-3 q-mb-md flex-wrap"):
-        ui.label("账号").classes("text-caption ah-muted")
-
-        account_sel = ui.select(
-            {a.id: f"#{a.id} {a.name}" for a in accounts},
-            value=selected["id"],
-        ).classes("w-56")
-
-        def on_account_change(event: Any) -> None:
-            selected["id"] = event.value
-            refresh()
-
-        account_sel.on_value_change(on_account_change)
+        picker.render_controls(show_all_none=False)
         ui.button(icon="refresh", on_click=lambda: refresh()).classes("ah-btn").props(
             "flat dense"
         ).tooltip("刷新")
@@ -88,7 +83,7 @@ def render(settings: Settings) -> None:
                     icon="play_arrow",
                     on_click=lambda _, c=card.code: run_one(c),
                 ).classes("ah-btn").props("flat dense round color=primary").tooltip(
-                    "活动已归档，不可执行" if card.archived else "执行此活动"
+                    "活动已归档，不可执行" if card.archived else "跳转并立即执行此活动"
                 )
                 if card.archived:
                     run_btn.disable()

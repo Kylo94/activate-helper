@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import html
 import threading
 from typing import Any
@@ -10,7 +11,8 @@ from nicegui import run, ui
 
 from app.accounts import list_accounts
 from app.config import Settings
-from app.ui import navigation, services
+from app.ui import services
+from app.ui.activity_picker import ActivityPicker
 
 # 供看板「执行此活动」跳转时预填
 _pending: dict[str, object] = {}
@@ -25,21 +27,20 @@ _STATUS_LOG_CLS = {
 }
 
 
-def request_run(account: int | None, code: str) -> None:
-    """看板调用：预填执行参数并跳转。"""
+def request_run(account: int | None, code: str, *, auto_start: bool = True) -> None:
+    """看板调用：预填执行参数并跳转；auto_start 控制是否直接开始。"""
     _pending["account"] = account
     _pending["code"] = code
+    _pending["auto_start"] = auto_start
 
 
 def render(settings: Settings) -> None:
     accounts = list_accounts()
-    account_ids = {a.id: f"#{a.id} {a.name}" for a in accounts}
-    # 支持多选账号：一次执行 = 勾选的活动 × 每个选中账号
-    selected_accounts: dict[str, list[int]] = {
-        "ids": [accounts[0].id] if accounts else []
-    }
-    activity_checks: dict[str, ui.checkbox] = {}
-    activity_names: dict[str, str] = {}
+    # 执行页用共用组件的多选模式；一次执行 = 勾选活动 × 每个选中账号
+    picker = ActivityPicker(
+        settings, accounts, multiple=True, on_account_change=lambda: refresh_activities()
+    )
+    activity_names = picker.names
     stop_flag = threading.Event()
     running = {"active": False}
     event_queue: list[services.RunEvent] = []
@@ -110,48 +111,8 @@ def render(settings: Settings) -> None:
 
     def refresh_activities() -> None:
         area = holder.get("area")
-        if not isinstance(area, ui.element):
-            return
-        area.clear()
-        activity_checks.clear()
-        aids = selected_accounts["ids"]
-        if not aids:
-            return
-        # 活动取所有选中账号的并集；默认勾选 = 在任一账号启用的活动。
-        # 已归档（禁用/不可用/时间窗全结束）的活动不展示，避免误选后白跑。
-        merged: dict[str, tuple[str, bool]] = {}
-        for aid in aids:
-            for card in services.activity_cards(aid, settings):
-                if card.archived:
-                    continue
-                prev = merged.get(card.code)
-                # 只要有一个账号启用，默认就勾上
-                merged[card.code] = (card.name, (prev[1] if prev else False) or card.enabled)
-        with area:
-            if not merged:
-                ui.label("所选账号没有可执行的活动（已禁用/到期活动已隐藏）").classes(
-                    "ah-muted text-caption q-pa-sm"
-                )
-            for code, (name, enabled) in merged.items():
-                activity_names[code] = name
-                activity_checks[code] = ui.checkbox(
-                    name, value=enabled
-                ).classes("text-caption").props("dense")
-
-    def on_account_change(event: object) -> None:
-        # NiceGUI multiple select 的 value 是选中 id 的列表
-        value = getattr(event, "value", None)
-        if isinstance(value, (list, tuple, set)):
-            selected_accounts["ids"] = [int(v) for v in value]
-        elif value is None:
-            selected_accounts["ids"] = []
-        else:
-            selected_accounts["ids"] = [int(value)]
-        refresh_activities()
-
-    def set_all(value: bool) -> None:
-        for checkbox in activity_checks.values():
-            checkbox.set_value(value)
+        if isinstance(area, ui.element):
+            picker.render_into(area)
 
     def stop() -> None:
         stop_flag.set()
@@ -165,11 +126,11 @@ def render(settings: Settings) -> None:
         if running["active"]:
             ui.notify("正在执行中", type="warning")
             return
-        aids = selected_accounts["ids"]
+        aids = picker.selected_ids
         if not aids:
             ui.notify("请先选择账号（可多选）", type="warning")
             return
-        codes = [code for code, chk in activity_checks.items() if chk.value]
+        codes = picker.checked_codes()
         if not codes:
             ui.notify("请至少勾选一个活动", type="warning")
             return
@@ -183,7 +144,8 @@ def render(settings: Settings) -> None:
             stop_btn.enable()
         clear_log()
         total = len(codes) * len(aids)
-        acct_desc = "、".join(account_ids.get(a, f"#{a}") for a in aids)
+        acct_names = {a.id: f"#{a.id} {a.name}" for a in picker.accounts}
+        acct_desc = "、".join(acct_names.get(a, f"#{a}") for a in aids)
         log(f"▶ 开始执行：{len(aids)} 个账号 × {len(codes)} 个活动 = {total} 项", "ah-log-info")
         log(f"  账号：{acct_desc}", "ah-log-info")
 
@@ -277,21 +239,7 @@ def render(settings: Settings) -> None:
     # ---------- 控制区（函数已定义，可直接绑定） ----------
     with ui.card().classes("ah-card q-pa-md w-full q-mb-md"):
         with ui.row().classes("w-full items-end gap-3 flex-wrap"):
-            holder["account_select"] = ui.select(
-                account_ids,
-                value=selected_accounts["ids"],
-                multiple=True,
-                label="账号（可多选）",
-                on_change=on_account_change,
-            ).classes("w-64")
-            ui.button("全选", icon="select_all", on_click=lambda: set_all(True)).classes(
-                "ah-btn"
-            ).props("flat size=sm")
-            ui.button(
-                "全不选", icon="check_box_outline_blank", on_click=lambda: set_all(False)
-            ).classes(
-                "ah-btn"
-            ).props("flat size=sm")
+            picker.render_controls()
             ui.space()
             holder["stop_btn"] = ui.button("中止", icon="stop", on_click=stop).classes(
                 "ah-btn"
@@ -319,23 +267,26 @@ def render(settings: Settings) -> None:
             ).props("flat dense size=sm").tooltip("清空日志")
         holder["log"] = ui.html("").classes("ah-terminal w-full")
 
-    ui.timer(0.2, drain)
-    refresh_activities()
-
-    # 处理看板跳转预填
-    pending_code = _pending.pop("code", None)
-    account_override = _pending.pop("account", None)
-    if pending_code:
+    def consume_pending() -> None:
+        """看板「去执行」预填后直接启动，不再要求用户二次点击。"""
+        pending_code = _pending.pop("code", None)
+        if not isinstance(pending_code, str):
+            return
+        auto_start = _pending.pop("auto_start", True)
+        account_override = _pending.pop("account", None)
         pending_account = account_override if isinstance(account_override, int) else None
-        # 看板「执行此活动」预填：切到该账号（单选）并勾上该活动
-        new_ids = [pending_account] if pending_account else selected_accounts["ids"]
-        if new_ids != selected_accounts["ids"]:
-            selected_accounts["ids"] = new_ids
-            # 同步多选下拉的显示值
-            acct_select = holder.get("account_select")
-            if isinstance(acct_select, ui.select):
-                acct_select.value = new_ids
-            refresh_activities()
-        if pending_code in activity_checks:
-            activity_checks[pending_code].set_value(True)
-        navigation.go("runner")
+        new_ids = [pending_account] if pending_account else picker.selected_ids
+        picker.set_accounts(new_ids)
+        refresh_activities()
+        picker.set_checked(pending_code, True)
+        if not auto_start:
+            return
+
+        async def launch() -> None:
+            await start()
+
+        ui.timer(0.1, lambda: asyncio.create_task(launch()), once=True)
+
+    ui.timer(0.2, drain)
+    ui.timer(0.2, consume_pending)
+    refresh_activities()
