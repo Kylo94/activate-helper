@@ -1,0 +1,184 @@
+# 登录态与凭证管理
+
+返回 [README](../README.md)。命令参数见 [CLI 命令参考](cli-reference.md)。
+
+工具有三类凭证，分别对应不同的接口体系；前两类存在 `login_sessions` 表，第三类存在 `extra_credentials` 表：
+
+| 凭证 | 用途 | 获取方式 |
+| --- | --- | --- |
+| `uin` + `skey` | IDE 活动请求（绝大多数活动） | 扫码登录或导入浏览器 Cookie |
+| `openid` + `access_token` | 道聚城接口、自动角色绑定、小酱油 | QC 登录或手动导入 |
+| 扩展凭证（`credential-set` 写入） | 论坛、助手、心悦相关活动 | 抓包 / 浏览器 Cookie，见下表 |
+
+## 扫码登录
+
+需要 playwright 依赖和本机浏览器：
+
+```bash
+uv sync --group qr
+uv run python -m app.cli qr-login --name 大号 --timeout 180
+```
+
+程序打开 QQ 登录专用页面，等待扫码完成后保存 Cookie。工具严格等待真正的 `skey`，不会用 `p_skey` 代替。
+
+> **持久化浏览器 profile**：所有登录页（扫码/道聚城/论坛/心悦/账密）共用固定 profile `~/.dnf-helper/browser-profile`，登录态跨运行保留。首次扫码/账密成功后，QQ 会记住该账号，后续打开登录页会显示可点击的头像，点一下即可登录，不必每次扫码。登录 cookie 保存在本机该目录（类似浏览器「记住登录」）；要清除头像/登录态，删除该目录即可（不影响数据库里的凭证）。
+
+**skey 失效后的一键重登**：skey 有效期通常几小时到一天，隔几天失效属正常。Web UI 的「登录态验证」发现失效后：若该账号是 `auto_login` 且已保存密码，会先自动账密重登一次并重新验证；否则结果下方出现「一键扫码重登」按钮 —— 点一下扫码，登录态自动写回该账号并重新验证（容器内自动使用二维码投屏）。CLI 对应 `qr-login --account <账号ID>`。这与原工程 `djc_helper` 的 `update_skey_qr_login` 等价，但不保存密码，需要你扫一次码。
+
+## 登录方式选择（skey 失效自动重登）
+
+skey 有效期通常几小时到一天，隔几天失效属正常。工具对齐原工程 `djc_helper` 的 `login_mode`，按账号配置失效后的重登方式：
+
+| 登录方式 | 失效后行为 | 是否保存密码 | 适用场景 |
+| --- | --- | --- | --- |
+| `qr_login`（默认） | UI 显示「一键扫码重登」，扫码后自动写回；CLI 用 `qr-login --account <ID>` | 否 | 绝大多数用户；不存密码最安全 |
+| `auto_login` | 执行前预检或 UI 点「验证」发现 skey 失效时，**用保存的密码自动账密重登一次**并复验，无需人工；UI「一键重登」也走账密 | **是**（加密存储） | 本地长期挂机、多账号批量执行 |
+| `by_hand` | 只给出提示，由你手动导出新 Cookie | 否 | 特殊环境、不希望自动登录 |
+
+设置方式：
+- Web UI：账号凭证页 → 「登录方式」按钮，选择方式、可选填写 QQ 密码、可删除已存密码。
+- CLI：
+  ```bash
+  # 查看当前方式
+  uv run python -m app.cli login-mode --account 1
+  # 设为账密自动重登并保存密码（加密）
+  uv run python -m app.cli login-mode --account 1 --mode auto_login --password 'QQ密码'
+  # 改回扫码并删除密码
+  uv run python -m app.cli login-mode --account 1 --mode qr_login --clear-password
+  ```
+
+**保存 QQ 密码的利弊（务必了解）**：
+
+- ✅ 利：skey 失效后完全无人值守，批量执行不会整批跳过；等价于原工程 `auto_login`。
+- ⚠️ 弊：密码用 `DNF_SECRET_KEY` 派生的 Fernet 密钥加密后存在本地 SQLite，但**本机任何能读到 `.env` 与数据库的人都能解密**；更换密钥后密码无法解密需重录；滑块/短信验证仍需人工在浏览器窗口完成，无法保证每次都自动成功。
+- 🚫 容器/Docker 无图形界面，账密登录（包括自动重登）不可用，会自动回退为提示；这类环境请用 `qr_login` + 二维码投屏。
+
+> 密码不会出现在 `credentials` 列表、UI 凭证表或日志里；只以密文存在 `login_password` 凭证中，可随时用 `--clear-password` 或 UI「删除已存密码」清除。
+
+## 一次性账号密码登录（Web UI）
+
+账号凭证页只在「通用凭证」区保留一个「账密登录」按钮，弹窗内可选登录目标：QQ（写入 uin / skey）、道聚城 QC（写入 openid / access_token）、心悦（写入 xy_openid / xy_token）。填入 QQ 号和密码即可在浏览器中完成登录并回写对应凭证。这种**一次性**登录的密码只用于本次，**不写入数据库或日志**；如需保存密码供自动重登，请使用同一区域的「登录方式」设置。出现滑块验证时需在浏览器窗口手动完成。
+
+> 账密登录需要有头浏览器（手动完成滑块验证），**Docker 容器内不可用**，按钮会自动禁用并提示改用「扫码登录（投屏模式）」。本地运行时登录在后台线程执行，不阻塞界面。
+
+## 手动导入 Cookie
+
+从浏览器复制 Cookie 字符串：
+
+```bash
+uv run python -m app.cli import-cookie \
+  --name 大号 \
+  --cookie 'uin=o123456; skey=xxx; openid=yyy; access_token=zzz'
+```
+
+若 Cookie 中没有 `uin`，用 `--uin` 显式指定：
+
+```bash
+uv run python -m app.cli import-cookie \
+  --name 大号 --uin o123456 --cookie 'skey=xxx'
+```
+
+## 补充道聚城 QC 凭证
+
+QC 凭证可单独补充，**不会覆盖已有的 `uin/skey`**：
+
+```bash
+uv run python -m app.cli qc-login --account 1
+uv run python -m app.cli qc-import --account 1 --cookie 'openid=xxx; access_token=yyy'
+uv run python -m app.cli qc-clear --account 1     # 填错了清掉重来
+```
+
+QC 登录会校验浏览器中的 QQ 标识必须与目标账号一致，不一致直接拒绝，避免串号。
+
+## 扩展凭证（部分活动需要）
+
+论坛签到、土罐幸运金币、心悦特权专区等活动使用**独立于 QQ 的登录态**，与上面两套凭证分开存放在 `extra_credentials` 表，同样加密落库、按账号隔离：
+
+| 凭证名 | 用于 | 推荐获取方式 |
+| --- | --- | --- |
+| `helper_userId` / `helper_token` / `helper_roleId` | 土罐幸运金币、编年史 | `helper-link-import` 解析助手分享链接（无需抓包） |
+| `helper_partner_userId` / `helper_partner_name` | 编年史固定搭档 | 手动填入搭档 userId（可选，昵称仅用于日志） |
+| `helper_exchange_items` | 编年史兑换清单 | 在「编年史设置」里勾选道具并设次数；CLI 可写 JSON 数组如 `[{"sLbcode":"ex_0001","count":2}]` |
+| `helper_lottery` | 编年史碎片抽奖 | `1` / `true` 开启，默认关闭 |
+| `bbs_cookie` | 论坛签到 | `bbs-login` 浏览器登录自动写入 |
+| `xy_openid` / `xy_token` | 心悦特权专区、心悦 app | `xinyue-login` 浏览器扫码自动写入 |
+| `xyapp_body_<操作名>` | 心悦 app 兑换 | 手机抓包 + `xyapp-import` 整理导入（无法自动） |
+
+```bash
+uv run python -m app.cli credentials --account 1       # 值脱敏显示
+uv run python -m app.cli credential-clear --account 1 --key bbs_cookie
+uv run python -m app.cli credential-set --account 1 --key bbs_cookie --value '手动粘贴的cookie'
+```
+
+编年史的可选设置建议在 Web UI 的「账号凭证 → 通用凭证 → 编年史设置」里操作：系统会列出当前可兑换道具，勾选并设次数即可，保存顺序按列表从上到下（即优先级从高到低），不必手写 JSON 或记凭证名。
+
+### 助手三件套：分享链接导入（推荐）
+
+助手的 `userId`/`token`/`uniqueRoleId` 是 App 私域票据；已确认 dzhu.qq.com 没有网页端扫码/账密换票接口，QQ 登录态也换不到这三件套。因此目前最可靠的方式是从助手活动页分享出带票据的链接：
+
+1. 打开 DNF 助手 App，进入「**三国谋定天下**」活动页（旧版的生日/塔罗牌入口已失效）。
+   - 找不到入口时，可从 `https://dnf.txmmp.cn/` 的「幸运星活动」跳转到助手。
+2. 点右上角分享 → 分享到**微博** → 在微博里复制那条分享链接。
+3. 复制到的链接形如 `https://game.bilibili.com/nslg/gw/h5/?...&userId=...&token=...&uniqueRoleId=...`，
+   **必须同时带 `userId`、`token`、`uniqueRoleId` 三个参数**；只有 `dz_share/xxx/?share=1` 的干净短链不带票据，无法使用。
+4. 执行：
+
+```bash
+uv run python -m app.cli helper-link-import --account 1 --url '完整链接'
+```
+
+工具自动写入 `helper_userId`、`helper_token`、`helper_roleId`。若链接里 `token=` 为空，换一个活动重新分享。Web UI 的「账号凭证 → 助手凭证 → 助手链接」是同一功能。
+
+> 多账号不要在同一台手机上依次登录登出取 token——登录下一个账号会使前一个 token 失效。请用应用多开或模拟器多开。
+
+### 助手三件套：手机自动抓取（实验性，通常不可用）
+
+仅当助手 App 的 WebView 自己开启了 DevTools 调试通道时可用；release 版助手通常不开，命令会快速失败并提示改用分享链接导入。脚本只接受属于助手进程的调试 socket，不会误连系统浏览器。
+
+1. 用 USB 连接手机，允许 adb 调试；在助手 App 里打开编年史页。
+2. 执行：
+
+```bash
+uv run python -m app.cli helper-cdp-import --account 1
+```
+
+adb 会从 PATH、`ANDROID_HOME`/`ANDROID_SDK_ROOT`、以及 `~/Library/Android/sdk/platform-tools/adb` 等默认位置自动查找；找不到时可用 `--adb /绝对路径/adb` 指定。
+
+### 论坛 Cookie 与心悦票据：浏览器登录自动写入
+
+```bash
+uv run python -m app.cli bbs-login --account 1        # 打开论坛签到页，登录后自动写入 bbs_cookie
+uv run python -m app.cli xinyue-login --account 1     # 打开心悦特权专区，扫码后自动写入 xy_openid/xy_token
+```
+
+两个命令复用 `qr-login` 的浏览器内核自动安装逻辑，首次运行也会自动装 Chromium；心悦登录会校验页面 QQ 与账号一致，避免串号。
+
+### 心悦 app 密文：只能半自动
+
+加密在 App 端完成，仓库没有算法/密钥。用 Fiddler 或 HttpCanary 抓 `a.xinyue.qq.com` 的 POST body，从 `58 59 01 00` 开始复制到末尾：
+
+```bash
+uv run python -m app.cli xyapp-import --account 1 --key xyapp_body_复活币 --body '0x58 0x59 0x01 0x00 ...'
+```
+
+工具会去掉 `0x`、空格等符号，统一成大写连续十六进制并校验起始字节。密文是否绑定账号/时间无法从代码判断，失败需重新抓包。
+
+缺凭证的活动会**直接跳过并写明缺哪个 key**，不会发出无效请求、也不会记 failed。
+
+## 验证登录态
+
+```bash
+uv run python -m app.cli verify --account 1
+```
+
+分别探测：
+
+- **skey**：沿用原工程 `djc_helper` 的长期 IDE 探测桩（`iActivityId=3_Rsi2sk` / `iFlowId=414203` / 预置 `sIdeToken=HL2qNl`，原工程注释预计 2029-03-31 结束），`ret=0` 为有效，`ret=101` 为失效。业务 amesvr flow（如 321961）在过期时可能返回 `88888` 无法判定，已弃用；探测桩自身结束/维护时归为「无法判定」而非失效。
+- **QC 凭证**：调用道聚城余额查询，`ret=0` 为有效，`-990301` / `-9908` 为失效。
+
+结果写入 `login_sessions` 表。退出码：两套都没有明确失效时返回 0，否则返回 1。
+
+> 注意：QC 余额查询通过只说明凭证格式和基础鉴权没问题；道聚城每日签到还需要道域 `skey`（用于派生 `p_tk`），
+> 若扫码登录（QQ 域）未写入道域 skey，需在执行 `qc-login` / `qc-import` 时一并导入。
+> 道域 skey 单独存为 `djc_skey`，不会覆盖 QQ 域 `skey`；两套登录态互不干扰，避免每天互相顶掉。
+> CLI `verify` 为纯只读探测，不会调用登录事件接口改变服务端会话；Web UI 的「验证」在 `auto_login` 模式下会自动账密重登一次（其他模式仍只读）。登录态过期后请重新扫码、`qc-login`，或按「登录方式」配置自动重登（默认 `qr_login` 不保存密码）。

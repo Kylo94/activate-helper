@@ -1,0 +1,92 @@
+# 架构与活动清单
+
+返回 [README](../README.md)。
+
+## 架构
+
+```text
+src/app/
+├── cli.py                     # 命令行入口：参数解析与命令分发
+├── config.py                  # 配置加载与启动校验（密钥、时区）
+├── accounts.py                # 账号、登录态、活动开关的增删查
+├── runner.py                  # 执行引擎：装配上下文、捕获异常、落库
+├── session_verify.py          # 登录态只读探测
+├── crypto.py / security.py    # 签名算法与 Fernet 加解密
+├── models/                    # SQLAlchemy ORM（账号/会话/开关/扩展凭证/记录）
+├── db.py                      # engine / session / schema
+├── sessions/                  # 扫码登录、QC 登录（playwright）
+├── http/                      # HTTP 客户端与腾讯接口 URL 构造
+├── services/role_binding.py   # 道聚城角色 → 活动角色自动绑定
+├── activities/
+│   ├── base.py                # Activity 抽象、ActivityContext、ActivityResult
+│   ├── registry.py            # 活动注册表
+│   ├── step_client.py         # 步骤执行器协议（两套引擎共用）
+│   ├── ide.py                 # IDE 请求客户端（token、已领取态）
+│   ├── http_client.py         # 通用 HTTP 请求客户端（认证/渲染/JSONP）
+│   ├── config_loader.py       # JSON 配置加载与校验（ide / http）
+│   ├── configured_ide.py      # IDE 配置驱动执行引擎
+│   ├── configured_http.py     # HTTP 配置驱动执行引擎
+│   ├── builtin/               # Python 适配器（道聚城签到、编年史、心悦 WPE/app、小酱油）
+│   └── definitions/*.json     # ★ 活动定义（新增活动改这里）
+├── ui/                        # Web UI（NiceGUI）
+│   ├── app.py                 # 页面注册与启动入口
+│   ├── services.py            # UI 服务层（复用业务逻辑 + 二维码会话）
+│   ├── navigation.py          # 页签导航
+│   ├── form_editor.py         # 活动配置表单编辑器（填表式 → JSON）
+│   └── pages/                 # 五个页面模块
+└── core/                      # 日志、常量、时间工具
+
+Dockerfile / docker-compose.yml # 容器部署（Web UI + 二维码扫码）
+data/dnf_helper_local.db       # 本地数据库（已 gitignore）
+docs/activity-config.md        # ★ JSON 配置完整参考
+docs/activity-editor.md        # ★ 活动配置编辑器操作教程
+docs/scheduling.md             # ★ 定时执行指南（cron / Docker / GitHub Actions）
+.github/workflows/daily.yml    # 每日定时执行示例（自托管 runner）
+docker-compose.cron.yml        # Docker 定时执行示例（ofelia）
+```
+
+一次 `run` 的调用链：
+
+```text
+cli.run
+  └─ runner.run_activity_for_account
+       ├─ 解密登录态 + 扩展凭证、构造 ActivityContext
+       ├─ get_activity(code)
+       │    ├─ engine=ide  → ConfiguredIdeActivity → IdeClient
+       │    ├─ engine=http → ConfiguredHttpActivity → ConfiguredHttpClient
+       │    └─ Python 活动 → builtin/（签到、编年史、心悦 WPE/app、小酱油）
+       ├─ [可选] RoleBindingService 读取道聚城角色
+       ├─ Activity.run()
+       │    └─ _execute_steps() 逐条执行 JSON steps（两套引擎共用）
+       └─ 写 RunRecord（success / failed + category）
+```
+
+## 当前活动
+
+| code | 名称 | 引擎 | 内容 | 有效期 / 前置 |
+| --- | --- | --- | --- | --- |
+| `dnf_bind_phone` | 绑定手机活动 | IDE | 首次绑定奖励、每月积分、代币券兑换 | 长期 |
+| `dnf_jinggai_pk_gift` | 井盖杯决斗场 | IDE | 见面礼、8 项每日/每周任务、30 档累计奖励、排名奖励 | 官方页已下线（待返场） |
+| `dnf_luodiye` | DNF 落地页活动 | IDE | 见面礼、每日活跃礼、补签任务、循环抽奖、8 档累计奖励 | 至 2027-01-06 |
+| `dnf_recall_guide` | 回流引导秘籍 | IDE | 记录浏览、领回归礼包 | 窗口已结束（待返场） |
+| `dnf_lucky_coin` | 土罐的幸运金币 | HTTP | 每日任务、快速抽奖、挑战奖、积分兑换 | 至 2026-12-06；需助手三件套 |
+| `dnf_bbs_signin` | DNF 论坛签到 | HTTP | 论坛每日签到 | 需 `bbs_cookie` |
+| `xiaojiangyou` | 小酱油周礼包 | Python | 每周礼包、生日礼包 | 需 QC + 道聚城角色 |
+| `xinyue_battle_ground` | 心悦特权专区 | Python | 按等级领周/月礼包、返利勇士币 | 需 `xy_openid`/`xy_token` |
+| `djc_daily_sign` | 道聚城每日签到 | Python | 每日签到、聚豆、累计签到奖励 | 需道域 `skey` + QC 登录态；新版 IGW 链路 |
+| `dnf_chronicle` | DNF 助手编年史 | Python | 签到奖励、任务经验、等级奖励、兑换、抽奖、QQ 绑定、固定搭档绑定 | 需助手三件套；自动匹配搭档服务已下线 |
+| `xinyue_app` | 心悦 app 兑换 | Python | 抓包密文回放兑换 | 需 `xy_openid`/`xy_token` + `xyapp_body_*` 密文 |
+
+几个活动的额外说明：
+
+- **道聚城签到**：走新版 IGW `app.sign.query/checkin/receive/record` 链路，客户端参数对齐 Android v5.0.7.38
+  （`appVersion=5007038`、64 位 `sDeviceID`）。`sDjcSign` 明文为
+  `账号标识 + "+" + sDeviceID + "+" + 毫秒时间戳 + "+" + appVersion`，经 AES-ECB + RSA/PKCS1 加密后转 hex；
+  注意签名用**毫秒**时间戳，而 URL 里的 `djcRequestId` 用**微秒**。依赖道域 `skey`（派生 `p_tk`）与 QC 登录态，
+  两个登录态需都有效。重复领取返回「礼包单版本new异常」视为已领取。
+- **编年史**：userId/token/uniqueRoleId 需按旧版方式配置（推荐 `helper-link-import`），与旧版一样是账号级配置。脚本可完成签到/礼物、任务经验领取、等级奖励、兑换、抽奖、QQ 绑定与固定搭档绑定；只有周任务 `047/008/049` 会 `actionreport`，其余任务只尝试领取经验不做无效上报。助手签到、浏览资讯、游戏内行为任务无法脚本完成，需手动或 auto.js。自动匹配搭档依赖作者自建服务，现已不可用；有固定搭档时可用 `helper_partner_userId` 让脚本绑定。
+- **心悦 app**：加密在 App 端完成，仓库无算法/密钥，只能像旧版一样回放用户抓包密文。把十六进制 body 存成 `xyapp_body_<操作名>` 凭证即可；密文是否与账号/时间绑定无法保证，失败需重新抓包。
+
+凭证的四类获取方式见 [登录态与凭证管理](credentials.md)；除心悦 app 密文外都可以用命令行自动获取。
+
+配置字段、两套引擎的区别、变量渲染、如何从旧版迁移活动，见 **[活动配置文档](activity-config.md)**。

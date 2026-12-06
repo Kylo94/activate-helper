@@ -1,0 +1,84 @@
+# CLI 命令参考
+
+所有命令形式：`uv run python -m app.cli <command> [options]`（安装后也可用 `uv run dnf-helper`）。返回 [README](../README.md)。
+
+## 命令总览
+
+| 命令 | 作用 | 主要参数 |
+| --- | --- | --- |
+| `init` | 初始化本地数据库 | — |
+| `qr-login` | 浏览器扫码登录并保存账号 | `--name` 或 `--account` 二选一（`--account` 用于失效重登到已有账号），`--timeout` 默认 300 秒 |
+| `import-cookie` | 从浏览器 Cookie 导入 | `--name` 必填，`--cookie` 必填，`--uin` 可选 |
+| `qc-login` | 扫码补充道聚城 QC 凭证 | `--account` 必填，`--timeout` 默认 300 秒 |
+| `qc-import` | 手动合并 QC 凭证 | `--account`、`--cookie` 必填 |
+| `qc-clear` | 清除账号 QC 凭证 | `--account` 必填 |
+| `credential-set` | 写入扩展凭证（助手/心悦/论坛） | `--account`、`--key`、`--value` 必填 |
+| `credentials` | 列出账号扩展凭证（值脱敏） | `--account` 必填 |
+| `credential-clear` | 删除一条扩展凭证 | `--account`、`--key` 必填 |
+| `login-mode` | 查看/设置登录方式与自动重登密码 | `--account` 必填；`--mode` / `--password` / `--clear-password` 可选 |
+| `helper-link-import` | 从助手分享链接导入 helper 三件套 | `--account`、`--url` 必填 |
+| `bbs-login` | 浏览器登录论坛并写入 `bbs_cookie` | `--account` 必填，`--timeout` 默认 300 秒 |
+| `xinyue-login` | 浏览器扫码心悦页面并写入票据 | `--account` 必填，`--timeout` 默认 300 秒 |
+| `xyapp-import` | 整理并写入心悦 app 抓包密文 | `--account`、`--key`、`--body` 必填 |
+| `accounts` | 列出全部账号 | — |
+| `account-remove` | 删除账号及其登录态、凭证、开关、记录 | 位置参数 `account_id` |
+| `verify` | 探测两套登录态是否有效 | `--account` 必填 |
+| `activities` | 列出所有活动（含不可用及原因） | — |
+| `activity-enable` | 为账号启用活动 | `--account`、`--activity` 必填 |
+| `activity-disable` | 为账号关闭活动 | `--account`、`--activity` 必填 |
+| `activity-extra` | 设置/查看账号某活动的额外参数 | `--account`、`--activity` 必填；`--json` 传 JSON 对象则写入，不传则查看 |
+| `run` | 执行活动 | `--account` 或 `--all` 二选一必填，`--activity` 可选 |
+| `records` | 查看运行记录 | `--limit` 默认 20 |
+| `records-clear` | 清理运行记录 | `--account` 可选，不填清全部 |
+| `ui` | 启动 Web UI | `--host` 默认 `0.0.0.0`，`--port` 默认 8080，`--show` 自动开浏览器 |
+
+## 账号与活动开关
+
+```bash
+uv run python -m app.cli accounts               # 列出账号
+uv run python -m app.cli account-remove 1       # 删除账号
+
+uv run python -m app.cli activities             # 列出可用活动
+uv run python -m app.cli activity-enable --account 1 --activity dnf_luodiye
+uv run python -m app.cli activity-disable --account 1 --activity dnf_luodiye
+```
+
+**没有启用记录的活动不会执行**（`run --account` 和 `run --all` 都遵守这个规则）；用 `--activity` 显式指定时不受开关限制。
+
+**活动级额外参数**：某些自定义活动需要账号专属参数（如兑换商品 ID），可用 `activity-extra` 设置，执行时以 `activity_extra.<key>` 注入上下文凭证：
+
+```bash
+uv run python -m app.cli activity-extra --account 1 --activity my_exchange \
+  --json '{"goods_id": "753", "count": 2}'
+uv run python -m app.cli activity-extra --account 1 --activity my_exchange  # 查看
+```
+
+`activities` 会列出全部活动并标注可用性；`unavailable_reason` 非空时显示「不可用：原因」且无法运行。当前 12 个活动中，`dnf_recall_guide`（回流引导秘籍）因官方窗口结束、`dnf_jinggai_pk_gift`（井盖杯决斗场）因官方活动页下线标记为不可用，其余可用。
+
+## 执行与运行记录
+
+```bash
+uv run python -m app.cli run --account 1 --activity dnf_luodiye  # 指定账号+活动
+uv run python -m app.cli run --account 1                          # 账号的全部已启用活动
+uv run python -m app.cli run --all                                # 所有账号的已启用活动
+
+uv run python -m app.cli records --limit 50
+uv run python -m app.cli records-clear --account 1
+```
+
+> **执行前自动预检登录态**：每个账号在开始前做一次只读探测（与 `verify` 命令同款）。服务端明确判定失效时，跳过该账号的全部活动并提示重新登录（`qr-login` / `import-cookie`），不会让每个活动各自报业务错误；未导入 QC 或网络异常导致的「无法判定」不拦截，避免误杀纯凭证类活动。预检结果按账号缓存，批量执行只探测一次。Web UI 的批量执行同样适用，失效账号显示 🔒 标记。
+
+一次执行 = 一条 `RunRecord`，字段含义：
+
+| 字段 | 说明 |
+| --- | --- |
+| `status` | `running` / `success` / `failed` |
+| `category` | 失败分类：`login_invalid`、`risk_control`、`not_eligible`、`server`、`network`、`internal`、`already_done` |
+| `message` | 用户可读结论，最多 2000 字符；失败前的已完成步骤会附在后面 |
+
+失败语义有两种，写新活动时必须遵守：
+
+- **短路返回** `ActivityResult(False, ...)`：一个业务请求都没发、因配置/账号状态不该继续，算失败。
+- **抛出** `ActivityError`：请求已发出、服务端明确拒绝，由 runner 按 `kind` 分类落库。
+
+一个容易踩的点：**配置里的「跳过」场景（未导入 QC、未绑定角色、不在活动时间窗）当前按 `success=True` 返回**，所以在运行记录里算成功。要统计「真实领取成功数」时需注意区分 `message`。

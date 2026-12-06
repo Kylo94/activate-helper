@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.35.1] - 2026-12-07
+
+### Changed
+- **README 瘦身**：从 665 行精简到约 100 行，只保留快速介绍、安装、五分钟上手、Web UI 启动、开发命令与文档索引。
+- **详细文档拆分**：原 README 内容迁移到 `docs/web-ui.md`、`cli-reference.md`、`credentials.md`、`configuration.md`、`architecture.md`、`faq.md`；交叉链接已修正，内容无遗漏。顺带修正 README 中的测试数量（213 → 288）。
+
 ## [0.35.0] - 2026-12-07
 
 ### Added
