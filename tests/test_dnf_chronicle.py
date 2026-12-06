@@ -143,12 +143,11 @@ def test_clsq_verify_header_and_post_params() -> None:
 
     binds = _apis(fake, "getcheatguardbinding")
     assert binds
-    for key in (
-        "cGameId", "cCurrentGameId", "cClientVersionCode",
-        "getNavUaStr", "tghappid", "cRand", "sig",
-    ):
+    for key in ("userId", "token", "uin", "tghappid", "cRand", "sig"):
         assert key in binds[0]
-    assert binds[0]["getNavUaStr"] == chronicle_mod._H5_UA[-37:]
+    # 实测：注入 cGameId/getNavUaStr 等参数会导致 sig verification failed 401
+    for key in ("cGameId", "cCurrentGameId", "cClientVersionCode", "getNavUaStr"):
+        assert key not in binds[0]
 
 
 def test_unfinished_game_task_is_reported() -> None:

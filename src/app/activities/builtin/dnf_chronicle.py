@@ -2,11 +2,13 @@
 
 走 dzhu.qq.com/yoyo/dnf/ 的 POST 与 /peak/ 的 GET，共用 HMAC-SHA1 签名。
 
-401 根因（2026-12 从 H5 bundle 静态分析确认）：
-H5 的所有请求都带 `Clsq-Verify: base64(token;uin;userId)` 请求头，
-且 POST 拦截器注入 `getNavUaStr` / `cCurrentGameId` / `cClientVersionCode`
-等参数。早期实现缺这些字段，导致 `api sig verification failed` 401。
-签名算法与密钥本身一直正确（HMAC-SHA1 + `decodeURIComponent` 变体）。
+401 根因（2026-12 用真实凭证复现请求确认）：
+服务端返回 `api sig verification failed` 401 的唯一原因是签名参数集不匹配。
+yoyo POST 的 data 只能是 yvOp 公共参数（userId/gameId/sPartition/sRoleId/
+game_code/token/uin/uniqueRoleId/openid/appOpenid/env/accessToken），
+**不能**注入 cGameId/cCurrentGameId/cClientVersionCode/getNavUaStr
+（注入必 401，真实凭证实测）。`Clsq-Verify` 头非必需，保留以贴近 H5。
+签名算法与密钥一直正确（HMAC-SHA1 + `decodeURIComponent` 变体）。
 
 任务按钮：H5 的"去完成"会 actionreport(actionId)，"领取"会
 doactionincrexp(actionId, accType, accessToken)，本模块按同款流程模拟。
@@ -42,10 +44,7 @@ _H5_UA = (
     "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/96.0.4664.104 "
     "Mobile Safari/537.36 GameHelper_1006/2103050005"
 )
-_H5_NAV_UA_STR = _H5_UA[-37:]
 _H5_APPID = "1105742785"
-_H5_CLIENT_VERSION_CODE = "2103050005"
-_H5_CURRENT_GAME_ID = "10014"
 _H5_PLAT_AREA = {"1": (1, 2), "2": (1, 1), "3": (0, 2), "4": (0, 1)}
 
 # taskType=2 且 mStatus=0 的"去完成"会先 actionreport(actionId) 再跳转；
@@ -116,17 +115,6 @@ def _h5_common(
         "env": "",
         "sPlatId": s_plat_id,
         "sArea": s_area,
-    }
-
-
-def _h5_post_common(common: dict[str, Any]) -> dict[str, Any]:
-    """POST 额外注入的参数（H5 请求拦截器同款）。"""
-    return {
-        **common,
-        "cGameId": 1006,
-        "cCurrentGameId": _H5_CURRENT_GAME_ID,
-        "cClientVersionCode": _H5_CLIENT_VERSION_CODE,
-        "getNavUaStr": _H5_NAV_UA_STR,
     }
 
 
@@ -286,9 +274,9 @@ class DnfChronicleActivity(Activity):
         headers = _h5_headers(qq, ctx.skey, token, user_id, ctx.openid, ctx.access_token)
 
         def post(api: str, **extra: Any) -> dict[str, Any]:
-            """yoyo POST：H5 拦截器注入公共参数后签名，以表单提交。"""
+            """yoyo POST：公共参数直接参与签名（H5 实测注入参数反致 401）。"""
             path = f"/yoyo/dnf/{api}"
-            body = sign_params("POST", path, {**_h5_post_common(common), **extra})
+            body = sign_params("POST", path, {**common, **extra})
             return ctx.http.post_form(
                 _YOYO + api,
                 data={str(k): str(v) for k, v in body.items()},

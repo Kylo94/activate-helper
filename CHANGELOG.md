@@ -5,7 +5,7 @@
 ## [0.32.4] - 2026-12-07
 
 ### Fixed
-- **编年史 401 根因修复**：从助手 H5 bundle（`calculation4.0`）静态分析确认，所有请求必须带 `Clsq-Verify: base64(token;uin;userId)` 头，POST 还需注入 `cCurrentGameId`/`cClientVersionCode`/`getNavUaStr` 等参数。之前只改 GET/POST 链路无效，本次按 H5 同款请求指纹补齐，兑换列表 / 签到 / 任务接口均不再因缺鉴权返回 401。
+- **编年史 401 根因修复**：用真实凭证复现请求确认，服务端返回 `api sig verification failed` 401 的唯一原因是签名参数集里多了 `cGameId`/`cCurrentGameId`/`cClientVersionCode`/`getNavUaStr` 等字段。已移除这些错误注入，yoyo POST 只用 yvOp 公共参数签名（实测返回 200）。同时保留 `Clsq-Verify: base64(token;uin;userId)` 请求头以贴近 H5（实测非必需但无害）。
 
 ### Added
 - **任务按钮自动点击**：按 H5 的"去完成 → 刷新列表 → 领经验"流程，模拟点击签到/分享/地区排行榜/浏览内容/圈子详情页等交互任务（`actionreport`），随后 `doactionincrexp` 领取经验。刷图 3 次同样会点击上报，但经验能否领取由服务端判定；游戏内未完成时透传服务端"任务未完成"提示。
