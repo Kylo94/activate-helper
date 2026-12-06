@@ -21,14 +21,20 @@
       "expect_done": true,
       "delay": 3,
       "done_detail": "浏览记录已完成",
-      "already_detail": "浏览记录已存在，跳过"
+      "already_detail": "浏览记录已存在，跳过",
+      "on_error": {
+        "参与条件尚未达成": "记录浏览：需先在活动页浏览指定页面，本次跳过"
+      }
     },
     {
       "flow_id": "553424",
       "label": "领取奖励",
       "expect_done": true,
       "done_detail": "回流礼包已领取",
-      "already_detail": "回流礼包已领取过，跳过"
+      "already_detail": "回流礼包已领取过，跳过",
+      "on_error": {
+        "参与条件尚未达成": "回流礼包：玩家不满足回流资格，本次跳过"
+      }
     }
   ]
 }

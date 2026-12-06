@@ -184,13 +184,19 @@
       "flow_id": "pickUpTaskReward",
       "label": "领登录任务奖励",
       "params": { "taskId": "luckybox_times_login" },
-      "expect_done": true
+      "expect_done": true,
+      "on_error": {
+        "参与条件尚未达成": "领登录任务奖励：登录任务条件未达成，本次跳过"
+      }
     },
     {
       "flow_id": "pickUpTaskReward",
       "label": "领分享任务奖励",
       "params": { "taskId": "luckybox_times_share" },
-      "expect_done": true
+      "expect_done": true,
+      "on_error": {
+        "参与条件尚未达成": "领分享任务奖励：需先在活动页完成分享，本次跳过"
+      }
     },
     {
       "kind": "repeat",

@@ -167,6 +167,25 @@ def test_condition_unmet_soft_skips_and_continues(monkeypatch: pytest.MonkeyPatc
     assert any("在线时长不足30分钟" in detail for detail in result.details)
 
 
+def test_login_task_condition_unmet_soft_skips_and_continues(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """登录游戏每日任务条件未达成时也要软跳过，不能中断后续任务与奖励。"""
+    _freeze(
+        monkeypatch,
+        datetime.datetime(2026, 12, 2, 10, 0, tzinfo=ZoneInfo("Asia/Shanghai")),
+    )
+    http = FakeHttp({"641388": {"iRet": 2003, "sMsg": "抱歉，参与条件尚未达成"}})
+    result = _activity().run(_ctx(http))
+    assert result.success is True, result.message
+    ids = _flow_ids(http)
+    assert ids.count("641388") == 1
+    for flow in ["641389", "641390", "641391", "641400", "641404", "641407", "641445"]:
+        assert ids.count(flow) == 1
+    assert ids.count("641815") == 10
+    assert any("登录游戏" in d and "本次跳过" in d for d in result.details)
+
+
 def test_8001_breaks_reward_loop(monkeypatch: pytest.MonkeyPatch) -> None:
     """服务端提示未满足领取条件时，后续档位不再尝试。"""
     _freeze(

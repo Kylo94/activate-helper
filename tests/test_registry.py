@@ -62,6 +62,24 @@ def test_jinggai_activity_registered_but_unavailable() -> None:
     assert "dnf_jinggai_pk_gift" not in {c.code for c in available_activities()}
 
 
+def test_player_prerequisite_steps_have_soft_skip() -> None:
+    """玩家前置行为相关的步骤必须配 on_error，避免 2003 类错误中断整个活动。"""
+    from app.activities.config_loader import load_activity_configs
+
+    configs = {c["code"]: c for c in load_activity_configs()}
+    expectations = {
+        "dnf_jinggai_pk_gift": ["641388", "641385"],
+        "dnf_recall_guide": ["553425", "553424"],
+        "dnf_lucky_coin": ["领登录任务奖励", "领分享任务奖励"],
+        "dnf_luodiye": ["每日活跃好礼领取", "记录浏览指定页面"],
+    }
+    for code, keys in expectations.items():
+        steps = configs[code]["steps"]
+        for key in keys:
+            step = next(s for s in steps if s.get("flow_id") == key or s.get("label") == key)
+            assert "参与条件尚未达成" in (step.get("on_error") or {}), f"{code} {key} 缺少软跳过"
+
+
 def test_disabled_config_marks_activity_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
     """配置 disabled=true 时活动注册为不可用（runner 执行前拦截）。"""
     from app.activities import config_loader
