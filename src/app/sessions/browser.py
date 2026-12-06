@@ -7,26 +7,49 @@ from typing import Any
 # 登录页统一 viewport：保证 QQ ptlogin 的滑动验证码 iframe 完整可见，
 # 避免默认 1280x720 下验证码被裁切、用户无法完成验证。
 LOGIN_VIEWPORT = {"width": 1440, "height": 960}
+# 道聚城 OAuth 授权页本身就是一个居中的登录框，不需要大窗口；
+# 小窗口只容纳登录框，避免整页留白与"打开一个大浏览器"的观感。
+OAUTH_VIEWPORT = {"width": 560, "height": 680}
 
 
-def new_login_context(playwright: Any) -> tuple[Any, Any]:
-    """启动有头浏览器并创建带统一 viewport 的上下文，返回 (browser, context)。"""
+def new_login_context(
+    playwright: Any, viewport: dict[str, int] | None = None
+) -> tuple[Any, Any]:
+    """启动有头浏览器并创建上下文，返回 (browser, context)。
+
+    viewport 省略时用 LOGIN_VIEWPORT；道聚城 OAuth 等纯登录框传 OAUTH_VIEWPORT。
+    """
     browser = playwright.chromium.launch(headless=False)
-    context = browser.new_context(viewport=LOGIN_VIEWPORT)
+    context = browser.new_context(viewport=viewport or LOGIN_VIEWPORT)
     return browser, context
 
 
 def reveal_captcha(page: Any) -> bool:
-    """若页面（含嵌套 iframe）出现腾讯滑动验证码，滚动到可视区域，返回是否发现。"""
+    """若页面（含嵌套 iframe）出现腾讯滑动验证码，放大窗口并滚动到可视区域。
+
+    道聚城 OAuth 用小窗口，验证码出现时小窗口放不下，故先切到大 viewport。
+    """
     selector = "#tcaptcha_iframe_dy"
+    found = False
+
+    def reveal(locator: Any) -> None:
+        nonlocal found
+        try:
+            page.set_viewport_size(LOGIN_VIEWPORT)
+        except Exception:  # noqa: BLE001
+            pass
+        locator.first.scroll_into_view_if_needed(timeout=5000)
+        locator.first.evaluate("el => el.scrollIntoView({block: 'center'})")
+        found = True
+
     try:
         locator = page.locator(selector)
         if locator.count() > 0:
-            locator.first.scroll_into_view_if_needed(timeout=5000)
-            locator.first.evaluate("el => el.scrollIntoView({block: 'center'})")
-            return True
+            reveal(locator)
     except Exception:  # noqa: BLE001
         pass
+    if found:
+        return True
     # 验证码 iframe 常嵌在 ptlogin iframe 内，逐个 frame 搜索
     try:
         for frame in page.frames:
@@ -34,12 +57,11 @@ def reveal_captcha(page: Any) -> bool:
                 continue
             locator = frame.locator(selector)
             if locator.count() > 0:
-                locator.first.scroll_into_view_if_needed(timeout=5000)
-                locator.first.evaluate("el => el.scrollIntoView({block: 'center'})")
-                return True
+                reveal(locator)
+                break
     except Exception:  # noqa: BLE001
         pass
-    return False
+    return found
 
 
 def ensure_browser(playwright: Any) -> None:

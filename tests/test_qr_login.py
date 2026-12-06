@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.sessions.browser import LOGIN_VIEWPORT, reveal_captcha
+from app.sessions.browser import LOGIN_VIEWPORT, OAUTH_VIEWPORT, reveal_captcha
 from app.sessions.qr_login import LOGIN_URL, _ensure_browser, wait_for_cookies
 
 
@@ -23,6 +23,13 @@ def test_login_url_uses_compact_style() -> None:
 def test_login_viewport_large_enough_for_captcha() -> None:
     assert LOGIN_VIEWPORT["width"] >= 1280
     assert LOGIN_VIEWPORT["height"] >= 900
+
+
+def test_oauth_viewport_is_compact() -> None:
+    """道聚城 OAuth 登录框用小窗口，明显小于普通登录页。"""
+    assert OAUTH_VIEWPORT["width"] < LOGIN_VIEWPORT["width"]
+    assert OAUTH_VIEWPORT["height"] < LOGIN_VIEWPORT["height"]
+    assert OAUTH_VIEWPORT["width"] >= 500  # 保证二维码/头像登录可见
 
 
 def test_reveal_captcha_scrolls_nested_frame() -> None:

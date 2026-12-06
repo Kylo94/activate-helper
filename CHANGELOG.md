@@ -2,6 +2,11 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.34.5] - 2026-12-07
+
+### Changed
+- **道聚城登录窗口缩小**：OAuth 授权页改用 560×680 小窗口（其他登录保持 1440×960 以支持验证码），不再打开大浏览器窗口展示整页；检测到滑动验证码时会自动放大窗口。
+
 ## [0.34.4] - 2026-12-07
 
 ### Fixed

@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from app.sessions.browser import ensure_browser, new_login_context
+from app.sessions.browser import OAUTH_VIEWPORT, ensure_browser, new_login_context
 
 MALL_URL = "https://daoju.qq.com/mall/"
 # 道聚城登录框本质是这个 OAuth 页（商城首页点「登录」弹出的 iframe 就是它）。
@@ -93,7 +93,7 @@ def collect_qc_cookies(
 
     with sync_playwright() as playwright:
         ensure_browser(playwright)
-        browser, context = new_login_context(playwright)
+        browser, context = new_login_context(playwright, viewport=OAUTH_VIEWPORT)
         page = context.new_page()
         try:
             print(f"即将打开浏览器：{url}")
