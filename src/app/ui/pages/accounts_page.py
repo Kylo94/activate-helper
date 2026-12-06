@@ -999,17 +999,20 @@ def render(settings: Settings) -> None:
                             ui.label("5").classes("ah-login-step")
                             ui.label("助手凭证").classes("ah-login-group-title")
                         ui.label(
-                            "自动从手机 WebView 抓取；也可从分享链接导入"
+                            "主路径：从助手活动分享链接导入（无需 adb）"
                         ).classes("ah-login-group-desc")
                         with ui.row().classes("ah-login-actions"):
+                            ui.button(
+                                "助手链接", icon="link", on_click=open_helper_dialog
+                            ).classes("ah-btn").props("color=primary size=sm")
                             ui.button(
                                 "手机自动抓取",
                                 icon="phone_android",
                                 on_click=open_helper_cdp_dialog,
-                            ).classes("ah-btn").props("color=primary size=sm")
-                            ui.button(
-                                "助手链接", icon="link", on_click=open_helper_dialog
-                            ).classes("ah-btn").props("outline size=sm")
+                            ).classes("ah-btn").props("outline size=sm").tooltip(
+                                "实验性：仅当助手 WebView 开启 DevTools 调试时可用；"
+                                "release 版通常不可用"
+                            )
 
                     with ui.element("div").classes("ah-login-group"):
                         with ui.row().classes("ah-login-group-head"):

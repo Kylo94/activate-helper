@@ -39,6 +39,29 @@ def test_parse_h5_url_requires_all_three() -> None:
     ).credentials == {}
 
 
+def test_discover_sockets_only_helper_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    """只认助手进程的 WebView socket，忽略系统浏览器等其他进程。"""
+    import app.sessions.helper_cdp as cdp
+
+    unix = (
+        "000000 @browser_webview_devtools_remote_12996\n"
+        "000000 @webview_devtools_remote_24156\n"
+        "000000 @webview_devtools_remote_99999\n"
+    )
+    ps = (
+        "USER PID CMD\n"
+        "u0_a69 12996 com.android.browser\n"
+        "u0_a218 24156 com.tencent.gamehelper.dnf\n"
+        "u0_a1 99999 com.other.app\n"
+    )
+    monkeypatch.setattr(
+        cdp,
+        "_run_adb",
+        lambda *a, **k: unix if any("unix" in str(x) for x in a) else ps,
+    )
+    assert cdp.discover_webview_sockets() == ["webview_devtools_remote_24156"]
+
+
 def test_find_adb_falls_back_to_sdk_path(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     """PATH 里没有 adb 时，从默认 SDK 路径兜底找到。"""
     import app.sessions.helper_cdp as cdp

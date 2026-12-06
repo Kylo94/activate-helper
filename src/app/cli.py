@@ -127,7 +127,7 @@ def _build_parser() -> argparse.ArgumentParser:
     helper_link.add_argument("--url", required=True, help="DNF 助手活动分享链接")
 
     helper_cdp = sub.add_parser(
-        "helper-cdp-import", help="从手机助手 WebView 自动抓取编年史票据（无需复制链接）"
+        "helper-cdp-import", help="实验性：从助手 WebView 抓取票据（多数 release 版不可用）"
     )
     helper_cdp.add_argument("--account", type=int, required=True)
     helper_cdp.add_argument(

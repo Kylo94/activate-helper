@@ -2,6 +2,11 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.33.3] - 2026-12-07
+
+### Fixed
+- **CDP 抓取不再误连系统浏览器**：`browser_webview_devtools_remote_<pid>` 里的 PID 属于 `com.android.browser`，之前被误当成助手 WebView。现在先按 PID 校验进程归属 `com.tencent.gamehelper.dnf`，只接受助手自己的调试 socket；检测不到时 1 秒内快速失败并提示改用分享链接导入，不再等 120 秒。release 版助手通常不开 WebView 调试，README/UI/CLI 已将分享链接导入设为主路径，CDP 降级为实验性备用。
+
 ## [0.33.2] - 2026-12-07
 
 ### Fixed

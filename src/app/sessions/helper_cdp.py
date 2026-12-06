@@ -1,11 +1,11 @@
 """通过 Android WebView DevTools 自动读取 DNF 助手编年史 URL 中的票据。
 
-原理：助手 App 的 WebView 开启了 DevTools 远程调试，在 /proc/net/unix 里暴露
-``@webview_devtools_remote_<pid>``。用 ``adb forward`` 映射到本机后，CDP 的
-``/json/list`` 会给出每个页面的完整 URL。编年史 H5 URL 自带 userId/token/
-uniqueRoleId/openid/access_token/uin，比「三国谋定天下」分享链接信息更全。
+仅当助手 App 的 WebView 自身开启了 DevTools 调试时才可用。socket 名里的数字是
+拥有该 WebView 的进程 PID，必须与助手 App 的进程一致；系统浏览器等其他进程的
+socket 会被忽略，避免误把浏览器页面当成助手页面。
 
-用户只需在 App 里打开编年史页，不需要手动复制链接、不需要 root、不需要 Hook。
+release 版助手通常不开 WebView 调试，此时本模块快速失败并引导用户改用
+「分享链接导入」；ADB 抓取不是可靠主路径。
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from urllib.parse import parse_qsl, unquote, urlparse
 import requests
 
 _TARGET_PATH = "/fe/dnf/calculation4.0"
+_HELPER_PACKAGE = "com.tencent.gamehelper.dnf"
 _SOCKET_RE = re.compile(r"@(?:browser_)?webview_devtools_remote_(\d+)")
 # 必须从 H5 URL 提取的助手三件套
 _WANTED = ("userId", "token", "uniqueRoleId")
@@ -97,14 +98,34 @@ def _run_adb(*args: str, timeout: float = 15.0, adb: str | None = None) -> str:
     return proc.stdout
 
 
+def _process_names(*, adb: str | None = None) -> dict[str, str]:
+    """PID -> 进程名（adb shell ps -A 的输出）。"""
+    out = _run_adb("shell", "ps", "-A", adb=adb)
+    names: dict[str, str] = {}
+    for line in out.splitlines()[1:]:
+        parts = line.split()
+        if len(parts) >= 3:
+            names[parts[1]] = parts[-1]
+    return names
+
+
 def discover_webview_sockets(*, adb: str | None = None) -> list[str]:
-    """列出设备上所有 WebView DevTools socket 名（不含 @ 前缀）。"""
+    """只列出属于助手进程的 WebView DevTools socket（不含 @ 前缀）。"""
     out = _run_adb("shell", "cat", "/proc/net/unix", adb=adb)
+    processes = _process_names(adb=adb)
     names: list[str] = []
+    rejected: list[str] = []
     for line in out.splitlines():
-        match = re.search(r"@((?:browser_)?webview_devtools_remote_\d+)", line)
-        if match and match.group(1) not in names:
-            names.append(match.group(1))
+        match = re.search(r"@((?:browser_)?webview_devtools_remote_(\d+))", line)
+        if not match:
+            continue
+        name, pid = match.group(1), match.group(2)
+        owner = processes.get(pid, "")
+        if owner == _HELPER_PACKAGE or owner.startswith(_HELPER_PACKAGE + ":"):
+            if name not in names:
+                names.append(name)
+        else:
+            rejected.append(f"{name}→{owner or 'unknown'}")
     return names
 
 
@@ -206,7 +227,10 @@ def capture_helper_tickets(
     sockets = discover_webview_sockets(adb=adb)
     if not sockets:
         raise CDPUnavailable(
-            "未发现 WebView DevTools 通道，请打开 DNF 助手 App 的编年史页面后重试"
+            "助手 App 的 WebView 未开启 DevTools 调试通道（release 版通常如此）。"
+            "ADB 自动抓取不可用，请改用「助手分享链接导入」："
+            "helper-link-import --account <id> --url '<完整链接>'，"
+            "或在 Web UI 点「助手链接」。此方式无需 adb。"
         )
 
     port = _free_port()
@@ -219,9 +243,10 @@ def capture_helper_tickets(
             # socket 会随 WebView 进程重建而变化，每轮重新发现并按需换端口映射
             current = discover_webview_sockets(adb=adb)
             if not current:
-                last_error = "WebView DevTools 通道消失，请保持助手 App 在前台"
-                time.sleep(poll_interval)
-                continue
+                raise CDPUnavailable(
+                    "助手 WebView 调试通道消失，ADB 自动抓取不可用；"
+                    "请改用 helper-link-import（分享链接导入）"
+                )
             target = current[0]
             if target != forwarded_to:
                 if forwarded_to:
