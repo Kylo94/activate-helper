@@ -5,7 +5,13 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from app.sessions.browser import ensure_browser, new_login_context
+from app.sessions.browser import (
+    OAUTH_VIEWPORT,
+    close_login_context,
+    ensure_browser,
+    new_login_context,
+    reveal_captcha,
+)
 
 BBS_URL = "https://dnf.gamebbs.qq.com/plugin.php?id=k_misign:sign"
 DEFAULT_TIMEOUT = 300
@@ -32,6 +38,8 @@ def wait_for_bbs_cookies(context: Any, *, timeout: float, page: Any | None = Non
     last_names: list[str] = []
 
     while time.time() < deadline:
+        if page is not None:
+            reveal_captcha(page)
         cookies = {item["name"]: item["value"] for item in context.cookies()}
         last_names = sorted(cookies)
         if _is_logged_in(cookies):
@@ -70,7 +78,7 @@ def collect_bbs_cookies(
 
     with sync_playwright() as playwright:
         ensure_browser(playwright)
-        browser, context = new_login_context(playwright)
+        browser, context = new_login_context(playwright, viewport=OAUTH_VIEWPORT)
         page = context.new_page()
         try:
             print(f"即将打开浏览器：{url}")
@@ -78,4 +86,4 @@ def collect_bbs_cookies(
             page.goto(url, wait_until="domcontentloaded", timeout=60_000)
             return wait_for_bbs_cookies(context, timeout=timeout, page=page)
         finally:
-            browser.close()
+            close_login_context(browser, context)

@@ -5,7 +5,12 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from app.sessions.browser import OAUTH_VIEWPORT, ensure_browser, new_login_context
+from app.sessions.browser import (
+    OAUTH_VIEWPORT,
+    close_login_context,
+    ensure_browser,
+    new_login_context,
+)
 
 MALL_URL = "https://daoju.qq.com/mall/"
 # 登录框本质是下面这个 OAuth 页；但实验发现直接在顶层打开它，登录后会卡在
@@ -147,5 +152,5 @@ def collect_qc_cookies(
                 print("未能自动弹出登录框，请在页面中手动点右上角「登录」。")
             cookies = wait_for_qc_cookies(context, timeout=timeout)
         finally:
-            browser.close()
+            close_login_context(browser, context)
     return cookies

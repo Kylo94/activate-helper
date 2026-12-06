@@ -5,7 +5,13 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from app.sessions.browser import ensure_browser, new_login_context
+from app.sessions.browser import (
+    OAUTH_VIEWPORT,
+    close_login_context,
+    ensure_browser,
+    new_login_context,
+    reveal_captcha,
+)
 
 XINYUE_URL = "https://act.xinyue.qq.com/act/a20231103dnf/index.html"
 DEFAULT_TIMEOUT = 300
@@ -34,7 +40,11 @@ def _tickets(cookies: dict[str, str]) -> dict[str, str]:
 
 
 def wait_for_xinyue_tickets(
-    context: Any, *, timeout: float, expected_uin: str = ""
+    context: Any,
+    *,
+    timeout: float,
+    expected_uin: str = "",
+    page: Any | None = None,
 ) -> dict[str, str]:
     """轮询浏览器上下文，直到拿到 openid 与 access_token。
 
@@ -46,6 +56,8 @@ def wait_for_xinyue_tickets(
     last_names: list[str] = []
 
     while time.time() < deadline:
+        if page is not None:
+            reveal_captcha(page)
         cookies = {item["name"]: item["value"] for item in context.cookies()}
         tickets = _tickets(cookies)
         last_missing = [key for key, value in tickets.items() if not value]
@@ -93,7 +105,7 @@ def collect_xinyue_tickets(
 
     with sync_playwright() as playwright:
         ensure_browser(playwright)
-        browser, context = new_login_context(playwright)
+        browser, context = new_login_context(playwright, viewport=OAUTH_VIEWPORT)
         page = context.new_page()
         try:
             print(f"即将打开浏览器：{url}")
@@ -101,7 +113,7 @@ def collect_xinyue_tickets(
             print("如果页面显示已登录，请先退出，再用正确的 QQ 重新登录。")
             page.goto(url, wait_until="domcontentloaded", timeout=60_000)
             return wait_for_xinyue_tickets(
-                context, timeout=timeout, expected_uin=expected_uin
+                context, timeout=timeout, expected_uin=expected_uin, page=page
             )
         finally:
-            browser.close()
+            close_login_context(browser, context)

@@ -6,7 +6,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.sessions.browser import LOGIN_VIEWPORT, OAUTH_VIEWPORT, reveal_captcha
+from app.sessions.browser import (
+    BROWSER_PROFILE_DIR,
+    LOGIN_VIEWPORT,
+    OAUTH_VIEWPORT,
+    close_login_context,
+    reveal_captcha,
+)
 from app.sessions.qr_login import LOGIN_URL, _ensure_browser, wait_for_cookies
 
 
@@ -23,6 +29,25 @@ def test_login_url_uses_compact_style() -> None:
 def test_login_viewport_large_enough_for_captcha() -> None:
     assert LOGIN_VIEWPORT["width"] >= 1280
     assert LOGIN_VIEWPORT["height"] >= 900
+
+
+def test_browser_profile_dir_is_fixed() -> None:
+    """登录态持久化到固定目录，才能跨运行显示头像。"""
+    assert BROWSER_PROFILE_DIR.name == "browser-profile"
+    assert ".dnf-helper" in str(BROWSER_PROFILE_DIR)
+
+
+def test_close_login_context_handles_persistent_mode() -> None:
+    """persistent 模式 browser 为 None，只关 context。"""
+    closed: list[str] = []
+    context = SimpleNamespace(close=lambda: closed.append("context"))
+    close_login_context(None, context)
+    assert closed == ["context"]
+
+    browser = SimpleNamespace(close=lambda: closed.append("browser"))
+    context2 = SimpleNamespace(close=lambda: closed.append("context2"))
+    close_login_context(browser, context2)
+    assert closed == ["context", "browser"]
 
 
 def test_oauth_viewport_is_compact() -> None:

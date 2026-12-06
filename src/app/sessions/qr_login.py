@@ -6,7 +6,7 @@ import time
 from typing import Any
 from urllib.parse import quote_plus
 
-from app.sessions.browser import QR_VIEWPORT, new_login_context
+from app.sessions.browser import QR_VIEWPORT, close_login_context, new_login_context
 from app.sessions.browser import ensure_browser as _ensure_browser
 
 _APP_ID = "21000127"
@@ -107,5 +107,5 @@ def collect_cookies(
             page.goto(url, wait_until="domcontentloaded", timeout=60_000)
             cookies = wait_for_cookies(context, timeout=timeout)
         finally:
-            browser.close()
+            close_login_context(browser, context)
     return cookies

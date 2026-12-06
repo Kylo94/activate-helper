@@ -7,7 +7,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.sessions.browser import ensure_browser, new_login_context, reveal_captcha
+from app.sessions.browser import (
+    close_login_context,
+    ensure_browser,
+    new_login_context,
+    reveal_captcha,
+)
 from app.sessions.qc_login import MALL_URL, wait_for_qc_cookies
 from app.sessions.qr_login import LOGIN_URL, wait_for_cookies
 from app.sessions.xinyue_login import XINYUE_URL, wait_for_xinyue_tickets
@@ -101,4 +106,4 @@ def collect_by_password(
                 context, timeout=timeout, expected_uin=expected_uin
             )
         finally:
-            browser.close()
+            close_login_context(browser, context)

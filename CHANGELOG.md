@@ -2,6 +2,14 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.35.0] - 2026-12-07
+
+### Added
+- **持久化浏览器登录态**：所有登录页（QQ 扫码/道聚城/论坛/心悦/账密）改用固定 profile `~/.dnf-helper/browser-profile`，登录态跨运行保留。首次扫码/账密成功后，QQ ptlogin 会显示已登录头像，后续可直接点头像登录，不必每次扫码。登录 cookie 保存在本机该目录（类似浏览器记住登录）。
+
+### Changed
+- 论坛、心悦登录窗口从 1440×960 改为 560×680 小窗口，与 QQ 扫码/道聚城一致；轮询期间检测到滑动验证码会自动放大到 1440×960 并滚动到可视区域。
+
 ## [0.34.7] - 2026-12-07
 
 ### Fixed

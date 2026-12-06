@@ -1,8 +1,13 @@
-"""Playwright 浏览器内核的共享检测与安装逻辑。"""
+"""Playwright 浏览器内核的共享检测、安装与持久化登录态逻辑。"""
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
+
+# 固定 profile：扫码/账密登录成功后 QQ 把 pt_recent_uins 等写进这里，
+# 下次打开登录页即可显示头像，点一下就能登录，不必每次扫码。
+BROWSER_PROFILE_DIR = Path.home() / ".dnf-helper" / "browser-profile"
 
 # 登录页统一 viewport：保证 QQ ptlogin 的滑动验证码 iframe 完整可见，
 # 避免默认 1280x720 下验证码被裁切、用户无法完成验证。
@@ -15,15 +20,41 @@ QR_VIEWPORT = {"width": 560, "height": 680}
 
 
 def new_login_context(
-    playwright: Any, viewport: dict[str, int] | None = None
-) -> tuple[Any, Any]:
-    """启动有头浏览器并创建上下文，返回 (browser, context)。
+    playwright: Any,
+    viewport: dict[str, int] | None = None,
+    *,
+    persistent: bool = True,
+) -> tuple[Any | None, Any]:
+    """启动有头浏览器并返回 (browser, context)。
 
-    viewport 省略时用 LOGIN_VIEWPORT；道聚城 OAuth 等纯登录框传 OAUTH_VIEWPORT。
+    默认使用持久化 profile（BROWSER_PROFILE_DIR），登录态跨运行保留，
+    QQ ptlogin 会显示已登录头像，可点头像快捷登录而非每次扫码。
+    persistent=False 时退回一次性上下文（测试/排障用）。
+
+    注意：persistent 模式下 Playwright 直接返回 BrowserContext，
+    因此 browser 为 None；关闭时用 close_login_context()。
     """
+    size = viewport or LOGIN_VIEWPORT
+    if persistent:
+        BROWSER_PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+        context = playwright.chromium.launch_persistent_context(
+            str(BROWSER_PROFILE_DIR), headless=False, viewport=size
+        )
+        return None, context
     browser = playwright.chromium.launch(headless=False)
-    context = browser.new_context(viewport=viewport or LOGIN_VIEWPORT)
+    context = browser.new_context(viewport=size)
     return browser, context
+
+
+def close_login_context(browser: Any | None, context: Any) -> None:
+    """关闭登录浏览器；persistent 模式下 browser 为 None，只关 context。"""
+    try:
+        if browser is not None:
+            browser.close()
+        else:
+            context.close()
+    except Exception:  # noqa: BLE001  关闭失败不影响登录结果
+        pass
 
 
 def reveal_captcha(page: Any) -> bool:

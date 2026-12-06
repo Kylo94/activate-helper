@@ -2,7 +2,7 @@
 
 DNF「蚊子腿」活动领取工具，提供 **CLI** 与 **Web UI** 两种形态。把多账号、登录态、活动执行与运行记录收拢到一个界面里，普通活动用 JSON 声明即可新增，复杂接口保留 Python 适配器。
 
-- 当前版本：`0.34.7`
+- 当前版本：`0.35.0`
 - 运行形态：本地 CLI 或浏览器 Web UI（NiceGUI），SQLite 文件持久化；可 Docker 部署
 - 活动定义：`src/app/activities/definitions/*.json`（IDE/HTTP 引擎），详见 [活动配置文档](docs/activity-config.md) 与 [编辑器使用教程](docs/activity-editor.md)；复杂接口在 `src/app/activities/builtin/`
 
@@ -253,6 +253,8 @@ uv run python -m app.cli qr-login --name 大号 --timeout 180
 ```
 
 程序打开 QQ 登录专用页面，等待扫码完成后保存 Cookie。工具严格等待真正的 `skey`，不会用 `p_skey` 代替。
+
+> **持久化浏览器 profile**：所有登录页（扫码/道聚城/论坛/心悦/账密）共用固定 profile `~/.dnf-helper/browser-profile`，登录态跨运行保留。首次扫码/账密成功后，QQ 会记住该账号，后续打开登录页会显示可点击的头像，点一下即可登录，不必每次扫码。登录 cookie 保存在本机该目录（类似浏览器「记住登录」）；要清除头像/登录态，删除该目录即可（不影响数据库里的凭证）。
 
 **skey 失效后的一键重登**：skey 有效期通常几小时到一天，隔几天失效属正常。Web UI 的「登录态验证」发现失效后：若该账号是 `auto_login` 且已保存密码，会先自动账密重登一次并重新验证；否则结果下方出现「一键扫码重登」按钮 —— 点一下扫码，登录态自动写回该账号并重新验证（容器内自动使用二维码投屏）。CLI 对应 `qr-login --account <账号ID>`。这与原工程 `djc_helper` 的 `update_skey_qr_login` 等价，但不保存密码，需要你扫一次码。
 
