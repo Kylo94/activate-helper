@@ -2,6 +2,14 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.33.1] - 2026-12-07
+
+### Fixed
+- **助手 CDP 抓取的 adb 诊断**：`helper-cdp-import` 之前在 adb 状态变化时只报笼统的「没有已授权的 adb 设备」。现在错误信息带 adb 路径、`adb devices` 原始输出和授权提示；轮询期间动态重发现 WebView 调试 socket（避免页面重建后映射失效），超时时列出实际看到的页面标题/URL，便于判断该打开哪个页面。实测：当前手机停在 `dnf.txmmp.cn` 时能准确提示而非误报设备离线。
+
+### Docs
+- 调研确认助手三件套（`userId`/`token`/`uniqueRoleId`）是 App 私域票据：H5 bundle 只消费 URL 里的票据，没有网页端 login/oauth/扫码换票接口；直接用 QQ 登录态访问 `dzhu.qq.com/fe/dnf/calculation4.0/` 不会注入票据。扫码/账密只能拿 QQ 域 skey/openid/access_token，换不到三件套。ADB/WebView 抓取与分享链接导入仍是目前唯二可行的自动获取路径。
+
 ## [0.33.0] - 2026-12-07
 
 ### Added

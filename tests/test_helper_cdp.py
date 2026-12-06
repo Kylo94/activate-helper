@@ -39,6 +39,27 @@ def test_parse_h5_url_requires_all_three() -> None:
     ).credentials == {}
 
 
+def test_device_status_reports_diagnostics(monkeypatch: pytest.MonkeyPatch) -> None:
+    """adb 不可用时给出可诊断信息，而不是笼统报「无设备」。"""
+    import app.sessions.helper_cdp as cdp
+
+    monkeypatch.setattr(cdp.shutil, "which", lambda _: "/fake/adb")
+    monkeypatch.setattr(cdp, "_run_adb", lambda *a, **k: "List of devices attached\n")
+    online, diag = cdp.device_status()
+    assert online is False
+    assert "/fake/adb" in diag
+    assert "devices 无输出" in diag
+
+    monkeypatch.setattr(
+        cdp,
+        "_run_adb",
+        lambda *a, **k: "List of devices attached\nxyz\tdevice\n",
+    )
+    online, diag = cdp.device_status()
+    assert online is True
+    assert "xyz\tdevice" in diag
+
+
 def test_check_uin_matches() -> None:
     tickets = HelperTickets(credentials={}, uin="o903467977", nickname="Kylo")
     check_uin_matches(tickets, "o903467977")

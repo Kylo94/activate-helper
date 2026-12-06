@@ -84,11 +84,29 @@ def discover_webview_sockets() -> list[str]:
 
 def device_online() -> bool:
     """是否有已授权的 adb 设备。"""
+    online, _ = device_status()
+    return online
+
+
+def device_status() -> tuple[bool, str]:
+    """返回 (是否在线, 诊断信息)。失败时诊断信息含 adb 路径与 devices 原始输出。"""
+    adb = shutil.which("adb")
+    if not adb:
+        return False, "未找到 adb（PATH 里没有），请安装 Android SDK platform-tools"
     try:
         out = _run_adb("devices")
-    except CDPUnavailable:
-        return False
-    return any(line.strip().endswith("\tdevice") for line in out.splitlines()[1:])
+    except CDPUnavailable as exc:
+        return False, f"adb 执行失败（{adb}）：{exc}"
+    lines = [line.strip() for line in out.splitlines()[1:] if line.strip()]
+    online = any(line.endswith("\tdevice") for line in lines)
+    if online:
+        return True, f"adb={adb}; devices={', '.join(lines)}"
+    if not lines:
+        return False, f"adb={adb}; devices 无输出（手机未连接或 adb server 未启动）"
+    detail = "; ".join(lines)
+    if any("unauthorized" in line for line in lines):
+        detail += "；请在手机上点「允许 USB 调试授权」"
+    return False, f"adb={adb}; devices={detail}"
 
 
 def _free_port() -> int:
@@ -158,8 +176,9 @@ def capture_helper_tickets(
     只做只读的 adb forward，抓取后立即移除端口映射。
     timeout 内没找到目标页抛 CDPTargetNotFound。
     """
-    if not device_online():
-        raise CDPUnavailable("没有已授权的 adb 设备，请用 USB 连接手机并允许调试")
+    online, diag = device_status()
+    if not online:
+        raise CDPUnavailable(f"没有已授权的 adb 设备。诊断：{diag}")
     sockets = discover_webview_sockets()
     if not sockets:
         raise CDPUnavailable(
@@ -167,26 +186,56 @@ def capture_helper_tickets(
         )
 
     port = _free_port()
-    forwarded = False
+    forwarded_to: str | None = None
     deadline = time.monotonic() + timeout
+    seen: dict[str, str] = {}
+    last_error = ""
     try:
-        _run_adb("forward", f"tcp:{port}", f"localabstract:{sockets[0]}")
-        forwarded = True
         while time.monotonic() < deadline:
-            for page in list_pages(port):
+            # socket 会随 WebView 进程重建而变化，每轮重新发现并按需换端口映射
+            current = discover_webview_sockets()
+            if not current:
+                last_error = "WebView DevTools 通道消失，请保持助手 App 在前台"
+                time.sleep(poll_interval)
+                continue
+            target = current[0]
+            if target != forwarded_to:
+                if forwarded_to:
+                    try:
+                        _run_adb("forward", "--remove", f"tcp:{port}")
+                    except CDPUnavailable:
+                        pass
+                try:
+                    _run_adb("forward", f"tcp:{port}", f"localabstract:{target}")
+                    forwarded_to = target
+                except CDPUnavailable as exc:
+                    last_error = str(exc)
+                    time.sleep(poll_interval)
+                    continue
+            try:
+                pages = list_pages(port)
+            except CDPUnavailable as exc:
+                last_error = str(exc)
+                time.sleep(poll_interval)
+                continue
+            for page in pages:
+                seen[page.url[:120]] = page.title
                 tickets = parse_h5_url(page.url)
                 if tickets.credentials:
                     return tickets
             time.sleep(poll_interval)
     finally:
-        if forwarded:
+        if forwarded_to:
             try:
                 _run_adb("forward", "--remove", f"tcp:{port}")
             except CDPUnavailable:
                 pass
+    pages_seen = ", ".join(f"{url} ({title})" for url, title in seen.items()) or "无"
     raise CDPTargetNotFound(
         f"未在 WebView 中找到编年史页面（{_TARGET_PATH}）。"
-        "请在 DNF 助手 App 里打开「编年有礼 / 编年史」页面后重试。"
+        f"当前看到的页面：{pages_seen}。"
+        + (f" 最近错误：{last_error}。" if last_error else "")
+        + " 请在 DNF 助手 App 里打开「编年有礼 / 编年史」页面后重试。"
     )
 
 
