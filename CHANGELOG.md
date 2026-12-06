@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.35.5] - 2026-12-07
+
+### Fixed
+- **编年史兑换余额判定错误**：进一步抓包确认 `list/exchange` 顶层只有 `exp`（累计经验，等于 `getUserActivityTopInfo` 的 `totalExp`=608），**没有** `point`；可消费碎片余额实际是 `getUserActivityTopInfo().point`（实测 144）。兑换段原从 `list/exchange` 读 `point` 恒为 0，导致余额永远判为不足、道具全部跳过。现改为按旧版脚本同款从 `getUserActivityTopInfo().point` 读取（抽奖段本来就是这么读的，保持不变）；若误用 `exp` 则会高估约 3 倍并狂兑，已加回归测试守住。
+- 新增 1 项回归测试（余额不足时不得用顶层 exp 当余额狂兑），全套 **293 passed**，ruff / mypy 全绿。
+
 ## [0.35.4] - 2026-12-07
 
 ### Fixed

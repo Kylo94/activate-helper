@@ -386,7 +386,7 @@ def test_exchange_and_lottery_use_credentials() -> None:
             "list/exchange": _ok(
                 {
                     "level": 5,
-                    "point": 30,
+                    "exp": 30,  # 真实响应只有累计经验 exp，不是可消费余额
                     "gifts": [
                         {
                             "sLbcode": "ex_0001",
@@ -412,9 +412,11 @@ def test_exchange_and_lottery_use_credentials() -> None:
     result = chronicle_mod.DnfChronicleActivity().run(_ctx(fake, creds, steps))
 
     assert result.success is True
-    assert len(_apis(fake, "send/exchange")) == 2
+    # 余额只认 getUserActivityTopInfo().point=10（iCard=10 → 1 次），
+    # list/exchange 的 exp=30 是累计经验，不能当碎片用。
+    assert len(_apis(fake, "send/exchange")) == 1
     assert len(_apis(fake, "send/lottery")) == 1
-    assert any("兑换道具 2 次" in d for d in result.details)
+    assert any("兑换道具 1 次" in d for d in result.details)
     assert any("碎片抽奖 1 次" in d for d in result.details)
     assert ("兑换道具", "success") in [(s[0], s[1]) for s in steps]
 
@@ -474,7 +476,7 @@ def test_exchange_reads_top_level_gifts() -> None:
             "list/exchange": {
                 "code": 200,
                 "level": 16,
-                "point": 100,
+                "exp": 100,  # 顶层 exp 是累计经验，不是余额
                 "gifts": [
                     {
                         "sLbcode": "ex_0001",
@@ -486,12 +488,42 @@ def test_exchange_reads_top_level_gifts() -> None:
                     }
                 ],
             },
+            "getUserActivityTopInfo": _ok({"point": 100}),
             "send/exchange": _ok(),
         }
     )
     creds = {"helper_exchange_items": json.dumps([{"sLbcode": "ex_0001", "count": 1}])}
     result = chronicle_mod.DnfChronicleActivity().run(_ctx(fake, creds))
     assert any("兑换道具 1 次" in d for d in result.details)
+
+
+def test_exchange_balance_uses_top_info_not_exp() -> None:
+    """真实响应顶层 exp 是累计经验，余额不足时不能误用 exp 狂兑。"""
+    fake = FakeHttp(
+        {
+            "list/exchange": {
+                "code": 200,
+                "level": 16,
+                "exp": 608,  # 累计经验；若误当余额会 608//20=30 次
+                "gifts": [
+                    {
+                        "sLbcode": "ex_0001",
+                        "iCard": 20,
+                        "iNum": 5,
+                        "iLevel": 1,
+                        "isLock": 0,
+                        "usedNum": 0,
+                    }
+                ],
+            },
+            "getUserActivityTopInfo": _ok({"point": 10}),  # 真实余额不足 20
+            "send/exchange": _ok(),
+        }
+    )
+    creds = {"helper_exchange_items": json.dumps([{"sLbcode": "ex_0001", "count": 3}])}
+    result = chronicle_mod.DnfChronicleActivity().run(_ctx(fake, creds))
+    assert _apis(fake, "send/exchange") == []
+    assert any("兑换道具 0 次" in d for d in result.details)
 
 
 def test_fetch_exchange_items_accepts_top_level_gifts(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -138,11 +138,14 @@ def _response_msg(res: dict[str, Any], default: str = "?") -> str:
 
 
 def _exchange_payload(res: dict[str, Any]) -> dict[str, Any]:
-    """兑换列表响应兼容：新版把 gifts/level/point 放在顶层，旧版在 data 里。
+    """兑换列表响应兼容：新版把 gifts/level 放在顶层，旧版在 data 里。
 
     2026-12 用真实凭证确认 list/exchange 返回
-    ``{"code":200,"level":16,"gifts":[...]}``；旧代码只读 data.gifts，
+    ``{"code":200,"level":16,"exp":608,"gifts":[...]}``；旧代码只读 data.gifts，
     导致 UI 列表为空、活动兑换也找不到任何道具。
+
+    注意：顶层 ``exp`` 是累计经验（等于 getUserActivityTopInfo 的 totalExp），
+    **不是**可消费碎片余额；余额只能用 getUserActivityTopInfo().point。
     """
     data = res.get("data")
     if not isinstance(data, dict):
@@ -685,7 +688,13 @@ class DnfChronicleActivity(Activity):
                             if isinstance(g, dict)
                         }
                         level = _to_int(data.get("level"))
-                        point = _to_int(data.get("point"))
+                        # 余额来自 getUserActivityTopInfo().point（与旧版脚本、抽奖段
+                        # 同款）；list/exchange 顶层只有累计经验 exp，不是可消费碎片。
+                        top_info = post("getUserActivityTopInfo")
+                        top_data = top_info.get("data") or {}
+                        point = _to_int(
+                            top_data.get("point") if isinstance(top_data, dict) else None
+                        )
                         emit("兑换道具", "running")
                         exchanged = 0
                         for item in items:
