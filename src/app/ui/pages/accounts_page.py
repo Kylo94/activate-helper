@@ -247,6 +247,82 @@ def render(settings: Settings) -> None:
                     login_btn.disable()
         dlg.open()
 
+    # ---------- 弹窗：登录方式与自动重登密码 ----------
+    def open_login_mode_dialog() -> None:
+        from app.sessions.relogin import (
+            MODES,
+            clear_login_password,
+            get_login_mode,
+            has_login_password,
+            set_login_mode,
+            set_login_password,
+        )
+
+        aid = selected["id"]
+        if not aid:
+            ui.notify("请先在左侧选择账号", type="warning")
+            return
+        mode_labels = {
+            "qr_login": "扫码重登（默认，不存密码）",
+            "auto_login": "账密自动重登（需保存密码）",
+            "by_hand": "手动导入（只提示，不自动重登）",
+        }
+        current_mode = get_login_mode(aid, settings)
+        has_pwd = has_login_password(aid, settings)
+        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style(
+            "min-width:480px"
+        ):
+            ui.label("登录方式与自动重登").classes("ah-title q-mb-sm")
+            ui.label(
+                "与原工程 djc_helper 的 login_mode 对齐：skey 失效时按此方式重登。"
+            ).classes("ah-muted text-caption q-mb-md")
+            mode_select = ui.select(
+                {m: mode_labels[m] for m in MODES}, value=current_mode
+            ).classes("w-full")
+            ui.label("QQ 密码（仅 auto_login 使用，加密存储）").classes(
+                "ah-muted text-caption q-mt-sm"
+            )
+            password = ui.input("密码").classes("w-full").props("type=password")
+            ui.label(
+                "⚠ 风险：密码经 DNF_SECRET_KEY 加密后存本地数据库，但本机可解密；"
+                "泄露密钥/数据库即泄露密码。自动重登仍需有头浏览器，容器内不可用。"
+            ).classes("ah-badge ah-badge-warning q-mt-sm")
+            ui.label(
+                f"当前状态：{'已保存密码' if has_pwd else '未保存密码'}"
+            ).classes("ah-muted text-caption q-mt-xs")
+
+            def do_save() -> None:
+                if not selected["id"]:
+                    ui.notify("请先选择账号", type="warning")
+                    return
+                try:
+                    set_login_mode(selected["id"], str(mode_select.value), settings)
+                    if password.value:
+                        set_login_password(selected["id"], password.value, settings)
+                    ui.notify("登录方式已保存", type="positive")
+                    dlg.close()
+                    refresh_credentials()
+                except Exception as exc:  # noqa: BLE001
+                    ui.notify(f"保存失败：{exc}", type="negative")
+
+            def do_delete_password() -> None:
+                clear_login_password(aid, settings)
+                ui.notify("已删除密码", type="positive")
+                dlg.close()
+
+            with ui.row().classes("w-full justify-end q-mt-md gap-2"):
+                if has_pwd:
+                    ui.button(
+                        "删除已存密码",
+                        icon="delete_outline",
+                        on_click=do_delete_password,
+                    ).classes("ah-btn").props("flat color=negative")
+                ui.button("取消", on_click=dlg.close).classes("ah-btn").props("flat")
+                ui.button("保存", icon="save", on_click=do_save).classes("ah-btn").props(
+                    "color=primary"
+                )
+        dlg.open()
+
     # ---------- 弹窗：写入凭证 ----------
     def open_set_cred_dialog() -> None:
         if not selected["id"]:
@@ -518,6 +594,25 @@ def render(settings: Settings) -> None:
             return
         current = {a.id: a.name for a in list_accounts()}
         name = current.get(aid, f"账号#{aid}")
+
+        # auto_login 模式：用加密保存的密码自动账密重登（后台线程，不卡 UI）
+        from app.sessions.relogin import auto_relogin, get_login_mode
+
+        if get_login_mode(aid, settings) == "auto_login":
+            ui.notify("正在用保存的密码自动重登…")
+            try:
+                ok, detail = await run.io_bound(auto_relogin, aid, settings)
+                if not ok:
+                    ui.notify(detail, type="warning")
+                    return
+                ui.notify(f"{detail}，正在重新验证…", type="positive")
+                refresh_credentials()
+                await do_verify()
+                return
+            except Exception as exc:  # noqa: BLE001
+                ui.notify(f"自动重登失败：{exc}", type="negative")
+                return
+
         if _in_container():
             # 容器内走二维码投屏；扫码成功后弹窗回调会写入同一 account_id
             open_qr_dialog(aid, name)
@@ -764,6 +859,9 @@ def render(settings: Settings) -> None:
                         with ui.row().classes("ah-login-actions"):
                             ui.button(
                                 "写入凭证", icon="add", on_click=open_set_cred_dialog
+                            ).classes("ah-btn").props("outline size=sm")
+                            ui.button(
+                                "登录方式", icon="settings", on_click=open_login_mode_dialog
                             ).classes("ah-btn").props("outline size=sm")
 
             with ui.card().classes("ah-card q-pa-md w-full"):

@@ -17,6 +17,7 @@ from app.http.tencent import is_valid_device_id, make_device_id
 from app.models import GameAccount, LoginSession, RunRecord
 from app.security import decrypt_secret
 from app.session_verify import (
+    STATUS_INVALID,
     SessionCheckResult,
     relogin_hint,
     verify_login_session,
@@ -123,6 +124,22 @@ def preflight_session(*, account_id: int, settings: Settings) -> str:
     except RunnerError as exc:
         return f"登录态检查失败：{exc}"
     if not result.overall_ok:
+        # auto_login 模式：按原工程 djc_helper 的做法，失效时自动账密重登一次再验证
+        if result.skey_status == STATUS_INVALID:
+            try:
+                from app.sessions.relogin import auto_relogin
+
+                ok, detail = auto_relogin(account_id, settings)
+                if ok:
+                    result = check_account_session(account_id=account_id, settings=settings)
+                    if result.overall_ok:
+                        return ""
+            except Exception:  # noqa: BLE001  自动重登失败按原提示处理
+                detail = "自动重登异常"
+            return (
+                f"登录态已失效（{detail}）；"
+                f"{relogin_hint(result)}。详情：{result.summary()}"
+            )
         # 按失效的一侧给出针对性引导，避免"重扫 QQ 却发现 QC 仍失效"的反复挫败
         return f"登录态已失效：{relogin_hint(result)}。详情：{result.summary()}"
     return ""

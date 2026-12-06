@@ -2,7 +2,7 @@
 
 DNF「蚊子腿」活动领取工具，提供 **CLI** 与 **Web UI** 两种形态。把多账号、登录态、活动执行与运行记录收拢到一个界面里，普通活动用 JSON 声明即可新增，复杂接口保留 Python 适配器。
 
-- 当前版本：`0.27.0`
+- 当前版本：`0.28.0`
 - 运行形态：本地 CLI 或浏览器 Web UI（NiceGUI），SQLite 文件持久化；可 Docker 部署
 - 活动定义：`src/app/activities/definitions/*.json`（IDE/HTTP 引擎），详见 [活动配置文档](docs/activity-config.md) 与 [编辑器使用教程](docs/activity-editor.md)；复杂接口在 `src/app/activities/builtin/`
 
@@ -212,6 +212,7 @@ docker compose up -d --build
 | `credential-set` | 写入扩展凭证（助手/心悦/论坛） | `--account`、`--key`、`--value` 必填 |
 | `credentials` | 列出账号扩展凭证（值脱敏） | `--account` 必填 |
 | `credential-clear` | 删除一条扩展凭证 | `--account`、`--key` 必填 |
+| `login-mode` | 查看/设置登录方式与自动重登密码 | `--account` 必填；`--mode` / `--password` / `--clear-password` 可选 |
 | `helper-link-import` | 从助手分享链接导入 helper 三件套 | `--account`、`--url` 必填 |
 | `bbs-login` | 浏览器登录论坛并写入 `bbs_cookie` | `--account` 必填，`--timeout` 默认 300 秒 |
 | `xinyue-login` | 浏览器扫码心悦页面并写入票据 | `--account` 必填，`--timeout` 默认 300 秒 |
@@ -253,9 +254,39 @@ uv run python -m app.cli qr-login --name 大号 --timeout 180
 
 **skey 失效后的一键重登**：skey 有效期通常几小时到一天，隔几天失效属正常。Web UI 的「登录态验证」发现失效后，结果下方会出现「一键扫码重登」按钮 —— 点一下扫码，登录态自动写回该账号并重新验证（容器内自动使用二维码投屏）。CLI 对应 `qr-login --account <账号ID>`。这与原工程 `djc_helper` 的 `update_skey_qr_login` 等价，但不保存密码，需要你扫一次码。
 
-### 账号密码登录（Web UI）
+### 登录方式选择（skey 失效自动重登）
 
-账号凭证页在 QQ、道聚城 QC、心悦三个分组提供「账密登录」按钮，填入 QQ 号和密码即可在浏览器中完成登录并回写对应凭证。密码只用于本次登录，**不写入数据库或日志**；出现滑块验证时需在浏览器窗口手动完成。CLI 暂未提供账密登录命令。
+skey 有效期通常几小时到一天，隔几天失效属正常。工具对齐原工程 `djc_helper` 的 `login_mode`，按账号配置失效后的重登方式：
+
+| 登录方式 | 失效后行为 | 是否保存密码 | 适用场景 |
+| --- | --- | --- | --- |
+| `qr_login`（默认） | UI 显示「一键扫码重登」，扫码后自动写回；CLI 用 `qr-login --account <ID>` | 否 | 绝大多数用户；不存密码最安全 |
+| `auto_login` | 执行前预检到 skey 失效时，**用保存的密码自动账密重登**，无需人工；UI「一键重登」也走账密 | **是**（加密存储） | 本地长期挂机、多账号批量执行 |
+| `by_hand` | 只给出提示，由你手动导出新 Cookie | 否 | 特殊环境、不希望自动登录 |
+
+设置方式：
+- Web UI：账号凭证页 → 「登录方式」按钮，选择方式、可选填写 QQ 密码、可删除已存密码。
+- CLI：
+  ```bash
+  # 查看当前方式
+  uv run python -m app.cli login-mode --account 1
+  # 设为账密自动重登并保存密码（加密）
+  uv run python -m app.cli login-mode --account 1 --mode auto_login --password 'QQ密码'
+  # 改回扫码并删除密码
+  uv run python -m app.cli login-mode --account 1 --mode qr_login --clear-password
+  ```
+
+**保存 QQ 密码的利弊（务必了解）**：
+
+- ✅ 利：skey 失效后完全无人值守，批量执行不会整批跳过；等价于原工程 `auto_login`。
+- ⚠️ 弊：密码用 `DNF_SECRET_KEY` 派生的 Fernet 密钥加密后存在本地 SQLite，但**本机任何能读到 `.env` 与数据库的人都能解密**；更换密钥后密码无法解密需重录；滑块/短信验证仍需人工在浏览器窗口完成，无法保证每次都自动成功。
+- 🚫 容器/Docker 无图形界面，账密登录（包括自动重登）不可用，会自动回退为提示；这类环境请用 `qr_login` + 二维码投屏。
+
+> 密码不会出现在 `credentials` 列表、UI 凭证表或日志里；只以密文存在 `login_password` 凭证中，可随时用 `--clear-password` 或 UI「删除已存密码」清除。
+
+### 一次性账号密码登录（Web UI）
+
+账号凭证页在 QQ、道聚城 QC、心悦三个分组提供「账密登录」按钮，填入 QQ 号和密码即可在浏览器中完成登录并回写对应凭证。这种**一次性**登录的密码只用于本次，**不写入数据库或日志**；如需保存密码供自动重登，请使用上面的「登录方式」设置。出现滑块验证时需在浏览器窗口手动完成。
 
 > 账密登录需要有头浏览器（手动完成滑块验证），**Docker 容器内不可用**，按钮会自动禁用并提示改用「扫码登录（投屏模式）」。本地运行时登录在后台线程执行，不阻塞界面。
 

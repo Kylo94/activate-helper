@@ -332,6 +332,23 @@ def set_credential(account_id: int, key: str, value: str, settings: Settings) ->
         db.commit()
 
 
+def get_credential(account_id: int, key: str, settings: Settings) -> str:
+    """读取一条扩展凭证的明文；不存在或解密失败返回空串。"""
+    with create_session() as db:
+        row = db.execute(
+            select(ExtraCredential).where(
+                ExtraCredential.game_account_id == account_id,
+                ExtraCredential.key == key,
+            )
+        ).scalar_one_or_none()
+        if row is None:
+            return ""
+        try:
+            return decrypt_secret(row.value_enc, settings.secret_key)
+        except Exception:  # noqa: BLE001  历史密文损坏按空值处理
+            return ""
+
+
 def clear_credential(account_id: int, key: str) -> bool:
     """删除一条扩展凭证，返回是否删到。"""
     with create_session() as db:
@@ -350,14 +367,19 @@ def clear_credential(account_id: int, key: str) -> bool:
         return True
 
 
+_SENSITIVE_CREDENTIAL_KEYS = frozenset({"login_password"})
+
+
 def list_credentials(account_id: int, settings: Settings) -> dict[str, str]:
-    """列出账号全部扩展凭证（解密后的明文，仅在本地 CLI 展示）。"""
+    """列出账号扩展凭证（解密后的明文）。敏感字段（如登录密码）不出现在列表里。"""
     with create_session() as db:
         rows = db.execute(
             select(ExtraCredential).where(ExtraCredential.game_account_id == account_id)
         ).scalars()
         result: dict[str, str] = {}
         for row in rows:
+            if row.key in _SENSITIVE_CREDENTIAL_KEYS:
+                continue
             try:
                 result[row.key] = decrypt_secret(row.value_enc, settings.secret_key)
             except Exception:  # noqa: BLE001  历史密文损坏按空值处理

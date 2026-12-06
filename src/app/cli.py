@@ -102,6 +102,18 @@ def _build_parser() -> argparse.ArgumentParser:
     cred_clear.add_argument("--account", type=int, required=True)
     cred_clear.add_argument("--key", required=True)
 
+    mode = sub.add_parser(
+        "login-mode", help="设置登录方式与自动重登密码（对齐原工程 login_mode）"
+    )
+    mode.add_argument("--account", type=int, required=True)
+    mode.add_argument(
+        "--mode", choices=("qr_login", "auto_login", "by_hand"), help="登录方式"
+    )
+    mode.add_argument("--password", help="QQ 密码（仅 auto_login 用，加密存储）")
+    mode.add_argument(
+        "--clear-password", action="store_true", help="删除已保存的密码"
+    )
+
     helper_link = sub.add_parser(
         "helper-link-import", help="从助手分享链接导入 userId/token/roleId"
     )
@@ -316,6 +328,29 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == "credential-clear":
             cred_removed = clear_credential(args.account, args.key)
             print(f"已删除凭证 {args.key}（{'成功' if cred_removed else '不存在'}）")
+        elif args.command == "login-mode":
+            from app.sessions.relogin import (
+                clear_login_password,
+                get_login_mode,
+                has_login_password,
+                set_login_mode,
+                set_login_password,
+            )
+
+            if get_account(args.account) is None:
+                raise ValueError(f"账号 #{args.account} 不存在")
+            if args.mode:
+                set_login_mode(args.account, args.mode, settings)
+            if args.password:
+                set_login_password(args.account, args.password, settings)
+            if args.clear_password:
+                clear_login_password(args.account, settings)
+            mode_now = get_login_mode(args.account, settings)
+            pwd_now = has_login_password(args.account, settings)
+            print(
+                f"账号 #{args.account} 登录方式：{mode_now}；"
+                f"密码：{'已保存（加密）' if pwd_now else '未保存'}"
+            )
         elif args.command == "account-remove":
             if not delete_account(args.account_id):
                 raise ValueError(f"账号 #{args.account_id} 不存在")

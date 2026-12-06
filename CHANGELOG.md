@@ -2,6 +2,18 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.28.0] - 2026-12-06
+
+### Added
+- **登录方式选择（对齐原工程 `login_mode`）**：按账号配置 `qr_login`（默认，扫码重登）/ `auto_login`（账密自动重登）/ `by_hand`（手动）。Web UI 账号凭证页「登录方式」按钮可设置与删除密码；CLI 新增 `login-mode --account --mode --password --clear-password`。
+- **`auto_login` 自动重登**：执行前预检到 skey 失效时，用加密保存的 QQ 密码自动账密重登一次再验证；UI「一键重登」也按方式走账密或扫码。密码经 `DNF_SECRET_KEY` 加密存储，不出现在凭证列表/日志。
+
+### Docs
+- README 新增「登录方式选择」表格、CLI 示例与**保存密码的利弊**：利（无人值守、批量执行不中断）vs 弊（本机可解密、换密钥需重录、滑块仍需人工、容器不可用）。
+
+### Tests
+- 新增登录方式读写、密码加密不展示、自动重登前置条件等测试；全套 **246 passed**，ruff / mypy 全绿。
+
 ## [0.27.0] - 2026-12-06
 
 ### Added
