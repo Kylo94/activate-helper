@@ -235,6 +235,8 @@ def test_browse_tasks_are_lit_via_dnfhelper_api() -> None:
     exposure = [d for api, d in fake.calls if api == "report/reportexposure"]
     assert moment and moment[0]["momentId"] == "320751414"
     assert exposure and exposure[0]["infoIds"] == "2030097401"
+    rank = [d for api, d in fake.calls if api == "near/getlbsranklist"]
+    assert rank and rank[0]["type"] == "1"
     detail = next(d for d in result.details if "浏览点亮" in d)
     assert "浏览点亮 2 项（043,045）" in detail
     assert "需游戏内完成 1 项（009）" in detail

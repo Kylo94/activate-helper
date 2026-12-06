@@ -2,6 +2,11 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.32.6] - 2026-12-07
+
+### Added
+- **地区排行榜任务点亮**：真机抓包发现点"【周】查看地区排行榜"的"去完成"会请求 `POST api.dnfhelper.qq.com/near/getlbsranklist`（code=0, type=1, myCode=0）。已在 `DnfHelperApi` 增加 `lbs_ranklist()` 并接入浏览点亮流程，覆盖排行榜类任务。
+
 ## [0.32.5] - 2026-12-07
 
 ### Added

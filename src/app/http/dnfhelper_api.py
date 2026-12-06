@@ -118,3 +118,21 @@ class DnfHelperApi:
             position="2",
         )
         return res.get("result") == 0
+
+    def lbs_ranklist(self, game_id: str = "10014", role_id: str = "") -> bool:
+        """访问地区排行榜（点亮"【周】查看地区排行榜"任务）。
+
+        真机抓包：点该任务"去完成"会打开近思排行榜页并请求
+        ``/near/getlbsranklist``（code=0, type=1, myCode=0, roleJobId=...）。
+        roleId 用 uniqueRoleId（与 H5 URL 一致），roleJobId 服务端不强制校验。
+        """
+        res = self._post(
+            "near/getlbsranklist",
+            code="0",
+            type="1",
+            gameId=game_id,
+            roleId=role_id,
+            myCode="0",
+            roleJobId="1252",
+        )
+        return res.get("result") == 0

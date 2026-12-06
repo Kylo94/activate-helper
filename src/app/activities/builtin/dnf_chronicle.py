@@ -478,6 +478,8 @@ class DnfChronicleActivity(Activity):
                     first_moment = moments[0] if moments else {}
                     moment_id = str(first_moment.get("momentId", ""))
                     info_id = str(first_moment.get("iInfoId", ""))
+                    # 排行榜任务靠访问 /near/getlbsranklist 点亮（真机抓包验证）
+                    api.lbs_ranklist(role_id=str(role_id))
                     for action_id in browse_targets:
                         success = False
                         if moment_id and api.moment_detail(moment_id):
