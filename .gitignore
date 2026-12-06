@@ -14,5 +14,8 @@ data/
 .env
 .DS_Store
 
+# CodeBuddy 本地资料（含从 docs 移出的开发级评估文档，仅供本地参考）
+.codebuddy/
+
 # 扫码登录闸门脚本留档的凭证（勿提交）
 .qr_probe_creds.txt

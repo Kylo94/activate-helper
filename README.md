@@ -2,7 +2,7 @@
 
 DNF「蚊子腿」活动领取工具，提供 **CLI** 与 **Web UI** 两种形态。把多账号、登录态、活动执行与运行记录收拢到一个界面里，普通活动用 JSON 声明即可新增，复杂接口保留 Python 适配器。
 
-- 当前版本：`0.28.0`
+- 当前版本：`0.29.1`
 - 运行形态：本地 CLI 或浏览器 Web UI（NiceGUI），SQLite 文件持久化；可 Docker 部署
 - 活动定义：`src/app/activities/definitions/*.json`（IDE/HTTP 引擎），详见 [活动配置文档](docs/activity-config.md) 与 [编辑器使用教程](docs/activity-editor.md)；复杂接口在 `src/app/activities/builtin/`
 
@@ -514,10 +514,7 @@ Dockerfile / docker-compose.yml # 容器部署（Web UI + 二维码扫码）
 data/dnf_helper_local.db       # 本地数据库（已 gitignore）
 docs/activity-config.md        # ★ JSON 配置完整参考
 docs/activity-editor.md        # ★ 活动配置编辑器操作教程
-docs/app-automation-feasibility.md  # 应用宝自动化/抓包可行性评估
-docs/migration-comparison.md   # ★ 新旧两版全量功能对比与开发进度盘点
 docs/scheduling.md             # ★ 定时执行指南（cron / Docker / GitHub Actions）
-docs/djc-extension-migration.md  # 道聚城扩展能力迁移核对（兑换/许愿/手游礼包/余额）
 .github/workflows/daily.yml    # 每日定时执行示例（自托管 runner）
 docker-compose.cron.yml        # Docker 定时执行示例（ofelia）
 ```
@@ -570,8 +567,6 @@ cli.run
 
 配置字段、两套引擎的区别、变量渲染、如何从旧版迁移活动，见 **[活动配置文档](docs/activity-config.md)**。
 
-> 关于能否借助 Windows 应用宝（Androws 安卓子系统）自动化 App 端活动、抓包与心悦密文，见 **[应用宝自动化与抓包可行性评估](docs/app-automation-feasibility.md)**（纯评估，含成本/风险与决策路径）。
-
 ---
 
 ## 开发
@@ -592,7 +587,7 @@ make run                # uv run python -m app.cli
 
 ## 变更记录
 
-版本变更见 [CHANGELOG.md](CHANGELOG.md)；v0.4.1 真实运行修复的专项说明见 [docs/release-notes-0.4.1.md](docs/release-notes-0.4.1.md)。活动 JSON 配置的完整参考见 [docs/activity-config.md](docs/activity-config.md)，编辑器操作教程见 [docs/activity-editor.md](docs/activity-editor.md)。**新旧两版（旧版 `djc_helper` vs 本项目）的全量功能对比、迁移完成度与待补缺口见 [docs/migration-comparison.md](docs/migration-comparison.md)**。
+版本变更见 [CHANGELOG.md](CHANGELOG.md)。活动 JSON 配置的完整参考见 [docs/activity-config.md](docs/activity-config.md)，编辑器操作教程见 [docs/activity-editor.md](docs/activity-editor.md)。
 
 ---
 
