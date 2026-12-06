@@ -4,11 +4,19 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.sessions.qc_login import wait_for_qc_cookies
+from app.sessions.qc_login import QC_OAUTH_URL, wait_for_qc_cookies
 
 
 def _context(cookies: list[dict[str, str]]) -> SimpleNamespace:
     return SimpleNamespace(cookies=lambda: cookies)
+
+
+def test_qc_oauth_url_points_to_graph_authorize() -> None:
+    """道聚城登录直接打开 OAuth 授权页，而不是商城首页。"""
+    assert "graph.qq.com/oauth2.0/authorize" in QC_OAUTH_URL
+    assert "client_id=1101958653" in QC_OAUTH_URL
+    assert "redirect_uri=" in QC_OAUTH_URL
+    assert "daoju.qq.com%2Fconnect%2Fqc_redirect.html" in QC_OAUTH_URL
 
 
 def test_open_login_dialog_clicks_and_confirms(monkeypatch: pytest.MonkeyPatch) -> None:

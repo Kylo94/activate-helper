@@ -8,6 +8,16 @@ from typing import Any
 from app.sessions.browser import ensure_browser, new_login_context
 
 MALL_URL = "https://daoju.qq.com/mall/"
+# 道聚城登录框本质是这个 OAuth 页（商城首页点「登录」弹出的 iframe 就是它）。
+# 直接打开它即可只看到登录框，不用整页商城、也不用点 #unlogin。
+# 登录成功后 OAuth 回调到 daoju.qq.com/connect/qc_redirect.html，
+# 在 daoju 域下发 openid/access_token。
+QC_OAUTH_URL = (
+    "https://graph.qq.com/oauth2.0/authorize"
+    "?response_type=code&state=STATE&client_id=1101958653"
+    "&redirect_uri=https%3A%2F%2Fdaoju.qq.com%2Fconnect%2Fqc_redirect.html"
+    "%3Fparent_domain%3Dhttps%253A%252F%252Fdaoju.qq.com"
+)
 DEFAULT_TIMEOUT = 300
 _REQUIRED_COOKIES = ("openid", "access_token")
 
@@ -71,7 +81,7 @@ def open_login_dialog(page: Any, *, timeout: float = 30.0) -> bool:
 
 
 def collect_qc_cookies(
-    *, url: str = MALL_URL, timeout: float = DEFAULT_TIMEOUT
+    *, url: str = QC_OAUTH_URL, timeout: float = DEFAULT_TIMEOUT
 ) -> dict[str, str]:
     """打开本机浏览器并等待用户完成道聚城登录。"""
     try:
@@ -87,15 +97,8 @@ def collect_qc_cookies(
         page = context.new_page()
         try:
             print(f"即将打开浏览器：{url}")
+            print("这是道聚城登录页；请在页面中完成扫码或账密登录。")
             page.goto(url, wait_until="domcontentloaded", timeout=60_000)
-            # 道聚城的 openid/access_token 只在登录成功后下发，直接打开商城不能跳过。
-            if open_login_dialog(page):
-                print("已自动点击右上角登录，请在弹出的登录框中完成扫码或账密登录。")
-            else:
-                print(
-                    "未能自动弹出登录框（可能已登录或页面结构变化）。"
-                    "请在浏览器中手动点右上角「登录」后再完成验证。"
-                )
             cookies = wait_for_qc_cookies(context, timeout=timeout)
         finally:
             browser.close()

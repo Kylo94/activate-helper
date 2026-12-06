@@ -2,6 +2,11 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.34.4] - 2026-12-07
+
+### Fixed
+- **道聚城登录改为 OAuth 授权页直开**：`qc-login` 之前打开商城首页再点 `#unlogin > a`，用户看到整页商城且点击经常不生效。抓 iframe 结构确认登录框本质是 `graph.qq.com/oauth2.0/authorize?client_id=1101958653&redirect_uri=daoju.qq.com/connect/qc_redirect.html`，现在直接打开这个 URL——页面只有「QQ帐号安全登录 + 道聚城授权」登录框，无商城整页、无需点击入口。已验证页面结构正确。
+
 ## [0.34.3] - 2026-12-07
 
 ### Fixed
