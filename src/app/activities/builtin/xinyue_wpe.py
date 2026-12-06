@@ -37,7 +37,11 @@ _LEVEL_NAMES = {
     7: "心悦VIP5",
     _SPECIAL_MEMBER_LEVEL: "特邀会员",
 }
-_ALREADY_DONE_WORDS = ("已领取", "已发放", "已结算", "已达上限", "上限")
+_ALREADY_DONE_WORDS = (
+    "已领取", "已发放", "已结算", "已达上限", "上限",
+    "已经取过", "取过一次", "已经领过",
+)
+_NO_REWARD_WORDS = ("暂无可领取", "没有可领取")
 
 
 def _b64(text: str) -> str:
@@ -117,7 +121,9 @@ class XinyueBattleGroundActivity(Activity):
             "Content-Type": "application/json",
         }
 
-        def wpe(flow_id: int, label: str, p_num: int = 1) -> dict[str, Any]:
+        def wpe(
+            flow_id: int, label: str, p_num: int = 1, *, check_business: bool = True
+        ) -> dict[str, Any]:
             payload = {
                 "biz_id": _BIZ_ID,
                 "act_id": _ACT_ID,
@@ -139,14 +145,24 @@ class XinyueBattleGroundActivity(Activity):
                 raise ActivityError(
                     f"{label}失败: {outer_msg}", kind=ErrorKind.SERVER, details=details
                 )
-            # 外层 ret=0 也可能把业务失败塞在 msg / data.ret 里，不能当成领取成功
-            if "正在维护" in outer_msg or "操作过于频繁" in outer_msg:
-                raise ActivityError(
-                    f"{label}失败: {outer_msg}", kind=ErrorKind.SERVER, details=details
-                )
             data = _parse_data(res.get("data"))
             inner_ret = data.get("ret")
             inner_msg = str(data.get("msg") or "")
+            # 维护是硬状态，任何 flow 都要识别；131143 同时用于维护检测和返利领取，
+            # 「暂无可领取的返利」是正常业务跳过，不能在维护检测阶段报错。
+            if "正在维护" in outer_msg or "正在维护" in inner_msg:
+                raise ActivityError(
+                    f"{label}失败: {outer_msg or inner_msg}",
+                    kind=ErrorKind.SERVER,
+                    details=details,
+                )
+            if not check_business:
+                return res
+            # 外层 ret=0 也可能把业务失败塞在 msg / data.ret 里，不能当成领取成功
+            if "操作过于频繁" in outer_msg:
+                raise ActivityError(
+                    f"{label}失败: {outer_msg}", kind=ErrorKind.SERVER, details=details
+                )
             if inner_ret is not None and str(inner_ret) != "0":
                 text = inner_msg or outer_msg or f"ret={inner_ret}"
                 raise ActivityError(
@@ -170,7 +186,7 @@ class XinyueBattleGroundActivity(Activity):
         emit("查询心悦会员类型", "success" if level else "skipped", level_detail)
 
         try:
-            wpe(131143, "维护检测")
+            wpe(131143, "维护检测", check_business=False)
             emit("维护检测", "success", "活动正常")
         except ActivityError as exc:
             text = str(exc)
@@ -223,7 +239,11 @@ class XinyueBattleGroundActivity(Activity):
             details.append(detail)
             emit("返利勇士币", "success", detail)
         except ActivityError as exc:
-            detail = f"返利勇士币跳过（{str(exc)[:60]}）"
+            text = str(exc)
+            if any(word in text for word in _NO_REWARD_WORDS):
+                detail = "返利勇士币：暂无可领取的返利，跳过"
+            else:
+                detail = f"返利勇士币跳过（{text[:60]}）"
             details.append(detail)
             emit("返利勇士币", "skipped", detail)
 

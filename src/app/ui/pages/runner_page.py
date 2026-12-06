@@ -82,7 +82,10 @@ def render(settings: Settings) -> None:
                 f'<span>{html.escape(str(step["label"]))}</span>{suffix}</div>'
             )
         if not rows:
-            return head + '<div class="ah-step-list ah-log-time">等待步骤开始…</div>'
+            # 内置活动没有细分步骤；进行中给个占位，结束后只保留任务标题，避免重复打印
+            if task["status"] == "running":
+                return head + '<div class="ah-step-list ah-log-time">等待步骤开始…</div>'
+            return head
         return head + '<div class="ah-step-list">' + "".join(rows) + "</div>"
 
     def render_log() -> None:
@@ -264,23 +267,6 @@ def render(settings: Settings) -> None:
                 )
                 if event.name:
                     task["name"] = event.name
-                # 内置 Python 活动没有 JSON 步骤，补一行汇总，保证每个任务都有列表
-                if not task["steps"] and event.status != "running":
-                    step_status = {
-                        "success": "success",
-                        "skipped": "skipped",
-                        "blocked": "skipped",
-                        "failed": "failed",
-                        "error": "failed",
-                    }.get(event.status, "success")
-                    task["steps"].append(
-                        {
-                            "label": "执行完成",
-                            "status": step_status,
-                            "detail": event.message,
-                            "elapsed": event.elapsed,
-                        }
-                    )
             changed = True
 
         if len(log_items) > 300:

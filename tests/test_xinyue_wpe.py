@@ -111,6 +111,48 @@ def test_inner_ret_failure_is_not_reported_as_claimed() -> None:
     assert ("周礼包-心悦VIP1", "failed") in [(s[0], s[1]) for s in steps]
 
 
+def test_no_rebate_does_not_break_maintenance_check() -> None:
+    """131143 同时用于维护检测与返利领取，暂无返利是正常跳过。"""
+    no_rebate = {"ret": 0, "msg": "", "data": '{"ret":40006,"msg":"暂无可领取的返利"}'}
+    fake = FakeHttp(
+        {
+            131053: _ok(3),
+            131143: no_rebate,
+            130742: _ok(),
+            130746: _ok(),
+        }
+    )
+    steps: list[tuple[str, str, str]] = []
+    result = xinyue_wpe.XinyueBattleGroundActivity().run(_ctx(fake, steps))
+
+    assert result.success is True
+    assert not any("维护检测异常" in d for d in result.details)
+    assert any("暂无可领取的返利，跳过" in d for d in result.details)
+    assert ("维护检测", "success") in [(s[0], s[1]) for s in steps]
+
+
+def test_already_claimed_gift_is_skipped_not_failed() -> None:
+    fake = FakeHttp(
+        {
+            131053: _ok(3),
+            131143: _ok(),
+            130742: {
+                "ret": 0,
+                "msg": "",
+                "data": '{"ret":40006,"msg":"你本周已经取过一次了，好东西要大家一起分享。"}',
+            },
+            130746: _ok(),
+        }
+    )
+    steps: list[tuple[str, str, str]] = []
+    result = xinyue_wpe.XinyueBattleGroundActivity().run(_ctx(fake, steps))
+
+    assert result.success is True
+    assert not any("周礼包-心悦VIP1未领取成功" in d for d in result.details)
+    assert any("周礼包-心悦VIP1已领取过，跳过" in d for d in result.details)
+    assert ("周礼包-心悦VIP1", "skipped") in [(s[0], s[1]) for s in steps]
+
+
 def test_maintenance_outer_msg_skips() -> None:
     fake = FakeHttp(
         {
