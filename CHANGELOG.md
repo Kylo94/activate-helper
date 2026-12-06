@@ -2,6 +2,14 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.32.3] - 2026-12-06
+
+### Fixed
+- **编年史兑换列表 401**：`list/exchange`/`send/exchange`、`list/basic`/`send/basic`、`send/lottery` 改回原工程的 peak GET 签名链路（`/peak/{api}`，`code=200` 视为成功）；yoyo POST 只保留签到、任务经验、QQ 绑定与搭档绑定接口。设置弹窗读取兑换列表不再返回 401。
+
+### Tests
+- 新增 peak GET 读取回归测试；全套 **261 passed**，ruff / mypy 全绿。
+
 ## [0.32.2] - 2026-12-06
 
 ### Changed

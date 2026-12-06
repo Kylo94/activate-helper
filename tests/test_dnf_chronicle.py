@@ -24,6 +24,19 @@ class FakeHttp:
         self.calls.append((api, data))
         return self._responses.get(api, {"returnCode": 0, "returnMsg": "", "data": {}})
 
+    def get_json(
+        self,
+        url: str,
+        *,
+        cookies: str = "",
+        headers: dict[str, str] | None = None,
+        params: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        api = url.split("/peak/", 1)[-1] if "/peak/" in url else url.split("/yoyo/dnf/", 1)[-1]
+        data = {str(k): str(v) for k, v in (params or {}).items()}
+        self.calls.append((api, data))
+        return self._responses.get(api, {"code": 200, "msg": "success", "data": {}})
+
     def close(self) -> None:
         pass
 
@@ -176,6 +189,54 @@ def test_exchange_and_lottery_use_credentials() -> None:
     assert any("兑换道具 2 次" in d for d in result.details)
     assert any("碎片抽奖 1 次" in d for d in result.details)
     assert ("兑换道具", "success") in [(s[0], s[1]) for s in steps]
+
+
+def test_fetch_exchange_items_uses_peak_get(monkeypatch: pytest.MonkeyPatch) -> None:
+    """设置弹窗读取兑换列表走 peak GET，不再用会 401 的 yoyo POST。"""
+    import app.db as db_module
+    import app.runner as runner
+    from app.config import Settings
+
+    class DummySession:
+        def __enter__(self) -> "DummySession":
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+    fake = FakeHttp(
+        {
+            "list/exchange": {
+                "code": 200,
+                "msg": "success",
+                "data": {
+                    "gifts": [
+                        {
+                            "sLbcode": "ex_0001",
+                            "sName": "材质转换器",
+                            "iCard": 10,
+                            "iNum": 5,
+                            "usedNum": 1,
+                            "iLevel": 2,
+                        }
+                    ]
+                },
+            }
+        }
+    )
+    ctx = _ctx(fake)
+    settings = Settings(_env_file=None, secret_key="test-secret-key")
+    monkeypatch.setattr(db_module, "create_session", lambda: DummySession())
+    monkeypatch.setattr(
+        runner,
+        "build_activity_context",
+        lambda db, account_id, settings_arg, activity_code="": ctx,
+    )
+
+    options = chronicle_mod.fetch_exchange_items(1, settings)
+
+    assert [opt.code for opt in options] == ["ex_0001"]
+    assert [api for api, _ in fake.calls] == ["list/exchange"]
 
 
 def test_qq_auto_bind_and_fixed_partner() -> None:

@@ -28,6 +28,12 @@ from app.config import Settings
 from app.http.tencent import qq_number
 
 _YOYO = "https://dzhu.qq.com/yoyo/dnf/"
+_PEAK = "https://dzhu.qq.com/peak/"
+# 原工程 peak GET 模板里的空参数，签名时必须带上
+_PEAK_TEMPLATE_KEYS = (
+    "openid", "isLock", "amsid", "iLbSel1", "num", "mold", "exNum", "iCard", "iNum",
+    "date_chronicle_sign_in", "accessToken", "appOpenid", "appid",
+)
 
 # 原工程实测：只有周任务能靠 actionreport 点亮；其余上报返回假成功但状态不变
 _REPORTABLE_ACTION_IDS = frozenset({"047", "008", "049"})
@@ -48,6 +54,16 @@ def _to_int(value: Any, default: int = 0) -> int:
         return int(value)
     except (TypeError, ValueError):
         return default
+
+
+def _peak_params(common: dict[str, Any], api: str, **extra: Any) -> dict[str, Any]:
+    params: dict[str, Any] = {
+        **common,
+        "appidTask": "1000042",
+        **{key: "" for key in _PEAK_TEMPLATE_KEYS},
+        **extra,
+    }
+    return sign_params("GET", f"/peak/{api}", params)
 
 
 @dataclass(frozen=True)
@@ -112,15 +128,19 @@ def fetch_exchange_items(account_id: int, settings: Settings) -> list[ChronicleE
         "cGameId": 1006,
     }
     headers = build_headers(ctx.uin, ctx.skey, ctx.device_id or "chronicle")
-    path = "/yoyo/dnf/list/exchange"
-    body = sign_params("POST", path, common)
-    res = ctx.http.post_form(
-        _YOYO + "list/exchange",
-        data={str(k): str(v) for k, v in body.items()},
+    res = ctx.http.get_json(
+        _PEAK + "list/exchange",
         headers=headers,
+        params=_peak_params(common, "list/exchange"),
     )
-    if _to_int(res.get("returnCode", res.get("ret", -1)), -1) != 0:
-        raise ActivityError(f"查询兑换列表失败：{res.get('returnMsg', '?')}")
+    success = any(
+        _to_int(res[key], -1) in (0, 200)
+        for key in ("returnCode", "ret", "code")
+        if key in res
+    )
+    if not success:
+        msg = res.get("returnMsg") or res.get("msg") or "?"
+        raise ActivityError(f"查询兑换列表失败：{msg}")
     data = res.get("data", {}) or {}
     options: list[ChronicleExchangeOption] = []
     for gift in data.get("gifts") or []:
@@ -221,12 +241,24 @@ class DnfChronicleActivity(Activity):
                 headers=headers,
             )
 
+        def get_peak(api: str, **extra: Any) -> dict[str, Any]:
+            """原工程 peak GET：兑换/等级/抽奖类接口仍走这条签名链路。"""
+            return ctx.http.get_json(
+                _PEAK + api,
+                headers=headers,
+                params=_peak_params(common, api, **extra),
+            )
+
         def ok(res: dict[str, Any]) -> bool:
-            code = res.get("returnCode", res.get("ret", -1))
-            try:
-                return int(code) == 0
-            except (TypeError, ValueError):
-                return False
+            for key in ("returnCode", "ret", "code"):
+                if key not in res:
+                    continue
+                try:
+                    value = int(res[key])
+                except (TypeError, ValueError):
+                    continue
+                return value in (0, 200)
+            return False
 
         def record(label: str, status: str, detail: str) -> None:
             details.append(detail)
@@ -363,7 +395,7 @@ class DnfChronicleActivity(Activity):
         # ---- 等级奖励：list/basic + send/basic ----
         emit("查询等级奖励", "running")
         try:
-            basic = post("list/basic")
+            basic = get_peak("list/basic")
             if not ok(basic):
                 msg = f"查询等级奖励失败（{basic.get('returnMsg', '?')}）"
                 record("领取等级奖励", "skipped", msg)
@@ -384,7 +416,7 @@ class DnfChronicleActivity(Activity):
                         used = _to_int(award.get("isUsed"), -1)
                         if locked != 0 or used != 0:
                             continue
-                        res = post(
+                        res = get_peak(
                             "send/basic",
                             isLock=award.get("isLock", 0),
                             amsid=award.get("sLbCode", ""),
@@ -417,7 +449,7 @@ class DnfChronicleActivity(Activity):
             else:
                 emit("查询兑换列表", "running")
                 try:
-                    res = post("list/exchange")
+                    res = get_peak("list/exchange")
                     if not ok(res):
                         msg = f"查询兑换列表失败（{res.get('returnMsg', '?')}）"
                         record("兑换道具", "skipped", msg)
@@ -452,7 +484,7 @@ class DnfChronicleActivity(Activity):
                                 point // i_card,
                             )
                             for _ in range(max(0, wanted)):
-                                result = post(
+                                result = get_peak(
                                     "send/exchange",
                                     exNum=1,
                                     iCard=i_card,
@@ -479,7 +511,7 @@ class DnfChronicleActivity(Activity):
                 times = min(_to_int(data.get("point")) // 10, _MAX_LOTTERY)
                 prizes: list[str] = []
                 for _ in range(max(0, times)):
-                    result = post("send/lottery", amsid="lottery_0007", iCard=10)
+                    result = get_peak("send/lottery", amsid="lottery_0007", iCard=10)
                     prizes.append(str(result.get("giftName") or result.get("returnMsg") or "?"))
                     time.sleep(1)
                 detail = f"碎片抽奖 {len(prizes)} 次"
