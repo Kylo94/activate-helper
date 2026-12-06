@@ -2,6 +2,15 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.34.2] - 2026-12-07
+
+### Fixed
+- **扫码登录改为小窗口**：ptlogin URL 从 `style=20`（整页）改为 `style=34`（限定大小-格式美化），与原项目同款小登录框，不再整页扫码。
+- **验证码显示不全**：所有 Playwright 登录页统一设置 1440×960 viewport，并在账密提交后检测 `#tcaptcha_iframe_dy`（含嵌套 iframe），自动滚动到可视区域居中，避免滑动验证码被裁切导致无法完成验证。
+
+### Docs
+- 实验确认「一次 QQ 扫码同时建立 QQ 域与道聚城登录态」不可行：QQ 扫码拿 skey 后，跳道聚城仍需单独扫码/授权才能下发 openid/access_token。两套登录态保持独立。
+
 ## [0.34.1] - 2026-12-07
 
 ### Fixed

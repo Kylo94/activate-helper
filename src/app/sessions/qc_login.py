@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from app.sessions.browser import ensure_browser
+from app.sessions.browser import ensure_browser, new_login_context
 
 MALL_URL = "https://daoju.qq.com/mall/"
 DEFAULT_TIMEOUT = 300
@@ -59,8 +59,7 @@ def collect_qc_cookies(
 
     with sync_playwright() as playwright:
         ensure_browser(playwright)
-        browser = playwright.chromium.launch(headless=False)
-        context = browser.new_context()
+        browser, context = new_login_context(playwright)
         page = context.new_page()
         try:
             print(f"即将打开浏览器：{url}")

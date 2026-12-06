@@ -6,11 +6,51 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.sessions.qr_login import _ensure_browser, wait_for_cookies
+from app.sessions.browser import LOGIN_VIEWPORT, reveal_captcha
+from app.sessions.qr_login import LOGIN_URL, _ensure_browser, wait_for_cookies
 
 
 def _context(cookies: list[dict[str, str]]) -> SimpleNamespace:
     return SimpleNamespace(cookies=lambda: cookies)
+
+
+def test_login_url_uses_compact_style() -> None:
+    """扫码登录用 style=34 的限定大小登录框，而不是全网页 style=20。"""
+    assert "style=34" in LOGIN_URL
+    assert "theme=2" in LOGIN_URL
+
+
+def test_login_viewport_large_enough_for_captcha() -> None:
+    assert LOGIN_VIEWPORT["width"] >= 1280
+    assert LOGIN_VIEWPORT["height"] >= 900
+
+
+def test_reveal_captcha_scrolls_nested_frame() -> None:
+    """验证码 iframe 嵌在 ptlogin iframe 内时也能找到并滚动。"""
+    calls: list[str] = []
+
+    def make_locator() -> SimpleNamespace:
+        return SimpleNamespace(
+            count=lambda: 1,
+            first=SimpleNamespace(
+                scroll_into_view_if_needed=lambda **k: calls.append("scroll"),
+                evaluate=lambda _: calls.append("center"),
+            ),
+        )
+
+    frame = SimpleNamespace(
+        locator=lambda _: SimpleNamespace(count=lambda: 0),
+    )
+    captcha_frame = SimpleNamespace(
+        locator=lambda sel: make_locator() if sel == "#tcaptcha_iframe_dy" else frame,
+    )
+    page = SimpleNamespace(
+        locator=lambda _: SimpleNamespace(count=lambda: 0),
+        frames=[captcha_frame],
+        main_frame=frame,
+    )
+    assert reveal_captcha(page) is True
+    assert calls == ["scroll", "center"]
 
 
 def test_wait_for_cookies_accepts_uin_and_skey() -> None:

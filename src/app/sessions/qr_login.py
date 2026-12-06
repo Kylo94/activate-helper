@@ -7,11 +7,13 @@ from typing import Any
 from urllib.parse import quote_plus
 
 from app.sessions.browser import ensure_browser as _ensure_browser
+from app.sessions.browser import new_login_context
 
 _APP_ID = "21000127"
 _DA_ID = "8"
 _S_URL = "https://dnf.qq.com/"
-_STYLE = "20"
+# 34 = 限定大小-格式美化的登录小窗，避免 style=20 的整页扫码遮挡内容
+_STYLE = "34"
 _THEME = "2"
 
 LOGIN_URL = (
@@ -96,8 +98,7 @@ def collect_cookies(
 
     with sync_playwright() as playwright:
         _ensure_browser(playwright)
-        browser = playwright.chromium.launch(headless=False)
-        context = browser.new_context()
+        browser, context = new_login_context(playwright)
         page = context.new_page()
         try:
             print(f"即将打开浏览器：{url}")

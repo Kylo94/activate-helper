@@ -4,6 +4,43 @@ from __future__ import annotations
 
 from typing import Any
 
+# 登录页统一 viewport：保证 QQ ptlogin 的滑动验证码 iframe 完整可见，
+# 避免默认 1280x720 下验证码被裁切、用户无法完成验证。
+LOGIN_VIEWPORT = {"width": 1440, "height": 960}
+
+
+def new_login_context(playwright: Any) -> tuple[Any, Any]:
+    """启动有头浏览器并创建带统一 viewport 的上下文，返回 (browser, context)。"""
+    browser = playwright.chromium.launch(headless=False)
+    context = browser.new_context(viewport=LOGIN_VIEWPORT)
+    return browser, context
+
+
+def reveal_captcha(page: Any) -> bool:
+    """若页面（含嵌套 iframe）出现腾讯滑动验证码，滚动到可视区域，返回是否发现。"""
+    selector = "#tcaptcha_iframe_dy"
+    try:
+        locator = page.locator(selector)
+        if locator.count() > 0:
+            locator.first.scroll_into_view_if_needed(timeout=5000)
+            locator.first.evaluate("el => el.scrollIntoView({block: 'center'})")
+            return True
+    except Exception:  # noqa: BLE001
+        pass
+    # 验证码 iframe 常嵌在 ptlogin iframe 内，逐个 frame 搜索
+    try:
+        for frame in page.frames:
+            if frame == page.main_frame:
+                continue
+            locator = frame.locator(selector)
+            if locator.count() > 0:
+                locator.first.scroll_into_view_if_needed(timeout=5000)
+                locator.first.evaluate("el => el.scrollIntoView({block: 'center'})")
+                return True
+    except Exception:  # noqa: BLE001
+        pass
+    return False
+
 
 def ensure_browser(playwright: Any) -> None:
     """确保 Chromium 内核已安装；缺失时自动下载，官方源失败则回退国内镜像。

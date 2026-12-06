@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.sessions.browser import ensure_browser
+from app.sessions.browser import ensure_browser, new_login_context, reveal_captcha
 from app.sessions.qc_login import MALL_URL, wait_for_qc_cookies
 from app.sessions.qr_login import LOGIN_URL, wait_for_cookies
 from app.sessions.xinyue_login import XINYUE_URL, wait_for_xinyue_tickets
@@ -81,8 +81,7 @@ def collect_by_password(
     url = _MODE_URLS[mode]
     with sync_playwright() as playwright:
         ensure_browser(playwright)
-        browser = playwright.chromium.launch(headless=False)
-        context = browser.new_context()
+        browser, context = new_login_context(playwright)
         page = context.new_page()
         try:
             print(f"即将打开浏览器：{url}")
@@ -91,6 +90,8 @@ def collect_by_password(
             if mode == "djc":
                 _click_if_present(page, "#unlogin a", timeout=15_000)
             _fill_credentials(_login_frame(page, mode), qq, password)
+            if reveal_captcha(page):
+                print("检测到滑动验证码，已滚动到可视区域，请在浏览器窗口完成验证。")
 
             if mode == "normal":
                 return wait_for_cookies(context, timeout=timeout)
