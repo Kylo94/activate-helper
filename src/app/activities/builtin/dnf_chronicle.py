@@ -666,7 +666,9 @@ class DnfChronicleActivity(Activity):
 
         # ---- 兑换：helper_exchange_items = [{"sLbcode":"ex_0001","count":2}] ----
         raw_items = ctx.credentials.get(_EXCHANGE_ITEMS_KEY, "").strip()
-        if raw_items:
+        if not raw_items:
+            record("兑换道具", "skipped", "未配置兑换清单（请在编年史设置中勾选道具）")
+        else:
             try:
                 items = json.loads(raw_items)
                 if not isinstance(items, list):
@@ -679,8 +681,10 @@ class DnfChronicleActivity(Activity):
                     res = get_peak("list/exchange")
                     if not ok(res):
                         msg = f"查询兑换列表失败（{res.get('returnMsg', '?')}）"
+                        emit("查询兑换列表", "skipped", msg)
                         record("兑换道具", "skipped", msg)
                     else:
+                        emit("查询兑换列表", "success")
                         data = _exchange_payload(res)
                         gifts = {
                             str(g.get("sLbcode", "")): g
@@ -692,46 +696,89 @@ class DnfChronicleActivity(Activity):
                         # 同款）；list/exchange 顶层只有累计经验 exp，不是可消费碎片。
                         top_info = post("getUserActivityTopInfo")
                         top_data = top_info.get("data") or {}
-                        point = _to_int(
-                            top_data.get("point") if isinstance(top_data, dict) else None
-                        )
-                        emit("兑换道具", "running")
-                        exchanged = 0
-                        for item in items:
-                            if not isinstance(item, dict):
-                                continue
-                            code = str(item.get("sLbcode", ""))
-                            gift = gifts.get(code)
-                            if gift is None:
-                                details.append(f"未找到兑换项 {code}")
-                                continue
-                            i_card = _to_int(gift.get("iCard"))
-                            i_num = _to_int(gift.get("iNum"))
-                            used = _to_int(gift.get("usedNum"))
-                            if i_card <= 0 or level < _to_int(gift.get("iLevel")) or used >= i_num:
-                                continue
-                            wanted = min(
-                                _to_int(item.get("count"), 1),
-                                _MAX_EXCHANGE_PER_ITEM,
-                                i_num - used,
-                                point // i_card,
-                            )
-                            for _ in range(max(0, wanted)):
-                                result = get_peak(
-                                    "send/exchange",
-                                    exNum=1,
-                                    iCard=i_card,
-                                    amsid=code,
-                                    iNum=i_num,
-                                    isLock=gift.get("isLock", 0),
-                                )
-                                if not ok(result):
-                                    break
-                                exchanged += 1
-                                point -= i_card
-                                time.sleep(1)
-                        exchange_status = "success" if exchanged else "skipped"
-                        record("兑换道具", exchange_status, f"兑换道具 {exchanged} 次")
+                        if not ok(top_info) or not isinstance(top_data, dict):
+                            msg = f"查询碎片余额失败（{_response_msg(top_info)}）"
+                            record("兑换道具", "skipped", msg)
+                        else:
+                            point = _to_int(top_data.get("point"))
+                            emit("兑换道具", "running")
+                            exchanged = 0
+                            notes: list[str] = []
+                            for item in items:
+                                if not isinstance(item, dict):
+                                    notes.append("配置项格式错误，已忽略")
+                                    continue
+                                code = str(item.get("sLbcode", "")).strip()
+                                if not code:
+                                    notes.append("配置项缺少道具码，已忽略")
+                                    continue
+                                gift = gifts.get(code)
+                                if gift is None:
+                                    notes.append(f"{code} 未找到（可能已下架）")
+                                    continue
+                                name = str(gift.get("sName", code))
+                                i_card = _to_int(gift.get("iCard"))
+                                i_num = _to_int(gift.get("iNum"))
+                                used = _to_int(gift.get("usedNum"))
+                                need_level = _to_int(gift.get("iLevel"))
+                                wanted = _to_int(item.get("count"), 1)
+                                if i_card <= 0:
+                                    notes.append(f"{name} 单价异常，跳过")
+                                    continue
+                                if level < need_level:
+                                    notes.append(
+                                        f"{name} 等级不足（当前 LV{level}，需 LV{need_level}）"
+                                    )
+                                    continue
+                                if used >= i_num:
+                                    notes.append(f"{name} 已达上限 {used}/{i_num}")
+                                    continue
+                                if wanted <= 0:
+                                    notes.append(f"{name} 配置数量为 {wanted}，跳过")
+                                    continue
+                                affordable = point // i_card
+                                if affordable <= 0:
+                                    notes.append(
+                                        f"{name} 碎片不足（余额 {point}，需 {i_card}/次）"
+                                    )
+                                    continue
+                                remain = i_num - used
+                                count = min(wanted, _MAX_EXCHANGE_PER_ITEM, remain, affordable)
+                                limits: list[str] = []
+                                if affordable < wanted:
+                                    limits.append(f"碎片仅够 {affordable} 次")
+                                if remain < wanted:
+                                    limits.append(f"剩余额度 {remain} 次")
+                                if _MAX_EXCHANGE_PER_ITEM < wanted:
+                                    limits.append(f"单次上限 {_MAX_EXCHANGE_PER_ITEM} 次")
+                                done = 0
+                                fail_msg = ""
+                                for _ in range(count):
+                                    result = get_peak(
+                                        "send/exchange",
+                                        exNum=1,
+                                        iCard=i_card,
+                                        amsid=code,
+                                        iNum=i_num,
+                                        isLock=gift.get("isLock", 0),
+                                    )
+                                    if not ok(result):
+                                        fail_msg = _response_msg(result, "未知错误")
+                                        break
+                                    done += 1
+                                    exchanged += 1
+                                    point -= i_card
+                                    time.sleep(1)
+                                note = f"{name} 兑换 {done}/{wanted} 次"
+                                if limits:
+                                    note += f"（{'、'.join(limits)}）"
+                                if fail_msg:
+                                    note += f"，第 {done + 1} 次失败：{fail_msg}"
+                                notes.append(note)
+                            detail = f"兑换道具 {exchanged} 次"
+                            if notes:
+                                detail += f"（{'；'.join(notes)}）"
+                            record("兑换道具", "success" if exchanged else "skipped", detail)
                 except (ActivityError, KeyError, ValueError, TypeError) as exc:
                     record("兑换道具", "skipped", f"兑换跳过（{type(exc).__name__}）")
 

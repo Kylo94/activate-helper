@@ -588,3 +588,124 @@ def test_qq_auto_bind_and_fixed_partner() -> None:
     assert len(partner_calls) == 1
     assert partner_calls[0]["pUserId"] == "999"
     assert any("编年史已自动绑定 QQ" in d for d in result.details)
+
+
+# ---- 兑换失败场景：每种都必须给出可读原因，不能只显示"0 次" ----
+
+
+def _exchange_ctx(
+    fake: FakeHttp, items: list[dict[str, Any]] | None
+) -> tuple[Any, list[tuple[str, str, str]]]:
+    """构造带兑换配置的上下文，返回结果与步骤记录。"""
+    creds = {"helper_exchange_items": json.dumps(items)} if items is not None else {}
+    steps: list[tuple[str, str, str]] = []
+    return _ctx(fake, creds, steps), steps
+
+
+def _exchange_detail(steps: list[tuple[str, str, str]]) -> str:
+    return " ".join(detail for label, _, detail in steps if label == "兑换道具")
+
+
+def test_exchange_scenarios_report_reasons() -> None:
+    """碎片不足 / 等级不足 / 已兑完 / 道具下架 / 单次上限都要写明原因。"""
+    fake = FakeHttp(
+        {
+            "list/exchange": _ok(
+                {
+                    "level": 5,
+                    "gifts": [
+                        {
+                            "sLbcode": "ex_low", "sName": "低价道具", "iCard": 10,
+                            "iNum": 5, "iLevel": 1, "isLock": 0, "usedNum": 0,
+                        },
+                        {
+                            "sLbcode": "ex_high", "sName": "高价道具", "iCard": 100,
+                            "iNum": 5, "iLevel": 1, "isLock": 0, "usedNum": 0,
+                        },
+                        {
+                            "sLbcode": "ex_lv", "sName": "高等级道具", "iCard": 10,
+                            "iNum": 5, "iLevel": 20, "isLock": 0, "usedNum": 0,
+                        },
+                        {
+                            "sLbcode": "ex_done", "sName": "已兑完道具", "iCard": 10,
+                            "iNum": 2, "iLevel": 1, "isLock": 0, "usedNum": 2,
+                        },
+                    ],
+                }
+            ),
+            "getUserActivityTopInfo": _ok({"point": 25}),
+            "send/exchange": _ok(),
+        }
+    )
+    items = [
+        {"sLbcode": "ex_missing", "count": 1},
+        {"sLbcode": "ex_high", "count": 1},
+        {"sLbcode": "ex_lv", "count": 1},
+        {"sLbcode": "ex_done", "count": 1},
+        {"sLbcode": "ex_low", "count": 99},
+    ]
+    ctx, steps = _exchange_ctx(fake, items)
+    result = chronicle_mod.DnfChronicleActivity().run(ctx)
+    detail = _exchange_detail(steps)
+
+    assert result.success is True
+    assert "ex_missing 未找到" in detail
+    assert "高价道具 碎片不足（余额 25，需 100/次）" in detail
+    assert "高等级道具 等级不足（当前 LV5，需 LV20）" in detail
+    assert "已兑完道具 已达上限 2/2" in detail
+    # 余额 25 / 单价 10 → 2 次；count=99 被余额与单次上限双重截断
+    assert "低价道具 兑换 2/99 次" in detail
+    assert "碎片仅够 2 次" in detail
+    assert "单次上限 20 次" in detail
+    assert len(_apis(fake, "send/exchange")) == 2
+    assert any("兑换道具 2 次" in d for d in result.details)
+
+
+def test_exchange_reports_exchange_failure_reason() -> None:
+    """兑换接口返回失败时要写明失败原因，且不中断后续道具。"""
+    fake = FakeHttp(
+        {
+            "list/exchange": _ok(
+                {
+                    "level": 5,
+                    "gifts": [
+                        {"sLbcode": "ex_a", "sName": "道具A", "iCard": 10, "iNum": 5,
+                         "iLevel": 1, "isLock": 0, "usedNum": 0},
+                        {"sLbcode": "ex_b", "sName": "道具B", "iCard": 10, "iNum": 5,
+                         "iLevel": 1, "isLock": 0, "usedNum": 0},
+                    ],
+                }
+            ),
+            "getUserActivityTopInfo": _ok({"point": 30}),
+        }
+    )
+    # send/exchange 第一次失败、之后成功：FakeHttp 无状态，这里直接用失败响应
+    fake._responses["send/exchange"] = {"returnCode": -1, "returnMsg": "系统繁忙"}
+    ctx, steps = _exchange_ctx(
+        fake, [{"sLbcode": "ex_a", "count": 1}, {"sLbcode": "ex_b", "count": 1}]
+    )
+    chronicle_mod.DnfChronicleActivity().run(ctx)
+    detail = _exchange_detail(steps)
+
+    assert "道具A 兑换 0/1 次" in detail
+    assert "第 1 次失败：系统繁忙" in detail
+    assert "道具B 兑换 0/1 次" in detail
+    assert len(_apis(fake, "send/exchange")) == 2  # 两个道具都尝试了
+
+
+def test_exchange_missing_config_and_bad_balance_report_reasons() -> None:
+    """未配置清单、余额查询失败都要明确提示。"""
+    fake = FakeHttp({"list/exchange": _ok({"level": 5, "gifts": []})})
+    ctx, steps = _exchange_ctx(fake, None)
+    chronicle_mod.DnfChronicleActivity().run(ctx)
+    assert "未配置兑换清单" in _exchange_detail(steps)
+
+    fake2 = FakeHttp(
+        {
+            "list/exchange": _ok({"level": 5, "gifts": []}),
+            "getUserActivityTopInfo": {"returnCode": -1, "returnMsg": "查询失败"},
+        }
+    )
+    ctx2, steps2 = _exchange_ctx(fake2, [{"sLbcode": "ex_0001", "count": 1}])
+    chronicle_mod.DnfChronicleActivity().run(ctx2)
+    assert "查询碎片余额失败（查询失败）" in _exchange_detail(steps2)
