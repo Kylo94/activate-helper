@@ -2,6 +2,14 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.32.2] - 2026-12-06
+
+### Changed
+- **编年史兑换清单改为多选列表**：「编年史设置」弹窗会调用 `list/exchange` 拉取当前可兑换道具，逐项显示名称、消耗碎片、剩余次数与等级要求；勾选并设次数即可，保存顺序按列表从上到下（优先级从高到低），不再要求手写 JSON。读取失败时给出提示，其他设置仍可保存。
+
+### Tests
+- 全套 **260 passed**，ruff / mypy 全绿。
+
 ## [0.32.1] - 2026-12-06
 
 ### Added

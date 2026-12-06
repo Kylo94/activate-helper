@@ -2,7 +2,7 @@
 
 DNF「蚊子腿」活动领取工具，提供 **CLI** 与 **Web UI** 两种形态。把多账号、登录态、活动执行与运行记录收拢到一个界面里，普通活动用 JSON 声明即可新增，复杂接口保留 Python 适配器。
 
-- 当前版本：`0.32.1`
+- 当前版本：`0.32.2`
 - 运行形态：本地 CLI 或浏览器 Web UI（NiceGUI），SQLite 文件持久化；可 Docker 部署
 - 活动定义：`src/app/activities/definitions/*.json`（IDE/HTTP 引擎），详见 [活动配置文档](docs/activity-config.md) 与 [编辑器使用教程](docs/activity-editor.md)；复杂接口在 `src/app/activities/builtin/`
 
@@ -329,7 +329,7 @@ QC 登录会校验浏览器中的 QQ 标识必须与目标账号一致，不一�
 | --- | --- | --- |
 | `helper_userId` / `helper_token` / `helper_roleId` | 土罐幸运金币、编年史 | `helper-link-import` 解析助手分享链接（无需抓包） |
 | `helper_partner_userId` / `helper_partner_name` | 编年史固定搭档 | 手动填入搭档 userId（可选，昵称仅用于日志） |
-| `helper_exchange_items` | 编年史兑换清单 | JSON 数组，如 `[{"sLbcode":"ex_0001","count":2}]` |
+| `helper_exchange_items` | 编年史兑换清单 | 在「编年史设置」里勾选道具并设次数；CLI 可写 JSON 数组如 `[{"sLbcode":"ex_0001","count":2}]` |
 | `helper_lottery` | 编年史碎片抽奖 | `1` / `true` 开启，默认关闭 |
 | `bbs_cookie` | 论坛签到 | `bbs-login` 浏览器登录自动写入 |
 | `xy_openid` / `xy_token` | 心悦特权专区、心悦 app | `xinyue-login` 浏览器扫码自动写入 |
@@ -341,7 +341,7 @@ uv run python -m app.cli credential-clear --account 1 --key bbs_cookie
 uv run python -m app.cli credential-set --account 1 --key bbs_cookie --value '手动粘贴的cookie'
 ```
 
-编年史的可选设置也可以在 Web UI 的「账号凭证 → 通用凭证 → 编年史设置」里填写并保存，不必记这些凭证名。
+编年史的可选设置建议在 Web UI 的「账号凭证 → 通用凭证 → 编年史设置」里操作：系统会列出当前可兑换道具，勾选并设次数即可，保存顺序按列表从上到下（即优先级从高到低），不必手写 JSON 或记凭证名。
 
 ##### 助手三件套：分享链接导入（无需抓包）
 

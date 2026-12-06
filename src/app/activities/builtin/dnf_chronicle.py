@@ -17,12 +17,14 @@ from __future__ import annotations
 
 import json
 import time
+from dataclasses import dataclass
 from typing import Any
 
 from app.activities.base import Activity, ActivityContext, ActivityResult
 from app.activities.errors import ActivityError
 from app.activities.registry import register
 from app.chronicle_sign import sign_params
+from app.config import Settings
 from app.http.tencent import qq_number
 
 _YOYO = "https://dzhu.qq.com/yoyo/dnf/"
@@ -46,6 +48,98 @@ def _to_int(value: Any, default: int = 0) -> int:
         return int(value)
     except (TypeError, ValueError):
         return default
+
+
+@dataclass(frozen=True)
+class ChronicleExchangeOption:
+    """编年史可兑换道具（供 UI 勾选，按列表顺序确定优先级）。"""
+
+    code: str
+    name: str
+    card: int
+    limit: int
+    used: int
+    level: int
+
+
+def fetch_exchange_items(account_id: int, settings: Settings) -> list[ChronicleExchangeOption]:
+    """读取账号当前可兑换道具列表；供设置弹窗展示，不执行兑换。"""
+    from app.activities.ide import IdeClient
+    from app.db import create_session
+    from app.http.tencent import build_headers
+    from app.runner import build_activity_context
+    from app.services.role_binding import RoleBindingService
+
+    with create_session() as db:
+        ctx = build_activity_context(db, account_id, settings, activity_code="dnf_chronicle")
+
+    user_id = ctx.credentials.get("helper_userId", "")
+    token = ctx.credentials.get("helper_token", "")
+    role_id = ctx.credentials.get("helper_roleId", "")
+    missing = [
+        key
+        for key, value in (
+            ("helper_userId", user_id),
+            ("helper_token", token),
+            ("helper_roleId", role_id),
+        )
+        if not value
+    ]
+    if missing:
+        raise ActivityError(f"未配置助手凭证 {', '.join(missing)}，请先用「助手链接」导入")
+    if not (ctx.openid and ctx.access_token):
+        raise ActivityError("未导入 QC 登录态，无法读取编年史角色")
+
+    probe = IdeClient(
+        http=ctx.http, activity_id="", act_url="", uin=ctx.uin,
+        skey=ctx.skey, device_id=ctx.device_id or "chronicle", details=[],
+    )
+    role = RoleBindingService(ctx, probe).resolve_role()
+    if role is None:
+        raise ActivityError("道聚城未绑定 DNF 角色，无法读取兑换列表")
+
+    qq = qq_number(ctx.uin)
+    common: dict[str, Any] = {
+        "userId": user_id,
+        "sPartition": role.service_id,
+        "sRoleId": role.role_id,
+        "uin": qq,
+        "toUin": qq,
+        "token": token,
+        "uniqueRoleId": role_id,
+        "gameId": 1006,
+        "game_code": "dnf",
+        "cGameId": 1006,
+    }
+    headers = build_headers(ctx.uin, ctx.skey, ctx.device_id or "chronicle")
+    path = "/yoyo/dnf/list/exchange"
+    body = sign_params("POST", path, common)
+    res = ctx.http.post_form(
+        _YOYO + "list/exchange",
+        data={str(k): str(v) for k, v in body.items()},
+        headers=headers,
+    )
+    if _to_int(res.get("returnCode", res.get("ret", -1)), -1) != 0:
+        raise ActivityError(f"查询兑换列表失败：{res.get('returnMsg', '?')}")
+    data = res.get("data", {}) or {}
+    options: list[ChronicleExchangeOption] = []
+    for gift in data.get("gifts") or []:
+        if not isinstance(gift, dict):
+            continue
+        code = str(gift.get("sLbcode", "")).strip()
+        if not code:
+            continue
+        options.append(
+            ChronicleExchangeOption(
+                code=code,
+                name=str(gift.get("sName", code)),
+                card=_to_int(gift.get("iCard")),
+                limit=_to_int(gift.get("iNum")),
+                used=_to_int(gift.get("usedNum")),
+                level=_to_int(gift.get("iLevel")),
+            )
+        )
+    return options
 
 
 @register

@@ -687,6 +687,13 @@ def verify_session(
     )
 
 
+def fetch_chronicle_exchange_items(account_id: int, settings: Settings) -> list[Any]:
+    """读取编年史可兑换道具列表，供账号凭证页设置弹窗展示。"""
+    from app.activities.builtin.dnf_chronicle import fetch_exchange_items
+
+    return list(fetch_exchange_items(account_id, settings))
+
+
 def verify_session_with_relogin(
     account_id: int,
     settings: Settings,

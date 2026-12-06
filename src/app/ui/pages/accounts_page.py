@@ -392,14 +392,32 @@ def render(settings: Settings) -> None:
         dlg.open()
 
     # ---------- 弹窗：编年史设置 ----------
-    def open_chronicle_dialog() -> None:
+    async def open_chronicle_dialog() -> None:
         aid = selected["id"]
         if not aid:
             ui.notify("请先在左侧选择账号", type="warning")
             return
         creds = services.list_credential_values(aid, settings)
         trio_ready = all(creds.get(k) for k in ("helper_userId", "helper_token", "helper_roleId"))
-        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:560px"):
+
+        saved_counts: dict[str, int] = {}
+        try:
+            saved_items = json.loads(creds.get("helper_exchange_items", "") or "[]")
+            if isinstance(saved_items, list):
+                for item in saved_items:
+                    if not isinstance(item, dict):
+                        continue
+                    code = str(item.get("sLbcode", "")).strip()
+                    if not code:
+                        continue
+                    try:
+                        saved_counts[code] = max(1, int(item.get("count", 1)))
+                    except (TypeError, ValueError):
+                        saved_counts[code] = 1
+        except (ValueError, TypeError):
+            pass
+
+        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:620px"):
             ui.label("DNF 助手编年史设置").classes("ah-title q-mb-sm")
             ui.label(
                 "固定搭档、兑换清单与抽奖开关；助手三件套请先用「助手链接」导入。"
@@ -417,14 +435,44 @@ def render(settings: Settings) -> None:
             partner_name = ui.input(
                 "搭档昵称（可选，仅用于日志）", value=creds.get("helper_partner_name", "")
             ).classes("w-full")
-            exchange = ui.textarea(
-                "兑换清单（JSON 数组）",
-                value=creds.get("helper_exchange_items", "[]"),
-                placeholder='[{"sLbcode":"ex_0001","count":2}]',
-            ).classes("w-full")
-            ui.label(
-                "留空数组表示不兑换；count 为最多兑换次数，实际受等级/碎片/上限限制。"
-            ).classes("ah-muted text-caption")
+
+            ui.label("可兑换道具（勾选，按列表从上到下优先）").classes(
+                "ah-muted text-caption q-mt-sm"
+            )
+            exchange_area = ui.column().classes("w-full ah-scroll-area").style("max-height:260px")
+            exchange_rows: list[tuple[str, ui.checkbox, ui.number]] = []
+            try:
+                options = await run.io_bound(
+                    services.fetch_chronicle_exchange_items, aid, settings
+                )
+            except Exception as exc:  # noqa: BLE001
+                options = []
+                with exchange_area:
+                    ui.label(f"读取兑换列表失败：{exc}").classes(
+                        "ah-badge ah-badge-warning text-caption"
+                    )
+            with exchange_area:
+                for opt in options:
+                    remaining = max(0, opt.limit - opt.used)
+                    count_value = min(saved_counts.get(opt.code, 1), max(1, remaining))
+                    with ui.row().classes("w-full items-center gap-2 q-py-xs"):
+                        chk = ui.checkbox(
+                            f"{opt.name} · {opt.card} 碎片/次 · 剩 {remaining} 次"
+                            + (f" · 需 LV{opt.level}" if opt.level else ""),
+                            value=opt.code in saved_counts and remaining > 0,
+                        ).classes("text-caption flex-1")
+                        num = ui.number(
+                            value=count_value, min=1, max=max(1, remaining)
+                        ).classes("w-20").props("dense")
+                        if remaining <= 0:
+                            chk.disable()
+                            num.disable()
+                        exchange_rows.append((opt.code, chk, num))
+                if not options:
+                    ui.label("没有可兑换道具（或读取失败），可稍后重试").classes(
+                        "ah-muted text-caption"
+                    )
+
             lottery_on = str(creds.get("helper_lottery", "")).strip().lower() in {
                 "1", "true", "yes", "on"
             }
@@ -437,28 +485,15 @@ def render(settings: Settings) -> None:
                     services.clear_credential_value(aid, key)
 
             def do_save() -> None:
-                raw = (exchange.value or "").strip() or "[]"
-                try:
-                    items = json.loads(raw)
-                    if not isinstance(items, list):
-                        raise ValueError("兑换清单必须是 JSON 数组")
-                    normalized: list[dict[str, object]] = []
-                    for item in items:
-                        if not isinstance(item, dict):
-                            raise ValueError("每一项必须是对象")
-                        code = str(item.get("sLbcode", "")).strip()
-                        if not code:
-                            raise ValueError("缺少 sLbcode")
-                        try:
-                            count = int(item.get("count", 1))
-                        except (TypeError, ValueError) as exc:
-                            raise ValueError("count 必须是整数") from exc
-                        if count <= 0:
-                            raise ValueError("count 必须大于 0")
-                        normalized.append({"sLbcode": code, "count": count})
-                except (ValueError, TypeError) as exc:
-                    ui.notify(f"兑换清单格式错误：{exc}", type="warning")
-                    return
+                normalized: list[dict[str, object]] = []
+                for code, chk, num in exchange_rows:
+                    if not chk.value:
+                        continue
+                    try:
+                        count = max(1, int(num.value or 1))
+                    except (TypeError, ValueError):
+                        count = 1
+                    normalized.append({"sLbcode": code, "count": count})
 
                 try:
                     save_field("helper_partner_userId", partner_id.value or "")
