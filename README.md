@@ -2,7 +2,7 @@
 
 DNF「蚊子腿」活动领取工具，提供 **CLI** 与 **Web UI** 两种形态。把多账号、登录态、活动执行与运行记录收拢到一个界面里，普通活动用 JSON 声明即可新增，复杂接口保留 Python 适配器。
 
-- 当前版本：`0.35.6`
+- 当前版本：`0.36.0`
 - 运行形态：本地 CLI 或浏览器 Web UI（NiceGUI），SQLite 文件持久化；可 Docker 部署
 - 活动定义：`src/app/activities/definitions/*.json`，详见 [活动配置文档](docs/activity-config.md)
 
@@ -68,7 +68,7 @@ uv run python -m app.cli run --account 1
 uv run python -m app.cli records
 ```
 
-如果更喜欢图形界面，启动 Web UI 后在「账号凭证」页完成登录、在「活动看板」页启用活动、在「执行控制」页运行即可：
+如果更喜欢图形界面，启动 Web UI 后在「账号」页完成登录、在「工作台」页勾选活动并运行即可：
 
 ```bash
 uv run python -m app.cli ui                              # http://127.0.0.1:8080
@@ -84,7 +84,7 @@ make type               # uv run mypy src
 make run                # uv run python -m app.cli
 ```
 
-当前测试 296 个，全部通过；静态检查 ruff 与 mypy（strict，70 个源文件）均无问题。
+当前测试 303 个，全部通过；静态检查 ruff 与 mypy（strict，72 个源文件）均无问题。
 
 新增 IDE/HTTP 活动：在 `src/app/activities/definitions/` 放一个 JSON 文件即可，加载器会自动注册，CLI 无需改动；需要私有签名或抓包回放的活动在 `builtin/` 下写 Python 适配器。
 
@@ -92,7 +92,7 @@ make run                # uv run python -m app.cli
 
 | 文档 | 内容 |
 | --- | --- |
-| [Web UI 使用指南](docs/web-ui.md) | 五个页面、表单编辑器与单步调试、扫码登录（本地/容器）、Docker 部署、定时执行入口 |
+| [Web UI 使用指南](docs/web-ui.md) | 四个页面、表单编辑器与单步调试、扫码登录（本地/容器）、Docker 部署、定时执行入口 |
 | [CLI 命令参考](docs/cli-reference.md) | 全部命令与参数、账号与活动开关、执行语义与运行记录字段 |
 | [登录态与凭证管理](docs/credentials.md) | 扫码/Cookie/账密登录、自动重登方式、QC 与助手三件套、论坛/心悦凭证、登录态验证 |
 | [配置与安全](docs/configuration.md) | 全部 `DNF_*` 环境变量、Webhook 通知、安全注意事项 |

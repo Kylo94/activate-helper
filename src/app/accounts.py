@@ -187,6 +187,15 @@ def merge_qc_cookies(
     merge_cookies(account_id, qc_cookies, settings)
 
 
+def load_session_cookies(account_id: int, settings: Settings) -> dict[str, str]:
+    """读取账号登录态里的 cookie 明文（uin/skey/openid/access_token 等）。
+
+    登录态与扩展凭证分表存储：前者在 LoginSession（加密），后者在 ExtraCredential。
+    UI 判断渠道就绪度需要把两者合并成一份视图。
+    """
+    return _load_cookies(account_id, settings)
+
+
 def get_djc_skey(account_id: int, settings: Settings) -> str:
     """取道聚城域 skey 用于派生 p_tk；老数据回退到通用 skey。"""
     cookies = _load_cookies(account_id, settings)

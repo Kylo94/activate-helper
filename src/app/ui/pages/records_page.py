@@ -8,12 +8,17 @@ from nicegui import ui
 
 from app.accounts import list_accounts
 from app.config import Settings
-from app.ui import services
+from app.ui import navigation, services
+from app.ui import state as ui_state
 
 
 def render(settings: Settings) -> None:
     accounts = list_accounts()
-    selected: dict[str, object] = {"account": None, "status": "全部"}
+    selected: dict[str, object] = {
+        "account": ui_state.selected_account_id(), "status": "全部"
+    }
+    account_select: ui.select | None = None
+
     table = ui.table(
         columns=[
             {
@@ -29,6 +34,10 @@ def render(settings: Settings) -> None:
                 "align": "left", "sortable": True,
             },
             {"name": "message", "label": "结果说明", "field": "message", "align": "left"},
+            {
+                "name": "action", "label": "操作", "field": "action",
+                "align": "center", "style": "width:90px",
+            },
         ],
         rows=[],
         row_key="id",
@@ -54,6 +63,35 @@ def render(settings: Settings) -> None:
         """,
     )
 
+    table.add_slot(
+        "body-cell-action",
+        """
+        <q-td :props="props">
+          <q-btn v-if="props.value" dense flat size="sm" icon="settings"
+            color="primary" @click="$emit('open_settings', props.value)">
+            <q-tooltip>去设置</q-tooltip>
+          </q-btn>
+        </q-td>
+        """,
+    )
+
+    def on_open_settings(event: Any) -> None:
+        args = event.args
+        payload = args[0] if isinstance(args, (list, tuple)) and args else args
+        if not isinstance(payload, dict):
+            return
+        code = payload.get("code")
+        account = payload.get("account")
+        if not isinstance(code, str) or not isinstance(account, int):
+            return
+        ui_state.set_selected_account_id(account)
+        if code == "dnf_chronicle":
+            navigation.go("activities")
+        else:
+            navigation.go("workbench")
+
+    table.on("open_settings", on_open_settings)
+
     def refresh() -> None:
         rows = services.recent_records(
             settings,
@@ -71,12 +109,24 @@ def render(settings: Settings) -> None:
                 "duration": r.duration,
                 "started": r.started,
                 "message": f"[{r.category}] {r.message}" if r.category else r.message,
+                "action": {"code": r.code, "account": r.account_id},
             }
             for r in rows
         ]
 
     def on_account_change(event: Any) -> None:
         selected["account"] = event.value
+        # 跟随全局账号：选具体账号时同步顶部选择器；"全部账号"传 None
+        if event.value is not None:
+            ui_state.set_selected_account_id(event.value)
+        refresh()
+
+    def on_global_account_change() -> None:
+        # 顶部切换账号 → 本页筛选跟随（不设"全部账号"）
+        aid = ui_state.selected_account_id()
+        selected["account"] = aid
+        if account_select is not None:
+            account_select.value = aid
         refresh()
 
     def on_status_change(event: Any) -> None:
@@ -104,9 +154,9 @@ def render(settings: Settings) -> None:
         ui.label("🕘 运行记录").classes("ah-title")
         ui.space()
         ui.label("账号").classes("text-caption ah-muted")
-        ui.select(
+        account_select = ui.select(
             {None: "全部账号", **{a.id: f"#{a.id} {a.name}" for a in accounts}},
-            value=None,
+            value=ui_state.selected_account_id(),
             on_change=on_account_change,
         ).classes("w-44")
         ui.label("状态").classes("text-caption ah-muted")
@@ -122,5 +172,6 @@ def render(settings: Settings) -> None:
             "清理记录", icon="delete_sweep", on_click=confirm_clear
         ).classes("ah-btn").props("outline color=negative size=sm")
 
+    ui_state.subscribe(on_global_account_change)
     ui.timer(15, refresh)
     refresh()

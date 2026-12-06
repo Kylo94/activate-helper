@@ -1,13 +1,21 @@
-"""活动看板：统计概览 + 紧凑网格卡片，展示引擎/时间窗/启用/最近结果。"""
+"""工作台：活动卡片 + 勾选执行 + 实时日志，三合一。
+
+账号取自全局 state（顶部选择器），切换账号时恢复该账号上次的活动勾选。
+活动勾选变化会按账号持久化；卡片上的执行按钮直接跑单个活动，
+底部「开始执行」批量跑所有勾选活动。日志区沿用终端风彩色渲染。
+"""
 
 from __future__ import annotations
 
-from nicegui import ui
+import asyncio
+import html
+import threading
+from typing import Any
 
-from app.accounts import list_accounts
+from nicegui import run, ui
+
 from app.config import Settings
-from app.ui import navigation, services
-from app.ui.activity_picker import ActivityPicker
+from app.ui import navigation, services, state
 
 _STATUS_TAG = {
     "success": ("✅ 成功", "ah-badge-positive"),
@@ -16,119 +24,259 @@ _STATUS_TAG = {
     "running": ("⏳ 执行中", "ah-badge-info"),
     "blocked": ("🔒 未登录", "ah-badge-warning"),
 }
+_STATUS_LOG_CLS = {
+    "success": "ah-log-ok",
+    "failed": "ah-log-fail",
+    "error": "ah-log-fail",
+    "blocked": "ah-log-warn",
+    "stopped": "ah-log-warn",
+    "running": "ah-log-info",
+}
+
+
+def brief_task_message(message: str, has_steps: bool) -> str:
+    """有子步骤时父节点只保留「｜」前的结论，避免与子步骤重复打印。"""
+    return message.split("｜", 1)[0] if has_steps else message
 
 
 def render(settings: Settings) -> None:
-    accounts = list_accounts()
-    selected: dict[str, int | None] = {"id": accounts[0].id if accounts else None}
+    holder: dict[str, object] = {}
+    cards: list[services.ActivityCard] = []
+    checks: dict[str, ui.checkbox] = {}
+    stop_flag = threading.Event()
+    running = {"active": False}
+    event_queue: list[services.RunEvent] = []
+    log_items: list[str | dict[str, Any]] = []
+    tasks: dict[str, dict[str, Any]] = {}
 
-    def account_changed() -> None:
-        selected["id"] = picker.selected_ids[0] if picker.selected_ids else None
-        refresh()
+    # ---------- 日志渲染（沿用原执行控制页） ----------
 
-    # 账号选择共用执行控制页的组件，两项活动页保持同一套账号展示与切换规则
-    picker = ActivityPicker(settings, accounts, on_account_change=account_changed)
+    def step_icon(status: str) -> str:
+        return {
+            "running": "⏳", "success": "✅", "skipped": "⏭",
+            "failed": "❌", "pending": "⚪",
+        }.get(status, "·")
 
-    with ui.row().classes("w-full items-center gap-3 q-mb-md flex-wrap"):
-        ui.label("📊 活动看板").classes("ah-title")
-
-    with ui.row().classes("w-full items-center gap-3 q-mb-md flex-wrap"):
-        picker.render_controls(show_all_none=False)
-        ui.button(icon="refresh", on_click=lambda: refresh()).classes("ah-btn").props(
-            "flat dense"
-        ).tooltip("刷新")
-        ui.space()
-        ui.label("🔄 每 30 秒自动刷新 · 状态取自最近运行记录").classes(
-            "text-caption ah-muted"
+    def task_html(task: dict[str, Any]) -> str:
+        cls = _STATUS_LOG_CLS.get(str(task["status"]), "")
+        name_cls = cls or "ah-log-name"
+        icon = html.escape(str(task["icon"]))
+        name = html.escape(str(task["name"]))
+        account = html.escape(str(task["account"]))
+        message = html.escape(brief_task_message(str(task["message"]), bool(task["steps"])))
+        head = (
+            f'<div class="ah-task-head"><span class="ah-log-time">[{task["elapsed"]}]</span> '
+            f'<span class="{name_cls}">{icon} {name}</span>'
+            f'<span class="ah-log-time"> · {account}</span> '
+            f'<span class="{cls}">{message}</span></div>'
         )
+        rows: list[str] = []
+        for step in task["steps"]:
+            step_cls = _STATUS_LOG_CLS.get(str(step["status"]), "")
+            detail = html.escape(str(step["detail"]))
+            suffix = f'<span class="ah-log-time"> · {detail}</span>' if detail else ""
+            rows.append(
+                f'<div class="ah-step-row"><span class="ah-step-icon {step_cls}">'
+                f'{step_icon(str(step["status"]))}</span>'
+                f'<span>{html.escape(str(step["label"]))}</span>{suffix}</div>'
+            )
+        if not rows:
+            if task["status"] == "running":
+                return head + '<div class="ah-step-list ah-log-time">等待步骤开始…</div>'
+            return head
+        return head + '<div class="ah-step-list">' + "".join(rows) + "</div>"
 
-    # 统计概览
-    stats_row = ui.row().classes("w-full gap-3 q-mb-md flex-wrap")
+    def render_log() -> None:
+        log_el = holder.get("log")
+        if isinstance(log_el, ui.html):
+            log_el.content = "".join(
+                item if isinstance(item, str) else task_html(item) for item in log_items
+            )
 
-    # 活动网格（可用）/ 折叠区（归档）
-    grid = ui.element("div").classes("ah-activity-grid w-full")
-    archived_area = ui.element("div").classes("w-full q-mt-lg")
+    def log(text: str, cls: str = "") -> None:
+        safe = html.escape(text)
+        line = f'<div class="{cls}">{safe}</div>' if cls else f"<div>{safe}</div>"
+        log_items.append(line)
+        if len(log_items) > 300:
+            del log_items[:-300]
+        render_log()
 
-    def _render_card(card: services.ActivityCard) -> None:
-        tag_text, tag_cls = _STATUS_TAG.get(card.last_status, ("— 未运行", "ah-badge"))
-        state_cls = (
-            "is-success" if card.last_status == "success"
-            else "is-failed" if card.last_status == "failed"
-            else "is-off"
+    def clear_log() -> None:
+        log_items.clear()
+        tasks.clear()
+        render_log()
+
+    def on_event(event: services.RunEvent) -> None:
+        event_queue.append(event)
+
+    def drain() -> None:
+        if not event_queue:
+            return
+        batch = list(event_queue)
+        event_queue.clear()
+        changed = False
+        for event in batch:
+            if event.kind == "step":
+                task = tasks.get(event.task_id)
+                if task is None:
+                    continue
+                steps: list[dict[str, Any]] = task["steps"]
+                row = next((s for s in steps if s["label"] == event.step), None)
+                if row is None:
+                    steps.append(
+                        {
+                            "label": event.step,
+                            "status": event.step_status or "running",
+                            "detail": event.message,
+                            "elapsed": event.elapsed,
+                        }
+                    )
+                else:
+                    row["status"] = event.step_status or row["status"]
+                    if event.message:
+                        row["detail"] = event.message
+                    row["elapsed"] = event.elapsed
+                changed = True
+                continue
+            if event.kind == "system" or not event.task_id:
+                name = event.name or services.activity_name(event.code)
+                cls = _STATUS_LOG_CLS.get(event.status, "")
+                name_cls = cls or "ah-log-name"
+                safe_msg = html.escape(event.message)
+                log_items.append(
+                    f'<div><span class="ah-log-time">[{event.elapsed}]</span> '
+                    f'<span class="{name_cls}">{event.icon} {html.escape(name)}</span>'
+                    f'<span class="ah-log-time"> · {html.escape(event.account)}</span> '
+                    f'<span class="{cls}">{safe_msg}</span></div>'
+                )
+                changed = True
+                continue
+            task = tasks.get(event.task_id)
+            if task is None:
+                task = {
+                    "id": event.task_id,
+                    "name": event.name or services.activity_name(event.code),
+                    "account": event.account,
+                    "icon": event.icon,
+                    "status": event.status,
+                    "message": event.message,
+                    "elapsed": event.elapsed,
+                    "steps": [],
+                }
+                tasks[event.task_id] = task
+                log_items.append(task)
+            else:
+                task.update(
+                    icon=event.icon, status=event.status,
+                    message=event.message, elapsed=event.elapsed,
+                )
+                if event.name:
+                    task["name"] = event.name
+            changed = True
+        if len(log_items) > 300:
+            del log_items[:-300]
+        if changed:
+            render_log()
+
+    # ---------- 勾选记忆 ----------
+
+    restoring = {"active": False}
+
+    def persist_selection() -> None:
+        if restoring["active"]:
+            return
+        aid = state.selected_account_id()
+        if aid is None:
+            return
+        state.remember_activities(aid, checked_codes(), settings)
+
+    def checked_codes() -> list[str]:
+        return [code for code, chk in checks.items() if chk.value]
+
+    # ---------- 卡片与执行 ----------
+
+    def stop() -> None:
+        stop_flag.set()
+        ui.notify("已请求中止，当前活动结束后停止", type="warning")
+
+    async def start(codes: list[str] | None = None) -> None:
+        if running["active"]:
+            ui.notify("正在执行中", type="warning")
+            return
+        aid = state.selected_account_id()
+        if aid is None:
+            ui.notify("请先在顶部选择账号", type="warning")
+            return
+        selected = codes if codes is not None else checked_codes()
+        if not selected:
+            ui.notify("请至少勾选一个活动", type="warning")
+            return
+        stop_btn = holder.get("stop_btn")
+        start_btn = holder.get("start_btn")
+        stop_flag.clear()
+        running["active"] = True
+        if isinstance(start_btn, ui.button):
+            start_btn.disable()
+        if isinstance(stop_btn, ui.button):
+            stop_btn.enable()
+        clear_log()
+        account = next((a for a in services_list_accounts() if a.id == aid), None)
+        acct_name = account.name if account else f"#{aid}"
+        log(f"▶ 开始执行：账号 #{aid} {acct_name} × {len(selected)} 个活动", "ah-log-info")
+        log(f"  活动：{'、'.join(services.activity_name(c) for c in selected)}", "ah-log-info")
+        task_pairs = [(aid, code) for code in selected]
+        await run.io_bound(
+            services.run_batch, task_pairs, settings, on_event, stop_flag.is_set
         )
-        grey = " ah-archived" if card.archived else ""
-        with ui.card().classes(
-            f"ah-card ah-card-hover ah-activity {state_cls}{grey}"
-        ):
-            with ui.row().classes("w-full items-start gap-2"):
-                cb = ui.checkbox(
-                    "", value=card.enabled,
-                    on_change=lambda e, c=card.code: on_switch(c, e.value),
-                ).props("dense").tooltip(
-                    "活动已归档，不可启用" if card.archived else "启用此活动"
-                )
-                if card.archived:
-                    cb.disable()
-                with ui.column().classes("gap-0 flex-1"):
-                    with ui.row().classes("items-center gap-2 flex-wrap"):
-                        ui.label(card.name).classes("ah-activity-name")
-                        if not card.available:
-                            ui.label("不可用").classes("ah-badge ah-badge-negative")
-                        if card.archived and card.available:
-                            ui.label("已归档").classes("ah-badge ah-badge-warning")
-                        if card.window_status == "窗口外":
-                            ui.label("窗口外").classes("ah-badge ah-badge-warning")
-                    ui.label(card.code).classes("ah-activity-code")
-                run_btn = ui.button(
-                    icon="play_arrow",
-                    on_click=lambda _, c=card.code: run_one(c),
-                ).classes("ah-btn").props("flat dense round color=primary").tooltip(
-                    "活动已归档，不可执行" if card.archived else "跳转并立即执行此活动"
-                )
-                if card.archived:
-                    run_btn.disable()
-            with ui.row().classes("w-full items-center gap-2 q-mt-sm flex-wrap"):
-                ui.label(card.engine.upper()).classes("ah-badge ah-badge-info")
-                ui.label(card.window_status).classes("ah-badge")
-                ui.space()
-                ui.label(tag_text).classes(f"ah-badge {tag_cls}")
-            detail = card.last_message or card.description or "—"
-            if card.unavailable_reason:
-                detail = f"不可用：{card.unavailable_reason}"
-            ui.label(detail[:150]).classes("ah-activity-detail q-mt-sm")
+        drain()
+        running["active"] = False
+        if isinstance(start_btn, ui.button):
+            start_btn.enable()
+        if isinstance(stop_btn, ui.button):
+            stop_btn.disable()
+        log("✔ 执行完成", "ah-log-info")
+
+    def services_list_accounts() -> list[Any]:
+        from app.accounts import list_accounts
+
+        return list_accounts()
 
     def run_one(code: str) -> None:
-        from app.ui.pages import runner_page
+        async def launch() -> None:
+            await start([code])
 
-        runner_page.request_run(account=selected["id"], code=code)
-        navigation.go("runner")
+        asyncio.create_task(launch())
 
-    def on_switch(code: str, value: bool) -> None:
-        if selected["id"]:
-            services.set_enabled(selected["id"], code, value)
+    def open_settings(code: str) -> None:
+        navigation.go("activities")
 
-    def refresh() -> None:
-        stats_row.clear()
-        grid.clear()
-        archived_area.clear()
-        if not selected["id"]:
-            with grid:
-                ui.label("暂无账号，请到「账号凭证」页添加").classes("ah-muted q-pa-md")
+    def render_grid() -> None:
+        area = holder.get("area")
+        stats_row = holder.get("stats")
+        if not isinstance(area, ui.element) or not isinstance(stats_row, ui.element):
             return
-        cards = services.activity_cards(selected["id"], settings)
-        active = [c for c in cards if not c.archived]
-        archived = [c for c in cards if c.archived]
+        restoring["active"] = True
+        area.clear()
+        stats_row.clear()
+        checks.clear()
+        aid = state.selected_account_id()
+        if aid is None:
+            with area:
+                ui.label("请先在顶部选择账号，或到「账号」页添加").classes("ah-muted q-pa-md")
+            return
+        cards_all = services.activity_cards(aid, settings)
+        active = [c for c in cards_all if not c.archived]
+        archived = [c for c in cards_all if c.archived]
+        cards[:] = cards_all
+
         enabled_n = sum(1 for c in active if c.enabled)
         ok_n = sum(1 for c in active if c.last_status == "success")
-        skip_n = sum(1 for c in active if c.last_status == "skipped")
         fail_n = sum(1 for c in active if c.last_status == "failed")
-
         with stats_row:
             for value, label, cls in (
                 (len(active), "可运行活动", "ah-stat-primary"),
                 (enabled_n, "已启用", "ah-stat-positive"),
                 (ok_n, "最近成功", "ah-stat-positive"),
-                (skip_n, "最近跳过", "ah-stat-warning"),
                 (fail_n, "最近失败", "ah-stat-negative"),
                 (len(archived), "已归档", "ah-stat-primary"),
             ):
@@ -136,21 +284,149 @@ def render(settings: Settings) -> None:
                     ui.label(str(value)).classes("ah-stat-value")
                     ui.label(label).classes("ah-stat-label")
 
-        with grid:
-            for card in active:
-                _render_card(card)
+        remembered = state.remembered_activities(aid, settings)
 
-        with archived_area:
+        def render_card(card: services.ActivityCard) -> None:
+            tag_text, tag_cls = _STATUS_TAG.get(card.last_status, ("— 未运行", "ah-badge"))
+            state_cls = (
+                "is-success" if card.last_status == "success"
+                else "is-failed" if card.last_status == "failed"
+                else "is-off"
+            )
+            grey = " ah-archived" if card.archived else ""
+            default_checked = (card.code in remembered) if remembered else card.enabled
+            with ui.card().classes(
+                f"ah-card ah-card-hover ah-activity {state_cls}{grey}"
+            ):
+                with ui.row().classes("w-full items-start gap-2"):
+                    chk = ui.checkbox(
+                        "", value=default_checked and not card.archived,
+                        on_change=lambda e: persist_selection(),
+                    ).props("dense").tooltip("勾选后点「开始执行」批量领取")
+                    if card.archived:
+                        chk.disable()
+                    checks[card.code] = chk
+                    with ui.column().classes("gap-0 flex-1"):
+                        with ui.row().classes("items-center gap-2 flex-wrap"):
+                            ui.label(card.name).classes("ah-activity-name")
+                            if not card.available:
+                                ui.label("不可用").classes("ah-badge ah-badge-negative")
+                            if card.archived and card.available:
+                                ui.label("已归档").classes("ah-badge ah-badge-warning")
+                            if card.window_status == "窗口外":
+                                ui.label("窗口外").classes("ah-badge ah-badge-warning")
+                        ui.label(card.code).classes("ah-activity-code")
+                    run_btn = ui.button(
+                        icon="play_arrow", on_click=lambda _, c=card.code: run_one(c),
+                    ).classes("ah-btn").props("flat dense round color=primary").tooltip(
+                        "立即执行此活动"
+                    )
+                    if card.archived or not card.available:
+                        run_btn.disable()
+                    ui.button(
+                        icon="settings", on_click=lambda _, c=card.code: open_settings(c),
+                    ).classes("ah-btn").props("flat dense round").tooltip("活动设置")
+                with ui.row().classes("w-full items-center gap-2 q-mt-sm flex-wrap"):
+                    ui.label(card.engine.upper()).classes("ah-badge ah-badge-info")
+                    ui.label(card.window_status).classes("ah-badge")
+                    ui.space()
+                    ui.label(tag_text).classes(f"ah-badge {tag_cls}")
+                detail = card.last_message or card.description or "—"
+                if card.unavailable_reason:
+                    detail = f"不可用：{card.unavailable_reason}"
+                ui.label(detail[:150]).classes("ah-activity-detail q-mt-sm")
+
+        with area:
+            for card in active:
+                render_card(card)
             if archived:
                 with ui.expansion(
                     f"📦 已归档 / 不可用活动（{len(archived)}）", icon="archive"
-                ).classes("ah-form-section w-full"):
-                    ui.label("活动到期、手动禁用或标记不可用的活动集中在此，不可启用或执行。").classes(
-                        "ah-muted text-caption q-mb-sm"
-                    )
+                ).classes("ah-form-section w-full q-mt-lg"):
                     with ui.element("div").classes("ah-activity-grid w-full"):
                         for card in archived:
-                            _render_card(card)
+                            render_card(card)
+        restoring["active"] = False
 
+    def refresh() -> None:
+        render_grid()
+
+    # ---------- 页面结构 ----------
+
+    with ui.row().classes("w-full items-center gap-3 q-mb-md flex-wrap"):
+        ui.label("📊 工作台").classes("ah-title")
+        ui.space()
+        ui.button(icon="refresh", on_click=refresh).classes("ah-btn").props(
+            "flat dense"
+        ).tooltip("刷新")
+        ui.label("🔄 每 30 秒自动刷新 · 勾选会记住").classes("text-caption ah-muted")
+
+    holder["stats"] = ui.row().classes("w-full gap-3 q-mb-md flex-wrap")
+    holder["area"] = ui.element("div").classes("ah-activity-grid w-full")
+
+    with ui.row().classes("w-full items-center gap-3 q-mt-md q-mb-sm flex-wrap"):
+        ui.button("全选", icon="select_all", on_click=lambda: set_all(True)).classes(
+            "ah-btn"
+        ).props("flat size=sm")
+        ui.button(
+            "全不选", icon="check_box_outline_blank", on_click=lambda: set_all(False)
+        ).classes("ah-btn").props("flat size=sm")
+        ui.space()
+        holder["stop_btn"] = ui.button("中止", icon="stop", on_click=stop).classes(
+            "ah-btn"
+        ).props("color=negative outline disable")
+        holder["start_btn"] = ui.button(
+            "开始执行", icon="play_arrow", on_click=lambda: start()
+        ).classes("ah-btn").props("color=primary")
+
+    with ui.card().classes("ah-card q-pa-md w-full q-mt-md"):
+        with ui.row().classes("w-full items-center"):
+            ui.label("📜 执行日志").classes("ah-section-title q-mb-sm")
+            ui.space()
+            ui.button(
+                icon="delete_sweep", on_click=clear_log
+            ).props("flat dense size=sm").tooltip("清空日志")
+        holder["log"] = ui.html("").classes("ah-terminal w-full")
+
+    def set_all(value: bool) -> None:
+        for chk in checks.values():
+            chk.set_value(value)
+        persist_selection()
+
+    def consume_pending() -> None:
+        code = _REQUESTS.pop("code", None)
+        if not isinstance(code, str):
+            return
+        auto_start = _REQUESTS.pop("auto_start", True)
+        if code in checks:
+            checks[code].set_value(True)
+        if not auto_start:
+            return
+
+        async def launch() -> None:
+            await start([code])
+
+        ui.timer(0.1, lambda: asyncio.create_task(launch()), once=True)
+
+    state.subscribe(refresh)
     ui.timer(30, refresh)
+    ui.timer(0.2, drain)
+    ui.timer(0.2, consume_pending)
     refresh()
+
+
+def request_run(account: int | None, code: str, *, auto_start: bool = True) -> None:
+    """供其他页预填执行请求（当前工作台绑定在 render 闭包内，保留接口兼容）。"""
+    from app.ui import state as state_mod
+
+    if account is not None:
+        state_mod.set_selected_account_id(account)
+    _pending_set(code, auto_start)
+
+
+_REQUESTS: dict[str, object] = {}
+
+
+def _pending_set(code: str, auto_start: bool) -> None:
+    _REQUESTS["code"] = code
+    _REQUESTS["auto_start"] = auto_start

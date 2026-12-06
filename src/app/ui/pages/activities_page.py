@@ -15,7 +15,8 @@ from app.activities.debugger import ActivityDebugger, StepTrace, public_variable
 from app.config import Settings
 from app.db import create_session
 from app.runner import RunnerError, build_activity_context
-from app.ui import form_editor, services
+from app.ui import chronicle_settings, form_editor, services
+from app.ui import state as ui_state
 
 _STATUS_BADGE = {
     "success": ("✅ 成功", "ah-badge-positive"),
@@ -132,6 +133,7 @@ def render(settings: Settings) -> None:
         if isinstance(status, ui.label):
             status.text = ""
         refresh_list()
+        refresh_activity_settings()
 
     def _render_def_row(item: Any) -> None:
         selected = item.filename == state["filename"]
@@ -433,6 +435,47 @@ def render(settings: Settings) -> None:
         finally:
             state["busy"] = False
 
+    # ---------- 活动专属参数（随当前定义 + 顶部账号联动） ----------
+
+    def current_code() -> str:
+        config = state["config"]
+        return str(config.get("code", "")) if isinstance(config, dict) else ""
+
+    def refresh_activity_settings() -> None:
+        area = holder.get("activity_settings")
+        if not isinstance(area, ui.column):
+            return
+        area.clear()
+        aid = ui_state.selected_account_id()
+        if aid is None:
+            with area:
+                ui.label("请先在顶部选择账号").classes("ah-muted text-caption")
+            return
+        code = current_code()
+        with area:
+            ui.label(f"当前账号：#{aid} · 活动：{code or '未选择'}").classes(
+                "ah-muted text-caption q-mb-sm"
+            )
+            if code == "dnf_chronicle":
+                ui.label(
+                    "固定搭档、兑换清单与抽奖开关按账号保存，执行编年史时读取。"
+                ).classes("ah-muted text-caption")
+                ui.button(
+                    "编年史设置", icon="tune",
+                    on_click=lambda: chronicle_settings.open_chronicle_dialog(
+                        aid, settings, refresh_activity_settings
+                    ),
+                ).classes("ah-btn").props("outline size=sm")
+            else:
+                ui.label("该活动暂无专属参数，全部配置都在左侧定义里。").classes(
+                    "ah-muted text-caption"
+                )
+
+    def on_global_account_change() -> None:
+        aid = ui_state.selected_account_id()
+        state["account_id"] = aid
+        refresh_activity_settings()
+
     # ---------- UI 构建 ----------
     with ui.row().classes("w-full gap-4 items-start flex-wrap"):
         with ui.column().classes("ah-def-list q-pa-sm"):
@@ -481,6 +524,11 @@ def render(settings: Settings) -> None:
                     ).classes("ah-json-editor w-full")
 
             with ui.card().classes("ah-card q-pa-md w-full"):
+                with ui.row().classes("w-full items-center gap-2"):
+                    ui.label("⚙ 活动专属参数").classes("ah-section-title flex-1")
+                holder["activity_settings"] = ui.column().classes("w-full q-mt-sm")
+
+            with ui.card().classes("ah-card q-pa-md w-full"):
                 with ui.row().classes("w-full items-center gap-2 flex-wrap"):
                     ui.label("🐞 按步骤调试").classes("ah-section-title flex-1")
                     ui.select(
@@ -507,6 +555,7 @@ def render(settings: Settings) -> None:
                 ).classes("text-caption ah-muted q-mt-xs")
                 holder["steps"] = ui.column().classes("w-full gap-2 q-mt-sm")
 
+    ui_state.subscribe(on_global_account_change)
     refresh_list()
     definitions = store.list_definitions()
     if definitions:

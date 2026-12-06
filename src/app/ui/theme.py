@@ -86,6 +86,12 @@ body {
   color: #fff !important; border-radius: 999px;
   padding: 2px 10px; font-size: .72rem; backdrop-filter: blur(8px);
 }
+.ah-header-account { width: 180px; }
+.ah-header .ah-header-account .q-field__native,
+.ah-header .ah-header-account .q-field__label,
+.ah-header .ah-header-account .q-field__control:before { color: #fff !important; }
+.ah-header .ah-header-account .q-field__control:before { border-color: rgba(255,255,255,.5) !important; }
+.ah-header .ah-header-account .q-icon { color: #fff !important; }
 .ah-tabs .q-tab {
   text-transform: none; font-weight: 600; letter-spacing: .2px;
   min-height: 46px; padding: 0 18px; border-radius: 12px 12px 0 0;
@@ -219,6 +225,10 @@ body {
   background: linear-gradient(135deg, var(--ah-primary), var(--ah-secondary));
   color: #fff; font-weight: 700; font-size: .9rem;
 }
+.ah-account-chip { align-items: center; gap: 2px !important; }
+.ah-account-chip .ah-btn { border-radius: 999px; }
+.ah-channel-row { border-bottom: 1px solid var(--ah-border); }
+.ah-channel-row:last-child { border-bottom: none; }
 
 /* 终端风日志 */
 .ah-terminal {

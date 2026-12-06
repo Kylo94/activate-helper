@@ -15,7 +15,10 @@ def register(tabs: ui.tabs, mapping: dict[str, ui.tab]) -> None:
 
 
 def go(name: str) -> None:
-    """切换到指定页签。name: dashboard/accounts/runner/records。"""
+    """切换到指定页签。name: workbench/accounts/activities/records。
+
+    dashboard/runner 为旧名兼容，均指向工作台。
+    """
     tab = _tab_values.get(name)
     if _tabs is not None and tab is not None:
         _tabs.set_value(tab)

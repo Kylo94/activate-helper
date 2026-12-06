@@ -1,7 +1,7 @@
 """NiceGUI 应用入口：单页 + 四个标签页。
 
-使用显式 @ui.page('/') 注册首页，避免 auto-index page 在 python -m 启动下的
-root 回调未绑定问题（NiceGUI 4.x 要求 ui.run() 与页面定义在同一上下文）。
+页面：工作台（看板+执行）、账号、活动设置、运行记录。
+顶部有全局账号选择器，切换后四页通过 state 订阅统一刷新。
 """
 
 from __future__ import annotations
@@ -11,14 +11,8 @@ import os
 from nicegui import app, ui
 
 from app.config import Settings, get_settings
-from app.ui import navigation, services, theme
-from app.ui.pages import (
-    accounts_page,
-    activities_page,
-    dashboard_page,
-    records_page,
-    runner_page,
-)
+from app.ui import navigation, services, state, theme
+from app.ui.pages import accounts_page, activities_page, dashboard_page, records_page
 
 _BUILT = False
 
@@ -34,6 +28,8 @@ def _build_page(settings: Settings) -> None:
     """构建页面内容（每次客户端连接时回调）。"""
     theme.inject()
     dark = ui.dark_mode()
+    account_select: ui.select | None = None
+    readiness_label: ui.label | None = None
 
     with ui.header().classes("ah-header items-center justify-between px-6"):
         with ui.row().classes("items-center gap-3"):
@@ -42,6 +38,13 @@ def _build_page(settings: Settings) -> None:
                 ui.label("DNF 蚊子腿助手").classes("ah-brand-title text-white")
                 ui.label("每日奖励 · 一键领取 · 状态可视").classes("ah-brand-sub")
         with ui.row().classes("items-center gap-2"):
+            account_select = ui.select(
+                state.account_options(),
+                value=state.selected_account_id(),
+                label="当前账号",
+                on_change=lambda e: state.set_selected_account_id(e.value),
+            ).classes("ah-header-account")
+            readiness_label = ui.label("").classes("ah-header-chip")
             ui.label(f"🌏 {settings.timezone}").classes("ah-header-chip")
             if _detect_container():
                 ui.label("🐳 容器模式").classes("ah-header-chip")
@@ -49,35 +52,57 @@ def _build_page(settings: Settings) -> None:
                 icon="dark_mode", on_click=lambda: dark.toggle()
             ).props("flat dense round").tooltip("切换亮/暗主题")
 
+    def refresh_readiness() -> None:
+        if readiness_label is None:
+            return
+        aid = state.selected_account_id()
+        if aid is None:
+            readiness_label.text = "未配置账号"
+            return
+        statuses = services.channel_statuses(aid, settings)
+        ready = sum(1 for s in statuses if s.ready)
+        missing = [s.label for s in statuses if not s.ready]
+        readiness_label.text = f"登录态 {ready}/{len(statuses)} 就绪"
+        readiness_label.tooltip(
+            ("未就绪：" + "、".join(missing)) if missing else "全部渠道已配置"
+        )
+
+    def on_account_change() -> None:
+        if account_select is not None:
+            account_select.options = state.account_options()
+            account_select.value = state.selected_account_id()
+        refresh_readiness()
+
+    state.subscribe(on_account_change)
+    refresh_readiness()
+
     with ui.tabs().classes("ah-tabs w-full bg-transparent") as tabs:
-        dashboard = ui.tab("活动看板", icon="space_dashboard")
-        account_tab = ui.tab("账号凭证", icon="manage_accounts")
-        runner = ui.tab("执行控制", icon="play_arrow")
+        workbench = ui.tab("工作台", icon="space_dashboard")
+        accounts = ui.tab("账号", icon="manage_accounts")
+        activities = ui.tab("活动设置", icon="tune")
         records = ui.tab("运行记录", icon="history")
-        activities = ui.tab("活动配置", icon="tune")
 
     navigation.register(
         tabs,
         {
-            "dashboard": dashboard,
-            "accounts": account_tab,
-            "runner": runner,
-            "records": records,
+            "workbench": workbench,
+            "dashboard": workbench,  # 兼容旧调用
+            "runner": workbench,
+            "accounts": accounts,
             "activities": activities,
+            "records": records,
         },
     )
 
-    with ui.tab_panels(tabs, value=dashboard).classes("w-full ah-page"):
-        with ui.tab_panel(dashboard):
+    with ui.tab_panels(tabs, value=workbench).classes("w-full ah-page"):
+        with ui.tab_panel(workbench):
             dashboard_page.render(settings)
-        with ui.tab_panel(account_tab):
+        with ui.tab_panel(accounts):
             accounts_page.render(settings)
-        with ui.tab_panel(runner):
-            runner_page.render(settings)
-        with ui.tab_panel(records):
-            records_page.render(settings)
         with ui.tab_panel(activities):
             activities_page.render(settings)
+        with ui.tab_panel(records):
+            records_page.render(settings)
 
 
 def build(settings: Settings | None = None) -> None:

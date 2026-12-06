@@ -32,8 +32,10 @@ src/app/
 │   ├── app.py                 # 页面注册与启动入口
 │   ├── services.py            # UI 服务层（复用业务逻辑 + 二维码会话）
 │   ├── navigation.py          # 页签导航
+│   ├── state.py               # 全局账号状态与订阅（按账号记忆活动勾选）
+│   ├── chronicle_settings.py  # 编年史专属设置弹窗
 │   ├── form_editor.py         # 活动配置表单编辑器（填表式 → JSON）
-│   └── pages/                 # 五个页面模块
+│   └── pages/                 # 四个页面模块（工作台/账号/活动设置/运行记录）
 └── core/                      # 日志、常量、时间工具
 
 Dockerfile / docker-compose.yml # 容器部署（Web UI + 二维码扫码）

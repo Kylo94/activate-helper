@@ -110,6 +110,55 @@ def mask(value: str) -> str:
     return "***" if value else ""
 
 
+# ---- 登录渠道就绪度（顶部提示 / 账号页共用） ----
+
+# 渠道 → 需要的凭证键（全部非空才算就绪）
+LOGIN_CHANNELS: dict[str, tuple[str, ...]] = {
+    "qq": ("uin", "skey"),
+    "djc": ("openid", "access_token"),
+    "bbs": ("bbs_cookie",),
+    "xinyue": ("xy_openid", "xy_token"),
+    "helper": ("helper_userId", "helper_token", "helper_roleId"),
+}
+CHANNEL_LABELS = {
+    "qq": "QQ 主态",
+    "djc": "道聚城",
+    "bbs": "DNF 论坛",
+    "xinyue": "心悦",
+    "helper": "助手凭证",
+}
+
+
+@dataclass
+class ChannelStatus:
+    key: str
+    label: str
+    ready: bool
+    missing: list[str]
+
+
+def channel_statuses(account_id: int, settings: Settings) -> list[ChannelStatus]:
+    """按渠道汇总账号登录态是否就绪（只读，不访问网络）。
+
+    QQ 主态的 uin/skey 存在 LoginSession/账号表，其余在扩展凭证里；
+    这里统一从合并后的凭证视图读取，缺失键名写入 ``missing`` 供界面提示。
+    """
+    from app.accounts import get_account, load_credentials_for_run, load_session_cookies
+
+    creds = load_session_cookies(account_id, settings)  # uin/skey/openid/access_token
+    creds.update(load_credentials_for_run(account_id, settings))  # bbs/xy/helper
+    account = get_account(account_id)
+    if account is not None and account.uin:
+        creds.setdefault("uin", account.uin)
+    result: list[ChannelStatus] = []
+    for key, required in LOGIN_CHANNELS.items():
+        missing = [name for name in required if not creds.get(name)]
+        result.append(
+            ChannelStatus(key, CHANNEL_LABELS[key], not missing, missing)
+        )
+    return result
+
+
 # ---- 活动看板数据 ----
 
 

@@ -2,6 +2,20 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.36.0] - 2026-12-07
+
+### Added
+- **Web UI 重构为四页结构**：工作台（看板+执行合并）、账号、活动设置（活动专属参数+定义编辑）、运行记录。顶部新增全局账号选择器与登录态就绪度提示，切换账号后四页统一刷新。
+- **按账号记忆活动勾选**：勾选结果落到数据库凭证，下次进入工作台自动恢复，不必每次重新全选。
+- 新增 `src/app/ui/state.py`（全局账号状态与订阅）与 `src/app/ui/chronicle_settings.py`（编年史设置弹窗复用）。
+
+### Fixed
+- **账号切换后顶部就绪度不刷新**：NiceGUI `select` 回传的字符串 key 未被 `selected_account_id()` 识别，导致一直回退到第一个账号。现统一转 int 校验，并新增 7 项回归测试。
+- **助手设置散落在账号卡片中**：编年史等专属参数改到「活动设置」页统一入口；账号页原始 key 收进高级凭证折叠区。
+- **编年史设置弹窗打开慢**：抽离公共弹窗组件并改为先打开占位、后台加载列表，不再阻塞界面。
+- 文档同步：`README.md`、`docs/web-ui.md` 改为四页结构描述；`.gitignore` 排除 `.workbuddy/` 与 `.nicegui/`。
+- 全套 **303 passed**，ruff / mypy（strict，72 个源文件）全绿。
+
 ## [0.35.6] - 2026-12-07
 
 ### Fixed

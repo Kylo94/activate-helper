@@ -482,7 +482,7 @@ uv run python -m app.cli credential-clear --account 1 --key bbs_cookie
 `unavailable_reason` 非空的 JSON 仍会注册，但在 `activities` 命令与看板里显示「不可用：原因」，执行前被 runner 拦截。这让用户能看到活动为何不可用，而不是活动凭空消失。
 
 配置改动无需装包或改 Python：
-- **Web UI**：在活动配置页点「保存并生效」会立即热重载注册表，无需重启；
+- **Web UI**：在活动设置页点「保存并生效」会立即热重载注册表，无需重启；
 - **CLI**：每次启动都会重新读取 `definitions/*.json`，因此下一次执行就是用新配置（长驻的 UI 进程若手工改了文件，点一次「重新加载」即可）。
 
 ---
@@ -577,4 +577,4 @@ uv run python -m app.cli records --limit 10
 | 服务端返回 token 校验失败 | `url` 没去掉 `index.html` 后缀 |
 | 循环只跑了一次 | 服务端返回 8001 等提前跳出码，或 `count_var` 抽取值为 0 |
 
-**改 JSON 不生效**：确认改的是 `src/app/activities/definitions/`（或 `DNF_DEFINITIONS_DIR` 指向的目录）下的文件；CLI 每次启动重新读取，长驻的 UI 进程需在活动配置页点一次「重新加载」。
+**改 JSON 不生效**：确认改的是 `src/app/activities/definitions/`（或 `DNF_DEFINITIONS_DIR` 指向的目录）下的文件；CLI 每次启动重新读取，长驻的 UI 进程需在活动设置页点一次「重新加载」。
