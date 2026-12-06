@@ -9,7 +9,9 @@
    `Clsq-Verify` 头非必需，保留以贴近 H5。
 2) peak GET：sig 不能提前 quote_plus。原始 base64 交给 requests 编码一次即可；
    提前编码会被二次编码成 %2B/%2F/%3D，服务端返回 401 api sig verification failed。
-   peak 还需要 common 鉴权参数，只带 appidTask 会返回 auth verification failed。
+   peak 还需要 common 鉴权参数，只带 appidTask 会返回 auth verification failed；
+   但不能带旧版模板的空参数（isLock/iCard/appid 等），send/basic 会返回
+   code=51「请升级APP到最新版本后再尝试」。
 签名算法与密钥本身正确（HMAC-SHA1 + `decodeURIComponent` 变体）。
 
 任务按钮：H5 的"去完成"会 actionreport(actionId)，"领取"会
@@ -35,13 +37,6 @@ from app.http.tencent import qq_number
 
 _YOYO = "https://dzhu.qq.com/yoyo/dnf/"
 _PEAK = "https://dzhu.qq.com/peak/"
-# 原工程 peak GET 模板里的空参数；实测空值可省略，但 common 鉴权参数必须带，
-# 保留模板以贴近旧版请求形态
-_PEAK_TEMPLATE_KEYS = (
-    "openid", "isLock", "amsid", "iLbSel1", "num", "mold", "exNum", "iCard", "iNum",
-    "date_chronicle_sign_in", "accessToken", "appOpenid", "appid",
-)
-
 # H5（calculation4.0）请求指纹：Clsq-Verify 缺失会 401，服务端按此校验登录态
 _H5_UA = (
     "Mozilla/5.0 (Linux; Android 11; MIX 3 Build/RKQ1.200826.002; wv) "
@@ -143,12 +138,12 @@ def _response_msg(res: dict[str, Any], default: str = "?") -> str:
 
 
 def _peak_params(common: dict[str, Any], api: str, **extra: Any) -> dict[str, Any]:
-    params: dict[str, Any] = {
-        **common,
-        "appidTask": "1000042",
-        **{key: "" for key in _PEAK_TEMPLATE_KEYS},
-        **extra,
-    }
+    """H5 同款参数：yvOp 公共参数 + appidTask + 业务参数。
+
+    旧版模板会额外带 isLock/iCard/appid 等空值；实测 send/basic 因此返回
+    code=51「请升级APP到最新版本后再尝试」，去掉后领取成功。
+    """
+    params: dict[str, Any] = {**common, "appidTask": "1000042", **extra}
     return sign_params("GET", f"/peak/{api}", params)
 
 
@@ -595,7 +590,13 @@ class DnfChronicleActivity(Activity):
                 msg = f"查询等级奖励失败（{basic.get('returnMsg', '?')}）"
                 record("领取等级奖励", "skipped", msg)
             else:
-                data = basic.get("data", {}) or {}
+                # 实测 list/basic 把 basic1List/basic2List 放在响应顶层（不是 data 里）；
+                # 旧版/部分环境可能包在 data 中，这里两种都兼容。
+                data = basic
+                if not isinstance(data.get("basic1List"), list) and not isinstance(
+                    data.get("basic2List"), list
+                ):
+                    data = basic.get("data") or {}
                 lists: list[tuple[bool, list[Any]]] = [
                     (True, data.get("basic1List") or []),
                     (False, data.get("basic2List") or []),

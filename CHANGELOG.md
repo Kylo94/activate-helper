@@ -2,6 +2,14 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.32.11] - 2026-12-07
+
+### Fixed
+- **等级奖励真正领到手**：0.32.10 修好 401 后仍领不到奖励，真实凭证排查发现两个独立问题：
+  1. `list/basic` 的 `basic1List`/`basic2List` 在响应**顶层**而非 `data` 字段里，代码从 `data` 取导致拿到 0 项、从未发起领取；
+  2. 旧版 peak 模板的空参数（`isLock`/`iCard`/`iNum`/`exNum`/`appid`/`date_chronicle_sign_in` 等）会让 `send/basic` 返回 `code=51 请升级APP到最新版本后再尝试`。
+  改为兼容顶层/`data` 两种响应结构，并按 H5 同款只带 yvOp 公共参数 + appidTask + 业务参数。实测一次运行领取 27 份等级奖励，账号显示的 32 份未领取全部清空。
+
 ## [0.32.10] - 2026-12-07
 
 ### Fixed

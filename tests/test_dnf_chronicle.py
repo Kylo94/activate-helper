@@ -307,22 +307,36 @@ def test_unfinished_game_task_claim_is_skipped() -> None:
     assert any("领取经验 0 项" in d for d in result.details)
 
 
+def test_peak_params_have_no_empty_template_keys() -> None:
+    """旧版空模板参数会让 send/basic 返回 code=51，必须保留 H5 同款参数集。"""
+    params = chronicle_mod._peak_params(
+        {"userId": "u", "token": "t", "openid": "o"},
+        "send/basic",
+        amsid="basic_0001",
+        num=1,
+    )
+    for key in ("iCard", "iNum", "exNum", "date_chronicle_sign_in", "appid"):
+        assert key not in params, f"不应携带空模板参数 {key}"
+    assert params["amsid"] == "basic_0001"
+    assert params["appidTask"] == "1000042"
+
+
 def test_basic_level_rewards_are_claimed() -> None:
     fake = FakeHttp(
         {
-            "list/basic": _ok(
-                {
-                    "basic1List": [
-                        {
-                            "isLock": 0,
-                            "isUsed": 0,
-                            "sLbCode": "basic_0001",
-                            "iLbSel1": 1,
-                        }
-                    ],
-                    "basic2List": [],
-                }
-            ),
+            "list/basic": {
+                "code": 200,
+                "msg": "success",
+                "basic1List": [
+                    {
+                        "isLock": 0,
+                        "isUsed": 0,
+                        "sLbCode": "basic_0001",
+                        "iLbSel1": 1,
+                    }
+                ],
+                "basic2List": [],
+            },
             "send/basic": _ok(),
         }
     )
@@ -333,6 +347,32 @@ def test_basic_level_rewards_are_claimed() -> None:
     assert len(_apis(fake, "send/basic")) == 1
     assert any("领取等级奖励 1 份" in d for d in result.details)
     assert ("领取等级奖励", "success") in [(s[0], s[1]) for s in steps]
+
+
+def test_basic_level_rewards_accept_data_wrapped_response() -> None:
+    """兼容旧结构：奖励列表包在 data 里时也能领取。"""
+    fake = FakeHttp(
+        {
+            "list/basic": _ok(
+                {
+                    "basic1List": [
+                        {
+                            "isLock": 0,
+                            "isUsed": 0,
+                            "sLbCode": "basic_0002",
+                            "iLbSel1": 0,
+                        }
+                    ],
+                    "basic2List": [],
+                }
+            ),
+            "send/basic": _ok(),
+        }
+    )
+    result = chronicle_mod.DnfChronicleActivity().run(_ctx(fake))
+
+    assert len(_apis(fake, "send/basic")) == 1
+    assert any("领取等级奖励 1 份" in d for d in result.details)
 
 
 def test_exchange_and_lottery_use_credentials() -> None:
