@@ -104,7 +104,7 @@ def test_full_flow_draws_exact_remaining_count() -> None:
     # 累计 9 次 → 领取前 3 档（3/6/9）
     assert ids.count("646571") == 3
     cum = [d for d in http.posts if d["iChartId"] == "646571"]
-    assert [d["index"] for d in cum] == ["1", "2", "3"]
+    assert [d["sLevelKey"] for d in cum] == ["3", "6", "9"]
 
 
 def test_zero_lottery_skips_draws_and_rewards() -> None:

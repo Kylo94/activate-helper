@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.34.1] - 2026-12-07
+
+### Fixed
+- **太初之路累计抽奖奖励参数错误**：flow 646571 之前传 `index=1/2/...`，服务端报 `缺少必填参数: sLevelKey [iRet=1000]`。读活动页 JS（`js/tgodp.js` 的 `ltyGift`）确认真实参数是 `sLevelKey=String(ltyRequire[index])`，即门槛次数 `3/6/9/12/16/20/24/28`。已修正 8 档参数，实测「累计抽奖奖励 1（3 次）」从失败变为完成。
+- **执行日志父节点重复长文**：有子步骤时父节点只显示「｜」前的简短结论（如"编年史处理完成"），详情只在子步骤里展示；无子步骤的活动保留完整说明。
+
 ## [0.34.0] - 2026-12-07
 
 ### Fixed

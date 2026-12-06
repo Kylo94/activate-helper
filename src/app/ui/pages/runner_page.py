@@ -17,6 +17,12 @@ from app.ui.activity_picker import ActivityPicker
 # 供看板「执行此活动」跳转时预填
 _pending: dict[str, object] = {}
 
+
+def brief_task_message(message: str, has_steps: bool) -> str:
+    """有子步骤时父节点只保留「｜」前的结论，避免与子步骤重复打印。"""
+    return message.split("｜", 1)[0] if has_steps else message
+
+
 _STATUS_LOG_CLS = {
     "success": "ah-log-ok",
     "failed": "ah-log-fail",
@@ -65,7 +71,7 @@ def render(settings: Settings) -> None:
         icon = html.escape(str(task["icon"]))
         name = html.escape(str(task["name"]))
         account = html.escape(str(task["account"]))
-        message = html.escape(str(task["message"]))
+        message = html.escape(brief_task_message(str(task["message"]), bool(task["steps"])))
         head = (
             f'<div class="ah-task-head"><span class="ah-log-time">[{task["elapsed"]}]</span> '
             f'<span class="{name_cls}">{icon} {name}</span>'
