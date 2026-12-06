@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.34.6] - 2026-12-07
+
+### Fixed
+- **QQ 扫码窗口过大**：扫码 style=34 登录框改用 560×680 小窗口，不再是 1440×960 大浏览器。
+- **道聚城点头像后卡在「QQ正在登录中…」**：回退"直接打开 OAuth 顶层页"的做法——实验确认 OAuth 回调依赖商城父页面处理 postMessage，顶层打开会卡住。改回商城首页点登录按钮弹 iframe，并用 JS 隐藏 `.loginframe` 之外的元素（保留父页面 DOM），视觉上只显示登录框且不破坏回调流程。
+
 ## [0.34.5] - 2026-12-07
 
 ### Changed

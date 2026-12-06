@@ -8,10 +8,9 @@ from typing import Any
 from app.sessions.browser import OAUTH_VIEWPORT, ensure_browser, new_login_context
 
 MALL_URL = "https://daoju.qq.com/mall/"
-# 道聚城登录框本质是这个 OAuth 页（商城首页点「登录」弹出的 iframe 就是它）。
-# 直接打开它即可只看到登录框，不用整页商城、也不用点 #unlogin。
-# 登录成功后 OAuth 回调到 daoju.qq.com/connect/qc_redirect.html，
-# 在 daoju 域下发 openid/access_token。
+# 登录框本质是下面这个 OAuth 页；但实验发现直接在顶层打开它，登录后会卡在
+# 「QQ正在登录中…」——OAuth 回调依赖商城父页面处理 postMessage。
+# 因此默认仍打开商城首页并点击登录按钮弹出 iframe，只做视觉聚焦。
 QC_OAUTH_URL = (
     "https://graph.qq.com/oauth2.0/authorize"
     "?response_type=code&state=STATE&client_id=1101958653"
@@ -80,8 +79,47 @@ def open_login_dialog(page: Any, *, timeout: float = 30.0) -> bool:
         return False
 
 
+def focus_login_frame(page: Any) -> None:
+    """把 .loginframe 之外的页面内容隐藏，让窗口只显示登录框。
+
+    必须保留父页面（商城首页）本身，OAuth 回调依赖父页面处理 postMessage；
+    只做视觉隐藏，不移除 DOM，不影响登录流程。
+    """
+    try:
+        page.evaluate(
+            """
+            () => {
+              const frame = document.querySelector('.loginframe');
+              if (!frame) return;
+              // 隐藏 body 的所有直接子元素，唯独保留登录框及其祖先链
+              const ancestors = new Set();
+              let node = frame;
+              while (node && node !== document.body) {
+                ancestors.add(node);
+                node = node.parentElement;
+              }
+              for (const child of Array.from(document.body.children)) {
+                if (!ancestors.has(child)) {
+                  child.style.visibility = 'hidden';
+                }
+              }
+              document.body.style.overflow = 'hidden';
+              document.documentElement.style.background = '#fff';
+              // 把登录框移到视口顶部居中
+              frame.style.position = 'fixed';
+              frame.style.zIndex = '999999';
+              frame.style.left = '50%';
+              frame.style.top = '20px';
+              frame.style.transform = 'translateX(-50%)';
+            }
+            """
+        )
+    except Exception:  # noqa: BLE001  视觉优化失败不影响登录
+        pass
+
+
 def collect_qc_cookies(
-    *, url: str = QC_OAUTH_URL, timeout: float = DEFAULT_TIMEOUT
+    *, url: str = MALL_URL, timeout: float = DEFAULT_TIMEOUT
 ) -> dict[str, str]:
     """打开本机浏览器并等待用户完成道聚城登录。"""
     try:
@@ -97,8 +135,14 @@ def collect_qc_cookies(
         page = context.new_page()
         try:
             print(f"即将打开浏览器：{url}")
-            print("这是道聚城登录页；请在页面中完成扫码或账密登录。")
             page.goto(url, wait_until="domcontentloaded", timeout=60_000)
+            # 必须保留商城父页面：OAuth 回调依赖它处理 postMessage，
+            # 否则会卡在「QQ正在登录中…」。这里只做视觉聚焦，让窗口只显示登录框。
+            if open_login_dialog(page):
+                focus_login_frame(page)
+                print("已弹出登录框并聚焦；请在窗口中完成扫码或点击头像登录。")
+            else:
+                print("未能自动弹出登录框，请在页面中手动点右上角「登录」。")
             cookies = wait_for_qc_cookies(context, timeout=timeout)
         finally:
             browser.close()

@@ -10,6 +10,8 @@ LOGIN_VIEWPORT = {"width": 1440, "height": 960}
 # 道聚城 OAuth 授权页本身就是一个居中的登录框，不需要大窗口；
 # 小窗口只容纳登录框，避免整页留白与"打开一个大浏览器"的观感。
 OAUTH_VIEWPORT = {"width": 560, "height": 680}
+# QQ 扫码 style=34 本身就是居中的小登录框，窗口无需 1440×960
+QR_VIEWPORT = {"width": 560, "height": 680}
 
 
 def new_login_context(

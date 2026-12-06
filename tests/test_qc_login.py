@@ -12,7 +12,7 @@ def _context(cookies: list[dict[str, str]]) -> SimpleNamespace:
 
 
 def test_qc_oauth_url_points_to_graph_authorize() -> None:
-    """道聚城登录直接打开 OAuth 授权页，而不是商城首页。"""
+    """OAuth 授权页常量保留（诊断/备用），正常登录仍走商城 iframe。"""
     assert "graph.qq.com/oauth2.0/authorize" in QC_OAUTH_URL
     assert "client_id=1101958653" in QC_OAUTH_URL
     assert "redirect_uri=" in QC_OAUTH_URL
@@ -43,6 +43,19 @@ def test_open_login_dialog_clicks_and_confirms(monkeypatch: pytest.MonkeyPatch) 
     assert qc.open_login_dialog(page) is True
     assert "click" in calls
     assert "wait:frame" in calls
+
+
+def test_focus_login_frame_keeps_parent_page() -> None:
+    """视觉聚焦只隐藏其他元素，不移除 DOM（父页面需处理 OAuth 回调）。"""
+    import app.sessions.qc_login as qc
+
+    scripts: list[str] = []
+    page = SimpleNamespace(evaluate=lambda js: scripts.append(js))
+    qc.focus_login_frame(page)
+    assert len(scripts) == 1
+    assert "visibility = 'hidden'" in scripts[0]
+    assert "position = 'fixed'" in scripts[0]
+    assert "remove" not in scripts[0]
 
 
 def test_wait_for_qc_cookies() -> None:
