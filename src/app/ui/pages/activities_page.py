@@ -15,7 +15,7 @@ from app.activities.debugger import ActivityDebugger, StepTrace, public_variable
 from app.config import Settings
 from app.db import create_session
 from app.runner import RunnerError, build_activity_context
-from app.ui import chronicle_settings, form_editor, services
+from app.ui import chronicle_settings, escort_settings, form_editor, services
 from app.ui import state as ui_state
 
 _STATUS_BADGE = {
@@ -520,6 +520,17 @@ def render(settings: Settings) -> None:
                 ui.button(
                     "编年史设置", icon="tune",
                     on_click=lambda: chronicle_settings.open_chronicle_dialog(
+                        aid, settings, refresh_activity_settings
+                    ),
+                ).classes("ah-btn").props("outline size=sm")
+            elif code == "xinyue_escort":
+                ui.label(
+                    "运镖/抽奖无需抓包密文，只需心悦票据与道聚城绑定角色；"
+                    "组队模式按账号保存。"
+                ).classes("ah-muted text-caption")
+                ui.button(
+                    "镖局设置", icon="tune",
+                    on_click=lambda: escort_settings.open_escort_dialog(
                         aid, settings, refresh_activity_settings
                     ),
                 ).classes("ah-btn").props("outline size=sm")

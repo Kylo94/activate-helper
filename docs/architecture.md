@@ -26,7 +26,7 @@ src/app/
 │   ├── config_loader.py       # JSON 配置加载与校验（ide / http）
 │   ├── configured_ide.py      # IDE 配置驱动执行引擎
 │   ├── configured_http.py     # HTTP 配置驱动执行引擎
-│   ├── builtin/               # Python 适配器（道聚城签到、编年史、心悦 WPE/app、小酱油）
+│   ├── builtin/               # Python 适配器（道聚城签到、编年史、心悦 WPE/镖局/app、小酱油）
 │   └── definitions/*.json     # ★ 活动定义（新增活动改这里）
 ├── ui/                        # Web UI（NiceGUI）
 │   ├── app.py                 # 页面注册与启动入口
@@ -56,7 +56,7 @@ cli.run
        ├─ get_activity(code)
        │    ├─ engine=ide  → ConfiguredIdeActivity → IdeClient
        │    ├─ engine=http → ConfiguredHttpActivity → ConfiguredHttpClient
-       │    └─ Python 活动 → builtin/（签到、编年史、心悦 WPE/app、小酱油）
+       │    └─ Python 活动 → builtin/（签到、编年史、心悦 WPE/镖局/app、小酱油）
        ├─ [可选] RoleBindingService 读取道聚城角色
        ├─ Activity.run()
        │    └─ _execute_steps() 逐条执行 JSON steps（两套引擎共用）
@@ -75,6 +75,7 @@ cli.run
 | `dnf_bbs_signin` | DNF 论坛签到 | HTTP | 论坛每日签到 | 需 `bbs_cookie` |
 | `xiaojiangyou` | 小酱油周礼包 | Python | 每周礼包、生日礼包 | 需 QC + 道聚城角色 |
 | `xinyue_battle_ground` | 心悦特权专区 | Python | 按等级领周/月礼包、返利勇士币 | 需 `xy_openid`/`xy_token` |
+| `xinyue_escort` | 荣耀镖局 | Python | 三档运镖、队伍幸运加成、抽奖券抽奖、可选组队 | 需 `xy_openid`/`xy_token` + 道聚城角色；**无需抓包密文** |
 | `djc_daily_sign` | 道聚城每日签到 | Python | 每日签到、聚豆、累计签到奖励 | 需道域 `skey` + QC 登录态；新版 IGW 链路 |
 | `djc_balance` | 道聚城余额诊断 | Python | 只读查询聚豆余额（诊断用途，默认不启用） | 需 QC 登录态 |
 | `dnf_chronicle` | DNF 助手编年史 | Python | 签到奖励、任务经验、等级奖励、兑换、抽奖、QQ 绑定、固定搭档绑定 | 需助手三件套；自动匹配搭档服务已下线 |
@@ -89,6 +90,7 @@ cli.run
   两个登录态需都有效。重复领取返回「礼包单版本new异常」视为已领取。
 - **编年史**：userId/token/uniqueRoleId 需按旧版方式配置（推荐 `helper-link-import`），与旧版一样是账号级配置。脚本可完成签到/礼物、任务经验领取、等级奖励、兑换、抽奖、QQ 绑定与固定搭档绑定；只有周任务 `047/008/049` 会 `actionreport`，其余任务只尝试领取经验不做无效上报。助手签到、浏览资讯、游戏内行为任务无法脚本完成，需手动或 auto.js。自动匹配搭档依赖作者自建服务，现已不可用；有固定搭档时可用 `helper_partner_userId` 让脚本绑定。
 - **心悦 app**：加密在 App 端完成，仓库无算法/密钥，只能像旧版一样回放用户抓包密文。把十六进制 body 存成 `xyapp_body_<操作名>` 凭证即可；密文是否与账号/时间绑定无法保证，失败需重新抓包。
+- **荣耀镖局**：与心悦 app 密文是两条完全不同的链路，走 `agw.xinyue.qq.com` 的 WPE 明文接口。只需心悦票据和道聚城绑定角色，**不需要任何抓包密文**，adb/WebView 抓包对它也用不上。流程对齐旧版：维护检测 → 组队（可选）→ 三档运镖（131323/131322/131305）→ 队伍幸运加成（131432）→ 抽奖（131324，次数查 131051）→ 任务状态查询。组队由 `xy_team_mode` 控制：`off`（默认，仅个人）、`manual`（用 `xy_team_code` 手动互组，纯官方接口）、`auto`（旧版作者的第三方匹配服务器 `101.43.54.94:8439`，带两周满勤门槛，不受控且可能失效，默认关闭）。活动设置页有「镖局设置」弹窗配置这些参数。
 
 凭证的四类获取方式见 [登录态与凭证管理](credentials.md)；除心悦 app 密文外都可以用命令行自动获取。
 

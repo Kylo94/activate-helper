@@ -92,7 +92,7 @@ QC 登录会校验浏览器中的 QQ 标识必须与目标账号一致，不一�
 
 ## 扩展凭证（部分活动需要）
 
-论坛签到、土罐幸运金币、心悦特权专区等活动使用**独立于 QQ 的登录态**，与上面两套凭证分开存放在 `extra_credentials` 表，同样加密落库、按账号隔离：
+论坛签到、土罐幸运金币、心悦特权专区、荣耀镖局等活动使用**独立于 QQ 的登录态**，与上面两套凭证分开存放在 `extra_credentials` 表，同样加密落库、按账号隔离：
 
 | 凭证名 | 用于 | 推荐获取方式 |
 | --- | --- | --- |
@@ -101,8 +101,11 @@ QC 登录会校验浏览器中的 QQ 标识必须与目标账号一致，不一�
 | `helper_exchange_items` | 编年史兑换清单 | 在「编年史设置」里勾选道具并设次数；CLI 可写 JSON 数组如 `[{"sLbcode":"ex_0001","count":2}]` |
 | `helper_lottery` | 编年史碎片抽奖 | `1` / `true` 开启，默认关闭 |
 | `bbs_cookie` | 论坛签到 | `bbs-login` 浏览器登录自动写入 |
-| `xy_openid` / `xy_token` | 心悦特权专区、心悦 app | `xinyue-login` 浏览器扫码自动写入 |
+| `xy_openid` / `xy_token` | 心悦特权专区、荣耀镖局、心悦 app | `xinyue-login` 浏览器扫码自动写入 |
 | `xyapp_body_<操作名>` | 心悦 app 兑换 | 手机抓包 + `xyapp-import` 整理导入（无法自动） |
+| `xy_team_mode` | 荣耀镖局组队模式 | 活动设置页「镖局设置」：`off`（默认，仅个人）/ `manual`（手动互组）/ `auto`（第三方匹配，默认不建议） |
+| `xy_team_code` | 荣耀镖局手动互组的队伍 ID | 队友创建队伍后把 ID 填入；在「镖局设置」里保存 |
+| `xy_match_server` | 荣耀镖局第三方匹配服务地址 | 可选，仅 `xy_team_mode=auto` 使用；默认 `http://101.43.54.94:8439` |
 
 ```bash
 uv run python -m app.cli credentials --account 1       # 值脱敏显示
@@ -162,6 +165,8 @@ uv run python -m app.cli xyapp-import --account 1 --key xyapp_body_复活币 --b
 ```
 
 工具会去掉 `0x`、空格等符号，统一成大写连续十六进制并校验起始字节。密文是否绑定账号/时间无法从代码判断，失败需重新抓包。
+
+**注意：荣耀镖局不需要这段密文。** 它走心悦 WPE 明文接口（`agw.xinyue.qq.com`），只需 `xy_openid`/`xy_token` 和道聚城绑定角色。心悦 app 已能扫码登录，就说明票据已就绪，镖局可直接运行；不必也无法通过 adb/WebView 抓这段 native 层的加密 body。组队参数在活动设置页的「镖局设置」里配置，默认只做个人运镖。
 
 缺凭证的活动会**直接跳过并写明缺哪个 key**，不会发出无效请求、也不会记 failed。
 

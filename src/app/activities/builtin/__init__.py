@@ -6,6 +6,7 @@ from app.activities.builtin import (  # noqa: F401
     dnf_chronicle,
     xiaojiangyou,
     xinyue_app,
+    xinyue_escort,
     xinyue_wpe,
 )
 from app.activities.configured_http import register_configured_http_activities
