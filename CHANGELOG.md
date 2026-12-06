@@ -2,6 +2,17 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.32.4] - 2026-12-07
+
+### Fixed
+- **编年史 401 根因修复**：从助手 H5 bundle（`calculation4.0`）静态分析确认，所有请求必须带 `Clsq-Verify: base64(token;uin;userId)` 头，POST 还需注入 `cCurrentGameId`/`cClientVersionCode`/`getNavUaStr` 等参数。之前只改 GET/POST 链路无效，本次按 H5 同款请求指纹补齐，兑换列表 / 签到 / 任务接口均不再因缺鉴权返回 401。
+
+### Added
+- **任务按钮自动点击**：按 H5 的"去完成 → 刷新列表 → 领经验"流程，模拟点击签到/分享/地区排行榜/浏览内容/圈子详情页等交互任务（`actionreport`），随后 `doactionincrexp` 领取经验。刷图 3 次同样会点击上报，但经验能否领取由服务端判定；游戏内未完成时透传服务端"任务未完成"提示。
+
+### Tests
+- 新增 `Clsq-Verify` 头、POST 注入参数、"去完成"全量上报例外规则、"任务未完成"提示透传测试；全套 **263 passed**，ruff / mypy 全绿。
+
 ## [0.32.3] - 2026-12-06
 
 ### Fixed

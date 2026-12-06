@@ -1,20 +1,21 @@
 """DNF 助手编年史（Python 适配器）。
 
-走 dzhu.qq.com/yoyo/dnf/ 的 POST 接口，共用 HMAC-SHA1 签名。
-需要用户手工配置助手三件套（userId/token/uniqueRoleId，抓包获取，
-与旧版 djc_helper 相同的配置方式）。
+走 dzhu.qq.com/yoyo/dnf/ 的 POST 与 /peak/ 的 GET，共用 HMAC-SHA1 签名。
 
-接口迁移说明（2026-12）：旧版签到走的 peak GET 接口（/peak/list/sign、
-/peak/send/sign）已废弃，恒返回 401 `api sig verification failed`。
-2025-06 版助手 H5 已把签到改为 yoyo POST 接口，签名算法与密钥均未变更。
+401 根因（2026-12 从 H5 bundle 静态分析确认）：
+H5 的所有请求都带 `Clsq-Verify: base64(token;uin;userId)` 请求头，
+且 POST 拦截器注入 `getNavUaStr` / `cCurrentGameId` / `cClientVersionCode`
+等参数。早期实现缺这些字段，导致 `api sig verification failed` 401。
+签名算法与密钥本身一直正确（HMAC-SHA1 + `decodeURIComponent` 变体）。
 
-可脚本化：签到/礼物、任务经验领取、等级奖励、兑换、碎片抽奖、QQ 绑定、
-固定搭档绑定。不可脚本化：助手签到/浏览类任务与游戏内行为任务（需手动或
-auto.js），以及作者匹配服务已下线的自动匹配搭档。
+任务按钮：H5 的"去完成"会 actionreport(actionId)，"领取"会
+doactionincrexp(actionId, accType, accessToken)，本模块按同款流程模拟。
+刷图 3 次必须在游戏内完成，助手侧点击后由服务端判定并透传"任务未完成"。
 """
 
 from __future__ import annotations
 
+import base64
 import json
 import time
 from dataclasses import dataclass
@@ -35,7 +36,20 @@ _PEAK_TEMPLATE_KEYS = (
     "date_chronicle_sign_in", "accessToken", "appOpenid", "appid",
 )
 
-# 原工程实测：只有周任务能靠 actionreport 点亮；其余上报返回假成功但状态不变
+# H5（calculation4.0）请求指纹：Clsq-Verify 缺失会 401，服务端按此校验登录态
+_H5_UA = (
+    "Mozilla/5.0 (Linux; Android 11; MIX 3 Build/RKQ1.200826.002; wv) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/96.0.4664.104 "
+    "Mobile Safari/537.36 GameHelper_1006/2103050005"
+)
+_H5_NAV_UA_STR = _H5_UA[-37:]
+_H5_APPID = "1105742785"
+_H5_CLIENT_VERSION_CODE = "2103050005"
+_H5_CURRENT_GAME_ID = "10014"
+_H5_PLAT_AREA = {"1": (1, 2), "2": (1, 1), "3": (0, 2), "4": (0, 1)}
+
+# taskType=2 且 mStatus=0 的"去完成"会先 actionreport(actionId) 再跳转；
+# mActionId="008" 是绑定角色类例外，不上报（H5 6jt0 模块同款逻辑）
 _REPORTABLE_ACTION_IDS = frozenset({"047", "008", "049"})
 _EXCHANGE_ITEMS_KEY = "helper_exchange_items"
 _LOTTERY_KEY = "helper_lottery"
@@ -54,6 +68,70 @@ def _to_int(value: Any, default: int = 0) -> int:
         return int(value)
     except (TypeError, ValueError):
         return default
+
+
+def _h5_headers(
+    qq: str, skey: str, token: str, user_id: str, openid: str, access_token: str
+) -> dict[str, str]:
+    """H5 请求头：Clsq-Verify 是服务端鉴权关键，缺失会返回 401。"""
+    verify = base64.b64encode(f"{token};{qq};{user_id}".encode()).decode()
+    return {
+        "User-Agent": _H5_UA,
+        "Charset": "UTF-8",
+        "Accept": "application/json, text/plain, */*",
+        "Accept-Encoding": "gzip",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Referer": "https://dzhu.qq.com/fe/dnf/calculation4.0/",
+        "Clsq-Verify": verify,
+        "Access-Control-Request-Headers": "Clsq-Verify",
+        "Cookie": (
+            f"access_token={access_token}; openid={openid}; appOpenid={openid}; "
+            f"appid={_H5_APPID}; uin={qq}; skey={skey}"
+        ),
+    }
+
+
+def _h5_common(
+    user_id: str,
+    token: str,
+    qq: str,
+    role: Any,
+    openid: str,
+    access_token: str,
+) -> dict[str, Any]:
+    """构造 H5 的公共参数 c["a"]（GET/POST 都带）。"""
+    s_plat_id, s_area = _H5_PLAT_AREA.get(str(role.area_id), (1, 2))
+    return {
+        "userId": user_id,
+        "sPartition": role.service_id,
+        "sRoleId": role.role_id,
+        "uin": qq,
+        "token": token,
+        "uniqueRoleId": role.role_id,
+        "gameId": 1006,
+        "game_code": "dnf",
+        "openid": openid,
+        "appOpenid": openid,
+        "accessToken": access_token,
+        "env": "",
+        "sPlatId": s_plat_id,
+        "sArea": s_area,
+    }
+
+
+def _h5_post_common(common: dict[str, Any]) -> dict[str, Any]:
+    """POST 额外注入的参数（H5 请求拦截器同款）。"""
+    return {
+        **common,
+        "cGameId": 1006,
+        "cCurrentGameId": _H5_CURRENT_GAME_ID,
+        "cClientVersionCode": _H5_CLIENT_VERSION_CODE,
+        "getNavUaStr": _H5_NAV_UA_STR,
+    }
+
+
+def _response_msg(res: dict[str, Any], default: str = "?") -> str:
+    return str(res.get("returnMsg") or res.get("msg") or res.get("return_msg") or default)
 
 
 def _peak_params(common: dict[str, Any], api: str, **extra: Any) -> dict[str, Any]:
@@ -82,7 +160,6 @@ def fetch_exchange_items(account_id: int, settings: Settings) -> list[ChronicleE
     """读取账号当前可兑换道具列表；供设置弹窗展示，不执行兑换。"""
     from app.activities.ide import IdeClient
     from app.db import create_session
-    from app.http.tencent import build_headers
     from app.runner import build_activity_context
     from app.services.role_binding import RoleBindingService
 
@@ -115,19 +192,8 @@ def fetch_exchange_items(account_id: int, settings: Settings) -> list[ChronicleE
         raise ActivityError("道聚城未绑定 DNF 角色，无法读取兑换列表")
 
     qq = qq_number(ctx.uin)
-    common: dict[str, Any] = {
-        "userId": user_id,
-        "sPartition": role.service_id,
-        "sRoleId": role.role_id,
-        "uin": qq,
-        "toUin": qq,
-        "token": token,
-        "uniqueRoleId": role_id,
-        "gameId": 1006,
-        "game_code": "dnf",
-        "cGameId": 1006,
-    }
-    headers = build_headers(ctx.uin, ctx.skey, ctx.device_id or "chronicle")
+    common = _h5_common(user_id, token, qq, role, ctx.openid, ctx.access_token)
+    headers = _h5_headers(qq, ctx.skey, token, user_id, ctx.openid, ctx.access_token)
     res = ctx.http.get_json(
         _PEAK + "list/exchange",
         headers=headers,
@@ -197,7 +263,6 @@ class DnfChronicleActivity(Activity):
             return ActivityResult.skip("未导入 QC 登录态，无法读取道聚城绑定角色", details=details)
 
         from app.activities.ide import IdeClient
-        from app.http.tencent import build_headers
         from app.services.role_binding import RoleBindingService
 
         probe = IdeClient(
@@ -217,24 +282,13 @@ class DnfChronicleActivity(Activity):
         emit("道聚城绑定角色", "success", role_detail)
 
         qq = qq_number(ctx.uin)
-        common: dict[str, Any] = {
-            "userId": user_id,
-            "sPartition": role.service_id,
-            "sRoleId": role.role_id,
-            "uin": qq,
-            "toUin": qq,
-            "token": token,
-            "uniqueRoleId": role_id,
-            "gameId": 1006,
-            "game_code": "dnf",
-            "cGameId": 1006,
-        }
-        headers = build_headers(ctx.uin, ctx.skey, ctx.device_id or "chronicle")
+        common = _h5_common(user_id, token, qq, role, ctx.openid, ctx.access_token)
+        headers = _h5_headers(qq, ctx.skey, token, user_id, ctx.openid, ctx.access_token)
 
         def post(api: str, **extra: Any) -> dict[str, Any]:
-            """新版 yoyo POST 接口：签名后以表单提交。"""
+            """yoyo POST：H5 拦截器注入公共参数后签名，以表单提交。"""
             path = f"/yoyo/dnf/{api}"
-            body = sign_params("POST", path, {**common, **extra})
+            body = sign_params("POST", path, {**_h5_post_common(common), **extra})
             return ctx.http.post_form(
                 _YOYO + api,
                 data={str(k): str(v) for k, v in body.items()},
@@ -339,7 +393,7 @@ class DnfChronicleActivity(Activity):
         except (ActivityError, KeyError, ValueError, TypeError) as exc:
             record("领取签到礼物", "skipped", f"签到处理跳过（{type(exc).__name__}）")
 
-        # ---- 任务经验：只上报真正有效的周任务，所有可领任务都尝试领取 ----
+        # ---- 任务按钮：模拟点击"去完成"→刷新列表→领取经验 ----
         emit("查询任务列表", "running")
         try:
             tasks = post("getUserTaskList")
@@ -347,33 +401,67 @@ class DnfChronicleActivity(Activity):
                 record("领取任务经验", "skipped", "查询任务列表失败，跳过任务经验")
             else:
                 task_list = (tasks.get("data", {}) or {}).get("taskList", []) or []
-                reported = 0
+                # 阶段 1：H5 的"去完成"按钮会先 actionreport(actionId) 再跳转。
+                # 这里只上报服务端认可的交互类任务；刷图 009 等游戏内行为任务
+                # 也照常上报，但经验能否领取由服务端根据游戏内完成状态判定。
+                reported: list[str] = []
+                emitted: list[str] = []
                 for task in task_list:
                     if not isinstance(task, dict) or _to_int(task.get("mStatus")) != 0:
                         continue
                     action_id = str(task.get("mActionId", ""))
-                    if action_id in _REPORTABLE_ACTION_IDS:
-                        post("actionreport", actionId=action_id)
-                        reported += 1
+                    if not action_id or action_id == "008":
+                        continue
+                    emitted.append(action_id)
+                    res = post("actionreport", actionId=action_id)
+                    if ok(res):
+                        reported.append(action_id)
+                        time.sleep(0.3)
+
+                # 阶段 2：上报会改变任务状态，刷新一次再领取（H5 finishTask 同款）
+                refreshed = post("getUserTaskList")
+                if ok(refreshed):
+                    task_list = (refreshed.get("data", {}) or {}).get("taskList", []) or task_list
+
+                # 阶段 3：mStatus=2（可领取）或签到任务，调 doactionincrexp 领经验
                 emit("领取任务经验", "running")
                 gained = 0
+                unfinished: list[str] = []
                 for task in task_list:
-                    if not isinstance(task, dict) or _to_int(task.get("mStatus")) not in (0, 2):
+                    if not isinstance(task, dict):
                         continue
                     action_id = str(task.get("mActionId", ""))
                     if not action_id:
                         continue
-                    res = post("doactionincrexp", actionId=action_id)
+                    status = _to_int(task.get("mStatus"))
+                    if status != 2 and action_id != "001":
+                        continue
+                    res = post(
+                        "doactionincrexp",
+                        actionId=action_id,
+                        accType="qc",
+                        accessToken=ctx.access_token,
+                    )
                     exp_value = res.get("data")
                     exp_gained = _to_int(exp_value) if isinstance(exp_value, (int, str)) else 0
                     if ok(res) or exp_gained > 0:
                         gained += 1
-                        time.sleep(1)
-                record(
-                    "领取任务经验",
-                    "success" if gained else "skipped",
-                    f"领取任务经验 {gained} 项；上报有效周任务 {reported} 项",
+                        time.sleep(0.5)
+                    else:
+                        msg = _response_msg(res)
+                        markers = ("未完成", "未达成", "未完成游戏", "任务未完成")
+                        if any(word in msg for word in markers):
+                            unfinished.append(f"{action_id}: {msg}")
+
+                detail = (
+                    f"点击去完成 {len(emitted)} 项（上报成功 {len(reported)} 项）；"
+                    f"领取经验 {gained} 项"
                 )
+                if unfinished:
+                    detail += f"；任务未完成 {len(unfinished)} 项（{'；'.join(unfinished[:3])}）"
+                for item in unfinished:
+                    details.append(f"任务未完成：{item}")
+                record("领取任务经验", "success" if gained else "skipped", detail)
         except (ActivityError, KeyError, ValueError, TypeError) as exc:
             record("领取任务经验", "skipped", f"任务处理跳过（{type(exc).__name__}）")
 
@@ -497,8 +585,8 @@ class DnfChronicleActivity(Activity):
                                 exchanged += 1
                                 point -= i_card
                                 time.sleep(1)
-                        status = "success" if exchanged else "skipped"
-                        record("兑换道具", status, f"兑换道具 {exchanged} 次")
+                        exchange_status = "success" if exchanged else "skipped"
+                        record("兑换道具", exchange_status, f"兑换道具 {exchanged} 次")
                 except (ActivityError, KeyError, ValueError, TypeError) as exc:
                     record("兑换道具", "skipped", f"兑换跳过（{type(exc).__name__}）")
 
@@ -524,6 +612,7 @@ class DnfChronicleActivity(Activity):
         record(
             "手动任务提示",
             "skipped",
-            "助手签到/浏览类任务与游戏内行为任务需手动完成（可用 auto.js）",
+            "签到/分享/排行榜/浏览/圈子详情已模拟点击上报；"
+            "刷图 3 次仍需游戏内完成（切换频道后重试）",
         )
         return ActivityResult(True, "编年史处理完成", details=details)

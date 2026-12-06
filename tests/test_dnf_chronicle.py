@@ -1,5 +1,6 @@
-"""DNF 助手编年史：任务白名单、等级奖励、兑换、抽奖与绑定测试。"""
+"""DNF 助手编年史：任务按钮、等级奖励、兑换、抽奖与绑定测试。"""
 
+import base64
 import json
 from typing import Any
 
@@ -16,12 +17,14 @@ class FakeHttp:
     def __init__(self, responses: dict[str, dict[str, Any]] | None = None) -> None:
         self._responses = responses or {}
         self.calls: list[tuple[str, dict[str, str]]] = []
+        self.headers: list[dict[str, str]] = []
 
     def post_form(
         self, url: str, *, data: dict[str, str], headers: dict[str, str]
     ) -> dict[str, Any]:
         api = url.split("/yoyo/dnf/", 1)[-1]
         self.calls.append((api, data))
+        self.headers.append(headers)
         return self._responses.get(api, {"returnCode": 0, "returnMsg": "", "data": {}})
 
     def get_json(
@@ -35,6 +38,8 @@ class FakeHttp:
         api = url.split("/peak/", 1)[-1] if "/peak/" in url else url.split("/yoyo/dnf/", 1)[-1]
         data = {str(k): str(v) for k, v in (params or {}).items()}
         self.calls.append((api, data))
+        if headers:
+            self.headers.append(headers)
         return self._responses.get(api, {"code": 200, "msg": "success", "data": {}})
 
     def close(self) -> None:
@@ -98,7 +103,8 @@ def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(chronicle_mod.time, "sleep", lambda _: None)
 
 
-def test_only_effective_weekly_tasks_are_reported() -> None:
+def test_all_clickable_tasks_are_reported_except_008() -> None:
+    """所有 mStatus=0 的"去完成"都上报（H5 6jt0 同款），008 是例外。"""
     fake = FakeHttp(
         {
             "getUserTaskList": _ok(
@@ -117,11 +123,50 @@ def test_only_effective_weekly_tasks_are_reported() -> None:
 
     assert result.success is True
     reported = [data["actionId"] for data in _apis(fake, "actionreport")]
+    assert reported == ["043", "047"]
+    assert "008" not in reported
     claimed = [data["actionId"] for data in _apis(fake, "doactionincrexp")]
-    assert reported == ["047"]
-    assert "043" not in reported
-    assert "047" in claimed and "008" in claimed
-    assert any("上报有效周任务 1 项" in d for d in result.details)
+    assert "008" in claimed
+    assert any("点击去完成 2 项（上报成功 2 项）" in d for d in result.details)
+
+
+def test_clsq_verify_header_and_post_params() -> None:
+    """Clsq-Verify 缺失会 401；POST 还需带 H5 拦截器注入参数。"""
+    fake = FakeHttp()
+    chronicle_mod.DnfChronicleActivity().run(_ctx(fake))
+
+    assert fake.headers, "没有任何请求头"
+    for headers in fake.headers:
+        assert headers["Clsq-Verify"] == base64.b64encode(b"t;123;u").decode()
+        assert headers["Access-Control-Request-Headers"] == "Clsq-Verify"
+        assert "GameHelper_1006" in headers["User-Agent"]
+
+    binds = _apis(fake, "getcheatguardbinding")
+    assert binds
+    for key in (
+        "cGameId", "cCurrentGameId", "cClientVersionCode",
+        "getNavUaStr", "tghappid", "cRand", "sig",
+    ):
+        assert key in binds[0]
+    assert binds[0]["getNavUaStr"] == chronicle_mod._H5_UA[-37:]
+
+
+def test_unfinished_game_task_is_reported() -> None:
+    """刷图等游戏内任务未完成时，服务端提示需要透传给用户。"""
+    fake = FakeHttp(
+        {
+            "getUserTaskList": _ok({"taskList": [{"mActionId": "009", "mStatus": 2}]}),
+            "doactionincrexp": {"returnCode": 1, "returnMsg": "任务未完成", "data": {}},
+        }
+    )
+    result = chronicle_mod.DnfChronicleActivity().run(_ctx(fake))
+
+    assert result.success is True
+    assert any("任务未完成" in d and "009" in d for d in result.details)
+    claimed = _apis(fake, "doactionincrexp")
+    assert claimed and claimed[0]["actionId"] == "009"
+    assert claimed[0]["accType"] == "qc"
+    assert claimed[0]["accessToken"] == "qc-token"
 
 
 def test_basic_level_rewards_are_claimed() -> None:
