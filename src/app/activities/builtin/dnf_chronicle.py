@@ -439,12 +439,16 @@ class DnfChronicleActivity(Activity):
                 record("领取任务经验", "skipped", "查询任务列表失败，跳过任务经验")
             else:
                 task_list = (tasks.get("data", {}) or {}).get("taskList", []) or []
-                # H5 规则（6jt0 模块 d 函数）：只有 taskType=2 && mStatus=0
-                # 的任务点"去完成"才 actionreport(actionId)，008 是例外。
-                # taskType=1 的任务（排行榜/浏览/游戏内）靠真实打开页面点亮，
-                # actionreport 对它们无效，只能提示手动/auto.js 完成。
+                # 任务点亮有两条路径（真实抓包验证）：
+                # 1) taskType=2 → yoyo actionreport(actionId)（008 例外但也可点亮）
+                # 2) taskType=1 且 jumpUrl 非空 → 主站业务访问行为：
+                #    浏览内容 = reportexposure(infoIds)、圈子详情 = moment/detail
+                #    服务端把业务访问关联到编年史任务，mStatus 0→2
+                # jumpUrl 为空的是游戏内任务，无法 HTTP 完成。
+                from app.http.dnfhelper_api import DnfHelperApi
+
                 reported: list[str] = []
-                manual_app: list[str] = []
+                browse_targets: list[str] = []
                 manual_game: list[str] = []
                 for task in task_list:
                     if not isinstance(task, dict) or _to_int(task.get("mStatus")) != 0:
@@ -454,15 +458,35 @@ class DnfChronicleActivity(Activity):
                         continue
                     task_type = _to_int(task.get("taskType"), -1)
                     jump_url = str(task.get("jumpUrl", "") or "")
-                    if task_type == 2 and action_id != "008":
+                    if task_type == 2:
                         res = post("actionreport", actionId=action_id)
                         if ok(res):
                             reported.append(action_id)
                             time.sleep(0.3)
-                    elif not jump_url:
-                        manual_game.append(action_id)
+                    elif jump_url:
+                        browse_targets.append(action_id)
                     else:
-                        manual_app.append(f"{action_id}({jump_url[:50]})")
+                        manual_game.append(action_id)
+
+                # type=1 有页面跳转的任务：用主站业务接口模拟浏览行为点亮
+                browsed: list[str] = []
+                if browse_targets:
+                    api = DnfHelperApi(ctx.http, user_id, token, qq)
+                    topics = api.hot_topic_list()
+                    first_topic = topics[0] if topics else {}
+                    moments = first_topic.get("momentList") or []
+                    first_moment = moments[0] if moments else {}
+                    moment_id = str(first_moment.get("momentId", ""))
+                    info_id = str(first_moment.get("iInfoId", ""))
+                    for action_id in browse_targets:
+                        success = False
+                        if moment_id and api.moment_detail(moment_id):
+                            success = True
+                        if info_id and api.report_exposure(info_id):
+                            success = True
+                        if success:
+                            browsed.append(action_id)
+                            time.sleep(0.3)
 
                 # 上报会改变任务状态，刷新一次再领取（H5 finishTask 同款）
                 refreshed = post("getUserTaskList")
@@ -497,10 +521,9 @@ class DnfChronicleActivity(Activity):
 
                 detail = (
                     f"上报点亮 {len(reported)} 项（{','.join(reported) or '无'}）；"
+                    f"浏览点亮 {len(browsed)} 项（{','.join(browsed) or '无'}）；"
                     f"领取经验 {gained} 项"
                 )
-                if manual_app:
-                    detail += f"；需打开App页面 {len(manual_app)} 项（{','.join(manual_app[:3])}）"
                 if manual_game:
                     detail += f"；需游戏内完成 {len(manual_game)} 项（{','.join(manual_game[:3])}）"
                 if unfinished:
@@ -658,7 +681,7 @@ class DnfChronicleActivity(Activity):
         record(
             "手动任务提示",
             "skipped",
-            "taskType=1 的浏览/排行榜类需真实打开 App 页面（可用 auto.js 模拟点击）；"
-            "刷图 3 次需在游戏内通关（切换频道后重试），助手无法代完成",
+            "浏览/圈子类已通过助手主站业务接口模拟访问点亮；"
+            "刷图 3 次、登录游戏需在游戏内完成，助手无法代劳",
         )
         return ActivityResult(True, "编年史处理完成", details=details)

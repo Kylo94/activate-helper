@@ -22,10 +22,15 @@ class FakeHttp:
     def post_form(
         self, url: str, *, data: dict[str, str], headers: dict[str, str]
     ) -> dict[str, Any]:
-        api = url.split("/yoyo/dnf/", 1)[-1]
+        if "/yoyo/dnf/" in url:
+            api = url.split("/yoyo/dnf/", 1)[-1]
+            default: dict[str, Any] = {"returnCode": 0, "returnMsg": "", "data": {}}
+        else:
+            api = url.split("api.dnfhelper.qq.com/", 1)[-1]
+            default = {"result": 0, "returnCode": 0, "data": {}}
         self.calls.append((api, data))
         self.headers.append(headers)
-        return self._responses.get(api, {"returnCode": 0, "returnMsg": "", "data": {}})
+        return self._responses.get(api, default)
 
     def get_json(
         self,
@@ -125,12 +130,11 @@ def test_only_task_type_2_is_reported() -> None:
 
     assert result.success is True
     reported = [data["actionId"] for data in _apis(fake, "actionreport")]
-    assert reported == ["047"]
-    assert "043" not in reported and "008" not in reported
+    assert reported == ["047", "008"]
+    assert "043" not in reported
     claimed = [data["actionId"] for data in _apis(fake, "doactionincrexp")]
     assert claimed == ["050"]
     detail = next(d for d in result.details if "上报点亮" in d)
-    assert "需打开App页面 2 项" in detail
     assert "需游戏内完成 1 项" in detail
 
 
@@ -191,6 +195,49 @@ def test_h5_params_clean_dirty_credentials() -> None:
     assert common["uin"] == "903467977"
     assert common["uniqueRoleId"] == "1644324338"
     assert common["sRoleId"] == "48100914"
+
+
+def test_browse_tasks_are_lit_via_dnfhelper_api() -> None:
+    """taskType=1 有 jumpUrl 的任务，靠主站业务访问（moment/detail + reportexposure）点亮。"""
+    fake = FakeHttp(
+        {
+            "getUserTaskList": _ok(
+                {
+                    "taskList": [
+                        {"mActionId": "043", "mStatus": 0, "taskType": 1, "jumpUrl": "app://x"},
+                        {"mActionId": "045", "mStatus": 0, "taskType": 1, "jumpUrl": "app://y"},
+                        {"mActionId": "009", "mStatus": 0, "taskType": 1, "jumpUrl": ""},
+                        {"mActionId": "050", "mStatus": 2, "taskType": 1},
+                    ]
+                }
+            ),
+            "moment/hottopiclist": {
+                "result": 0,
+                "data": {
+                    "list": [
+                        {
+                            "momentList": [
+                                {"momentId": "320751414", "iInfoId": "2030097401"}
+                            ]
+                        }
+                    ]
+                },
+            },
+            "moment/detail": {"result": 0, "data": {}},
+            "report/reportexposure": {"result": 0, "data": True},
+            "doactionincrexp": _ok(5),
+        }
+    )
+    result = chronicle_mod.DnfChronicleActivity().run(_ctx(fake))
+
+    assert result.success is True
+    moment = [d for api, d in fake.calls if api == "moment/detail"]
+    exposure = [d for api, d in fake.calls if api == "report/reportexposure"]
+    assert moment and moment[0]["momentId"] == "320751414"
+    assert exposure and exposure[0]["infoIds"] == "2030097401"
+    detail = next(d for d in result.details if "浏览点亮" in d)
+    assert "浏览点亮 2 项（043,045）" in detail
+    assert "需游戏内完成 1 项（009）" in detail
 
 
 def test_unfinished_game_task_is_reported() -> None:

@@ -2,6 +2,18 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.32.5] - 2026-12-07
+
+### Added
+- **浏览/圈子类任务自动点亮**：通过真机 logcat 抓包发现，这类 `taskType=1` 任务不是靠 actionreport，而是靠服务端把"助手主站业务访问行为"关联到任务：
+  - `043 浏览内容` → `POST api.dnfhelper.qq.com/report/reportexposure`（mode=info_click/exposure，infoIds=内容ID）
+  - `045 圈子详情` → `POST /moment/detail`（momentId=动态ID）
+- 新增 `app/http/dnfhelper_api.py`：封装助手主站明文接口（无 HMAC 签名，仅需 `Gh-Header` 标识），从 `moment/hottopiclist` 动态获取 momentId/iInfoId，模拟浏览点亮任务。
+- 实测验证：手动点 043/045 后 mStatus 从 0→2；重放 reportexposure/moment/detail 明文请求返回 `result:0`。008 用 actionreport 实测也能点亮（0→2）。
+
+### Fixed
+- 之前误判"浏览类任务只能靠 auto.js 完成"——实际用户直觉正确，就是靠 HTTP 访问动作判定。现在浏览/圈子类任务可纯 HTTP 完成，只剩刷图/登录游戏需游戏内完成。
+
 ## [0.32.4-fix5] - 2026-12-07
 
 ### Fixed
