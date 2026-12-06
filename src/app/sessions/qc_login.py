@@ -46,6 +46,30 @@ def wait_for_qc_cookies(context: Any, *, timeout: float) -> dict[str, str]:
     )
 
 
+def open_login_dialog(page: Any, *, timeout: float = 30.0) -> bool:
+    """等待道聚城页面加载后点击右上角登录，弹出登录框。
+
+    对齐原项目 djc_helper 的节奏：先等 #unlogin 可见并静置几秒，
+    再点 #unlogin > a，最后确认 .loginframe 弹出。返回是否成功弹出。
+    """
+    try:
+        unlogin = page.locator("#unlogin")
+        unlogin.wait_for(state="visible", timeout=timeout * 1000)
+        time.sleep(3)  # 页面异步渲染，过早点击会点空
+        link = page.locator("#unlogin > a")
+        if link.count() == 0:
+            link = page.locator("#unlogin a").first
+        else:
+            link = link.first
+        link.click(timeout=timeout * 1000)
+        page.locator(".loginframe").first.wait_for(
+            state="visible", timeout=timeout * 1000
+        )
+        return True
+    except Exception:  # noqa: BLE001  已登录/页面结构变化都交给调用方提示
+        return False
+
+
 def collect_qc_cookies(
     *, url: str = MALL_URL, timeout: float = DEFAULT_TIMEOUT
 ) -> dict[str, str]:
@@ -63,14 +87,15 @@ def collect_qc_cookies(
         page = context.new_page()
         try:
             print(f"即将打开浏览器：{url}")
-            print("正在尝试自动点击道聚城登录；如未弹出扫码框，请在页面手动点右上角登录。")
             page.goto(url, wait_until="domcontentloaded", timeout=60_000)
-            try:
-                # 道聚城的 openid/access_token 只在商城登录成功后下发，
-                # 直接打开商城不能跳过这一步，这里替用户点掉手动入口。
-                page.locator("#unlogin a").first.click(timeout=15_000)
-            except Exception:  # noqa: BLE001  已登录或页面结构变化都继续轮询
-                pass
+            # 道聚城的 openid/access_token 只在登录成功后下发，直接打开商城不能跳过。
+            if open_login_dialog(page):
+                print("已自动点击右上角登录，请在弹出的登录框中完成扫码或账密登录。")
+            else:
+                print(
+                    "未能自动弹出登录框（可能已登录或页面结构变化）。"
+                    "请在浏览器中手动点右上角「登录」后再完成验证。"
+                )
             cookies = wait_for_qc_cookies(context, timeout=timeout)
         finally:
             browser.close()

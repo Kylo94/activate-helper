@@ -2,6 +2,11 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.34.3] - 2026-12-07
+
+### Fixed
+- **道聚城登录框自动弹出**：`qc-login` 之前只做一次 `#unlogin a` 点击且静默吞掉异常，页面异步加载没完成时点空，用户看到整页商城且需手动点登录。现在对齐原项目节奏：先等 `#unlogin` 可见、静置 3 秒，再点 `#unlogin > a`，并确认 `.loginframe` 弹出；失败时明确提示手动登录，不再静默。
+
 ## [0.34.2] - 2026-12-07
 
 ### Fixed

@@ -11,6 +11,32 @@ def _context(cookies: list[dict[str, str]]) -> SimpleNamespace:
     return SimpleNamespace(cookies=lambda: cookies)
 
 
+def test_open_login_dialog_clicks_and_confirms(monkeypatch: pytest.MonkeyPatch) -> None:
+    """等待 #unlogin 后点击，并确认 .loginframe 弹出。"""
+    import app.sessions.qc_login as qc
+
+    calls: list[str] = []
+
+    def locator(selector: str) -> SimpleNamespace:
+        def count() -> int:
+            return 1 if selector == "#unlogin > a" else 0
+
+        return SimpleNamespace(
+            wait_for=lambda **k: calls.append(f"wait:{selector}"),
+            count=count,
+            first=SimpleNamespace(
+                click=lambda **k: calls.append("click"),
+                wait_for=lambda **k: calls.append("wait:frame"),
+            ),
+        )
+
+    page = SimpleNamespace(locator=locator)
+    monkeypatch.setattr(qc.time, "sleep", lambda _: None)
+    assert qc.open_login_dialog(page) is True
+    assert "click" in calls
+    assert "wait:frame" in calls
+
+
 def test_wait_for_qc_cookies() -> None:
     context = _context(
         [
