@@ -21,6 +21,7 @@ from app.accounts import (
     list_credentials,
     merge_qc_cookies,
     parse_cookie_string,
+    save_cookies_for_account,
     set_activity_enabled,
     set_activity_extra,
     set_credential,
@@ -64,7 +65,10 @@ def _build_parser() -> argparse.ArgumentParser:
     sub.add_parser("init", help="初始化本地数据库")
 
     qr = sub.add_parser("qr-login", help="打开本地浏览器扫码登录并保存登录态")
-    qr.add_argument("--name", required=True, help="账号名")
+    qr.add_argument("--name", help="账号名（新建或按名字更新；与 --account 二选一）")
+    qr.add_argument(
+        "--account", type=int, help="扫码重登到指定账号 ID（失效时一键重登用，推荐）"
+    )
     qr.add_argument("--timeout", type=float, default=300, help="等待扫码的秒数")
 
     qc = sub.add_parser("qc-login", help="打开道聚城页面补充 openid/access_token")
@@ -260,14 +264,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "init":
             print(f"本地数据库已就绪：{settings.database_url}")
         elif args.command == "qr-login":
+            if not args.name and args.account is None:
+                raise ValueError("qr-login 需指定 --name 或 --account（重登已有账号用 --account）")
             cookies = collect_cookies(timeout=args.timeout)
             uin = cookies.get("uin") or cookies.get("p_uin", "")
             if not uin:
                 raise RuntimeError("扫码完成但未获取到 uin，请改用 import-cookie")
-            account_id = upsert_account_with_cookies(
-                name=args.name, uin=uin, cookies=cookies, settings=settings
-            )
-            print(f"账号「{args.name}」已保存（#{account_id}）")
+            if args.account is not None:
+                account = get_account(args.account)
+                if account is None:
+                    raise ValueError(f"账号 #{args.account} 不存在")
+                save_cookies_for_account(args.account, uin, cookies, settings)
+                print(f"账号「{account.name}」（#{args.account}）的 QQ 登录态已更新")
+            else:
+                account_id = upsert_account_with_cookies(
+                    name=args.name, uin=uin, cookies=cookies, settings=settings
+                )
+                print(f"账号「{args.name}」已保存（#{account_id}）")
         elif args.command == "qc-login":
             cookies = collect_qc_cookies(timeout=args.timeout)
             merge_qc_cookies(args.account, cookies, settings, include_skey=True)

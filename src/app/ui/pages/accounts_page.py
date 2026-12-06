@@ -121,6 +121,9 @@ def render(settings: Settings) -> None:
             if isinstance(verify_result, ui.label):
                 verify_result.text = ""
                 verify_result.classes(remove="text-positive text-negative")
+            relogin_btn = holder.get("relogin_btn")
+            if isinstance(relogin_btn, ui.button):
+                relogin_btn.set_visibility(False)
             verify_btn = holder.get("verify_btn")
             if isinstance(verify_btn, ui.button):
                 verify_btn.props(remove="loading")
@@ -502,6 +505,33 @@ def render(settings: Settings) -> None:
         verify_result.classes(remove="text-positive text-negative")
         verify_queue.clear()
 
+    def show_relogin_button(show: bool) -> None:
+        """验证失败时显示「一键扫码重登」按钮，复用现有二维码投屏/有头扫码流程。"""
+        btn = holder.get("relogin_btn")
+        if isinstance(btn, ui.button):
+            btn.set_visibility(show)
+
+    async def do_relogin() -> None:
+        aid = selected["id"]
+        if not aid:
+            ui.notify("请先在左侧选择账号", type="warning")
+            return
+        current = {a.id: a.name for a in list_accounts()}
+        name = current.get(aid, f"账号#{aid}")
+        if _in_container():
+            # 容器内走二维码投屏；扫码成功后弹窗回调会写入同一 account_id
+            open_qr_dialog(aid, name)
+            return
+        ui.notify("即将打开浏览器，请扫码重新登录…")
+        try:
+            await run.io_bound(services.do_qr_login, name, 300.0, settings, aid)
+            ui.notify("扫码成功，登录态已更新，正在重新验证…", type="positive")
+            refresh_accounts()
+            refresh_credentials()
+            await do_verify()
+        except Exception as exc:  # noqa: BLE001
+            ui.notify(f"重登失败：{exc}", type="negative")
+
     async def do_verify() -> None:
         aid = selected["id"]
         if not aid:
@@ -522,6 +552,7 @@ def render(settings: Settings) -> None:
         hint = holder.get("verify_hint")
         if isinstance(hint, ui.label):
             hint.set_visibility(False)
+        show_relogin_button(False)
         try:
             result = await run.io_bound(
                 services.verify_session,
@@ -535,7 +566,7 @@ def render(settings: Settings) -> None:
                     add="text-positive" if result.overall_ok else "text-negative",
                     remove="text-negative" if result.overall_ok else "text-positive",
                 )
-            # 失效时在结果旁显示针对性重登引导，避免用户不知道下一步怎么做
+            # 失效时在结果旁显示针对性重登引导 + 一键扫码按钮
             hint = holder.get("verify_hint")
             if isinstance(hint, ui.label):
                 if result.overall_ok:
@@ -543,6 +574,7 @@ def render(settings: Settings) -> None:
                 else:
                     hint.text = f"⚠ {relogin_hint(result)}"
                     hint.set_visibility(True)
+            show_relogin_button(not result.overall_ok)
         except Exception as exc:  # noqa: BLE001
             if isinstance(verify_result, ui.label):
                 verify_result.text = f"⚠ 验证失败：{exc}"
@@ -748,6 +780,11 @@ def render(settings: Settings) -> None:
                 hint_label = ui.label("").classes("text-caption q-mt-sm ah-relogin-hint")
                 hint_label.set_visibility(False)
                 holder["verify_hint"] = hint_label
+                relogin_btn = ui.button(
+                    "一键扫码重登", icon="qr_code", on_click=do_relogin
+                ).classes("ah-btn q-mt-sm").props("color=primary size=sm")
+                relogin_btn.set_visibility(False)
+                holder["relogin_btn"] = relogin_btn
 
     # 后台线程写进度 → 事件循环线程定时消费，避免跨线程更新控件
     ui.timer(0.15, drain_verify)

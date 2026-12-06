@@ -2,6 +2,17 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.27.0] - 2026-12-06
+
+### Added
+- **skey 失效一键扫码重登**：Web UI「登录态验证」发现失效后显示「一键扫码重登」按钮，扫码后自动写回该账号并重新验证；CLI 对应 `qr-login --account <账号ID>`（原 `--name` 仍可用）。容器内复用现有二维码投屏，等价于原工程 `djc_helper` 的 `update_skey_qr_login`，但不保存密码。
+
+### Fixed
+- **skey 探测桩切到原工程的长期 IDE 活动**：`iActivityId=3_Rsi2sk` / `iFlowId=414203` / 预置 `sIdeToken=HL2qNl`（原工程注释预计 2029-03-31 结束），实测过期 skey 返回明确的 `ret=101`；替代原业务 amesvr flow `321961`（过期时可能返回 `88888` 无法判定）。探测桩自身结束/维护（300/301/302）归为「无法判定」而非失效。
+
+### Tests
+- 新增长期 IDE 探测桩参数与探针调用测试；全套 **242 passed**，ruff / mypy 全绿。
+
 ## [0.26.0] - 2026-12-04
 
 ### Fixed

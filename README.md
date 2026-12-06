@@ -2,7 +2,7 @@
 
 DNF「蚊子腿」活动领取工具，提供 **CLI** 与 **Web UI** 两种形态。把多账号、登录态、活动执行与运行记录收拢到一个界面里，普通活动用 JSON 声明即可新增，复杂接口保留 Python 适配器。
 
-- 当前版本：`0.26.0`
+- 当前版本：`0.27.0`
 - 运行形态：本地 CLI 或浏览器 Web UI（NiceGUI），SQLite 文件持久化；可 Docker 部署
 - 活动定义：`src/app/activities/definitions/*.json`（IDE/HTTP 引擎），详见 [活动配置文档](docs/activity-config.md) 与 [编辑器使用教程](docs/activity-editor.md)；复杂接口在 `src/app/activities/builtin/`
 
@@ -204,7 +204,7 @@ docker compose up -d --build
 | 命令 | 作用 | 主要参数 |
 | --- | --- | --- |
 | `init` | 初始化本地数据库 | — |
-| `qr-login` | 浏览器扫码登录并保存账号 | `--name` 必填，`--timeout` 默认 300 秒 |
+| `qr-login` | 浏览器扫码登录并保存账号 | `--name` 或 `--account` 二选一（`--account` 用于失效重登到已有账号），`--timeout` 默认 300 秒 |
 | `import-cookie` | 从浏览器 Cookie 导入 | `--name` 必填，`--cookie` 必填，`--uin` 可选 |
 | `qc-login` | 扫码补充道聚城 QC 凭证 | `--account` 必填，`--timeout` 默认 300 秒 |
 | `qc-import` | 手动合并 QC 凭证 | `--account`、`--cookie` 必填 |
@@ -250,6 +250,8 @@ uv run python -m app.cli qr-login --name 大号 --timeout 180
 ```
 
 程序打开 QQ 登录专用页面，等待扫码完成后保存 Cookie。工具严格等待真正的 `skey`，不会用 `p_skey` 代替。
+
+**skey 失效后的一键重登**：skey 有效期通常几小时到一天，隔几天失效属正常。Web UI 的「登录态验证」发现失效后，结果下方会出现「一键扫码重登」按钮 —— 点一下扫码，登录态自动写回该账号并重新验证（容器内自动使用二维码投屏）。CLI 对应 `qr-login --account <账号ID>`。这与原工程 `djc_helper` 的 `update_skey_qr_login` 等价，但不保存密码，需要你扫一次码。
 
 ### 账号密码登录（Web UI）
 
@@ -349,7 +351,7 @@ uv run python -m app.cli verify --account 1
 
 分别探测：
 
-- **skey**：调用 AMS 只读 flow（`iActivityId=11117` / `iFlowId=321961`），`ret=0` 为有效，`ret=101` 为失效。
+- **skey**：沿用原工程 `djc_helper` 的长期 IDE 探测桩（`iActivityId=3_Rsi2sk` / `iFlowId=414203` / 预置 `sIdeToken=HL2qNl`，原工程注释预计 2029-03-31 结束），`ret=0` 为有效，`ret=101` 为失效。业务 amesvr flow（如 321961）在过期时可能返回 `88888` 无法判定，已弃用；探测桩自身结束/维护时归为「无法判定」而非失效。
 - **QC 凭证**：调用道聚城余额查询，`ret=0` 为有效，`-990301` / `-9908` 为失效。
 
 结果写入 `login_sessions` 表。退出码：两套都没有明确失效时返回 0，否则返回 1。

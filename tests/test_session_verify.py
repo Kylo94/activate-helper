@@ -61,8 +61,7 @@ def _responses(**overrides: Response | Exception) -> dict[str, Response | Except
     """默认全部成功；用例只覆盖关心的那一项。"""
     base: dict[str, Response | Exception] = {
         "app.bean.balance": QC_OK,
-        "amesvr": AMS_OK,
-        "app.login.user.first": LOGIN_EVENT,
+        "comm.ams.game.qq.com/ide/": AMS_OK,
     }
     base.update(overrides)
     return base
@@ -98,7 +97,25 @@ def test_verify_does_not_call_login_event() -> None:
     http = FakeHttp(_responses())
     _verify(http_client=http)
     assert not any("app.login.user.first" in url for url in http.urls)
-    assert len(http.urls) == 2  # 只调余额查询 + AMS 探针
+    assert len(http.urls) == 2  # 只调余额查询 + IDE 长期探测桩
+
+
+def test_skey_probe_uses_long_lived_ide_template() -> None:
+    """skey 探测走原工程长期 IDE 桩（414203/HL2qNl），预置 token 不查 desc。"""
+    from app.activities.ide import (
+        SKEY_PROBE_FLOW_ID,
+        SKEY_PROBE_IDE_TOKEN,
+        probe_skey,
+    )
+
+    http = FakeHttp({})
+    http.post_form = lambda url, data, **kwargs: (  # type: ignore[method-assign]
+        http.urls.append(f"POST {url}") or data
+    )
+    data = probe_skey(http, "o10001", "@skey", "a" * 64)
+    assert data["iChartId"] == SKEY_PROBE_FLOW_ID == "414203"
+    assert data["sIdeToken"] == SKEY_PROBE_IDE_TOKEN == "HL2qNl"
+    assert data["e_code"] == "0" and data["g_code"] == "0"
 
 
 def test_verify_uses_djc_skey_for_p_tk() -> None:
@@ -129,7 +146,7 @@ def test_qc_qc_login_failure_code_also_invalid() -> None:
 
 
 def test_skey_rejected_is_invalid() -> None:
-    http = FakeHttp(_responses(**{"amesvr": AMS_REJECTED}))
+    http = FakeHttp(_responses(**{"comm.ams.game.qq.com/ide/": AMS_REJECTED}))
     result = _verify(http_client=http)
     assert result.skey_status == STATUS_INVALID
     assert result.overall_ok is False
@@ -142,8 +159,7 @@ def test_network_error_is_unknown_not_invalid() -> None:
         _responses(
             **{
                 "app.bean.balance": timeout,
-                "amesvr": timeout,
-                "app.login.user.first": timeout,
+                "comm.ams.game.qq.com/ide/": timeout,
             }
         )
     )

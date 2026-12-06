@@ -2,10 +2,11 @@
 
 两套鉴权相互独立，必须分开报结果：
 
-- **uin/skey（QQ 登录）**：AMS 活动平台使用。探测方式为 amesvr 的只读 flow
-  （``iActivityId=11117`` + ``iFlowId=321961``）：实测有效 skey → ``ret=0``，
-  无效 skey → ``ret=101 请先登录``。**必须带 iFlowId**，否则服务端返回
-  ``ret=3 error actid or flowid``。
+- **uin/skey（QQ 登录）**：AMS 活动平台使用。探测方式沿用原工程 djc_helper 的
+  **长期 IDE 活动桩**：``iActivityId=3_Rsi2sk`` + ``iFlowId=414203`` +
+  预置 ``sIdeToken=HL2qNl``（原工程注释预计 2029-03-31 才结束）。
+  实测过期 skey → ``ret=101 请先登录``；业务 amesvr flow（如 321961）在同样
+  过期 skey 下可能返回 ``88888`` 无法判定，故不再使用。
 - **openid/access_token（QC 互联）**：道聚城 igw 使用。探测方式为余额查询（只读），
   旧仓即用该接口判断道聚城鉴权是否过期（``-990301`` 登录态无效、``-9908`` 手Q互联校验失败）。
 
@@ -33,30 +34,20 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from app.activities.ide import probe_skey
 from app.core.timeutil import utcnow
 from app.crypto import make_djc_sign_v2
 from app.http.client import HttpClient, HttpError
 from app.http.tencent import (
     app_version,
-    build_ams_probe_url,
     build_balance_url,
     build_djc_headers,
-    build_headers,
     calc_g_tk,
     is_valid_device_id,
     make_device_id,
-    os_version,
-    s_version_name,
 )
 from app.models import LoginSession
 
-# 探测用：AMS 活动 11117（道聚城）的「查询本月签到」flow。
-# 实测：真实 skey 返回 ret=0/sMsg=MODULE OK；无效 skey 返回 ret=101/请先登录。
-# 注意必须带 iFlowId，否则服务端返回 ret=3 error actid or flowid。
-_PROBE_ACTIVITY_ID = "11117"
-_PROBE_FLOW_ID = "321961"
-# 签到序列的第一步（登录事件上报）；用它顺便看服务端是否下发额外 cookie
-_LOGIN_EVENT_SERVICE = "app.login.user.first"
 # 验证是交互式操作，超时与重试都要比活动执行更短
 _CHECK_TIMEOUT = 8.0
 _CHECK_RETRIES = 2
@@ -219,26 +210,13 @@ def _check_skey(
     if not (uin and skey):
         return STATUS_UNKNOWN, "未导入 uin/skey", []
 
-    url = build_ams_probe_url(_PROBE_ACTIVITY_ID, _PROBE_FLOW_ID, device_id)
-    body = {
-        "iFlowId": _PROBE_FLOW_ID,
-        "iActivityId": _PROBE_ACTIVITY_ID,
-        "sServiceType": "dj",
-        "sServiceDepartment": "djc",
-        "g_tk": str(calc_g_tk(skey)),
-        "sDeviceID": device_id,
-        "osVersion": os_version(),
-        "sVersionName": s_version_name(),
-        "appSource": "android",
-    }
-    headers = build_headers(uin, skey, device_id)
     try:
-        res = http.post_form(url, body, headers=headers)
+        res = probe_skey(http, uin, skey, device_id)
     except HttpError as exc:
         return STATUS_UNKNOWN, f"无法判定（网络异常：{exc}）", []
 
-    # 只读探测：不再调用 app.login.user.first 登录事件接口。
-    # 该接口可能改变服务端会话，且下发的 Set-Cookie 不会写回本地，反而加剧登录态失效。
+    # 只读探测：使用原工程的长期 IDE 活动桩（3_Rsi2sk/414203）。
+    # 不再调用 app.login.user.first 登录事件接口（可能改变服务端会话）。
     cookie_names: list[str] = []
 
     ret = str(res.get("ret", "")).strip()
@@ -247,13 +225,16 @@ def _check_skey(
         (flow_ret or {}).get("sMsg") or res.get("sMsg") or res.get("msg") or ""
     ).strip()
     if ret == "0":
-        return STATUS_OK, "登录态有效（AMS 已接受）", cookie_names
+        return STATUS_OK, "登录态有效（长期 IDE 探测桩已接受）", cookie_names
     if ret == "101" or "请先登录" in msg:
         return (
             STATUS_INVALID,
             f"登录态已失效（{msg or 'ret=' + ret}），请重新获取 skey",
             cookie_names,
         )
+    # 探测活动本身结束/维护，不能用来判断 skey —— 归为无法判定而非失效。
+    if ret in ("300", "301", "302") or "结束" in msg or "维护" in msg:
+        return STATUS_UNKNOWN, f"探测活动不可用（ret={ret} {msg}），需更换探测桩", cookie_names
     return STATUS_UNKNOWN, f"无法判定（ret={ret} {msg}）".strip(), cookie_names
 
 
