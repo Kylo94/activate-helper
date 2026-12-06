@@ -47,6 +47,12 @@ from app.sessions import (
     collect_xinyue_tickets,
 )
 from app.sessions.app_cipher import normalize_app_cipher
+from app.sessions.helper_cdp import (
+    CDPTargetNotFound,
+    CDPUnavailable,
+    capture_helper_tickets,
+    check_uin_matches,
+)
 from app.sessions.helper_link import parse_helper_share_url
 
 
@@ -119,6 +125,14 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     helper_link.add_argument("--account", type=int, required=True)
     helper_link.add_argument("--url", required=True, help="DNF 助手活动分享链接")
+
+    helper_cdp = sub.add_parser(
+        "helper-cdp-import", help="从手机助手 WebView 自动抓取编年史票据（无需复制链接）"
+    )
+    helper_cdp.add_argument("--account", type=int, required=True)
+    helper_cdp.add_argument(
+        "--timeout", type=float, default=120.0, help="等待打开编年史页的秒数"
+    )
 
     bbs = sub.add_parser("bbs-login", help="浏览器登录 DNF 论坛并写入 bbs_cookie")
     bbs.add_argument("--account", type=int, required=True)
@@ -362,6 +376,24 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(
                 f"已从分享链接导入账号 #{args.account} 的凭证："
                 + ", ".join(sorted(imported))
+            )
+        elif args.command == "helper-cdp-import":
+            account = get_account(args.account)
+            if account is None:
+                raise ValueError(f"账号 #{args.account} 不存在")
+            print("请在手机 DNF 助手 App 里打开「编年有礼 / 编年史」页面，正在等待…")
+            try:
+                cdp_tickets = capture_helper_tickets(timeout=args.timeout)
+                check_uin_matches(cdp_tickets, account.uin)
+            except (CDPUnavailable, CDPTargetNotFound) as exc:
+                print(f"自动抓取失败：{exc}")
+                return 2
+            for key, value in cdp_tickets.credentials.items():
+                set_credential(args.account, key, value, settings)
+            print(
+                f"已从助手 WebView 自动导入账号 #{args.account} 的凭证："
+                + ", ".join(sorted(cdp_tickets.credentials))
+                + (f"（QQ {cdp_tickets.uin}）" if cdp_tickets.uin else "")
             )
         elif args.command == "bbs-login":
             cookie = collect_bbs_cookies(timeout=args.timeout)

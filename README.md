@@ -2,7 +2,7 @@
 
 DNF「蚊子腿」活动领取工具，提供 **CLI** 与 **Web UI** 两种形态。把多账号、登录态、活动执行与运行记录收拢到一个界面里，普通活动用 JSON 声明即可新增，复杂接口保留 Python 适配器。
 
-- 当前版本：`0.32.11`
+- 当前版本：`0.33.0`
 - 运行形态：本地 CLI 或浏览器 Web UI（NiceGUI），SQLite 文件持久化；可 Docker 部署
 - 活动定义：`src/app/activities/definitions/*.json`（IDE/HTTP 引擎），详见 [活动配置文档](docs/activity-config.md) 与 [编辑器使用教程](docs/activity-editor.md)；复杂接口在 `src/app/activities/builtin/`
 
@@ -343,7 +343,23 @@ uv run python -m app.cli credential-set --account 1 --key bbs_cookie --value '�
 
 编年史的可选设置建议在 Web UI 的「账号凭证 → 通用凭证 → 编年史设置」里操作：系统会列出当前可兑换道具，勾选并设次数即可，保存顺序按列表从上到下（即优先级从高到低），不必手写 JSON 或记凭证名。
 
-##### 助手三件套：分享链接导入（无需抓包）
+##### 助手三件套：手机自动抓取（推荐）
+
+助手 App 的 WebView 开启了 DevTools 调试通道，可以直接读到编年史 H5 URL 里的全套票据（`userId`/`token`/`uniqueRoleId`/`openid`/`access_token`），不需要复制链接、不需要抓包、不需要 root/Hook。
+
+1. 用 USB 连接手机，允许 adb 调试；确认 `adb devices` 能看到设备。
+2. 在 DNF 助手 App 里打开「**编年有礼 / 编年史**」页面。
+3. 执行：
+
+```bash
+uv run python -m app.cli helper-cdp-import --account 1
+```
+
+脚本会通过 WebView 调试通道自动找到 H5 页面、解析票据、校验 QQ 与账号一致后写入凭证。Web UI 的「账号凭证 → 助手凭证 → 手机自动抓取」是同一功能。需要多账号时，切到对应助手账号后重复即可。
+
+> 前提：手机开启了 WebView 远程调试（助手 App 默认开启）。若提示「未发现 WebView DevTools 通道」，请确认 App 已打开到编年史页；若提示设备未授权，重新插拔 USB 并在手机上点「允许调试」。
+
+##### 助手三件套：分享链接导入（备用）
 
 1. 打开 DNF 助手 App，进入「**三国谋定天下**」活动页（旧版的生日/塔罗牌入口已失效）。
    - 找不到入口时，可从 `https://dnf.txmmp.cn/` 的「幸运星活动」跳转到助手。
@@ -356,7 +372,7 @@ uv run python -m app.cli credential-set --account 1 --key bbs_cookie --value '�
 uv run python -m app.cli helper-link-import --account 1 --url '完整链接'
 ```
 
-工具自动写入 `helper_userId`、`helper_token`、`helper_roleId`。这一步**只能在手机上手动完成**：票据由助手 App 注入到分享链接里，没有网页端扫码/登录换票的接口，浏览器登录也抓不到。若链接里 `token=` 为空，换一个活动重新分享；所有活动都拿不到才需要手机抓包（HttpCanary，或 VirtualXposed + JustTrustMe + Fiddler），再手动 `credential-set`。
+工具自动写入 `helper_userId`、`helper_token`、`helper_roleId`。若链接里 `token=` 为空，换一个活动重新分享；拿不到链接时优先用上面的「手机自动抓取」，实在不行才需要手机抓包（HttpCanary，或 VirtualXposed + JustTrustMe + Fiddler）后手动 `credential-set`。
 
 > 多账号不要在同一台手机上依次登录登出取 token——登录下一个账号会使前一个 token 失效。请用应用多开或模拟器多开。
 

@@ -391,6 +391,44 @@ def render(settings: Settings) -> None:
                 )
         dlg.open()
 
+    # ---------- 弹窗：助手 WebView 自动抓取 ----------
+    def open_helper_cdp_dialog() -> None:
+        aid = selected["id"]
+        if not aid:
+            ui.notify("请先在左侧选择账号", type="warning")
+            return
+        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:520px"):
+            ui.label("从手机自动导入助手凭证").classes("ah-title q-mb-sm")
+            ui.label(
+                "用 USB 连接手机并授权 adb，在 DNF 助手 App 里打开「编年有礼 / 编年史」页面。"
+                "脚本会通过 WebView 调试通道自动读取票据，无需复制链接。"
+            ).classes("ah-muted text-caption")
+            ui.label("点击下方按钮后开始抓取。").classes("ah-muted text-caption")
+
+            async def do_capture() -> None:
+                aid = selected["id"]
+                if not aid:
+                    ui.notify("请先选择账号", type="warning")
+                    return
+                dlg.close()
+                ui.notify("正在等待手机打开编年史页面（最长 120 秒）…")
+                try:
+                    keys = await run.io_bound(
+                        lambda: services.do_helper_cdp_import(aid, settings, timeout=120.0)
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    ui.notify(f"自动抓取失败：{exc}", type="negative")
+                    return
+                ui.notify(f"已自动导入凭证：{', '.join(keys)}", type="positive")
+                refresh_credentials()
+
+            with ui.row().classes("w-full justify-end q-mt-md gap-2"):
+                ui.button("取消", on_click=dlg.close).classes("ah-btn").props("flat")
+                ui.button("开始抓取", icon="phone_android", on_click=do_capture).classes(
+                    "ah-btn"
+                ).props("color=primary")
+        dlg.open()
+
     # ---------- 弹窗：编年史设置 ----------
     async def open_chronicle_dialog() -> None:
         aid = selected["id"]
@@ -959,11 +997,16 @@ def render(settings: Settings) -> None:
                     with ui.element("div").classes("ah-login-group"):
                         with ui.row().classes("ah-login-group-head"):
                             ui.label("5").classes("ah-login-step")
-                            ui.label("助手链接").classes("ah-login-group-title")
-                        ui.label("从分享链接导入 helper_token 等凭证").classes(
-                            "ah-login-group-desc"
-                        )
+                            ui.label("助手凭证").classes("ah-login-group-title")
+                        ui.label(
+                            "自动从手机 WebView 抓取；也可从分享链接导入"
+                        ).classes("ah-login-group-desc")
                         with ui.row().classes("ah-login-actions"):
+                            ui.button(
+                                "手机自动抓取",
+                                icon="phone_android",
+                                on_click=open_helper_cdp_dialog,
+                            ).classes("ah-btn").props("color=primary size=sm")
                             ui.button(
                                 "助手链接", icon="link", on_click=open_helper_dialog
                             ).classes("ah-btn").props("outline size=sm")

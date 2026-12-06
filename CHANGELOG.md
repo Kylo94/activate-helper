@@ -2,6 +2,11 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.33.0] - 2026-12-07
+
+### Added
+- **助手凭证手机自动抓取**：新增 `helper-cdp-import` 命令与 Web UI「手机自动抓取」入口。通过 adb + Android WebView DevTools 协议读取助手 App 里编年史 H5 页面的完整 URL，自动解析 `userId`/`token`/`uniqueRoleId` 并写入凭证，同时校验 URL 中的 QQ 与目标账号一致，防止多账号串号。无需手动复制链接、无需抓包、无需 root/Hook；旧分享链接导入保留为备用方式。
+
 ## [0.32.11] - 2026-12-07
 
 ### Fixed

@@ -1,0 +1,47 @@
+"""助手 WebView DevTools 自动抓取：URL 解析与账号校验测试。"""
+
+from __future__ import annotations
+
+import pytest
+
+from app.sessions.helper_cdp import (
+    HelperTickets,
+    check_uin_matches,
+    parse_h5_url,
+)
+
+_H5_URL = (
+    "https://dzhu.qq.com/fe/dnf/calculation4.0/?userId=504051073&token=6C6bNrA4"
+    "&uniqueRoleId=3482436497&uin=o903467977&toUin=903467977&nickname=Kylo"
+)
+
+
+def test_parse_h5_url_extracts_three_credentials() -> None:
+    tickets = parse_h5_url(_H5_URL)
+    assert tickets.credentials == {
+        "helper_userId": "504051073",
+        "helper_token": "6C6bNrA4",
+        "helper_roleId": "3482436497",
+    }
+    assert tickets.uin == "o903467977"
+    assert tickets.nickname == "Kylo"
+
+
+def test_parse_h5_url_ignores_other_pages() -> None:
+    assert parse_h5_url("https://dzhu.qq.com/fe/dnf/other/?userId=1&token=2").credentials == {}
+    assert parse_h5_url("https://dnf.txmmp.cn/?userId=1&token=2").credentials == {}
+    assert parse_h5_url("").credentials == {}
+
+
+def test_parse_h5_url_requires_all_three() -> None:
+    assert parse_h5_url(
+        "https://dzhu.qq.com/fe/dnf/calculation4.0?userId=1&token=2"
+    ).credentials == {}
+
+
+def test_check_uin_matches() -> None:
+    tickets = HelperTickets(credentials={}, uin="o903467977", nickname="Kylo")
+    check_uin_matches(tickets, "o903467977")
+    check_uin_matches(tickets, "903467977")
+    with pytest.raises(ValueError, match="不一致"):
+        check_uin_matches(tickets, "o123456")

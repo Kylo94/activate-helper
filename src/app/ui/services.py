@@ -659,6 +659,25 @@ def do_helper_link_import(account_id: int, url: str, settings: Settings) -> list
     return sorted(imported)
 
 
+def do_helper_cdp_import(
+    account_id: int, settings: Settings, *, timeout: float = 120.0
+) -> list[str]:
+    """从手机 WebView 自动抓取编年史票据；抛异常由调用方展示。"""
+    from app.sessions.helper_cdp import (
+        capture_helper_tickets,
+        check_uin_matches,
+    )
+
+    account = get_account(account_id)
+    if account is None:
+        raise ValueError("账号不存在")
+    tickets = capture_helper_tickets(timeout=timeout)
+    check_uin_matches(tickets, account.uin)
+    for key, value in tickets.credentials.items():
+        set_credential(account_id, key, value, settings)
+    return sorted(tickets.credentials)
+
+
 def import_cipher(account_id: int, key: str, body: str, settings: Settings) -> int:
     if not key.startswith("xyapp_body_"):
         raise ValueError("凭证名必须以 xyapp_body_ 开头")
