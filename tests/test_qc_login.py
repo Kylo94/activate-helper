@@ -50,12 +50,21 @@ def test_focus_login_frame_keeps_parent_page() -> None:
     import app.sessions.qc_login as qc
 
     scripts: list[str] = []
-    page = SimpleNamespace(evaluate=lambda js: scripts.append(js))
+    scrolled: list[bool] = []
+    page = SimpleNamespace(
+        evaluate=lambda js: scripts.append(js),
+        locator=lambda _: SimpleNamespace(
+            first=SimpleNamespace(
+                scroll_into_view_if_needed=lambda **k: scrolled.append(True)
+            )
+        ),
+    )
     qc.focus_login_frame(page)
-    assert len(scripts) == 1
-    assert "visibility = 'hidden'" in scripts[0]
-    assert "position = 'fixed'" in scripts[0]
-    assert "remove" not in scripts[0]
+    assert scrolled == [True]
+    js = next(s for s in scripts if isinstance(s, str))
+    assert "visibility = 'hidden'" in js
+    assert "position = 'fixed'" not in js  # 改定位会让头像登录点不动
+    assert "remove" not in js
 
 
 def test_wait_for_qc_cookies() -> None:

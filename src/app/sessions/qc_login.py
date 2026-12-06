@@ -86,6 +86,11 @@ def focus_login_frame(page: Any) -> None:
     只做视觉隐藏，不移除 DOM，不影响登录流程。
     """
     try:
+        # 只滚动 iframe 到视口，不改 CSS 定位（改定位会导致点击坐标错位）
+        page.locator(".loginframe").first.scroll_into_view_if_needed(timeout=5000)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
         page.evaluate(
             """
             () => {
@@ -105,12 +110,9 @@ def focus_login_frame(page: Any) -> None:
               }
               document.body.style.overflow = 'hidden';
               document.documentElement.style.background = '#fff';
-              // 把登录框移到视口顶部居中
-              frame.style.position = 'fixed';
+              // 不修改 iframe 的位置/变换：否则点击坐标与事件坐标错位，
+              // 头像登录能看到却点不动。
               frame.style.zIndex = '999999';
-              frame.style.left = '50%';
-              frame.style.top = '20px';
-              frame.style.transform = 'translateX(-50%)';
             }
             """
         )

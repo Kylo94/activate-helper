@@ -2,6 +2,11 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.34.7] - 2026-12-07
+
+### Fixed
+- **道聚城头像登录点不动**：`focus_login_frame` 之前用 `position:fixed` + `transform` 挪动 `.loginframe`，导致点击坐标与 iframe 事件坐标错位——头像列表明明存在（实测 `#qlogin_list` count=1）却点不动。改为只滚动 iframe 进视口、隐藏其他元素，不修改 iframe 定位。
+
 ## [0.34.6] - 2026-12-07
 
 ### Fixed
