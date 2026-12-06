@@ -2,6 +2,11 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.32.8] - 2026-12-07
+
+### Fixed
+- **领取判断不再依赖 mStatus**：用户实测"查看地区排行榜"点领取后经验 21→33（+12），但 `getUserTaskList` 的 mStatus 仍是 1，说明接口状态与实际可领状态有缓存/延迟。改为对所有任务都尝试 `doactionincrexp(actionId)`，以返回的 `data>0` 作为真实领取成功的判据（已领过返回 data=0，无害）。这修复了排行榜等任务" UI 显示领取但脚本跳过"的问题。
+
 ## [0.32.7] - 2026-12-07
 
 ### Fixed

@@ -496,27 +496,25 @@ class DnfChronicleActivity(Activity):
                 if ok(refreshed):
                     task_list = (refreshed.get("data", {}) or {}).get("taskList", []) or task_list
 
-                # 领取 mStatus=2 的任务。实测 doactionincrexp 只需 actionId，
-                # 多传 accType/accessToken 时可能返回 data=0 假成功，故不传。
+                # 领取经验：不依赖 mStatus 过滤（实测 getUserTaskList 的 mStatus
+                # 与实际可领状态有延迟/缓存，UI 显示"领取"时接口可能仍是 1）。
+                # 对所有任务都尝试 doactionincrexp，由服务端判定：
+                #   data>0 = 真领到；data=0 = 已领过或任务未完成，无害。
+                # 只传 actionId（多传 accType/accessToken 会返回 data=0 假成功）。
                 emit("领取任务经验", "running")
                 gained = 0
-                unfinished: list[str] = []
                 for task in task_list:
                     if not isinstance(task, dict):
                         continue
                     action_id = str(task.get("mActionId", ""))
                     if not action_id:
                         continue
-                    if _to_int(task.get("mStatus")) != 2:
-                        continue
                     res = post("doactionincrexp", actionId=action_id)
                     exp_value = res.get("data")
                     exp_gained = _to_int(exp_value) if isinstance(exp_value, (int, str)) else 0
-                    if exp_gained > 0 or ok(res):
+                    if exp_gained > 0:
                         gained += 1
                         time.sleep(0.5)
-                    else:
-                        unfinished.append(f"{action_id}: {_response_msg(res)}")
 
                 detail = (
                     f"上报点亮 {len(reported)} 项（{','.join(reported) or '无'}）；"
@@ -525,10 +523,6 @@ class DnfChronicleActivity(Activity):
                 )
                 if manual_game:
                     detail += f"；需游戏内完成 {len(manual_game)} 项（{','.join(manual_game[:3])}）"
-                if unfinished:
-                    detail += f"；未完成 {len(unfinished)} 项（{'；'.join(unfinished[:3])}）"
-                    for item in unfinished:
-                        details.append(f"任务未完成：{item}")
                 record("领取任务经验", "success" if gained else "skipped", detail)
         except (ActivityError, KeyError, ValueError, TypeError) as exc:
             record("领取任务经验", "skipped", f"任务处理跳过（{type(exc).__name__}）")

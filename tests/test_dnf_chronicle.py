@@ -133,7 +133,8 @@ def test_only_task_type_2_is_reported() -> None:
     assert reported == ["047", "008"]
     assert "043" not in reported
     claimed = [data["actionId"] for data in _apis(fake, "doactionincrexp")]
-    assert claimed == ["050"]
+    # 不依赖 mStatus 过滤，对所有任务都尝试领取，由服务端 data>0 判定
+    assert set(claimed) == {"043", "047", "008", "009", "050"}
     detail = next(d for d in result.details if "上报点亮" in d)
     assert "需游戏内完成 1 项" in detail
 
@@ -242,8 +243,8 @@ def test_browse_tasks_are_lit_via_dnfhelper_api() -> None:
     assert "需游戏内完成 1 项（009）" in detail
 
 
-def test_unfinished_game_task_is_reported() -> None:
-    """刷图等游戏内任务未完成时，服务端提示需要透传给用户。"""
+def test_unfinished_game_task_claim_is_skipped() -> None:
+    """游戏内任务未完成时服务端拒绝（data=0），脚本安静跳过不报错。"""
     fake = FakeHttp(
         {
             "getUserTaskList": _ok({"taskList": [{"mActionId": "009", "mStatus": 2}]}),
@@ -253,10 +254,10 @@ def test_unfinished_game_task_is_reported() -> None:
     result = chronicle_mod.DnfChronicleActivity().run(_ctx(fake))
 
     assert result.success is True
-    assert any("任务未完成" in d and "009" in d for d in result.details)
     claimed = _apis(fake, "doactionincrexp")
     assert claimed and claimed[0]["actionId"] == "009"
     assert "accType" not in claimed[0]
+    assert any("领取经验 0 项" in d for d in result.details)
 
 
 def test_basic_level_rewards_are_claimed() -> None:
