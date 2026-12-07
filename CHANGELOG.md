@@ -2,6 +2,18 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.0.4] - 2026-12-07
+
+### 修复
+
+- **迁移保真审计后的协议层集中化**：完成一轮只读审计并按优先级修复旧版隐式契约隐患。
+  - 配置驱动活动的 `auth: xinyue` 原先只写死新 appid、不走回退，可能复现 `appid校验不通过`；现与固定活动共用 `post_wpe` 的 appid 回退，并补非 appid 错误不重试测试。
+  - 心悦 WPE 的 URL、act_id、biz_id、`data` 解析与「已领取」文案统一到 `app.activities.xinyue_wpe_common`，消除两份适配器重复定义与文案分叉。
+  - 新增 `app.activities.sign_errors`，集中 sDjcSign 签名失效识别与提示；签到、余额、角色绑定、配置驱动 HTTP 活动共用，避免旧版 CHANGELOG 中出现过的签名密钥变更只在签到里可见。
+  - 收窄签到登录态关键词，避免「活动已过期/礼包失效」被误判为 `LOGIN_INVALID`；补充角色绑定 JSONP 响应解析测试。
+  - 清理签到模块未使用的 `S_VERSION_NAME` 死常量，同步更新架构/凭证/活动配置文档，移除文档中已下架的心悦 app 表述。
+- 新增 4 项回归测试（326 项全绿）。
+
 ## [1.0.3] - 2026-12-07
 
 ### 修复

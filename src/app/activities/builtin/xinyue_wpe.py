@@ -19,11 +19,14 @@ from urllib.parse import quote
 from app.activities.base import Activity, ActivityContext, ActivityResult
 from app.activities.errors import ActivityError, ErrorKind
 from app.activities.registry import register
-from app.activities.xinyue_wpe_common import post_wpe
-
-_WPE_URL = "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex"
-_ACT_ID = "15488"
-_BIZ_ID = "tgclub"
+from app.activities.xinyue_wpe_common import (
+    WPE_ACT_ID,
+    WPE_BIZ_ID,
+    WPE_DONE_WORDS,
+    WPE_URL,
+    parse_wpe_data,
+    post_wpe,
+)
 
 # 与原工程 dao.XinYueInfo 对齐：131053 返回的 value 是 xytype，不是 VIP 等级
 _XIN_YUE_MIN_LEVEL = 3
@@ -38,28 +41,11 @@ _LEVEL_NAMES = {
     7: "心悦VIP5",
     _SPECIAL_MEMBER_LEVEL: "特邀会员",
 }
-_ALREADY_DONE_WORDS = (
-    "已领取", "已发放", "已结算", "已达上限", "上限",
-    "已经取过", "取过一次", "已经领过",
-)
 _NO_REWARD_WORDS = ("暂无可领取", "没有可领取")
 
 
 def _b64(text: str) -> str:
     return base64.b64encode(text.encode("utf-8")).decode("ascii")
-
-
-def _parse_data(data: Any) -> dict[str, Any]:
-    """WPE 的 data 常是 JSON 字符串；外层 ret=0 不代表业务成功。"""
-    if isinstance(data, dict):
-        return data
-    if isinstance(data, str):
-        try:
-            parsed = json.loads(data)
-        except (ValueError, TypeError):
-            return {}
-        return parsed if isinstance(parsed, dict) else {}
-    return {}
 
 
 @register
@@ -117,8 +103,8 @@ class XinyueBattleGroundActivity(Activity):
             flow_id: int, label: str, p_num: int = 1, *, check_business: bool = True
         ) -> dict[str, Any]:
             payload = {
-                "biz_id": _BIZ_ID,
-                "act_id": _ACT_ID,
+                "biz_id": WPE_BIZ_ID,
+                "act_id": WPE_ACT_ID,
                 "flow_id": flow_id,
                 "role": role_dict,
                 "data": json.dumps(
@@ -132,14 +118,14 @@ class XinyueBattleGroundActivity(Activity):
                 ),
             }
             res = post_wpe(
-                ctx.http, _WPE_URL, payload, openid=openid, token=token
+                ctx.http, WPE_URL, payload, openid=openid, token=token
             )
             outer_msg = str(res.get("msg", ""))
             if str(res.get("ret", "-1")) != "0":
                 raise ActivityError(
                     f"{label}失败: {outer_msg}", kind=ErrorKind.SERVER, details=details
                 )
-            data = _parse_data(res.get("data"))
+            data = parse_wpe_data(res.get("data"))
             inner_ret = data.get("ret")
             inner_msg = str(data.get("msg") or "")
             # 维护是硬状态，任何 flow 都要识别；131143 同时用于维护检测和返利领取，
@@ -167,7 +153,7 @@ class XinyueBattleGroundActivity(Activity):
         def query(flow_id: int) -> int:
             try:
                 res = wpe(flow_id, f"查询 {flow_id}")
-                data = _parse_data(res.get("data"))
+                data = parse_wpe_data(res.get("data"))
                 return int(data.get("value", data.get("remain", 0)))
             except (ActivityError, KeyError, ValueError, TypeError):
                 return 0
@@ -216,7 +202,7 @@ class XinyueBattleGroundActivity(Activity):
                 emit(label, "success", detail)
             except ActivityError as exc:
                 text = str(exc)
-                if any(word in text for word in _ALREADY_DONE_WORDS):
+                if any(word in text for word in WPE_DONE_WORDS):
                     detail = f"{label}已领取过，跳过（{text[:60]}）"
                     status = "skipped"
                 else:

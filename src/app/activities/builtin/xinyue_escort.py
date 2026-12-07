@@ -26,13 +26,14 @@ from urllib.parse import quote
 from app.activities.base import Activity, ActivityContext, ActivityResult
 from app.activities.errors import ActivityError, ErrorKind
 from app.activities.registry import register
-from app.activities.xinyue_wpe_common import post_wpe
+from app.activities.xinyue_wpe_common import (
+    WPE_DONE_WORDS,
+    WPE_GIFT_RECORD_URL,
+    WPE_URL,
+    parse_wpe_data,
+    post_wpe,
+)
 from app.core.timeutil import now_in_tz
-
-_WPE_URL = "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex"
-_GET_BIND_ROLE_URL = "https://agw.xinyue.qq.com/amp2.RoleSrv/GetBindRole"
-_BIND_ROLE_URL = "https://agw.xinyue.qq.com/amp2.RoleSrv/BindRole"
-_GIFT_RECORD_URL = "https://agw.xinyue.qq.com/amp2.MrmsSrv/GetGiftRecord"
 
 _FLOW_MAINTENANCE = 131143
 _FLOW_LEVEL = 131053
@@ -59,28 +60,12 @@ _ESCORTS = (
     (_FLOW_ESCORT_LOW, "初级运镖", "在线30分钟"),
 )
 
-_ALREADY_DONE_WORDS = (
-    "已领取", "已发放", "已结算", "已达上限", "上限",
-    "已经取过", "取过一次", "已经领过", "已完成", "今日已",
-)
 _SPEED_LIMIT_WORDS = ("操作过于频繁", "请求过快")
 _NO_TEAM_WORDS = ("请先组队", "没有队伍", "未加入队伍", "队伍不存在")
 _ESCORT_AWARD_IDS = {"4748214", "4748279", "4748280"}
 
 # 旧版作者的第三方匹配服务；仅 xy_team_mode=auto 时使用
 _DEFAULT_MATCH_SERVER = "http://101.43.54.94:8439"
-
-
-def _parse_data(data: Any) -> dict[str, Any]:
-    if isinstance(data, dict):
-        return data
-    if isinstance(data, str):
-        try:
-            parsed = json.loads(data)
-        except (ValueError, TypeError):
-            return {}
-        return parsed if isinstance(parsed, dict) else {}
-    return {}
 
 
 def _b64(text: str) -> str:
@@ -201,14 +186,14 @@ class XinyueEscortActivity(Activity):
                 "data": json.dumps(data, ensure_ascii=False),
             }
             res = post_wpe(
-                ctx.http, _WPE_URL, payload, openid=openid, token=token
+                ctx.http, WPE_URL, payload, openid=openid, token=token
             )
             outer_msg = str(res.get("msg", ""))
             if str(res.get("ret", "-1")) != "0":
                 raise ActivityError(
                     f"{label}失败: {outer_msg}", kind=ErrorKind.SERVER, details=details
                 )
-            inner = _parse_data(res.get("data"))
+            inner = parse_wpe_data(res.get("data"))
             if "正在维护" in outer_msg or "正在维护" in str(inner.get("msg") or ""):
                 raise ActivityError(
                     f"{label}失败: {outer_msg or inner.get('msg')}",
@@ -236,7 +221,7 @@ class XinyueEscortActivity(Activity):
         def query_int(flow_id: int, label: str, key: str = "value") -> int:
             try:
                 res = wpe(flow_id, f"查询 {label}")
-                inner = _parse_data(res.get("data"))
+                inner = parse_wpe_data(res.get("data"))
                 return int(inner.get(key, inner.get("remain", 0)) or 0)
             except (ActivityError, ValueError, TypeError, KeyError):
                 return 0
@@ -264,7 +249,7 @@ class XinyueEscortActivity(Activity):
                 status = "success"
             except ActivityError as exc:
                 text = str(exc)
-                if any(word in text for word in _ALREADY_DONE_WORDS):
+                if any(word in text for word in WPE_DONE_WORDS):
                     detail = f"{label}今日已完成，跳过"
                     status = "skipped"
                 elif any(word in text for word in _NO_TEAM_WORDS):
@@ -284,7 +269,7 @@ class XinyueEscortActivity(Activity):
             bonus_status = "success"
         except ActivityError as exc:
             text = str(exc)
-            if any(word in text for word in _ALREADY_DONE_WORDS + _NO_TEAM_WORDS):
+            if any(word in text for word in WPE_DONE_WORDS + _NO_TEAM_WORDS):
                 bonus_detail = f"队伍幸运加成跳过（{text[:60]}）"
                 bonus_status = "skipped"
             else:
@@ -335,7 +320,7 @@ class XinyueEscortActivity(Activity):
         for flow_id, label in tasks:
             try:
                 res = wpe(flow_id, f"查询任务 {label}", check_business=False)
-                inner = _parse_data(res.get("data"))
+                inner = parse_wpe_data(res.get("data"))
                 if str(inner.get("ret")) == "0" and int(inner.get("remain", 0) or 0) > 0:
                     done.append(label)
             except (ActivityError, ValueError, TypeError):
@@ -362,7 +347,7 @@ class XinyueEscortActivity(Activity):
         team_id = ""
         try:
             res = wpe(_FLOW_MY_TEAM_ID, "查询我的队伍ID", check_business=False)
-            inner = _parse_data(res.get("data"))
+            inner = parse_wpe_data(res.get("data"))
             team_id = str(inner.get("code") or "")
         except ActivityError:
             team_id = ""
@@ -375,12 +360,12 @@ class XinyueEscortActivity(Activity):
         wanted = ctx.credentials.get("xy_team_code", "").strip()
         if wanted:
             try:
-                info = _parse_data(
+                info = parse_wpe_data(
                     wpe(_FLOW_TEAM_BY_ID, "查询目标队伍", extra={"teamCode": wanted}).get("data")
                 )
                 team = info.get("teamInfo") or {}
                 if str(team.get("teamCode") or "") == wanted:
-                    joined = _parse_data(
+                    joined = parse_wpe_data(
                         wpe(
                             _FLOW_JOIN_TEAM,
                             "加入队伍",
@@ -408,7 +393,7 @@ class XinyueEscortActivity(Activity):
         new_id = ""
         try:
             res = wpe(_FLOW_MY_TEAM_ID, "查询新建队伍ID", check_business=False)
-            new_id = str(_parse_data(res.get("data")).get("code") or "")
+            new_id = str(parse_wpe_data(res.get("data")).get("code") or "")
         except ActivityError as exc:
             details.append(f"新建队伍 ID 查询延迟（{str(exc)[:40]}），稍后重试")
         detail = (
@@ -432,7 +417,7 @@ class XinyueEscortActivity(Activity):
         try:
             res = post_wpe(
                 ctx.http,
-                _GIFT_RECORD_URL,
+                WPE_GIFT_RECORD_URL,
                 payload,
                 openid=ctx.credentials.get("xy_openid", ""),
                 token=ctx.credentials.get("xy_token", ""),
@@ -477,7 +462,7 @@ class XinyueEscortActivity(Activity):
             details.append("第三方匹配服务暂无可加入的队伍，跳过自动组队")
             return
         try:
-            info = _parse_data(
+            info = parse_wpe_data(
                 wpe(_FLOW_TEAM_BY_ID, "查询匹配队伍", extra={"teamCode": team_id}).get("data")
             )
             team = info.get("teamInfo") or {}

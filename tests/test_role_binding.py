@@ -21,6 +21,13 @@ def test_parse_role_response_js_object() -> None:
     assert json.dumps(data, ensure_ascii=False)
 
 
+def test_parse_role_response_jsonp() -> None:
+    text = "jQuery171004811813596127945_{ts}({checkparam:'cp',md5str:'md5',data:'1 a 2 3'});"
+    data = _parse_role_response(text)
+    assert data["checkparam"] == "cp"
+    assert data["md5str"] == "md5"
+
+
 def test_ensure_bound_without_bind_template(monkeypatch) -> None:
     """活动页无绑定模板时仍查询道聚城角色，查不到则跳过并给出诊断。"""
     ctx = ActivityContext(

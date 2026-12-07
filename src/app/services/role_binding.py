@@ -12,6 +12,7 @@ from typing import Any
 from app.activities.base import ActivityContext
 from app.activities.errors import ActivityError
 from app.activities.ide import IdeClient
+from app.activities.sign_errors import SIGNATURE_HINT, is_signature_error
 from app.crypto import make_djc_sign_v2
 from app.http.tencent import (
     app_version,
@@ -101,6 +102,8 @@ class RoleBindingService:
             )
             msg = result.get("msg", "")
             details.append(f"道聚城角色查询: ret={ret} data={data_desc} msg={msg}")
+            if is_signature_error(msg):
+                details.append(SIGNATURE_HINT)
 
         # 兼容 data 直接是列表、或包在 data.jData 里的情况
         items = result.get("data")

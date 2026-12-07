@@ -178,6 +178,12 @@ def test_qc_expired_classified_as_login_invalid() -> None:
     assert _classify_error(QC_EXPIRED) == ErrorKind.LOGIN_INVALID
 
 
+def test_activity_expired_is_not_login_invalid() -> None:
+    """活动结束/过期是业务状态，不能被泛化关键词误判为登录态失效。"""
+    assert _classify_error({"ret": "301", "msg": "非常抱歉，该活动已经结束！"}) == ErrorKind.SERVER
+    assert _classify_error({"ret": "301", "msg": "活动已过期"}) == ErrorKind.SERVER
+
+
 def test_message_falls_back_when_modret_missing() -> None:
     assert _message_of({"ret": "1", "flowRet": {"sMsg": "签到次数不够"}}) == "签到次数不够"
     assert _message_of({"msg": "顶层消息"}) == "顶层消息"

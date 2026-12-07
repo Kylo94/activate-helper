@@ -16,6 +16,8 @@ from typing import Any
 from app.activities.base import Activity, ActivityContext, ActivityResult
 from app.activities.errors import ActivityError, ErrorKind
 from app.activities.registry import register
+from app.activities.sign_errors import is_signature_error as is_sign_invalid
+from app.activities.sign_errors import signature_message
 from app.crypto import make_djc_sign_v2
 from app.http.client import HttpError
 from app.http.tencent import (
@@ -29,7 +31,6 @@ from app.http.tencent import (
 # 2026-12-03 Android 模拟器抓包：appVersion=5007038、sVersionName=v5.0.7.38。
 # 该值会进入 sDjcSign 的 AES 明文参与签名，服务端按此验签。
 APP_VERSION = app_version()
-S_VERSION_NAME = "v5.0.7.38"
 
 _SERVICE_QUERY = "app.sign.query"
 _SERVICE_CHECKIN = "app.sign.checkin"
@@ -46,24 +47,13 @@ _RECORD_SOFT_FAIL_KEYWORDS = ("非法请求",)
 # 「登录信息已失效/请重新登录」是道聚城 QC 登录态过期的专属文案，命中即需重新导入
 _LOGIN_KEYWORDS = (
     "登录信息已失效",
+    "请先登录",
     "请重新登录",
     "重新登录qq",
     "登录态无效",
     "手Q互联登录态校验失败",
-    "登录",
-    "过期",
-    "失效",
-    "无效",
 )
 _RISK_KEYWORDS = ("频繁", "操作过快")
-# 官方项目 note（djc_helper.py:822-826）：签到返回「目前访问人数过多！请稍后再试！谢谢！」
-# 表示 sDjcSign 的 aes_key / djc_rsa_public_key_new.der 已变更，不是限流，等待重试无效。
-_SIGNATURE_KEYWORDS = ("访问人数过多",)
-_SIGNATURE_HINT = (
-    "按官方项目说明，这通常是 sDjcSign 签名参数已变更"
-    "（aes_key / djc_rsa_public_key_new.der / appVersion），不是临时限流；"
-    "换时间重试无效，需要更新签名密钥或客户端版本参数。"
-)
 # 服务端繁忙/网关限流的泛化文案，短暂等待后可重试（签名失效除外）
 _BUSY_KEYWORDS = ("系统繁忙", "请稍后再试", "繁忙")
 
@@ -109,15 +99,14 @@ def _message_of(res: dict[str, Any]) -> str:
 
 
 def _is_signature_error(res: dict[str, Any]) -> bool:
-    msg = _message_of(res)
-    return any(k in msg for k in _SIGNATURE_KEYWORDS)
+    return is_sign_invalid(_message_of(res))
 
 
 def _classify_error(res: dict[str, Any]) -> ErrorKind:
     msg = _message_of(res)
     if any(k in msg for k in _LOGIN_KEYWORDS):
         return ErrorKind.LOGIN_INVALID
-    if any(k in msg for k in _SIGNATURE_KEYWORDS):
+    if is_sign_invalid(msg):
         return ErrorKind.SERVER  # 确定失败，不是可等待恢复的风控
     if any(k in msg for k in _RISK_KEYWORDS):
         return ErrorKind.RISK_CONTROL
@@ -127,7 +116,7 @@ def _classify_error(res: dict[str, Any]) -> ErrorKind:
 def _failure_message(label: str, res: dict[str, Any]) -> str:
     msg = _message_of(res)
     if _is_signature_error(res):
-        return f"{label}失败: {msg}｜{_SIGNATURE_HINT}"
+        return signature_message(label, msg)
     return f"{label}失败: {msg}"
 
 

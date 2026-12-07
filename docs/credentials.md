@@ -159,7 +159,7 @@ uv run python -m app.cli xinyue-login --account 1     # 打开心悦特权专区
 
 荣耀镖局走心悦 WPE 明文接口（`agw.xinyue.qq.com`），只需 `xy_openid`/`xy_token` 和道聚城绑定角色。心悦 app 已能扫码登录，就说明票据已就绪，镖局可直接运行。组队参数在活动设置页的「镖局设置」里配置，默认只做个人运镖。
 
-WPE 网关当前校验道聚城体系的票据（appid `1101958653`），并在服务端明确返回 `appid校验不通过` 时自动回退历史心悦 appid `101478665`；心悦特权专区与荣耀镖局共用同一套兼容逻辑。若 `xy_openid`/`xy_token` 与道聚城 `openid`/`access_token` 一致，属正常情况，不影响 WPE 领取。
+WPE 网关当前校验道聚城体系的票据（appid `1101958653`），并在服务端明确返回 `appid校验不通过` 时自动回退历史心悦 appid `101478665`。appid、活动 URL、act_id、biz_id、`data` 解析与「已领取」文案统一放在 `app/activities/xinyue_wpe_common.py`；心悦特权专区、荣耀镖局以及配置驱动活动的 `auth: xinyue` 都复用这套兼容逻辑。若 `xy_openid`/`xy_token` 与道聚城 `openid`/`access_token` 一致，属正常情况，不影响 WPE 领取。
 
 > 心悦 app 的 G 分兑换（抓包密文回放）功能已在 v1.0.0 下架，相关活动、`xyapp-import` 命令与账号页「心悦密文」入口均已移除。数据库中历史存入的 `xyapp_body_*` 凭证不再被读取，可在账号页手动删除。
 

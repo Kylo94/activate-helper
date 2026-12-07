@@ -35,7 +35,8 @@ from typing import Any
 from app.activities.base import ActivityContext
 from app.activities.errors import ActivityError
 from app.activities.ide import is_ok
-from app.activities.xinyue_wpe_common import WPE_APPIDS
+from app.activities.sign_errors import is_signature_error, signature_message
+from app.activities.xinyue_wpe_common import WPE_APPIDS, is_appid_error, wpe_headers
 from app.crypto import make_djc_sign
 from app.http.tencent import (
     app_version,
@@ -137,20 +138,18 @@ class ConfiguredHttpClient:
         """在窗口切换/变量更新后替换渲染上下文。"""
         self.variables = variables
 
-    def _headers(self, auth: str) -> dict[str, str]:
+    def _headers(self, auth: str, appid: str | None = None) -> dict[str, str]:
         ctx = self.ctx
         if auth == "skey":
             return build_headers(ctx.uin, ctx.skey, self.device_id)
         if auth in ("qc", "skey_qc", "djc_sign"):
             return build_djc_headers(ctx.openid, ctx.access_token, self.device_id)
         if auth == "xinyue":
-            return {
-                "t-account-type": "qc",
-                "t-mode": "true",
-                "t-appid": WPE_APPIDS[0],
-                "t-openid": ctx.credentials.get("xy_openid", ""),
-                "t-access-token": ctx.credentials.get("xy_token", ""),
-            }
+            return wpe_headers(
+                ctx.credentials.get("xy_openid", ""),
+                ctx.credentials.get("xy_token", ""),
+                appid or WPE_APPIDS[0],
+            )
         return {}
 
     def _error_message(self, response: Any) -> str:
@@ -190,6 +189,41 @@ class ConfiguredHttpClient:
             return True
         return is_ok(response)
 
+    def _send(
+        self,
+        method: str,
+        url: str,
+        params: dict[str, Any],
+        headers: dict[str, str],
+        body: Any,
+        spec: dict[str, Any],
+        label: str,
+    ) -> dict[str, Any]:
+        """按 method 发出一次请求；心悦 appid 回退由 ``op`` 在外层控制。"""
+        if method == "GET":
+            return self.ctx.http.get_json(url, params=params, headers=headers)
+        if method == "GET_TEXT":
+            text = self.ctx.http.get_text(url, params=params, headers=headers)
+            return self._parse_text(text, spec)
+        if method == "POST_FORM":
+            return self.ctx.http.post_form(
+                url,
+                data={str(k): str(v) for k, v in params.items()},
+                headers=headers,
+            )
+        if method == "POST_FORM_TEXT":
+            text = self.ctx.http.post_form_text(
+                url,
+                data={str(k): str(v) for k, v in params.items()},
+                headers=headers,
+            )
+            return self._parse_text(text, spec)
+        if method == "POST_JSON":
+            return self.ctx.http.post_json(
+                url, json=body if body is not None else params, headers=headers
+            )
+        raise ActivityError(f"不支持的请求方法 {method}", details=self.details)
+
     def op(
         self, flow_id: str, label: str, extra: dict[str, str] | None = None
     ) -> dict[str, Any]:
@@ -207,7 +241,6 @@ class ConfiguredHttpClient:
             raise ActivityError(f"请求 {flow_id} 缺少 url", details=self.details)
         method = str(rendered.get("method", "GET")).upper()
         auth = str(rendered.get("auth", "none"))
-        headers = {**self._headers(auth), **(rendered.get("headers") or {})}
         body = rendered.get("body")
 
         if auth == "djc_sign" and self.ctx.openid and self.ctx.access_token:
@@ -216,53 +249,42 @@ class ConfiguredHttpClient:
             )
             params["sDjcSign"] = sign
 
+        # 心悦票据与 appid 强绑定：先用当前 appid，仅服务端明确报不匹配时回退。
+        appids: tuple[str | None, ...] = WPE_APPIDS if auth == "xinyue" else (None,)
         entry: dict[str, Any] | None = None
-        if self.trace is not None:
-            entry = {
-                "flow_id": flow_id,
-                "label": label,
-                "method": method,
-                "url": url,
-                "params": _redact(params),
-                "headers": _redact(headers),
-                "body": _redact(body),
-            }
-            self.trace.append(entry)
+        response: dict[str, Any] = {}
+        for appid in appids:
+            headers = {**self._headers(auth, appid), **(rendered.get("headers") or {})}
+            if entry is None:
+                entry = {
+                    "flow_id": flow_id,
+                    "label": label,
+                    "method": method,
+                    "url": url,
+                    "params": _redact(params),
+                    "headers": _redact(headers),
+                    "body": _redact(body),
+                }
+                if self.trace is not None:
+                    self.trace.append(entry)
+            elif self.trace is not None:
+                entry["headers"] = _redact(headers)
 
-        try:
-            if method == "GET":
-                response = self.ctx.http.get_json(url, params=params, headers=headers)
-            elif method == "GET_TEXT":
-                text = self.ctx.http.get_text(url, params=params, headers=headers)
-                response = self._parse_text(text, spec)
-            elif method == "POST_FORM":
-                response = self.ctx.http.post_form(
-                    url,
-                    data={str(k): str(v) for k, v in params.items()},
-                    headers=headers,
-                )
-            elif method == "POST_FORM_TEXT":
-                text = self.ctx.http.post_form_text(
-                    url,
-                    data={str(k): str(v) for k, v in params.items()},
-                    headers=headers,
-                )
-                response = self._parse_text(text, spec)
-            elif method == "POST_JSON":
-                response = self.ctx.http.post_json(
-                    url, json=body if body is not None else params, headers=headers
-                )
-            else:
-                raise ActivityError(f"不支持的请求方法 {method}", details=self.details)
-        except ActivityError as exc:
-            if entry is not None:
-                entry.update(ok=False, error=str(exc))
-            raise
-        except Exception as exc:  # noqa: BLE001  网络层异常归为服务错误
-            message = f"{label}请求失败: {type(exc).__name__}: {exc}"
-            if entry is not None:
-                entry.update(ok=False, error=message)
-            raise ActivityError(message, details=self.details) from exc
+            try:
+                response = self._send(method, url, params, headers, body, spec, label)
+            except ActivityError as exc:
+                if entry is not None:
+                    entry.update(ok=False, error=str(exc))
+                raise
+            except Exception as exc:  # noqa: BLE001  网络层异常归为服务错误
+                message = f"{label}请求失败: {type(exc).__name__}: {exc}"
+                if entry is not None:
+                    entry.update(ok=False, error=message)
+                raise ActivityError(message, details=self.details) from exc
+
+            if auth == "xinyue" and is_appid_error(response):
+                continue
+            break
 
         if entry is not None:
             entry["response"] = response
@@ -270,7 +292,12 @@ class ConfiguredHttpClient:
             code_field = spec.get("code_field", "iRet")
             code = response.get(code_field, "") if isinstance(response, dict) else ""
             suffix = f" [{code_field}={code}]" if code != "" else ""
-            message = f"{label}失败: {self._error_message(response)}{suffix}"
+            error_text = self._error_message(response)
+            message = (
+                signature_message(label, f"{error_text}{suffix}")
+                if is_signature_error(error_text)
+                else f"{label}失败: {error_text}{suffix}"
+            )
             if entry is not None:
                 entry.update(ok=False, error=message)
             raise ActivityError(message, details=self.details)

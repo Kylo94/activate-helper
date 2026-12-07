@@ -44,7 +44,7 @@ class FakeHttp:
         self.calls_by_url.append(url)
         self.payloads.append(json)
         self.appids.append(headers.get("t-appid", ""))
-        if url != escort._WPE_URL:
+        if url != escort.WPE_URL:
             return (self._extra_urls.get(url) or [{}]).pop(0)
         flow = int(json["flow_id"])
         self.calls.append(flow)
@@ -137,7 +137,7 @@ def test_escort_runs_all_flows_without_cipher() -> None:
 
     assert result.success is True
     assert all(flow in fake.calls for flow in (131323, 131322, 131305, 131432))
-    assert all(escort._WPE_URL == url for url in fake.calls_by_url)
+    assert all(escort.WPE_URL == url for url in fake.calls_by_url)
     assert fake.appids and set(fake.appids) == {"1101958653"}
     for payload in fake.payloads:
         assert payload["biz_id"] == "tgclub"
@@ -301,7 +301,7 @@ def test_auto_match_requires_six_awards(monkeypatch: pytest.MonkeyPatch) -> None
     ]
     fake = FakeHttp(
         _base_responses(),
-        extra_urls={escort._GIFT_RECORD_URL: [{"ret": 0, "records": records}]},
+        extra_urls={escort.WPE_GIFT_RECORD_URL: [{"ret": 0, "records": records}]},
     )
     ctx = _ctx(fake, [], {"xy_team_mode": "auto"})
     result = escort.XinyueEscortActivity().run(ctx)
@@ -342,7 +342,7 @@ def test_auto_match_calls_third_party_when_eligible(
     )
     fake = FakeHttp(
         responses,
-        extra_urls={escort._GIFT_RECORD_URL: [{"ret": 0, "records": records}]},
+        extra_urls={escort.WPE_GIFT_RECORD_URL: [{"ret": 0, "records": records}]},
     )
     ctx = _ctx(fake, [], {"xy_team_mode": "auto"})
     result = escort.XinyueEscortActivity().run(ctx)

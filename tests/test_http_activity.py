@@ -228,3 +228,61 @@ def test_post_form_text_parses_message_and_rejects_error_page() -> None:
     )
     with pytest.raises(ActivityError, match="失败"):
         client2.op("signin", "签到")
+
+
+class _SequenceHttp(FakeHttpClient):
+    """按队列返回 POST_JSON 响应，用于验证心悦 appid 回退。"""
+
+    def __init__(self, responses: list[dict[str, Any]]) -> None:
+        super().__init__({})
+        self.queue = list(responses)
+
+    def post_json(self, url: str, **kwargs: Any) -> dict[str, Any]:
+        self.calls.append({"method": "POST_JSON", "url": url, **kwargs})
+        return self.queue.pop(0)
+
+
+def test_http_client_xinyue_auth_falls_back_on_appid_error() -> None:
+    """auth=xinyue 的脚本活动遇到 appid 不匹配时自动换历史 appid 重试。"""
+    url = "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex"
+    fake = _SequenceHttp(
+        [
+            {"ret": 7001, "msg": "appid校验不通过"},
+            {"ret": 0, "msg": "ok"},
+        ]
+    )
+    ctx = make_context(fake, {"xy_openid": "oid", "xy_token": "tok"})  # type: ignore[arg-type]
+    client = ConfiguredHttpClient(
+        ctx=ctx,  # type: ignore[arg-type]
+        requests={
+            "claim": {
+                "url": url,
+                "method": "POST_JSON",
+                "auth": "xinyue",
+                "body": {"flow_id": 1},
+            }
+        },
+        variables=context_variables(ctx, "dev"),  # type: ignore[arg-type]
+    )
+    result = client.op("claim", "领取")
+    assert result["ret"] == 0
+    assert [call["headers"]["t-appid"] for call in fake.calls] == [
+        "1101958653",
+        "101478665",
+    ]
+    assert all(call["headers"]["t-openid"] == "oid" for call in fake.calls)
+
+
+def test_http_client_xinyue_auth_does_not_retry_other_errors() -> None:
+    """非 appid 错误不重试，避免把业务失败重复提交。"""
+    url = "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex"
+    fake = _SequenceHttp([{"ret": 1, "msg": "业务失败"}])
+    ctx = make_context(fake, {"xy_openid": "oid", "xy_token": "tok"})  # type: ignore[arg-type]
+    client = ConfiguredHttpClient(
+        ctx=ctx,  # type: ignore[arg-type]
+        requests={"claim": {"url": url, "method": "POST_JSON", "auth": "xinyue"}},
+        variables={},
+    )
+    with pytest.raises(ActivityError, match="业务失败"):
+        client.op("claim", "领取")
+    assert len(fake.calls) == 1

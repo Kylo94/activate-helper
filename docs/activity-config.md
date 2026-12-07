@@ -420,7 +420,7 @@ IDE 引擎只适用于走 `comm.ams.game.qq.com/ide/` 统一网关的活动（�
 | `skey` | 腾讯 AMS 头（uin/skey） |
 | `qc` | 道聚城 QC 登录态 |
 | `djc_sign` | QC 登录态 +自动生成 `sDjcSign` 参数 |
-| `xinyue` | 心悦 `t-*` 票据头（读 `xy_openid` / `xy_token` 凭证） |
+| `xinyue` | 心悦 `t-*` 票据头（读 `xy_openid` / `xy_token` 凭证）；与固定活动共用 appid 回退，服务端明确报 `appid校验不通过` 时自动换历史 appid 重试 |
 
 ### 扩展凭证
 

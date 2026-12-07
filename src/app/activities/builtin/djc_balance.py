@@ -19,6 +19,7 @@ from typing import Any
 from app.activities.base import Activity, ActivityContext, ActivityResult
 from app.activities.errors import ActivityError, ErrorKind
 from app.activities.registry import register
+from app.activities.sign_errors import is_signature_error, signature_message
 from app.crypto import make_djc_sign_v2
 from app.http.client import HttpError
 from app.http.tencent import (
@@ -84,6 +85,8 @@ class DjcBalanceActivity(Activity):
                 kind=ErrorKind.LOGIN_INVALID,
             )
         if ret != "0":
+            if is_signature_error(msg):
+                raise ActivityError(signature_message("余额查询", f"ret={ret} {msg}".strip()))
             raise ActivityError(f"余额查询失败：ret={ret} {msg}".strip())
 
         info = _balance_info(res)
