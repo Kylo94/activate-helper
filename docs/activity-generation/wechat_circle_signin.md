@@ -206,12 +206,14 @@ Content-Type: application/json; charset=utf-8
 | `tests/test_wechat_circle_signin.py` | 票据缺失/无效、活动结束、签到、领奖、已领取、未绑定、登录失效、服务端失败、自动绑定成功/无角色/未生效、URL/openlink 解析共 14 项 |
 | `docs/credentials.md` | 新增 `wechat_game_url` 凭证说明 |
 
-凭证写入：
+凭证写入（推荐 Web UI）：账号页「登录渠道」卡片里新增了「微信游戏 → 导入链接」一行，点开弹窗粘贴链接即可，**保存前会自动校验 `uin/key/pass_ticket` 是否齐全**，避免把分享链接当成凭证存进去。
+
+命令行等价写法：
 
 ```bash
 uv run python -m app.cli credential-set --account 1 \
   --key wechat_game_url \
-  --value '从微信 DevTools 复制的含 uin/key/pass_ticket 的完整页面 URL'
+  --value '从微信复制的含 uin/key/pass_ticket 的完整页面 URL'
 ```
 
 启用活动：

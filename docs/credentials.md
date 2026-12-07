@@ -123,7 +123,7 @@ uv run python -m app.cli qc-clear --account 1     # 填错了清掉重来
 | `xy_team_mode` | 荣耀镖局组队模式 | 活动设置页「镖局设置」：`off`（默认，仅个人）/ `manual`（手动互组）/ `auto`（第三方匹配，默认不建议） |
 | `xy_team_code` | 荣耀镖局手动互组的队伍 ID | 队友创建队伍后把 ID 填入；在「镖局设置」里保存 |
 | `xy_match_server` | 荣耀镖局第三方匹配服务地址 | 可选，仅 `xy_team_mode=auto` 使用；默认 `http://101.43.54.94:8439` |
-| `wechat_game_url` | 微信游戏圈签到有礼 | 在微信内打开活动 H5（带 `realnameversion=1`），右上角「… → 复制链接」复制含 `uin/key/pass_ticket` 的当前页 URL；「发送给文件传输助手」的 `openlink` 链接也能识别。票据失效需重新导入，无需 ADB |
+| `wechat_game_url` | 微信游戏圈签到有礼 | **Web UI「账号 → 登录渠道 → 微信游戏 → 导入链接」**弹窗粘贴（会校验票据是否齐全）；也可在微信内打开活动 H5（带 `realnameversion=1`），右上角「… → 复制链接」复制含 `uin/key/pass_ticket` 的当前页 URL；「发送给文件传输助手」的 `openlink` 链接也能识别。票据失效需重新导入，无需 ADB |
 
 ```bash
 uv run python -m app.cli credentials --account 1       # 值脱敏显示

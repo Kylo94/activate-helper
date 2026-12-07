@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.15.0] - 2026-12-08
+
+### 新增
+
+- Web UI 账号页「登录渠道」新增「微信游戏 → 导入链接」专用入口与弹窗，粘贴链接时自动校验 `uin/key/pass_ticket` 是否齐全，不用再到「其他登录/导入方式」里找通用「写入凭证」按钮。渠道就绪度也能一眼看到微信凭证是否已配置。
+
 ## [1.14.1] - 2026-12-08
 
 ### 修复

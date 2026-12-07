@@ -94,9 +94,7 @@ def render(settings: Settings) -> None:
         statuses = services.channel_statuses(aid, settings)
         with area:
             for st in statuses:
-                with ui.row().classes(
-                    "w-full items-center gap-3 q-px-sm q-py-sm ah-channel-row"
-                ):
+                with ui.row().classes("w-full items-center gap-3 q-px-sm q-py-sm ah-channel-row"):
                     ui.icon(
                         "check_circle" if st.ready else "radio_button_unchecked",
                         color="positive" if st.ready else "grey",
@@ -121,9 +119,9 @@ def render(settings: Settings) -> None:
             with ui.expansion("高级凭证（原始 key）", icon="code").classes(
                 "ah-form-section w-full q-mt-sm"
             ):
-                ui.label(
-                    "一般无需手动修改；导入登录态后会自动写入对应 key。"
-                ).classes("ah-muted text-caption q-mb-sm")
+                ui.label("一般无需手动修改；导入登录态后会自动写入对应 key。").classes(
+                    "ah-muted text-caption q-mb-sm"
+                )
                 creds = services.list_credential_values(aid, settings)
                 if not creds:
                     ui.label("暂无扩展凭证").classes("ah-muted text-caption")
@@ -131,9 +129,7 @@ def render(settings: Settings) -> None:
                     for key, value in sorted(creds.items()):
                         with ui.row().classes("w-full items-center q-px-sm q-py-xs"):
                             ui.label(key).classes("flex-1 font-mono text-caption")
-                            ui.label(services.mask(value)).classes(
-                                "w-40 text-caption ah-muted"
-                            )
+                            ui.label(services.mask(value)).classes("w-40 text-caption ah-muted")
 
                             def delete_cred(k: str) -> None:
                                 if selected["id"]:
@@ -145,6 +141,52 @@ def render(settings: Settings) -> None:
                                 icon="delete_outline",
                                 on_click=lambda k=key: delete_cred(k),
                             ).props("flat dense round color=negative size=sm").tooltip("删除")
+
+    # ---------- 弹窗：微信游戏圈票据导入 ----------
+    def open_wechat_url_dialog() -> None:
+        from app.activities.wechat_acs_common import parse_wechat_game_url
+
+        aid = selected["id"]
+        if not aid:
+            ui.notify("请先在左侧选择账号", type="warning")
+            return
+        cached = services.list_credential_values(aid, settings).get("wechat_game_url", "")
+        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:600px"):
+            ui.label("导入微信游戏票据").classes("ah-title q-mb-sm")
+            ui.label(
+                "在手机微信里打开「签到有礼」活动页，右上角「… → 复制链接」或"
+                "「发送给文件传输助手」，把拿到的完整链接粘贴到下方。"
+            ).classes("ah-muted text-caption")
+            ui.label(
+                "必须是带 uin / key / pass_ticket 的链接；只有活动参数的分享链接无法使用。"
+                "票据有时效，失效后需重新导入。"
+            ).classes("text-caption text-warning")
+            url_input = ui.textarea("微信活动链接", value=cached).classes("w-full").props("rows=4")
+
+            def do_import() -> None:
+                raw = (url_input.value or "").strip()
+                if not raw:
+                    ui.notify("请先粘贴链接", type="warning")
+                    return
+                try:
+                    auth = parse_wechat_game_url(raw)
+                except ValueError as exc:
+                    ui.notify(f"链接无效：{exc}", type="negative")
+                    return
+                services.set_credential_value(aid, "wechat_game_url", raw, settings)
+                ui.notify(
+                    f"微信票据已保存（{', '.join(sorted(auth))}），签到活动即可使用",
+                    type="positive",
+                )
+                dlg.close()
+                refresh_credentials()
+
+            with ui.row().classes("w-full justify-end q-mt-md gap-2"):
+                ui.button("关闭", on_click=dlg.close).classes("ah-btn").props("flat")
+                ui.button("保存", icon="save", on_click=do_import).classes("ah-btn").props(
+                    "color=primary"
+                )
+        dlg.open()
 
     async def open_channel(key: str) -> None:
         """渠道卡片的操作入口：打开对应的登录/导入弹窗。
@@ -171,6 +213,8 @@ def render(settings: Settings) -> None:
         elif key == "helper":
             # 主用：纯 HTTP 扫码（无需手机跳转助手）；网页回填保留在备用区
             open_helper_qr_dialog()
+        elif key == "wechat":
+            open_wechat_url_dialog()
 
     # ---------- 账号列表 ----------
     def confirm_delete(aid: int) -> None:
@@ -228,9 +272,7 @@ def render(settings: Settings) -> None:
         with area:
             for a in rows:
                 is_sel = a.id == selected["id"]
-                with ui.row().classes(
-                    f"ah-account-chip{' is-selected' if is_sel else ''}"
-                ):
+                with ui.row().classes(f"ah-account-chip{' is-selected' if is_sel else ''}"):
                     ui.button(
                         f"#{a.id} {a.name}",
                         icon="check" if is_sel else "person",
@@ -238,9 +280,9 @@ def render(settings: Settings) -> None:
                     ).classes("ah-btn").props(
                         "flat size=sm color=primary" if is_sel else "flat size=sm"
                     )
-                    ui.button(
-                        icon="delete", on_click=lambda aid=a.id: confirm_delete(aid)
-                    ).props("flat dense round color=negative size=xs").tooltip("删除账号")
+                    ui.button(icon="delete", on_click=lambda aid=a.id: confirm_delete(aid)).props(
+                        "flat dense round color=negative size=xs"
+                    ).tooltip("删除账号")
 
     # ---------- 弹窗：添加账号 ----------
     def open_add_dialog() -> None:
@@ -318,41 +360,40 @@ def render(settings: Settings) -> None:
         }
         current_mode = get_login_mode(aid, settings)
         has_pwd = has_login_password(aid, settings)
-        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style(
-            "min-width:520px"
-        ):
+        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:520px"):
             ui.label("登录设置").classes("ah-title q-mb-sm")
             ui.label(
-                "一处设置默认重登方式、保存 QQ 密码，并可立即登录。"
-                "skey 过期时按下方策略自动处理。"
+                "一处设置默认重登方式、保存 QQ 密码，并可立即登录。skey 过期时按下方策略自动处理。"
             ).classes("ah-muted text-caption q-mb-md")
 
             ui.label("① 默认重登方式").classes("ah-muted text-caption")
-            mode_select = ui.select(
-                {m: mode_labels[m] for m in MODES}, value=current_mode
-            ).classes("w-full")
+            mode_select = ui.select({m: mode_labels[m] for m in MODES}, value=current_mode).classes(
+                "w-full"
+            )
 
             ui.label("② QQ 密码（供 hybrid / auto_login 后台重登，加密存储）").classes(
                 "ah-muted text-caption q-mt-md"
             )
-            password = ui.input("密码", placeholder="留空则不修改已存密码").classes(
-                "w-full"
-            ).props("type=password")
+            password = (
+                ui.input("密码", placeholder="留空则不修改已存密码")
+                .classes("w-full")
+                .props("type=password")
+            )
             ui.label(
                 "⚠ 风险：密码经 DNF_SECRET_KEY 加密后存本地数据库，但本机可解密；"
                 "泄露密钥/数据库即泄露密码。后台账密仍需有头浏览器，容器内不可用。"
             ).classes("ah-badge ah-badge-warning q-mt-xs")
-            pwd_status = ui.label(
-                f"当前状态：{'已保存密码' if has_pwd else '未保存密码'}"
-            ).classes("ah-muted text-caption q-mt-xs")
+            pwd_status = ui.label(f"当前状态：{'已保存密码' if has_pwd else '未保存密码'}").classes(
+                "ah-muted text-caption q-mt-xs"
+            )
 
             with ui.expansion("③ 立即账密登录（可选，不保存密码）", icon="login").classes(
                 "ah-form-section w-full q-mt-md"
             ):
                 if _in_container():
-                    ui.label(
-                        "容器内无图形界面，账密登录不可用；请改用「扫码登录」。"
-                    ).classes("ah-badge ah-badge-warning q-mb-sm")
+                    ui.label("容器内无图形界面，账密登录不可用；请改用「扫码登录」。").classes(
+                        "ah-badge ah-badge-warning q-mb-sm"
+                    )
                 else:
                     ui.label("密码用上方输入框填写，不会因「保存」以外的动作入库。").classes(
                         "ah-muted text-caption q-mb-sm"
@@ -373,7 +414,11 @@ def render(settings: Settings) -> None:
                     try:
                         await run.io_bound(
                             services.do_password_login,
-                            aid, qq_value, password.value, str(target_select.value), settings,
+                            aid,
+                            qq_value,
+                            password.value,
+                            str(target_select.value),
+                            settings,
                         )
                         ui.notify("登录态已更新", type="positive")
                         refresh_accounts()
@@ -381,9 +426,9 @@ def render(settings: Settings) -> None:
                     except Exception as exc:  # noqa: BLE001
                         ui.notify(f"登录失败：{exc}", type="negative")
 
-                ui.button("立即登录", icon="login", on_click=do_login).classes(
-                    "ah-btn"
-                ).props("color=primary")
+                ui.button("立即登录", icon="login", on_click=do_login).classes("ah-btn").props(
+                    "color=primary"
+                )
 
             def do_save() -> None:
                 try:
@@ -530,8 +575,9 @@ def render(settings: Settings) -> None:
                     timer.deactivate()
                 dlg.close()
 
-        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg items-center").style(
-            "min-width:360px"
+        with (
+            ui.dialog() as dlg,
+            ui.card().classes("ah-card q-pa-lg items-center").style("min-width:360px"),
         ):
             ui.label("助手凭证扫码登录").classes("ah-title q-mb-sm")
             ui.label(
@@ -544,14 +590,15 @@ def render(settings: Settings) -> None:
                 .style("border:1px solid var(--ah-border)")
             )
             status_label = ui.label("正在获取二维码…").classes("ah-muted text-caption")
+
             def switch_to_relay() -> None:
                 on_close()
                 dlg.close()
                 open_relay_dialog()
 
-            ui.button(
-                "备用：网页回填", icon="link", on_click=switch_to_relay
-            ).classes("ah-btn q-mt-sm").props("flat size=sm")
+            ui.button("备用：网页回填", icon="link", on_click=switch_to_relay).classes(
+                "ah-btn q-mt-sm"
+            ).props("flat size=sm")
             ui.button("取消", on_click=on_close).classes("ah-btn q-mt-sm").props("flat")
         dlg.on("close", lambda: on_close())
         timer_holder["obj"] = ui.timer(0.5, poll_qr)
@@ -603,12 +650,8 @@ def render(settings: Settings) -> None:
                     if account_id is None:
                         aid = services.save_account_cookies(name, uin, cookies, settings)
                     else:
-                        aid = services.save_cookies_to_account(
-                            account_id, uin, cookies, settings
-                        )
-                    ui.notify(
-                        f"QQ 扫码成功，登录态已写入账号「{name}」（#{aid}）", type="positive"
-                    )
+                        aid = services.save_cookies_to_account(account_id, uin, cookies, settings)
+                    ui.notify(f"QQ 扫码成功，登录态已写入账号「{name}」（#{aid}）", type="positive")
                     state.set_selected_account_id(aid)
                     state.notify_account_changed()
                     refresh_credentials()
@@ -627,8 +670,9 @@ def render(settings: Settings) -> None:
                 return
             await do_qr_browser()
 
-        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg items-center").style(
-            "min-width:360px"
+        with (
+            ui.dialog() as dlg,
+            ui.card().classes("ah-card q-pa-lg items-center").style("min-width:360px"),
         ):
             ui.label("QQ 主态扫码登录").classes("ah-title q-mb-sm")
             ui.label(
@@ -715,8 +759,9 @@ def render(settings: Settings) -> None:
                 return
             await with_account(services.do_qc_login)
 
-        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg items-center").style(
-            "min-width:360px"
+        with (
+            ui.dialog() as dlg,
+            ui.card().classes("ah-card q-pa-lg items-center").style("min-width:360px"),
         ):
             ui.label("道聚城扫码登录").classes("ah-title q-mb-sm")
             ui.label(
@@ -766,9 +811,7 @@ def render(settings: Settings) -> None:
                 ui.input("手机访问地址", value=url).classes("flex-1").props("readonly")
                 ui.button(
                     icon="content_copy",
-                    on_click=lambda: ui.run_javascript(
-                        f"navigator.clipboard.writeText({url!r})"
-                    ),
+                    on_click=lambda: ui.run_javascript(f"navigator.clipboard.writeText({url!r})"),
                 ).props("flat dense round").tooltip("复制地址")
             if url.startswith("http://127.0.0.1"):
                 ui.label(
@@ -864,9 +907,7 @@ def render(settings: Settings) -> None:
             ui.notify(f"清除失败：{exc}", type="negative")
 
     # ---------- 二维码投屏 ----------
-    def open_qr_dialog(
-        account_id: int | None, name: str, channel: str = "qq"
-    ) -> None:
+    def open_qr_dialog(account_id: int | None, name: str, channel: str = "qq") -> None:
         from app.sessions.headless_qr import CHANNELS
 
         spec = CHANNELS.get(channel)
@@ -941,9 +982,7 @@ def render(settings: Settings) -> None:
         if channel == "xinyue" and account_id is not None:
             account = next((a for a in list_accounts() if a.id == account_id), None)
             expected_uin = account.uin if account else ""
-        session = services.QrSession(
-            timeout=300, channel=channel, expected_uin=expected_uin
-        )
+        session = services.QrSession(timeout=300, channel=channel, expected_uin=expected_uin)
         qr_session["obj"] = session
         session.start()
         dlg.open()
@@ -983,9 +1022,7 @@ def render(settings: Settings) -> None:
         ui.notify("即将打开浏览器，请在页面中扫码登录…")
         try:
             account_id = await run.io_bound(services.do_qr_login, label, 300.0, settings, aid)
-            ui.notify(
-                f"扫码成功，登录态已写入账号「{label}」（#{account_id}）", type="positive"
-            )
+            ui.notify(f"扫码成功，登录态已写入账号「{label}」（#{account_id}）", type="positive")
             state.set_selected_account_id(account_id)
             state.notify_account_changed()
             refresh_credentials()
@@ -1100,8 +1137,7 @@ def render(settings: Settings) -> None:
                     from app.sessions.relogin import get_login_mode
 
                     hint.text = (
-                        f"⚠ 当前方式：{get_login_mode(aid, settings)}。"
-                        f"{relogin_hint(result)}"
+                        f"⚠ 当前方式：{get_login_mode(aid, settings)}。{relogin_hint(result)}"
                     )
                     hint.set_visibility(True)
             show_relogin_button(not result.overall_ok)
@@ -1157,9 +1193,9 @@ def render(settings: Settings) -> None:
         ui.label("👤 账号与登录态").classes("ah-title")
         ui.space()
         holder["account_meta"] = ui.label("").classes("text-caption ah-muted")
-        ui.button("添加账号", icon="add", on_click=open_add_dialog).classes(
-            "ah-btn"
-        ).props("color=primary size=sm")
+        ui.button("添加账号", icon="add", on_click=open_add_dialog).classes("ah-btn").props(
+            "color=primary size=sm"
+        )
 
     # 账号切换条（紧凑 chips）+ 删除
     with ui.card().classes("ah-card q-pa-sm w-full q-mb-md"):
@@ -1176,9 +1212,9 @@ def render(settings: Settings) -> None:
     with ui.card().classes("ah-card q-pa-md w-full q-mb-md"):
         with ui.row().classes("w-full items-center justify-between"):
             _header("登录渠道", "🔑")
-            ui.button(
-                "登录设置", icon="settings", on_click=open_login_dialog
-            ).classes("ah-btn").props("outline size=sm").tooltip(
+            ui.button("登录设置", icon="settings", on_click=open_login_dialog).classes(
+                "ah-btn"
+            ).props("outline size=sm").tooltip(
                 "设置默认重登方式（含级联）、保存 QQ 密码、立即账密登录"
             )
         ui.label("缺哪项点右侧按钮补登；登录态按字段合并，不会互相覆盖").classes(
@@ -1194,48 +1230,52 @@ def render(settings: Settings) -> None:
             "ah-muted text-caption q-mb-sm"
         )
         with ui.row().classes("w-full gap-2 flex-wrap"):
-            ui.button(
-                "助手网页回填", icon="qr_code", on_click=open_relay_dialog
-            ).classes("ah-btn").props("outline size=sm").tooltip(
+            ui.button("助手网页回填", icon="qr_code", on_click=open_relay_dialog).classes(
+                "ah-btn"
+            ).props("outline size=sm").tooltip(
                 "备用：手机扫码打开页面 → 唤起助手分享 → 粘贴链接回填"
             )
-            ui.button(
-                "QC导入", icon="content_paste", on_click=open_qc_import_dialog
-            ).classes("ah-btn").props("outline size=sm").tooltip("粘贴 cookie 导入道聚城登录态")
-            ui.button(
-                "QC清除", icon="delete", on_click=do_qc_clear
-            ).classes("ah-btn").props("outline size=sm color=negative")
-            ui.button(
-                "助手链接", icon="link", on_click=open_helper_dialog
-            ).classes("ah-btn").props("outline size=sm")
+            ui.button("QC导入", icon="content_paste", on_click=open_qc_import_dialog).classes(
+                "ah-btn"
+            ).props("outline size=sm").tooltip("粘贴 cookie 导入道聚城登录态")
+            ui.button("QC清除", icon="delete", on_click=do_qc_clear).classes("ah-btn").props(
+                "outline size=sm color=negative"
+            )
+            ui.button("助手链接", icon="link", on_click=open_helper_dialog).classes("ah-btn").props(
+                "outline size=sm"
+            )
             ui.button(
                 "手机自动抓取", icon="phone_android", on_click=open_helper_cdp_dialog
             ).classes("ah-btn").props("outline size=sm").tooltip(
                 "实验性：仅当助手 WebView 开启 DevTools 调试时可用"
             )
-            ui.button(
-                "写入凭证", icon="add", on_click=open_set_cred_dialog
-            ).classes("ah-btn").props("outline size=sm")
-        ui.label(
-            "编年史的搭档 / 兑换清单 / 抽奖开关已移到「活动设置」页。 "
-        ).classes("ah-muted text-caption q-mt-sm")
+            ui.button("写入凭证", icon="add", on_click=open_set_cred_dialog).classes(
+                "ah-btn"
+            ).props("outline size=sm")
+        ui.label("编年史的搭档 / 兑换清单 / 抽奖开关已移到「活动设置」页。 ").classes(
+            "ah-muted text-caption q-mt-sm"
+        )
 
     # 卡片 3：道聚城绑定角色
     with ui.card().classes("ah-card q-pa-md w-full q-mb-md"):
         with ui.row().classes("w-full items-center justify-between"):
             _header("道聚城绑定角色", "🎮")
-            holder["role_query_btn"] = ui.button(
-                "查询绑定角色", icon="search", on_click=do_query_role
-            ).classes("ah-btn").props("outline size=sm")
+            holder["role_query_btn"] = (
+                ui.button("查询绑定角色", icon="search", on_click=do_query_role)
+                .classes("ah-btn")
+                .props("outline size=sm")
+            )
         holder["role_area"] = ui.column().classes("w-full q-mt-sm")
 
     # 卡片 4：登录态验证
     with ui.card().classes("ah-card q-pa-md w-full"):
         with ui.row().classes("w-full items-center gap-3"):
             _header("登录态验证", "🛡")
-            holder["verify_btn"] = ui.button(
-                "验证", icon="verified_user", on_click=do_verify
-            ).classes("ah-btn").props("color=primary size=sm")
+            holder["verify_btn"] = (
+                ui.button("验证", icon="verified_user", on_click=do_verify)
+                .classes("ah-btn")
+                .props("color=primary size=sm")
+            )
         holder["verify_result"] = ui.label(
             "点「验证」检查登录态；hybrid/auto_login 模式下 skey 失效会先后台账密重登，"
             "hybrid 失败会自动弹二维码"
@@ -1243,9 +1283,11 @@ def render(settings: Settings) -> None:
         hint_label = ui.label("").classes("text-caption q-mt-sm ah-relogin-hint")
         hint_label.set_visibility(False)
         holder["verify_hint"] = hint_label
-        relogin_btn = ui.button(
-            "一键扫码重登", icon="qr_code", on_click=do_relogin
-        ).classes("ah-btn q-mt-sm").props("color=primary size=sm")
+        relogin_btn = (
+            ui.button("一键扫码重登", icon="qr_code", on_click=do_relogin)
+            .classes("ah-btn q-mt-sm")
+            .props("color=primary size=sm")
+        )
         relogin_btn.set_visibility(False)
         holder["relogin_btn"] = relogin_btn
 

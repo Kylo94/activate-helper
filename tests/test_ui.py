@@ -45,9 +45,10 @@ def test_channel_actions_are_explicit_buttons() -> None:
         "qq": "扫码登录",
         "djc": "QC 登录",
         "bbs": "论坛登录",
-            "xinyue": "心悦登录",
-            "helper": "扫码登录",
-        }
+        "xinyue": "心悦登录",
+        "helper": "扫码登录",
+        "wechat": "导入链接",
+    }
     assert services.CHANNEL_ACTION_LABELS == expected
     for key, label in expected.items():
         action_label, icon = services.channel_action(key)
@@ -72,9 +73,7 @@ def test_notify_credential_updated_refreshes_and_notifies(
     )
 
     invoked: list[object] = []
-    client = SimpleNamespace(
-        is_deleted=False, safe_invoke=lambda fn: invoked.append(fn)
-    )
+    client = SimpleNamespace(is_deleted=False, safe_invoke=lambda fn: invoked.append(fn))
     monkeypatch.setattr(state.Client, "instances", {"cid": client})
     monkeypatch.setattr(state, "_LISTENERS", {"cid": [lambda: None]})
 
@@ -134,9 +133,7 @@ def test_do_main_qr_login_writes_into_existing_account(
 
     fake_session = SimpleNamespace(close=lambda: None)
     monkeypatch.setattr(main_qr, "build_main_session", lambda **_: fake_session)
-    monkeypatch.setattr(
-        main_qr, "start_main_qr", lambda _session: SimpleNamespace(png=b"\x89PNG")
-    )
+    monkeypatch.setattr(main_qr, "start_main_qr", lambda _session: SimpleNamespace(png=b"\x89PNG"))
     monkeypatch.setattr(
         main_qr,
         "collect_main_cookies",
@@ -149,9 +146,7 @@ def test_do_main_qr_login_writes_into_existing_account(
     assert account is not None and account.uin == "o10001"
 
 
-def test_create_empty_account_then_qr_login_writes_into_it(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_create_empty_account_then_qr_login_writes_into_it(tmp_path: Path, monkeypatch) -> None:
     """UI 服务：先建空账号，再扫码把登录态写回同一账号。"""
     init_db(f"sqlite:///{tmp_path / 'ui-empty-account.db'}")
     ensure_schema()
@@ -223,9 +218,7 @@ def test_run_batch_preflight_cached_and_blocks(monkeypatch) -> None:
 
     executed: list[str] = []
 
-    def fake_run(
-        *, account_id: int, activity_code: str, settings, on_step=None
-    ) -> _FakeRecord:
+    def fake_run(*, account_id: int, activity_code: str, settings, on_step=None) -> _FakeRecord:
         executed.append(f"{account_id}:{activity_code}")
         if on_step:
             on_step("步骤A", "running", "")
@@ -423,5 +416,8 @@ def test_activity_setting_item_group_is_exclusive() -> None:
     assert [i.code for i in grouped[1][4]] == ["fixed"]
     assert [i.code for i in grouped[2][4]] == ["fixed_off", "script_off"]
     assert sorted(i.code for g in grouped for i in g[4]) == [
-        "fixed", "fixed_off", "script", "script_off",
+        "fixed",
+        "fixed_off",
+        "script",
+        "script_off",
     ]

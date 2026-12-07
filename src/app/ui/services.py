@@ -120,6 +120,7 @@ LOGIN_CHANNELS: dict[str, tuple[str, ...]] = {
     "bbs": ("bbs_cookie",),
     "xinyue": ("xy_openid", "xy_token"),
     "helper": ("helper_userId", "helper_token", "helper_roleId"),
+    "wechat": ("wechat_game_url",),
 }
 CHANNEL_LABELS = {
     "qq": "QQ 主态",
@@ -127,6 +128,7 @@ CHANNEL_LABELS = {
     "bbs": "DNF 论坛",
     "xinyue": "心悦",
     "helper": "助手凭证",
+    "wechat": "微信游戏",
 }
 # 渠道行右侧直接显示可执行动作，避免只放「…」图标让人以为没有登录入口。
 CHANNEL_ACTION_LABELS = {
@@ -135,6 +137,7 @@ CHANNEL_ACTION_LABELS = {
     "bbs": "论坛登录",
     "xinyue": "心悦登录",
     "helper": "扫码登录",
+    "wechat": "导入链接",
 }
 CHANNEL_ACTION_ICONS = {
     "qq": "qr_code",
@@ -142,6 +145,7 @@ CHANNEL_ACTION_ICONS = {
     "bbs": "login",
     "xinyue": "login",
     "helper": "qr_code",
+    "wechat": "link",
 }
 
 
@@ -174,9 +178,7 @@ def channel_statuses(account_id: int, settings: Settings) -> list[ChannelStatus]
     result: list[ChannelStatus] = []
     for key, required in LOGIN_CHANNELS.items():
         missing = [name for name in required if not creds.get(name)]
-        result.append(
-            ChannelStatus(key, CHANNEL_LABELS[key], not missing, missing)
-        )
+        result.append(ChannelStatus(key, CHANNEL_LABELS[key], not missing, missing))
     return result
 
 
@@ -952,9 +954,7 @@ def try_bbs_silent(account_id: int, settings: Settings) -> bool:
     """
     try:
         saved = load_session_cookies(account_id, settings)
-        cookie = collect_bbs_cookie_via_skey(
-            saved, trust_env=settings.helper_qr_trust_env
-        )
+        cookie = collect_bbs_cookie_via_skey(saved, trust_env=settings.helper_qr_trust_env)
         if not cookie:
             return False
         set_credential(account_id, "bbs_cookie", cookie, settings)
@@ -1068,9 +1068,7 @@ def do_password_login(
     account = get_account(account_id)
     if account is None:
         raise ValueError("账号不存在")
-    cookies = collect_by_password(
-        qq, password, mode=mode, timeout=300, expected_uin=account.uin
-    )
+    cookies = collect_by_password(qq, password, mode=mode, timeout=300, expected_uin=account.uin)
     if mode == "normal":
         uin = cookies.get("uin") or cookies.get("p_uin", "")
         if not uin:
@@ -1182,9 +1180,7 @@ def do_xinyue_login(account_id: int, timeout: float, settings: Settings) -> None
         "openid": credentials.get("xy_openid", ""),
         "access_token": credentials.get("xy_token", ""),
     }
-    tickets = collect_xinyue_tickets(
-        timeout=timeout, expected_uin=account.uin, cached=cached
-    )
+    tickets = collect_xinyue_tickets(timeout=timeout, expected_uin=account.uin, cached=cached)
     for key, value in tickets.items():
         set_credential(account_id, key, value, settings)
 
@@ -1196,9 +1192,7 @@ def do_helper_link_import(account_id: int, url: str, settings: Settings) -> list
     return sorted(imported)
 
 
-def do_helper_http_qr_import(
-    account_id: int, tickets: Any, settings: Settings
-) -> list[str]:
+def do_helper_http_qr_import(account_id: int, tickets: Any, settings: Settings) -> list[str]:
     """把 HTTP 扫码拿到的助手凭证三件套写入账号。"""
     from app.http.tencent import qq_plain
     from app.sessions.qq_http_qr import HelperTickets
@@ -1210,9 +1204,7 @@ def do_helper_http_qr_import(
         raise ValueError("账号不存在")
     # 双保险：采集阶段已校验，这里再按账号 QQ 号挡一次串号
     if account.uin and tickets.uin and qq_plain(tickets.uin) != qq_plain(account.uin):
-        raise ValueError(
-            f"扫码属于 QQ {tickets.uin}，与当前账号 {account.uin} 不一致"
-        )
+        raise ValueError(f"扫码属于 QQ {tickets.uin}，与当前账号 {account.uin} 不一致")
     for key, value in tickets.credentials.items():
         set_credential(account_id, key, value, settings)
     return sorted(tickets.credentials)
@@ -1252,9 +1244,7 @@ def verify_session(
 
     ``on_progress`` 为可选的阶段回调（在后台线程执行），UI 层需自行投递到事件循环。
     """
-    return check_account_session(
-        account_id=account_id, settings=settings, on_progress=on_progress
-    )
+    return check_account_session(account_id=account_id, settings=settings, on_progress=on_progress)
 
 
 def fetch_chronicle_exchange_items(account_id: int, settings: Settings) -> list[Any]:
@@ -1309,7 +1299,6 @@ def verify_session_with_relogin(
 # ---- 显式转发：供页面层通过 services.* 访问（mypy strict 要求显式导出）----
 
 
-
 def set_credential_value(account_id: int, key: str, value: str, settings: Settings) -> None:
     set_credential(account_id, key, value, settings)
 
@@ -1322,9 +1311,7 @@ def list_credential_values(account_id: int, settings: Settings) -> dict[str, str
     return list_credentials(account_id, settings)
 
 
-def save_account_cookies(
-    name: str, uin: str, cookies: dict[str, str], settings: Settings
-) -> int:
+def save_account_cookies(name: str, uin: str, cookies: dict[str, str], settings: Settings) -> int:
     aid = upsert_account_with_cookies(name=name, uin=uin, cookies=cookies, settings=settings)
     auto_fill_derived(aid, settings)
     return aid
