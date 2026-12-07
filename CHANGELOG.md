@@ -2,6 +2,20 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.3.0] - 2026-12-07
+
+### 新增
+
+- **GitHub Release 自动打包**：推送 `vX.Y.Z` tag 后，Actions 自动为 Windows x64 / Linux x64 / macOS arm64 构建 PyInstaller 单文件可执行文件并发布 Release，附带 SHA256SUMS.txt；tag 与 pyproject 版本不一致时直接失败。打包配置在 `packaging/`（spec + 带 `multiprocessing.freeze_support()` 的入口），构建依赖固化为 `build` 组。
+- **无头环境全渠道二维码投屏**：原先只有 QQ 主态支持投屏，道聚城/论坛/心悦在无头环境会直接失败。新增 `app/sessions/headless_qr.py` 统一渠道表（入口 URL / viewport / 二维码定位 / 凭证判定），`QrSession(channel=...)` 支持四个渠道；容器内渠道按钮自动切投屏，写库复用既有业务规则。
+- 新增 `app/paths.py` 统一源码与打包版路径：只读资源走 `_MEIPASS`，可写数据（SQLite / 自定义定义 / 浏览器 profile）落 `~/.dnf-helper/`，可用 `DNF_USER_DATA_DIR` 覆盖；解决单文件版每次启动数据丢失的问题。
+
+### 修复
+
+- 打包版 Web UI 启动报 `invalid choice: 'from multiprocessing...'`：入口补 `freeze_support()`，避免冻结环境子进程重复解析 CLI 参数。
+- 文档审计遗留项：README 测试数 330→351、编辑器文档「第 5 个页面」/「禁用收纳」旧称、CLI status 缺 `skipped`、预检未提 hybrid、scheduling 与 faq 的重复扫码描述、配置文档缺 `DNF_USER_DATA_DIR` 等 5 个变量。
+- 新增 16 项测试（无头渠道判定 / 凭证映射 / 路径解析），共 351 项通过；本地实测 PyInstaller 构建（38MB 单文件）并验证 CLI、活动加载、Web UI 与健康检查均正常，数据正确落到用户目录。
+
 ## [1.2.2] - 2026-12-07
 
 ### 文档

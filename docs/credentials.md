@@ -56,6 +56,8 @@ skey 有效期通常几小时到一天，隔几天失效属正常。按账号配
 
 > 密码不会出现在 `credentials` 列表、UI 凭证表或日志里；只以密文存在 `login_password` 凭证中，可随时用 `--clear-password` 或 UI「删除已存密码」清除。
 
+> 无头环境（Docker / 打包版跑在服务器上）没有图形界面，账密登录不可用；QQ、道聚城、论坛、心悦四个渠道均改用 Web UI 的二维码投屏完成登录，详见 [打包与发布](packaging.md#无头环境的登录)。
+
 ## 一次性账号密码登录（Web UI）
 
 账号页「登录设置」弹窗底部的「立即账密登录」折叠区，可选登录目标：QQ（写入 uin / skey）、道聚城 QC（写入 openid / access_token）、心悦（写入 xy_openid / xy_token）。填入 QQ 号与密码（复用弹窗上方的密码输入框）即可在浏览器中完成登录并回写对应凭证。这种**一次性**登录的密码只用于本次，**除非在弹窗里点了「保存」否则不写入数据库**；如需保存密码供后台重登，在弹窗中填写密码后点「保存」。出现滑块验证时需在浏览器窗口手动完成。
@@ -130,7 +132,7 @@ uv run python -m app.cli credential-set --account 1 --key bbs_cookie --value '�
 uv run python -m app.cli helper-link-import --account 1 --url '完整链接'
 ```
 
-工具自动写入 `helper_userId`、`helper_token`、`helper_roleId`。若链接里 `token=` 为空，换一个活动重新分享。Web UI 的「账号 → 登录渠道 → 助手链接」是同一功能。
+工具自动写入 `helper_userId`、`helper_token`、`helper_roleId`。若链接里 `token=` 为空，换一个活动重新分享。Web UI 的同功能入口在「账号 → 其他登录 / 导入方式 → 助手链接」；助手凭证行只保留「扫码回填」。
 
 ### 助手三件套：扫码回填（手机两步操作，推荐）
 

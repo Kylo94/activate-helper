@@ -16,7 +16,6 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-import requests
 from sqlalchemy import select
 
 from app.accounts import (
@@ -60,7 +59,6 @@ from app.sessions import (
     cookie_is_valid,
 )
 from app.sessions.helper_link import parse_helper_share_url
-from app.sessions.qr_login import LOGIN_URL
 
 _STATUS_ICON = {
     "success": "✅",
@@ -634,15 +632,18 @@ def run_batch(
 class QrSession:
     """管理一次 headless 扫码登录，线程安全地取图与轮询 cookie。
 
-    用法：
-        session = QrSession()
+    ``channel`` 支持 ``qq`` / ``djc`` / ``bbs`` / ``xinyue``，默认 ``qq`` 保持
+    既有调用兼容。用法：
+        session = QrSession(channel="djc")
         session.start()                      # 后台线程启动 playwright
-        img = session.wait_qr_image(timeout) # UI 定时轮询取图（base64 PNG）
-        done, cookies = session.wait_result() # UI 定时轮询取结果
+        img, age = session.get_qr()          # UI 定时轮询取图（PNG bytes）
+        done, cookies, error = session.get_result()
         session.stop()                       # 关闭浏览器
     """
 
     timeout: float = 300
+    channel: str = "qq"
+    expected_uin: str = ""
     _qr_image: bytes | None = None
     _qr_updated: float = 0.0
     _cookies: dict[str, str] | None = None
@@ -682,47 +683,36 @@ class QrSession:
             from playwright.sync_api import sync_playwright
 
             from app.sessions.browser import ensure_browser
+            from app.sessions.headless_qr import (
+                CHANNELS,
+                channel_cookie_entries,
+                collect_headless_cookies,
+            )
+
+            if self.channel not in CHANNELS:
+                raise ValueError(f"不支持的投屏渠道：{self.channel}")
 
             with sync_playwright() as playwright:
                 ensure_browser(playwright)
                 browser = playwright.chromium.launch(headless=True)
-                context = browser.new_context()
-                page = context.new_page()
                 try:
-                    page.goto(LOGIN_URL, wait_until="domcontentloaded", timeout=60_000)
-                    deadline = time.monotonic() + self.timeout
-                    last_fetch = 0.0
-                    while not self._stop.is_set() and time.monotonic() < deadline:
-                        # 每 2 秒刷新二维码（ptqrshow 带时间戳参数，URL 会变）
-                        if time.monotonic() - last_fetch >= 2:
-                            last_fetch = time.monotonic()
-                            try:
-                                element = page.locator("#qrlogin_img")
-                                src = element.get_attribute("src", timeout=3000)
-                                if src:
-                                    if src.startswith("//"):
-                                        src = "https:" + src
-                                    resp = requests.get(src, timeout=10)
-                                    if resp.ok and resp.content:
-                                        self._set_qr(resp.content)
-                            except Exception:  # noqa: BLE001  刷新失败下一轮重试
-                                pass
-                        raw = {i["name"]: i["value"] for i in context.cookies()}
-                        uin = raw.get("uin") or raw.get("p_uin") or ""
-                        if uin and raw.get("skey"):
-                            with self._lock:
-                                self._cookies = raw
-                            break
-                        time.sleep(0.5)
-                    else:
-                        if not self._stop.is_set():
-                            self._error = "扫码超时，请重试"
+                    cookies = collect_headless_cookies(
+                        self.channel,
+                        timeout=self.timeout,
+                        browser=browser,
+                        on_qr=self._set_qr,
+                        is_stopped=self._stop.is_set,
+                        expected_uin=self.expected_uin,
+                    )
+                    with self._lock:
+                        self._cookies = channel_cookie_entries(self.channel, cookies)
                 finally:
                     browser.close()
         except ImportError:
             self._error = "缺少 playwright 依赖，请先执行 uv sync --group qr"
         except Exception as exc:  # noqa: BLE001
-            self._error = f"扫码会话异常：{type(exc).__name__}: {exc}"
+            with self._lock:
+                self._error = f"扫码会话异常：{type(exc).__name__}: {exc}"
         finally:
             self._done.set()
 
@@ -949,3 +939,26 @@ def save_cookies_to_account(
     account_id: int, uin: str, cookies: dict[str, str], settings: Settings
 ) -> int:
     return save_cookies_for_account(account_id, uin, cookies, settings)
+
+
+def save_channel_qr_result(
+    account_id: int, channel: str, cookies: dict[str, str], settings: Settings
+) -> None:
+    """把一次无头扫码结果写入对应渠道，业务规则与有头登录保持一致。"""
+    if channel == "qq":
+        uin = cookies.get("uin") or cookies.get("p_uin", "")
+        if not uin:
+            raise ValueError("扫码完成但未获取到 uin，请手动导入")
+        save_cookies_for_account(account_id, uin, cookies, settings)
+    elif channel == "djc":
+        merge_qc_cookies(account_id, cookies, settings, include_skey=True)
+    elif channel == "bbs":
+        cookie = cookies.get("bbs_cookie", "")
+        if not cookie:
+            raise ValueError("未获取到论坛登录态")
+        set_credential(account_id, "bbs_cookie", cookie, settings)
+    elif channel == "xinyue":
+        for key, value in cookies.items():
+            set_credential(account_id, key, value, settings)
+    else:
+        raise ValueError(f"不支持的投屏渠道：{channel}")

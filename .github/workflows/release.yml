@@ -1,0 +1,100 @@
+# 发布打包版本：推送 vX.Y.Z tag 后，自动为 Windows / Linux / macOS 构建单文件可执行文件。
+# 日常 push master 不触发本 workflow；版本号由 pyproject.toml 与 tag 双重确认。
+name: 发布打包版本
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: 构建 ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: Windows x64
+            asset: dnf-helper-windows-x64.exe
+            binary: dnf-helper.exe
+          - os: ubuntu-22.04
+            label: Linux x64
+            asset: dnf-helper-linux-x64
+            binary: dnf-helper
+          - os: macos-14
+            label: macOS arm64
+            asset: dnf-helper-macos-arm64
+            binary: dnf-helper
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+
+      - name: 安装 uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: 安装 Python 3.12
+        run: uv python install 3.12
+
+      - name: 安装依赖（含打包工具）
+        run: uv sync --frozen --no-dev --group build
+
+      - name: 校验 tag 与 pyproject 版本一致
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          VERSION=$(grep -m1 '^version = ' pyproject.toml | cut -d'"' -f2)
+          echo "tag=$TAG pyproject=$VERSION"
+          test "$TAG" = "$VERSION" || { echo "tag 与 pyproject 版本不一致"; exit 1; }
+
+      - name: 构建单文件
+        shell: bash
+        # spec 里的相对路径基于 packaging/ 目录，从项目根执行即可。
+        run: uv run --no-sync pyinstaller --noconfirm --clean \
+          --distpath dist --workpath build packaging/dnf-helper.spec
+
+      - name: 整理产物
+        shell: bash
+        run: |
+          mkdir -p release
+          cp "dist/${{ matrix.binary }}" "release/${{ matrix.asset }}"
+          ls -lh release/
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: release/${{ matrix.asset }}
+          if-no-files-found: error
+
+  release:
+    name: 创建 Release
+    needs: build
+    runs-on: ubuntu-22.04
+    steps:
+      - name: 下载全部构建产物
+        uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+
+      - name: 生成校验和
+        run: |
+          cd release
+          sha256sum dnf-helper-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: 发布
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/dnf-helper-*
+            release/SHA256SUMS.txt
+          generate_release_notes: true
+          fail_on_unmatched_files: true

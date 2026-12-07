@@ -8,12 +8,17 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-BUILTIN_DEFINITIONS_DIR = Path(__file__).resolve().parent / "definitions"
+from app.paths import default_definitions_dir, is_frozen, user_data_dir
+
+BUILTIN_DEFINITIONS_DIR = default_definitions_dir()
 
 # DNF_DEFINITIONS_DIR 可指向挂载卷，让 UI 里编辑的活动定义在容器重建后仍保留。
+# 打包版默认落到用户可写目录（_MEIPASS 只读，不能直接保存）；源码版默认就地编辑。
 # 模块常量在导入时求值（与 database_url 一致），测试可直接 monkeypatch 替换。
+_DEFINITIONS_OVERRIDE = os.environ.get("DNF_DEFINITIONS_DIR", "").strip()
 DEFINITIONS_DIR = Path(
-    os.environ.get("DNF_DEFINITIONS_DIR") or BUILTIN_DEFINITIONS_DIR
+    _DEFINITIONS_OVERRIDE
+    or (user_data_dir() / "definitions" if is_frozen() else BUILTIN_DEFINITIONS_DIR)
 ).resolve()
 
 _STEP_KINDS = {"op", "query", "skip", "repeat"}

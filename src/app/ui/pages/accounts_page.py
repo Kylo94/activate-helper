@@ -151,12 +151,18 @@ def render(settings: Settings) -> None:
         """
         if key == "qq":
             await do_qr()
-        elif key == "djc":
-            await with_account(services.do_qc_login)
-        elif key == "bbs":
-            await with_account(services.do_bbs_login)
-        elif key == "xinyue":
-            await with_account(services.do_xinyue_login)
+        elif key in {"djc", "bbs", "xinyue"}:
+            # 容器内无图形界面：有头浏览器会直接失败，改用二维码投屏
+            if _in_container() and selected["id"]:
+                current = {a.id: a.name for a in list_accounts()}
+                open_qr_dialog(selected["id"], current.get(selected["id"], ""), key)
+                return
+            actions = {
+                "djc": services.do_qc_login,
+                "bbs": services.do_bbs_login,
+                "xinyue": services.do_xinyue_login,
+            }
+            await with_account(actions[key])
         elif key == "helper":
             # 助手凭证行只保留扫码回填；手动粘贴链接入口在「其他登录 / 导入方式」
             open_relay_dialog()
@@ -588,7 +594,15 @@ def render(settings: Settings) -> None:
             ui.notify(f"清除失败：{exc}", type="negative")
 
     # ---------- 二维码投屏 ----------
-    def open_qr_dialog(account_id: int | None, name: str) -> None:
+    def open_qr_dialog(
+        account_id: int | None, name: str, channel: str = "qq"
+    ) -> None:
+        from app.sessions.headless_qr import CHANNELS
+
+        spec = CHANNELS.get(channel)
+        if spec is None:
+            ui.notify(f"不支持的投屏渠道：{channel}", type="negative")
+            return
         timer_holder: dict[str, ui.timer | None] = {"obj": None}
 
         def on_close() -> None:
@@ -614,33 +628,36 @@ def render(settings: Settings) -> None:
                 if timer:
                     timer.deactivate()
             elif done and cookies:
-                uin = cookies.get("uin") or cookies.get("p_uin", "")
-                if uin:
-                    try:
-                        if account_id is not None:
-                            aid = services.save_cookies_to_account(
-                                account_id, uin, cookies, settings
-                            )
-                        else:
-                            aid = services.save_account_cookies(name, uin, cookies, settings)
-                        ui.notify(
-                            f"扫码成功，登录态已写入账号「{name}」（#{aid}）", type="positive"
-                        )
-                        state.set_selected_account_id(aid)
-                    except Exception as exc:  # noqa: BLE001
-                        ui.notify(f"保存失败：{exc}", type="negative")
-                else:
-                    ui.notify("扫码完成但未获取到 uin", type="warning")
+                try:
+                    if channel == "qq" and account_id is None:
+                        uin = cookies.get("uin") or cookies.get("p_uin", "")
+                        if not uin:
+                            raise ValueError("扫码完成但未获取到 uin，请手动导入")
+                        aid = services.save_account_cookies(name, uin, cookies, settings)
+                    else:
+                        if account_id is None:
+                            raise ValueError("请先在左侧选择账号")
+                        services.save_channel_qr_result(account_id, channel, cookies, settings)
+                        aid = account_id
+                    ui.notify(
+                        f"{spec.label}扫码成功，登录态已写入账号「{name}」（#{aid}）",
+                        type="positive",
+                    )
+                    state.set_selected_account_id(aid)
+                    state.notify_account_changed()
+                except Exception as exc:  # noqa: BLE001
+                    ui.notify(f"保存失败：{exc}", type="negative")
                 timer = timer_holder["obj"]
                 if timer:
                     timer.deactivate()
                 dlg.close()
 
         with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg items-center"):
-            ui.label("扫码登录（二维码投屏）").classes("ah-title q-mb-sm")
-            ui.label("用手机 QQ 扫描下方二维码；二维码会自动刷新。").classes(
-                "ah-muted text-caption"
-            )
+            ui.label(f"{spec.label}扫码登录（二维码投屏）").classes("ah-title q-mb-sm")
+            ui.label(
+                f"用手机 QQ 扫描下方二维码登录{spec.label}；二维码会自动刷新。"
+                + ("若页面未显示二维码，请稍候或点「取消」重试。" if channel != "qq" else "")
+            ).classes("ah-muted text-caption")
             qr_image = (
                 ui.image()
                 .classes("w-64 h-64 rounded q-my-sm")
@@ -650,7 +667,13 @@ def render(settings: Settings) -> None:
             ui.button("取消", on_click=on_close).classes("ah-btn q-mt-sm").props("flat")
         dlg.on("close", lambda: on_close())
         timer_holder["obj"] = ui.timer(0.5, poll_qr)
-        session = services.QrSession(timeout=300)
+        expected_uin = ""
+        if channel == "xinyue" and account_id is not None:
+            account = next((a for a in list_accounts() if a.id == account_id), None)
+            expected_uin = account.uin if account else ""
+        session = services.QrSession(
+            timeout=300, channel=channel, expected_uin=expected_uin
+        )
         qr_session["obj"] = session
         session.start()
         dlg.open()

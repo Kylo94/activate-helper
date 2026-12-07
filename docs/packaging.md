@@ -1,0 +1,98 @@
+# 打包与发布
+
+本项目提供两种运行形态：**源码运行**（`uv run`）与 **GitHub Releases 单文件打包版**。两者共用同一套代码、数据库格式与登录态加密方式。
+
+## 单文件打包版
+
+推送 `vX.Y.Z` tag 后，GitHub Actions 自动为三个平台构建可执行文件并发布 Release：
+
+| 平台 | Runner | 产物 |
+| --- | --- | --- |
+| Windows x64 | `windows-latest` | `dnf-helper-windows-x64.exe` |
+| Linux x64 | `ubuntu-22.04` | `dnf-helper-linux-x64` |
+| macOS arm64 | `macos-14` | `dnf-helper-macos-arm64` |
+
+Release 还附带 `SHA256SUMS.txt`，下载后可核对完整性。tag 版本必须与 `pyproject.toml` 的 `version` 一致，否则 workflow 会主动失败，避免发错版本。
+
+打包版无需 Python 或 uv，下载后直接运行：
+
+```bash
+# Linux / macOS
+chmod +x dnf-helper-*
+./dnf-helper-* --help
+./dnf-helper-* ui
+
+# Windows（PowerShell）
+.\dnf-helper-windows-x64.exe --help
+.\dnf-helper-windows-x64.exe ui
+```
+
+### 数据落在哪里
+
+打包后 `__file__` 指向临时解压目录（每次启动都变），因此可写数据统一放到用户目录：
+
+| 数据 | 路径 |
+| --- | --- |
+| SQLite 数据库 | `~/.dnf-helper/dnf_helper_local.db` |
+| 可编辑活动定义 | `~/.dnf-helper/definitions/`（首次启动自动复制内置定义作为基线） |
+| 浏览器 profile | `~/.dnf-helper/browser-profile/` |
+
+Windows 对应 `%USERPROFILE%\.dnf-helper\`。可用 `DNF_USER_DATA_DIR` 改数据库与 activity 定义目录，用 `DNF_DEFINITIONS_DIR` 单独指定定义目录，用 `DNF_DATABASE_URL` 单独指定数据库。只读资源（内置 JSON、RSA 公钥）打进单文件内部，无需额外文件。
+
+### 首次扫码登录
+
+打包版不含 Playwright 浏览器内核（约 130MB，避免安装包过大）。首次点扫码登录时会自动下载 Chromium；国内网络失败时会提示镜像地址。也可以提前执行：
+
+```bash
+./dnf-helper-* qr-login --name 大号
+```
+
+无头服务器 / Docker 下没有图形界面，走 Web UI 的二维码投屏（见下文），账密登录会自动禁用。
+
+## 无头环境的登录
+
+判断条件是 `/.dockerenv` 存在或 `DNF_IN_DOCKER` 非空。容器模式下 UI 显示「🐳 容器模式」标记，登录行为变化：
+
+| 渠道 | 宿主机（有头） | 无头 / 容器 |
+| --- | --- | --- |
+| QQ 主态 | 弹有头浏览器扫码，profile 记住头像 | 二维码投屏：页面显示二维码，手机 QQ 扫码 |
+| 道聚城 | 弹有头浏览器，打开商城并聚焦登录框 | 二维码投屏：自动点登录入口，抓 iframe 内的二维码 |
+| DNF 论坛 | 弹有头浏览器，扫码后自动刷新最多 3 次 | 二维码投屏：自动点登录入口并等待 `*_auth` cookie |
+| 心悦 | 弹有头浏览器，校验页面 QQ 与账号一致 | 二维码投屏：同样校验，避免串号 |
+| 账密登录 | 有头浏览器填写并提交 | 禁用并提示改用扫码 |
+| hybrid 重登 | 先账密，失败弹二维码 | 跳过账密，直接二维码投屏 |
+
+投屏实现集中在 `app/sessions/headless_qr.py`：一张渠道表描述入口 URL、viewport、二维码定位与完成后的凭证判定；`app/ui/services.py` 的 `QrSession(channel=...)` 在后台线程驱动 Playwright headless 浏览器，定时取二维码图片，写库复用各渠道既有的业务规则。
+
+已存凭证仍会先尝试复用：论坛 Cookie 用 HTTP 探测，有效则直接跳过浏览器；道聚城/心悦把票据回灌页面，有效则免扫码。
+
+## 本地构建
+
+```bash
+uv sync --group build
+uv run pyinstaller --noconfirm --clean \
+  --distpath dist --workpath build packaging/dnf-helper.spec
+./dist/dnf-helper --help
+```
+
+打包配置在 `packaging/`：
+
+- `dnf-helper.spec`：声明入口、活动定义 JSON、RSA 公钥与 NiceGUI / segno 资源；
+- `entrypoint.py`：最先调用 `multiprocessing.freeze_support()`，避免冻结环境里 NiceGUI 派生子进程时重新解析 CLI 参数。
+
+本地构建产物只能在本平台运行（Windows 需在 Windows 上构建，macOS arm64 需在 arm64 上构建），这也是 CI 用三平台矩阵的原因。
+
+## 发布流程
+
+1. 完成改动并按项目规则推算版本，同步 `README.md` / `pyproject.toml` / `uv.lock` / `CHANGELOG.md`；
+2. 提交并推送 `master`；
+3. 打 tag 并推送：
+
+   ```bash
+   git tag v1.2.3
+   git push origin v1.2.3
+   ```
+
+4. 打开仓库 Actions 页面确认「发布打包版本」运行状态；构建完成后 Release 自动发布。
+
+发布 workflow 在 `.github/workflows/release.yml`，仅 `v*` tag 触发，日常 push 不会发 Release。

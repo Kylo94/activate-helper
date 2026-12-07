@@ -2,17 +2,14 @@
 
 import logging
 from functools import lru_cache
-from pathlib import Path
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.timeutil import DEFAULT_TIMEZONE, validate_tz
+from app.paths import default_database_url
 
 logger = logging.getLogger(__name__)
-
-_PROJECT_ROOT = Path(__file__).resolve().parents[2]
-_DEFAULT_DATA_DIR = _PROJECT_ROOT / "data"
 
 _PLACEHOLDER_SECRETS = frozenset({"dev-secret-change-me", "change-me-in-production"})
 _MIN_SECRET_LENGTH = 16
@@ -33,9 +30,7 @@ class Settings(BaseSettings):
     secret_key: str = _MISSING_SECRET
     timezone: str = DEFAULT_TIMEZONE
     log_level: str = "INFO"
-    database_url: str = Field(
-        default_factory=lambda: f"sqlite:///{_DEFAULT_DATA_DIR / 'dnf_helper_local.db'}"
-    )
+    database_url: str = Field(default_factory=default_database_url)
     debug: bool = False
 
     # 扫码回填：局域网访问地址（留空自动探测）；助手 App 唤起链接（留空用 intent 包名唤起）

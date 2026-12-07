@@ -6,7 +6,6 @@ AES 共享密钥与 RSA 公钥均取自旧版道聚城客户端（客户端内�
 
 import time
 from functools import lru_cache
-from pathlib import Path
 
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.asymmetric import padding as asym_padding
@@ -14,9 +13,11 @@ from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.serialization import load_der_public_key
 
+from app.paths import resource_root
+
 # 旧版道聚城客户端内置的 AES-ECB 共享密钥（对应 sDjcSign 的 app 侧实现）
 DJC_AES_KEY = "se35d32s63r7m23m"
-_ASSET_PATH = Path(__file__).parent / "assets" / "public_key.der"
+_ASSET_PATH = resource_root() / "app" / "assets" / "public_key.der"
 
 
 @lru_cache(maxsize=1)

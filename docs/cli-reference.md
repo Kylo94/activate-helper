@@ -66,13 +66,13 @@ uv run python -m app.cli records --limit 50
 uv run python -m app.cli records-clear --account 1
 ```
 
-> **执行前自动预检登录态**：每个账号在开始前做一次只读探测（与 `verify` 命令同款）。服务端明确判定失效时，跳过该账号的全部活动并提示重新登录（`qr-login` / `import-cookie`），不会让每个活动各自报业务错误；未导入 QC 或网络异常导致的「无法判定」不拦截，避免误杀纯凭证类活动。预检结果按账号缓存，批量执行只探测一次。Web UI 的批量执行同样适用，失效账号显示 🔒 标记。
+> **执行前自动预检登录态**：每个账号在开始前做一次只读探测（与 `verify` 命令同款）。服务端明确判定失效时，若 `hybrid` / `auto_login` 已保存 QQ 密码会先尝试一次后台账密重登并复验；仍失败则跳过该账号的全部活动并给出重登引导，不会让每个活动各自报业务错误；未导入 QC 或网络异常导致的「无法判定」不拦截，避免误杀纯凭证类活动。后台任务无人值守，不会弹二维码。预检结果按账号缓存，批量执行只探测一次。Web UI 的批量执行同样适用，失效账号显示 🔒 标记。
 
 一次执行 = 一条 `RunRecord`，字段含义：
 
 | 字段 | 说明 |
 | --- | --- |
-| `status` | `running` / `success` / `failed` |
+| `status` | `running` / `success` / `skipped`（已领取、条件未达等可预期跳过）/ `failed` |
 | `category` | 失败分类：`login_invalid`、`risk_control`、`not_eligible`、`server`、`network`、`internal`、`already_done` |
 | `message` | 用户可读结论，最多 2000 字符；失败前的已完成步骤会附在后面 |
 
