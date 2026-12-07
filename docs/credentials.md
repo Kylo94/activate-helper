@@ -1,6 +1,6 @@
 # 登录态与凭证管理
 
-返回 [README](../README.md)。命令参数见 [CLI 命令参考](cli-reference.md)。
+返回 [README](../README.md)。想先看「怎么登录最省事、skey 失效怎么办」，请读 [登录流程速查](login-guide.md)；命令参数见 [CLI 命令参考](cli-reference.md)。
 
 工具有三类凭证，分别对应不同的接口体系；前两类存在 `login_sessions` 表，第三类存在 `extra_credentials` 表：
 

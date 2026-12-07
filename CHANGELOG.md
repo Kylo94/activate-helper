@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.2.2] - 2026-12-07
+
+### 文档
+
+- 新增 [登录流程速查](docs/login-guide.md)：最省事的登录配置、五渠道快捷入口、缓存复用与 skey 自动重登全流程、排障速查；接入 README 文档索引与凭证文档交叉引用。
+
 ## [1.2.1] - 2026-12-07
 
 ### 修复
