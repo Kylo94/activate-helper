@@ -64,3 +64,12 @@ def test_do_helper_http_qr_import_rejects_bad_payload(settings: Settings) -> Non
     aid = create_account(name="大号")
     with pytest.raises(ValueError, match="格式错误"):
         do_helper_http_qr_import(aid, {"helper_token": "x"}, settings)
+
+
+def test_do_helper_http_qr_import_accepts_padded_cookie_uin(settings: Settings) -> None:
+    """账号 uin 为 o0 前缀的 cookie 形式时，不应误判串号。"""
+    aid = upsert_account_with_cookies(
+        name="大号", uin="o0903467977", cookies={"skey": "x"}, settings=settings
+    )
+    keys = do_helper_http_qr_import(aid, _tickets(uin="903467977"), settings)
+    assert "helper_token" in keys

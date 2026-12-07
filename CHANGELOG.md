@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.5.1] - 2026-12-07
+
+### 修复
+
+- 助手 QQ 扫码登录的账号一致性校验误判：账号 `uin` 常存为 `o0903467977`（cookie 的 `o` + 数字前导 0），扫码返回纯数字 `903467977`，原比较只去字母前缀导致误报「与当前账号不一致」。新增 `qq_plain()` 专用于一致性比较（去字母前缀 + 数字前导 0），同时修复 HTTP 扫码与手机 WebView 抓取两处校验；`qq_number()` 保持原语义不变，避免破坏 sDjcSign 签名契约。
+
 ## [1.5.0] - 2026-12-07
 
 ### 新增

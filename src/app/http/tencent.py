@@ -27,8 +27,20 @@ def is_valid_device_id(value: str) -> bool:
 
 
 def qq_number(uin: str) -> str:
-    """去掉 cookie uin 的 o/d 前缀，得到纯数字 QQ 号（sDjcSign 用）。"""
+    """去掉 cookie uin 的 o/d 前缀，得到纯数字 QQ 号（sDjcSign 用）。
+
+    保留数字前导 0：签名串必须与历史一致，改这里会破坏 sDjcSign 契约。
+    """
     return uin.lstrip("oOdD")
+
+
+def qq_plain(uin: str) -> str:
+    """归一化成无字母前缀、无数字前导 0 的 QQ 号，仅用于账号一致性比较。
+
+    cookie uin 常写成 ``o0903467977``，而扫码/助手返回的是 ``903467977``；
+    比较时必须去掉前导 0 才算同一个号。签名场景请用 ``qq_number``。
+    """
+    return uin.lstrip("oOdD").lstrip("0") or "0"
 
 
 def build_cookie(uin: str, skey: str) -> str:

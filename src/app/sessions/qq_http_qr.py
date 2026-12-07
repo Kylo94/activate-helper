@@ -30,7 +30,7 @@ from typing import Any
 
 import requests
 
-from app.http.tencent import qq_number
+from app.http.tencent import qq_plain
 
 APPID = "716027609"
 DAID = "381"
@@ -354,7 +354,7 @@ def check_uin_matches(tickets: HelperTickets, expected_uin: str) -> None:
     """校验票据属于目标账号，防止多账号串号。"""
     if not expected_uin or not tickets.uin:
         return
-    if qq_number(tickets.uin) != qq_number(expected_uin):
+    if qq_plain(tickets.uin) != qq_plain(expected_uin):
         raise QrLoginError(
             f"扫码登录的是 QQ {tickets.uin}，与当前账号的 {expected_uin} 不一致，"
             "请切换到对应账号后重新扫码"

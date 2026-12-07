@@ -294,9 +294,9 @@ def check_uin_matches(tickets: HelperTickets, expected_uin: str) -> None:
     """校验抓到的 H5 票据属于目标账号，防止多账号串号。"""
     if not expected_uin or not tickets.uin:
         return
-    from app.http.tencent import qq_number
+    from app.http.tencent import qq_plain
 
-    if qq_number(tickets.uin) != qq_number(expected_uin):
+    if qq_plain(tickets.uin) != qq_plain(expected_uin):
         raise ValueError(
             f"抓到的助手票据属于 QQ {tickets.uin}，与账号的 {expected_uin} 不一致，"
             "请切换到对应账号后再抓取"

@@ -365,3 +365,9 @@ def test_collect_helper_tickets_stops_when_requested() -> None:
     state = QrState(qrsig="sig", ptqrtoken=1, openlogin_data="", png=b"")
     with pytest.raises(QrLoginError, match="取消"):
         collect_helper_tickets(session, state, is_stopped=lambda: True)
+
+
+def test_check_uin_matches_accepts_padded_cookie_uin() -> None:
+    """账号 uin 带 o0 前缀、扫码返回纯数字，应判为同一账号。"""
+    tickets = HelperTickets(credentials={}, uin="903467977", nickname="")
+    check_uin_matches(tickets, "o0903467977")  # 不抛异常即通过

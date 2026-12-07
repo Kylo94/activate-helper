@@ -908,7 +908,7 @@ def do_helper_http_qr_import(
     account_id: int, tickets: Any, settings: Settings
 ) -> list[str]:
     """把 HTTP 扫码拿到的助手凭证三件套写入账号。"""
-    from app.http.tencent import qq_number
+    from app.http.tencent import qq_plain
     from app.sessions.qq_http_qr import HelperTickets
 
     if not isinstance(tickets, HelperTickets):
@@ -917,7 +917,7 @@ def do_helper_http_qr_import(
     if account is None:
         raise ValueError("账号不存在")
     # 双保险：采集阶段已校验，这里再按账号 QQ 号挡一次串号
-    if account.uin and tickets.uin and qq_number(tickets.uin) != qq_number(account.uin):
+    if account.uin and tickets.uin and qq_plain(tickets.uin) != qq_plain(account.uin):
         raise ValueError(
             f"扫码属于 QQ {tickets.uin}，与当前账号 {account.uin} 不一致"
         )
