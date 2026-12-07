@@ -126,6 +126,26 @@ CHANNEL_LABELS = {
     "xinyue": "心悦",
     "helper": "助手凭证",
 }
+# 渠道行右侧直接显示可执行动作，避免只放「…」图标让人以为没有登录入口。
+CHANNEL_ACTION_LABELS = {
+    "qq": "扫码登录",
+    "djc": "QC 登录",
+    "bbs": "论坛登录",
+    "xinyue": "心悦登录",
+    "helper": "导入链接",
+}
+CHANNEL_ACTION_ICONS = {
+    "qq": "qr_code",
+    "djc": "login",
+    "bbs": "login",
+    "xinyue": "login",
+    "helper": "link",
+}
+
+
+def channel_action(key: str) -> tuple[str, str]:
+    """渠道对应的显式操作按钮文案与图标。"""
+    return CHANNEL_ACTION_LABELS.get(key, "配置"), CHANNEL_ACTION_ICONS.get(key, "settings")
 
 
 @dataclass

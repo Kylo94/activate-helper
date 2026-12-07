@@ -36,6 +36,23 @@ def test_run_event_dataclass() -> None:
     assert event.elapsed == "1.2s"
 
 
+def test_channel_actions_are_explicit_buttons() -> None:
+    """渠道行必须显示可识别的登录/导入动作，而不是只有「…」图标。"""
+    expected = {
+        "qq": "扫码登录",
+        "djc": "QC 登录",
+        "bbs": "论坛登录",
+        "xinyue": "心悦登录",
+        "helper": "导入链接",
+    }
+    assert services.CHANNEL_ACTION_LABELS == expected
+    for key, label in expected.items():
+        action_label, icon = services.channel_action(key)
+        assert action_label == label
+        assert icon
+    assert services.channel_action("unknown")[0] == "配置"
+
+
 def test_qr_session_initial_state() -> None:
     session = services.QrSession(timeout=1)
     image, age = session.get_qr()

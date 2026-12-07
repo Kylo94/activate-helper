@@ -106,10 +106,13 @@ def render(settings: Settings) -> None:
                         ).classes(
                             "text-caption text-positive" if st.ready else "text-caption ah-muted"
                         )
+                    action_label, action_icon = services.channel_action(st.key)
                     ui.button(
-                        icon="more_horiz", on_click=lambda _, k=st.key: open_channel(k)
-                    ).classes("ah-btn").props("flat dense round size=sm").tooltip(
-                        "配置此渠道"
+                        action_label,
+                        icon=action_icon,
+                        on_click=lambda _, k=st.key: open_channel(k),
+                    ).classes("ah-btn").props("flat size=sm color=primary").tooltip(
+                        f"{action_label}：{st.label}"
                     )
 
             with ui.expansion("高级凭证（原始 key）", icon="code").classes(
