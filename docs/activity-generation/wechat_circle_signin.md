@@ -59,6 +59,8 @@ QQ 的 `skey/openid` 无法替代。二维码 URL 本身只有活动参数，没
 
 **重要**：DevTools 里复制到的当前页面 URL 已含全部票据；把这份 URL 存到账号扩展凭证 `wechat_game_url` 即可让脚本复用。票据有时效，失效后需重新抓取导入。
 
+**更简单的获取方式（无需 ADB / DevTools）**：微信客户端打开活动 H5 后，右上角「… → 复制链接」得到的**当前页 URL 本身就带全套票据**，直接粘到 `wechat_game_url` 即可（v1.14.1 起）。「发送给好友 / 文件传输助手」产出的 `cgi-bin/comm/openlink?...&url=<编码后的真实地址>` 包装链接同样支持——解析器会自动解开内层 `url=` 参数。前提是页面确实在微信客户端内打开、且票据未过期（链接里能看到 `uin=` `key=` `pass_ticket=`）；PC 浏览器直接打开活动页没有这些参数。
+
 ## 4. 活动识别：二维码活动已结束，真正可做的是「签到有礼」
 
 用 `realnameversion=1` 打开二维码 URL 后，`getacsactinfo` 返回：
@@ -201,7 +203,7 @@ Content-Type: application/json; charset=utf-8
 | --- | --- |
 | `src/app/activities/wechat_acs_common.py` | URL 票据解析、ACS 请求封装、错误码分级、组件合并；后续微信 ACS 活动复用 |
 | `src/app/activities/builtin/wechat_circle_signin.py` | 签到有礼活动：每日签到 + 已达成档位领奖 + 复用道聚城角色自动绑定 |
-| `tests/test_wechat_circle_signin.py` | 票据缺失/无效、活动结束、签到、领奖、已领取、未绑定、登录失效、服务端失败、自动绑定成功/无角色/未生效共 11 项 |
+| `tests/test_wechat_circle_signin.py` | 票据缺失/无效、活动结束、签到、领奖、已领取、未绑定、登录失效、服务端失败、自动绑定成功/无角色/未生效、URL/openlink 解析共 14 项 |
 | `docs/credentials.md` | 新增 `wechat_game_url` 凭证说明 |
 
 凭证写入：

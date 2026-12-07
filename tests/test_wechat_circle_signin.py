@@ -366,3 +366,35 @@ def test_auto_bind_not_effective_skips(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "暂未生效" in result.message
     assert "action_save_partition_info" in _action_names(fake)
     assert "action_send_reward" not in _action_names(fake)
+
+
+def test_parse_wechat_game_url_direct() -> None:
+    """微信内置浏览器当前页地址可直接提取票据。"""
+    auth = acs.parse_wechat_game_url(WECHAT_URL)
+    assert auth["uin"] == "MTY3Nzk5NzkwMA=="
+    assert auth["key"] == "test-key"
+    assert auth["pass_ticket"] == "test-ticket"
+
+
+def test_parse_wechat_game_url_openlink_share() -> None:
+    """「发送给好友/文件传输助手」的 openlink 包装链接能提取内层票据。"""
+    from urllib.parse import quote
+
+    share = (
+        "https://game.weixin.qq.com/cgi-bin/comm/openlink"
+        f"?noticeid=0&appid=wx95a3a4d7c627e07d&url={quote(WECHAT_URL, safe='')}"
+        "#wechat_redirect"
+    )
+    auth = acs.parse_wechat_game_url(share)
+    assert auth["key"] == "test-key"
+    assert auth["uin"] == "MTY3Nzk5NzkwMA=="
+    assert auth["pass_ticket"] == "test-ticket"
+
+
+def test_parse_wechat_game_url_missing_ticket_raises() -> None:
+    """票据不全时报明确错误，避免发出半套凭证请求。"""
+    with pytest.raises(ValueError, match="pass_ticket"):
+        acs.parse_wechat_game_url(
+            "https://game.weixin.qq.com/cgi-bin/h5/lite/circlecenter/index.html"
+            "?uin=MTY3Nzk5NzkwMA%3D%3D&key=test-key"
+        )

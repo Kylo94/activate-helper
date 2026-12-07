@@ -4,7 +4,8 @@
 所有业务请求都由微信客户端在 URL 上注入 ``uin/key/pass_ticket/exportkey``，
 普通 HTTP 客户端必须先拿到一份带这些票据的完整页面 URL 才能调用接口。
 
-票据可从微信内置浏览器 DevTools 的 Network 面板复制（见
+票据可从微信内置浏览器当前页面 URL（右上角「… → 复制链接」）复制，或从
+「发送给好友/文件传输助手」产出的 ``comm/openlink`` 包装链接里提取（见
 ``docs/activity-generation/wechat_circle_signin.md``），加密存到账号扩展凭证
 ``wechat_game_url``，活动运行时从该 URL 提取鉴权参数。
 
@@ -59,11 +60,18 @@ def as_int(value: Any) -> int:
 def parse_wechat_game_url(raw: str) -> dict[str, str]:
     """从带微信票据的活动 URL 中提取鉴权 query。
 
-    URL 通常是微信游戏中心 H5（``circlecenter/index.html``）的完整地址，
-    微信客户端会在后面追加 ``uin/key/pass_ticket/exportkey`` 等参数。
+    支持两种形态：一是微信内置浏览器当前页地址（``circlecenter/index.html``
+    直接带 ``uin/key/pass_ticket/exportkey``）；二是「发送给好友/文件传输助手」
+    产出的 ``cgi-bin/comm/openlink`` 包装链接，票据在内层 ``url=`` 参数里。
     缺少任意一项必需票据都直接报错，避免用半套凭证发出无效请求。
     """
-    query = parse_qs(urlparse(raw.strip()).query)
+    text = raw.strip()
+    parsed = urlparse(text)
+    query = parse_qs(parsed.query)
+    # 微信分享链接：外层 openlink 的 url= 参数里才是带票据的真实活动页地址。
+    if "comm/openlink" in parsed.path and query.get("url"):
+        text = query["url"][0]
+        query = parse_qs(urlparse(text).query)
     auth: dict[str, str] = {}
     for key in AUTH_QUERY_KEYS:
         values = query.get(key)

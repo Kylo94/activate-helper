@@ -2,6 +2,13 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.14.1] - 2026-12-08
+
+### 修复
+
+- 微信签到凭证获取不再依赖 ADB/XWeb Inspector：微信内置浏览器「… → 复制链接」的当前页 URL 已含全套票据，可直接写入 `wechat_game_url`；「发送给文件传输助手」的 `comm/openlink` 包装链接也会自动解开内层 `url=` 提取票据。
+- 补充 URL 直链 / openlink / 缺票据三种解析测试，共 14 项。
+
 ## [1.14.0] - 2026-12-07
 
 ### 新增
