@@ -1,0 +1,273 @@
+"""扫码回填助手凭证：PC 生成二维码 → 手机中间页两步操作 → 写回账号。
+
+数据链路复用 ``parse_helper_share_url`` + ``set_credential``，本模块只负责：
+
+1. 生成绑定账号、带过期时间的 HMAC 签名令牌（二维码内容）；
+2. 渲染手机端轻量中间页（纯 HTML，无需 websocket）；
+3. 提供提交接口，校验令牌后解析链接并写入凭证。
+
+局域网访问地址默认取本机网卡 IP + UI 端口，可用 ``DNF_SHARE_RELAY_HOST`` 覆盖。
+DNF 助手的自定义 scheme 未公开，唤起按钮默认用 Android intent 按包名唤起，
+可用 ``DNF_HELPER_APP_SCHEME`` 覆盖，页面上也允许手动输入。
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import html
+import io
+import json
+import socket
+import time
+from urllib.parse import quote
+
+import segno
+from fastapi import Request
+from fastapi.responses import HTMLResponse, JSONResponse
+
+from app.accounts import get_account
+from app.config import Settings
+from app.sessions.helper_link import parse_helper_share_url
+from app.ui import services
+
+_RELAY_PATH = "/share-relay"
+_SUBMIT_PATH = "/api/share-relay/submit"
+_DEFAULT_SCHEME = "intent://#Intent;package=com.tencent.gamehelper.dnf;end"
+_TOKEN_TTL_SECONDS = 30 * 60
+_MAX_URL_LENGTH = 8192
+
+_runtime_host = ""
+_runtime_port = 8080
+
+
+def configure(host: str, port: int) -> None:
+    """由 UI 启动时写入实际监听端口，供二维码生成使用。"""
+    global _runtime_host, _runtime_port
+    _runtime_host = host
+    _runtime_port = port
+
+
+def _sign(payload: str, secret: str) -> str:
+    return hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()[:16]
+
+
+def make_token(account_id: int, settings: Settings) -> str:
+    """生成 ``账号:过期时间`` 的签名令牌；有效期固定 30 分钟。"""
+    exp = int(time.time()) + _TOKEN_TTL_SECONDS
+    raw = f"{account_id}:{exp}"
+    payload = base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
+    return f"{payload}.{_sign(payload, settings.secret_key)}"
+
+
+def verify_token(token: str, settings: Settings) -> int:
+    """校验签名与过期时间，返回绑定的账号 id；失败抛 ``ValueError``。"""
+    payload, dot, signature = token.partition(".")
+    if not dot or not payload or not signature:
+        raise ValueError("二维码链接不完整")
+    if not hmac.compare_digest(signature, _sign(payload, settings.secret_key)):
+        raise ValueError("二维码签名校验失败，请重新生成二维码")
+    try:
+        padded = payload + "=" * (-len(payload) % 4)
+        raw = base64.urlsafe_b64decode(padded.encode()).decode()
+        account_text, exp_text = raw.split(":", 1)
+        account_id, exp = int(account_text), int(exp_text)
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise ValueError("二维码内容格式错误") from exc
+    if exp < int(time.time()):
+        raise ValueError("二维码已过期，请在电脑上重新生成")
+    return account_id
+
+
+def _detect_lan_ip() -> str:
+    """取本机出网网卡 IP（不实际发包）；无网络时回退回环地址。"""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        try:
+            sock.connect(("10.255.255.255", 1))
+            return str(sock.getsockname()[0])
+        except OSError:
+            return "127.0.0.1"
+
+
+def relay_base_url(settings: Settings, *, port: int | None = None) -> str:
+    """返回手机可访问的助手基础地址，如 ``http://192.168.1.10:8080``。"""
+    override = getattr(settings, "share_relay_host", "").strip()
+    if override:
+        return override.rstrip("/") if override.startswith("http") else f"http://{override.rstrip('/')}"
+    host = _runtime_host if _runtime_host not in ("", "0.0.0.0") else _detect_lan_ip()
+    actual_port = port if port is not None else _runtime_port
+    return f"http://{host}:{actual_port}"
+
+
+def build_relay_url(account_id: int, settings: Settings, *, port: int | None = None) -> str:
+    """生成二维码内容：带签名令牌的中间页 URL。"""
+    token = make_token(account_id, settings)
+    return f"{relay_base_url(settings, port=port)}{_RELAY_PATH}?t={quote(token)}"
+
+
+def qrcode_svg(url: str) -> str:
+    """生成内联 SVG 二维码，可直接交给 ``ui.html()`` 显示。"""
+    qr = segno.make(url, error="m")
+    buffer = io.BytesIO()
+    qr.save(buffer, kind="svg", scale=4, border=2, dark="#1a1a1a", light="#ffffff")
+    return buffer.getvalue().decode("utf-8")
+
+
+def _escape(text: str) -> str:
+    return html.escape(text, quote=True)
+
+
+def render_relay_page(token: str, account_name: str, scheme: str) -> str:
+    """渲染手机端中间页：第一步唤起助手，第二步粘贴链接回填。"""
+    safe_name = _escape(account_name)
+    safe_scheme = _escape(scheme)
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>助手凭证回填</title>
+<style>
+  body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+         margin: 0; padding: 20px; background: #f5f6f8; color: #1a1a1a; }}
+  .wrap {{ max-width: 520px; margin: 0 auto; }}
+  .card {{ background: #fff; border-radius: 12px; padding: 20px; margin-bottom: 16px;
+           box-shadow: 0 1px 3px rgba(0,0,0,.08); }}
+  h1 {{ font-size: 18px; margin: 0 0 6px; }}
+  h2 {{ font-size: 15px; margin: 0 0 10px; }}
+  .muted {{ color: #666; font-size: 13px; line-height: 1.6; }}
+  ol {{ margin: 10px 0 0; padding-left: 20px; font-size: 13px; line-height: 1.8; color: #444; }}
+  button {{ background: #1976d2; color: #fff; border: 0; border-radius: 8px;
+            padding: 12px 18px; font-size: 15px; width: 100%; }}
+  button.ghost {{ background: #eef3f8; color: #1976d2; }}
+  textarea {{ width: 100%; box-sizing: border-box; min-height: 96px; border: 1px solid #ccc;
+              border-radius: 8px; padding: 10px; font-size: 14px; }}
+  input {{ width: 100%; box-sizing: border-box; border: 1px solid #ccc;
+           border-radius: 8px; padding: 8px 10px; font-size: 13px; }}
+  .msg {{ margin-top: 10px; font-size: 13px; line-height: 1.6; }}
+  .ok {{ color: #2e7d32; }}
+  .err {{ color: #c62828; }}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h1>助手凭证回填</h1>
+    <div class="muted">正在为账号 <b>{safe_name}</b> 添加凭证。两步完成后即可关闭本页。</div>
+  </div>
+  <div class="card">
+    <h2>第 1 步 · 打开助手并分享</h2>
+    <ol>
+      <li>点下方按钮打开 DNF 助手 App（没反应就手动打开助手）</li>
+      <li>进入活动页，点「分享」，复制带 userId/token 的链接</li>
+      <li>回到本页，把链接粘贴到下面第 2 步</li>
+    </ol>
+    <div style="margin-top:12px">
+      <button id="openApp">打开 DNF 助手</button>
+    </div>
+    <div class="muted" style="margin-top:10px">唤起地址（打不开助手时可修改）：</div>
+    <input id="scheme" value="{safe_scheme}" placeholder="intent://#Intent;package=...;end">
+  </div>
+  <div class="card">
+    <h2>第 2 步 · 粘贴链接并提交</h2>
+    <textarea id="url" placeholder="粘贴助手分享得到的完整链接"></textarea>
+    <div style="margin-top:10px"><button id="submit">提交并写入凭证</button></div>
+    <div class="msg" id="msg"></div>
+  </div>
+</div>
+<script>
+const TOKEN = {json.dumps(token)};
+const SUBMIT = {json.dumps(_SUBMIT_PATH)};
+const msg = document.getElementById('msg');
+const schemeInput = document.getElementById('scheme');
+const saved = localStorage.getItem('dnf_helper_scheme');
+if (saved) schemeInput.value = saved;
+document.getElementById('openApp').onclick = () => {{
+  const value = schemeInput.value.trim();
+  if (value) localStorage.setItem('dnf_helper_scheme', value);
+  window.location.href = value;
+}};
+document.getElementById('submit').onclick = async () => {{
+  const url = document.getElementById('url').value.trim();
+  msg.className = 'msg';
+  if (!url) {{ msg.textContent = '请先粘贴分享链接'; msg.classList.add('err'); return; }}
+  if (url.length > {_MAX_URL_LENGTH}) {{
+    msg.textContent = '链接过长'; msg.classList.add('err'); return;
+  }}
+  msg.textContent = '正在提交…';
+  try {{
+    const resp = await fetch(SUBMIT, {{
+      method: 'POST', headers: {{'Content-Type': 'application/json'}},
+      body: JSON.stringify({{token: TOKEN, url: url}})
+    }});
+    const data = await resp.json();
+    if (data.ok) {{
+      msg.textContent = '已写入凭证：' + data.keys.join('、');
+      msg.classList.add('ok');
+    }} else {{
+      msg.textContent = data.error || '写入失败';
+      msg.classList.add('err');
+    }}
+  }} catch (e) {{
+    msg.textContent = '网络错误：' + e;
+    msg.classList.add('err');
+  }}
+}};
+</script>
+</body>
+</html>"""
+
+
+def handle_relay_page(request: Request, settings: Settings) -> HTMLResponse:
+    """中间页 GET 处理：校验令牌并渲染两步页面。"""
+    token = request.query_params.get("t", "")
+    try:
+        account_id = verify_token(token, settings)
+    except ValueError as exc:
+        return HTMLResponse(f"<h3>二维码无效：{_escape(str(exc))}</h3>", status_code=400)
+    account = get_account(account_id)
+    if account is None:
+        return HTMLResponse("<h3>账号不存在，请在电脑上重新生成二维码</h3>", status_code=400)
+    scheme = settings.helper_app_scheme.strip() or _DEFAULT_SCHEME
+    return HTMLResponse(render_relay_page(token, account.name, scheme))
+
+
+async def handle_submit(request: Request, settings: Settings) -> JSONResponse:
+    """提交接口 POST 处理：校验令牌 → 解析分享链接 → 写入凭证。"""
+    try:
+        body = await request.json()
+    except (ValueError, UnicodeDecodeError):
+        return JSONResponse({"ok": False, "error": "请求格式错误"}, status_code=400)
+    if not isinstance(body, dict):
+        return JSONResponse({"ok": False, "error": "请求格式错误"}, status_code=400)
+    token = body.get("token", "")
+    url = body.get("url", "")
+    if not isinstance(token, str) or not isinstance(url, str):
+        return JSONResponse({"ok": False, "error": "参数错误"}, status_code=400)
+    if len(url) > _MAX_URL_LENGTH:
+        return JSONResponse({"ok": False, "error": "链接过长"}, status_code=400)
+    try:
+        account_id = verify_token(token, settings)
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    try:
+        imported = parse_helper_share_url(url)
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    for key, value in imported.items():
+        services.set_credential_value(account_id, key, value, settings)
+    return JSONResponse({"ok": True, "keys": sorted(imported)})
+
+
+def register_routes(settings: Settings) -> None:
+    """在 NiceGUI 的 FastAPI app 上注册中间页与提交接口（幂等）。"""
+    from nicegui import app
+
+    @app.get(_RELAY_PATH, response_class=HTMLResponse)
+    def _relay_page(request: Request) -> HTMLResponse:
+        return handle_relay_page(request, settings)
+
+    @app.post(_SUBMIT_PATH)
+    async def _submit(request: Request) -> JSONResponse:
+        return await handle_submit(request, settings)

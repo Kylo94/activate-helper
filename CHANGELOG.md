@@ -2,6 +2,16 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.1.0] - 2026-12-07
+
+### 新增
+
+- **助手凭证扫码回填**：账号页「助手凭证」行新增「扫码回填」按钮，弹出绑定当前账号的二维码（30 分钟有效）。手机与电脑同局域网扫码打开轻量中间页：第 1 步点按钮唤起 DNF 助手 App 去活动页分享并复制链接，第 2 步把链接粘贴回页面提交，凭证自动写回账号，免除电脑与手机间手动传链接。
+  - 二维码内容含 HMAC 签名、绑定账号与过期时间，篡改或过期即失效；提交接口复用 `parse_helper_share_url` + `set_credential`。
+  - 手机页面为纯 HTML，不依赖 websocket；唤起链接默认按 Android 包名 `com.tencent.gamehelper.dnf` 用 intent 唤起（不依赖未公开的 scheme），可用 `DNF_HELPER_APP_SCHEME` 覆盖，页面上也允许手动改。
+  - 局域网地址默认取本机网卡 IP + UI 端口，可用 `DNF_SHARE_RELAY_HOST` 覆盖；探测到回环地址时界面给出配置提示。
+  - 新增 `segno` 依赖（纯 Python 二维码）；补 3 项令牌/二维码/提交接口测试，端到端验证凭证落库，并用浏览器验证按钮与二维码弹窗；共 333 项测试通过。
+
 ## [1.0.6] - 2026-12-07
 
 ### 修复

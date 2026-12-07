@@ -19,7 +19,7 @@ from nicegui import run, ui
 from app.accounts import list_accounts
 from app.config import Settings
 from app.session_verify import relogin_hint
-from app.ui import services, state
+from app.ui import services, share_relay, state
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -114,6 +114,14 @@ def render(settings: Settings) -> None:
                     ).classes("ah-btn").props("flat size=sm color=primary").tooltip(
                         f"{action_label}：{st.label}"
                     )
+                    if st.key == "helper":
+                        ui.button(
+                            "扫码回填",
+                            icon="qr_code",
+                            on_click=open_relay_dialog,
+                        ).classes("ah-btn").props("flat size=sm color=primary").tooltip(
+                            "手机扫码，两步回填助手凭证"
+                        )
 
             with ui.expansion("高级凭证（原始 key）", icon="code").classes(
                 "ah-form-section w-full q-mt-sm"
@@ -471,6 +479,41 @@ def render(settings: Settings) -> None:
                 ui.button("导入", icon="link", on_click=do_import).classes("ah-btn").props(
                     "color=primary"
                 )
+        dlg.open()
+
+    # ---------- 弹窗：扫码回填（手机两步操作） ----------
+    def open_relay_dialog() -> None:
+        aid = selected["id"]
+        if not aid:
+            ui.notify("请先在左侧选择账号", type="warning")
+            return
+        account = next((a.name for a in list_accounts() if a.id == aid), f"#{aid}")
+        url = share_relay.build_relay_url(aid, settings)
+        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:420px"):
+            ui.label("扫码回填助手凭证").classes("ah-title q-mb-sm")
+            ui.label(f"账号：{account}").classes("ah-muted text-caption")
+            ui.label(
+                "手机扫码打开页面 → 第 1 步打开助手分享链接 → 第 2 步粘贴链接提交，"
+                "凭证自动写入当前账号。二维码 30 分钟内有效。"
+            ).classes("ah-muted text-caption")
+            ui.html(share_relay.qrcode_svg(url)).classes("self-center q-my-sm").style(
+                "width:240px;height:240px"
+            )
+            with ui.row().classes("w-full items-center gap-2"):
+                ui.input("手机访问地址", value=url).classes("flex-1").props("readonly")
+                ui.button(
+                    icon="content_copy",
+                    on_click=lambda: ui.run_javascript(
+                        f"navigator.clipboard.writeText({url!r})"
+                    ),
+                ).props("flat dense round").tooltip("复制地址")
+            if url.startswith("http://127.0.0.1"):
+                ui.label(
+                    "当前探测到回环地址：若手机无法访问，请设 "
+                    "DNF_SHARE_RELAY_HOST=192.168.x.x:8080 后重启助手。"
+                ).classes("text-caption text-warning")
+            with ui.row().classes("w-full justify-end q-mt-md"):
+                ui.button("关闭", on_click=dlg.close).classes("ah-btn").props("flat")
         dlg.open()
 
     # ---------- 弹窗：助手 WebView 自动抓取 ----------

@@ -1,0 +1,97 @@
+"""扫码回填：令牌签名、二维码、中间页与提交接口测试。"""
+
+from __future__ import annotations
+
+import base64
+import time
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.testclient import TestClient
+
+from app.accounts import create_account
+from app.config import Settings
+from app.db import ensure_schema, init_db
+from app.ui import services, share_relay
+
+
+def _settings(tmp_path: Path) -> Settings:
+    return Settings(
+        secret_key="a-strong-test-secret-key-123456",
+        database_url=f"sqlite:///{tmp_path / 'relay.db'}",
+    )
+
+
+def test_token_roundtrip_and_expiry(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    token = share_relay.make_token(42, settings)
+    assert share_relay.verify_token(token, settings) == 42
+
+    with pytest.raises(ValueError, match="签名"):
+        share_relay.verify_token(token + "x", settings)
+    with pytest.raises(ValueError, match="不完整"):
+        share_relay.verify_token("bad-token", settings)
+
+    raw, _ = token.rsplit(".", 1)
+    payload = base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)).decode()
+    account, exp = payload.split(":", 1)
+    assert int(exp) > int(time.time())
+
+    expired_raw = base64.urlsafe_b64encode(
+        f"{account}:{int(time.time()) - 1}".encode()
+    ).decode().rstrip("=")
+    expired = f"{expired_raw}.{share_relay._sign(expired_raw, settings.secret_key)}"
+    with pytest.raises(ValueError, match="过期"):
+        share_relay.verify_token(expired, settings)
+
+
+def test_relay_url_and_qrcode(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    settings = settings.model_copy(update={"share_relay_host": "192.168.1.9:9999"})
+    url = share_relay.build_relay_url(7, settings)
+    assert url.startswith("http://192.168.1.9:9999/share-relay?t=")
+    svg = share_relay.qrcode_svg(url)
+    assert "<svg" in svg and "</svg>" in svg
+
+
+def test_relay_page_and_submit(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    init_db(settings.database_url)
+    ensure_schema()
+    account_id = create_account(name="测试号")
+    assert account_id is not None
+
+    token = share_relay.make_token(account_id, settings)
+    app = FastAPI()
+
+    @app.get("/share-relay", response_class=HTMLResponse)
+    def page(request: Request) -> HTMLResponse:
+        return share_relay.handle_relay_page(request, settings)
+
+    @app.post("/api/share-relay/submit")
+    async def submit(request: Request) -> JSONResponse:
+        return await share_relay.handle_submit(request, settings)
+
+    client = TestClient(app)
+    page_resp = client.get(f"/share-relay?t={token}")
+    assert page_resp.status_code == 200
+    assert "第 1 步" in page_resp.text
+    assert "第 2 步" in page_resp.text
+    assert "测试号" in page_resp.text
+    assert client.get("/share-relay?t=bad").status_code == 400
+
+    link = "https://dnf.qq.com/act/?userId=100&token=abc&uniqueRoleId=200"
+    resp = client.post("/api/share-relay/submit", json={"token": token, "url": link})
+    assert resp.status_code == 200
+    assert resp.json()["ok"] is True
+    assert resp.json()["keys"] == ["helper_roleId", "helper_token", "helper_userId"]
+
+    creds = services.list_credential_values(account_id, settings)
+    assert creds["helper_userId"] == "100"
+    assert creds["helper_token"] == "abc"
+
+    bad = client.post("/api/share-relay/submit", json={"token": token, "url": "https://x.com/?a=1"})
+    assert bad.status_code == 400
+    assert bad.json()["ok"] is False

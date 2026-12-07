@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     )
     debug: bool = False
 
+    # 扫码回填：局域网访问地址（留空自动探测）；助手 App 唤起链接（留空用 intent 包名唤起）
+    share_relay_host: str = ""
+    helper_app_scheme: str = ""
+
     # 重试与退避（P1-4）：HTTP 请求级由 HttpClient 使用；活动级由 runner 使用
     http_timeout: float = Field(default=15.0, gt=0)
     http_retries: int = Field(default=3, ge=1)

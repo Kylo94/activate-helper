@@ -1,6 +1,6 @@
 [project]
 name = "dnf-helper"
-version = "1.0.6"
+version = "1.1.0"
 description = "DNF 活动领取本地 CLI 工具"
 requires-python = ">=3.12"
 dependencies = [
@@ -9,6 +9,7 @@ dependencies = [
     "pydantic>=2.8",
     "pydantic-settings>=2.4",
     "requests>=2.34.2",
+    "segno>=1.6",
     "sqlalchemy>=2.0",
     "tzdata>=2024.1",
 ]

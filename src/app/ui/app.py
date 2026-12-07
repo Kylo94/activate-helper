@@ -11,7 +11,7 @@ import os
 from nicegui import app, ui
 
 from app.config import Settings, get_settings
-from app.ui import navigation, services, state, theme
+from app.ui import navigation, services, share_relay, state, theme
 from app.ui.pages import accounts_page, activities_page, dashboard_page, records_page
 
 _BUILT = False
@@ -122,6 +122,8 @@ def build(settings: Settings | None = None) -> None:
     def _health() -> dict[str, str]:
         return {"status": "ok"}
 
+    share_relay.register_routes(settings)
+
     _BUILT = True
 
 
@@ -129,6 +131,7 @@ def run(host: str = "0.0.0.0", port: int = 8080, *, show: bool = False) -> None:
     """启动 Web 服务。"""
     settings = get_settings()
     services.bootstrap(settings)
+    share_relay.configure(host, port)
     build(settings)
     ui.run(
         host=host,
