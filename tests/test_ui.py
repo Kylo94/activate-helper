@@ -290,3 +290,42 @@ def test_activity_setting_items_cover_all_registered_activities() -> None:
 
     codes = {item.code for item in services.activity_setting_items()}
     assert codes == {cls.code for cls in all_activities()}
+
+
+def test_activity_setting_item_group_is_exclusive() -> None:
+    """三组互斥：禁用优先，其次固定活动，最后脚本活动。"""
+    from app.ui.services import ActivitySettingItem, group_setting_items
+
+    def item(code: str, source: str, archived: bool) -> ActivitySettingItem:
+        return ActivitySettingItem(
+            code=code,
+            name=code,
+            description="",
+            engine="http",
+            source=source,
+            filename=f"{code}.json" if source == "script" else "",
+            available=not archived,
+            unavailable_reason="已禁用" if archived else "",
+            archived=archived,
+        )
+
+    items = [
+        item("fixed", "builtin", False),
+        item("fixed_off", "builtin", True),
+        item("script", "script", False),
+        item("script_off", "script", True),
+    ]
+    assert {i.code: i.group for i in items} == {
+        "fixed": "builtin",
+        "fixed_off": "disabled",
+        "script": "script",
+        "script_off": "disabled",
+    }
+    grouped = group_setting_items(items)
+    assert [g[0] for g in grouped] == ["builtin", "disabled", "script"]
+    assert [i.code for i in grouped[0][3]] == ["fixed"]
+    assert [i.code for i in grouped[1][3]] == ["fixed_off", "script_off"]
+    assert [i.code for i in grouped[2][3]] == ["script"]
+    assert sorted(i.code for g in grouped for i in g[3]) == [
+        "fixed", "fixed_off", "script", "script_off",
+    ]

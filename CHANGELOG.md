@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.0.1] - 2026-12-07
+
+### 重构
+
+- **活动设置页列表按三组互斥归类**：🔒 不可修改（Python 固定活动）/ 📦 已禁用/不可用（折叠收纳）/ 📝 脚本活动，每组带计数与说明。代码层在 `services.ActivitySettingItem.group` 与 `group_setting_items()` 统一分组逻辑（归档优先 → 固定活动 → 脚本活动），UI 只按组渲染；齿轮跳转会自动展开目标活动所在组。
+
 ## [1.0.0] - 2026-12-07
 
 ### 移除（不兼容变更）

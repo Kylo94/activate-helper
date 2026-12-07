@@ -280,6 +280,16 @@ body {
   box-shadow: inset 3px 0 0 var(--ah-primary);
 }
 .ah-def-row.ah-def-row-archived { opacity: .6; filter: grayscale(.8); }
+/* 活动定义分组 */
+.ah-def-group { margin-bottom: 10px; }
+.ah-def-group-title {
+  font-weight: 700; font-size: .84rem; color: var(--ah-text);
+  padding: 6px 10px 2px; border-left: 3px solid var(--ah-primary);
+}
+.ah-def-group-selected {
+  border-left: 3px solid var(--ah-primary);
+  border-radius: var(--ah-radius);
+}
 .ah-json-editor { height: 440px; border: 1px solid var(--ah-border); border-radius: 12px; overflow: hidden; }
 .ah-json-editor .cm-editor { height: 440px; font-size: .82rem; }
 .ah-json-editor .cm-scroller { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }

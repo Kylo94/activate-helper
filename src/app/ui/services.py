@@ -208,6 +208,17 @@ def query_bound_dnf_role(account_id: int, settings: Settings) -> BoundRoleView:
 # ---- 活动看板数据 ----
 
 
+# 活动设置页的三组划分：组内互斥，按此顺序展示。
+# - builtin：Python 适配器实现，无 JSON 定义可编辑；
+# - disabled：已手动禁用 / 官方下线 / 窗口结束，统一收纳；
+# - script：definitions/*.json 定义，可编辑、校验与单步调试。
+SETTING_GROUPS = (
+    ("builtin", "🔒 不可修改（固定活动）", "Python 适配器实现，无 JSON 定义可编辑"),
+    ("disabled", "📦 已禁用 / 不可用", "已禁用或当前不可用，脚本活动可在此重新启用"),
+    ("script", "📝 脚本活动", "definitions/*.json 定义，可编辑、校验与单步调试"),
+)
+
+
 @dataclass
 class ActivitySettingItem:
     """活动设置页列表项：JSON 脚本活动与 Python 固定活动统一展示。"""
@@ -222,6 +233,15 @@ class ActivitySettingItem:
     unavailable_reason: str
     archived: bool
     error: str = ""
+
+    @property
+    def group(self) -> str:
+        """互斥分组：归档优先，其次固定活动，最后脚本活动。"""
+        if self.archived:
+            return "disabled"
+        if self.source == "builtin":
+            return "builtin"
+        return "script"
 
 
 def activity_setting_items() -> list[ActivitySettingItem]:
@@ -268,6 +288,16 @@ def activity_setting_items() -> list[ActivitySettingItem]:
                 )
             )
     return items
+
+
+def group_setting_items(
+    items: list[ActivitySettingItem],
+) -> list[tuple[str, str, str, list[ActivitySettingItem]]]:
+    """按 SETTING_GROUPS 顺序分组，供活动设置页按组渲染。空组也会被返回。"""
+    return [
+        (key, label, hint, [i for i in items if i.group == key])
+        for key, label, hint in SETTING_GROUPS
+    ]
 
 
 @dataclass

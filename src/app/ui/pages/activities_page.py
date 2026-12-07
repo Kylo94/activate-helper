@@ -218,26 +218,43 @@ def render(settings: Settings) -> None:
                 )
         row.on("click", lambda _, c=item.code: select_activity(c))
 
+    def _render_group(
+        key: str,
+        label: str,
+        hint: str,
+        items: list[Any],
+    ) -> None:
+        """渲染一个分组；禁用组折叠收纳，其余直接展开。"""
+        if not items:
+            return
+        selected_here = any(i.code == state["code"] for i in items)
+        if key == "disabled":
+            expansion = ui.expansion(
+                f"{label}（{len(items)}）", icon="archive"
+            ).classes("ah-def-group w-full")
+            expansion.classes(add="ah-def-group-selected" if selected_here else "")
+            with expansion:
+                ui.label(hint).classes("ah-muted text-caption q-mb-xs")
+                for item in items:
+                    _render_def_row(item)
+            if selected_here:
+                expansion.open()
+        else:
+            with ui.column().classes("ah-def-group w-full gap-0"):
+                ui.label(f"{label}（{len(items)}）").classes("ah-def-group-title")
+                ui.label(hint).classes("ah-muted text-caption q-mb-xs")
+                for item in items:
+                    _render_def_row(item)
+
     def refresh_list() -> None:
         area = holder.get("list")
         if not isinstance(area, ui.element):
             return
         area.clear()
         items = services.activity_setting_items()
-        active_items = [i for i in items if not i.archived]
-        archived_items = [i for i in items if i.archived]
         with area:
-            for item in active_items:
-                _render_def_row(item)
-            if archived_items:
-                with ui.expansion(
-                    f"📦 禁用收纳（{len(archived_items)}）", icon="archive"
-                ).classes("w-full q-mt-sm"):
-                    ui.label("已禁用或不可用的活动，可展开查看；脚本活动可在此重新启用。").classes(
-                        "ah-muted text-caption q-mb-xs"
-                    )
-                    for item in archived_items:
-                        _render_def_row(item)
+            for key, label, hint, group_items in services.group_setting_items(items):
+                _render_group(key, label, hint, group_items)
 
     def current_text() -> str:
         if state["mode"] == "form":
