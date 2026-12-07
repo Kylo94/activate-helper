@@ -2,6 +2,13 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.21.2] - 2026-12-08
+
+### 修复
+
+- 修正 `dnf_column_subscribe` 的误设时间窗：分享页 `activityInfo` 的 `startTime`/`endTime`（2026-06-12 / 08-26）前端只存不用，过期后公开接口仍返回 `status=0` 与可领任务，因此移除起止日期，按长期专栏订阅入口处理。
+- 完善本地活动生成 skill：改为 **JSON 优先**，新增 `assets/activity_template.json` 与字段说明，要求逐条记录选 Python 的原因；时间窗字段必须确认被前端展示/服务端拦截才采信。skill 位于 `.workbuddy/`，按约定不随仓库提交。
+
 ## [1.21.1] - 2026-12-08
 
 ### 修复

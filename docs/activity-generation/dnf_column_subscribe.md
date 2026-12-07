@@ -87,6 +87,14 @@ uv run python -m app.cli run --account <ID> --activity dnf_column_subscribe
 
 重点观察「查询订阅进度」是否拿到真实 `status`；若仍走推断分支，说明 App 内接口鉴权方式还需补充（可能需要 App WebView 注入的额外票据）。
 
+## 6.5 时间窗复核（v1.21.2）
+
+分享页公开查询 `/zangyi/share/subcolumn?r=getInfo` 的 `data.activityInfo` 含 `startTime=1781245895`、`endTime=1787759999`，换算为 `2026-06-12 14:31:35` / `2026-08-26 23:59:59`。这组字段曾一度被写入活动 `start_time` / `end_time`，但复核后确认**不能作为活动期限**：
+
+- 前端 `p__home.*.async.js` 只把 `activityInfo` 存入状态（`X(n.activityInfo||null)`），bundle 中没有活动时间、有效期、倒计时等展示或拦截文案。
+- 当前已过 `endTime`，重新实调同一公开接口仍返回 `activityInfo.status=0` 与完整 `tasklist`，订阅/领奖资格由服务端任务状态决定，不按该字段停服。
+- 结论：这是长期专栏订阅入口，移除时间窗，保持「长期有效」；生成 skill 同步增加「日期字段必须确认被前端/服务端实际使用才采信」的规则。
+
 ## 7. 手写脚本要点
 
 不依赖 agent 时按以下顺序手工复现：

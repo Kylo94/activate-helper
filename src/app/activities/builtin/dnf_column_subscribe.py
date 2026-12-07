@@ -76,9 +76,11 @@ def _app_params(ctx: ActivityContext, role: Any) -> dict[str, str]:
 
 @register
 class DnfColumnSubscribeActivity(Activity):
-    start_time = "2026-06-12 14:31:35"
-    end_time = "2026-08-26 23:59:59"
     """按订阅数与全站订阅里程碑领取奖励。"""
+
+    # 长期入口：分享页 query 的 activityInfo 虽带 startTime/endTime（对应
+    # 2026-06-12 / 2026-08-26），但前端只保存到状态、不展示也不拦截；过了该
+    # 字段 endTime 后接口仍返回 status=0 与可领任务。以服务端资格为准，不设窗口。
 
     code = "dnf_column_subscribe"
     name = "专栏订阅有礼"
