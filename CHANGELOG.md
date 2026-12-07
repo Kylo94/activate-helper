@@ -2,6 +2,15 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.17.0] - 2026-12-08
+
+### 新增
+
+- 新增 `start_dnf_cloud_welfare`（START DNF云游戏福利）：从 `my.start.qq.com/act/my_activity_v2?group_id=7&act_id=320` 逆向配置驱动活动，运行时解析 `query-act` 下发的任务元数据与抽奖 flow，自动领取每日/每周/每月任务与会员礼包，并消耗任务赠送的抽奖券。
+- 新增 START 协议公共层 `app/activities/start_common.py`：覆盖 `start_token` 解析、`query-act`、`PaasFlow`、任务状态/领取、抽奖券查询/抽奖与错误分级；账号页新增「START 云游戏 → 导入 Token」渠道入口。
+- 新增活动生成记录 `docs/activity-generation/start_dnf_cloud_welfare.md`，同步 README 索引、架构表、凭证/登录/CLI 文档；测试 491 → 497 passed，ruff 与 mypy strict 全绿。
+- 真实验证边界：无登录态实调确认 `query-act` 可读、`PaasFlow` 返回 `22001`；有副作用接口尚未用真实 `start_token` 端到端验证。
+
 ## [1.16.2] - 2026-12-08
 
 ### 修复

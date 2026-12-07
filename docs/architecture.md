@@ -88,6 +88,7 @@ cli.run
 | `dnf_miracle_gift` | 神迹冒险家见面礼 | Python | 从 gbot/Ceiba 资格列表领取四个见面礼/抽奖礼包 | 需心悦/道聚城票据或 QQ 登录态；不强制绑定角色 |
 | `kazan_milestone` | 卡赞预约里程碑 | Python | 票据换 JWT 后按里程碑列表领取端游/手游各 6 档礼包 | 需道聚城 QQ 互联票据(appid 1101958653)、已预约；端游角色自动绑定、手游需手动绑定 |
 | `wechat_circle_signin` | 微信游戏圈签到有礼 | Python | 每日签到 + 领取已达成档位奖励 + 复用道聚城角色自动绑定 | 需 `wechat_game_url`（含微信客户端票据的完整页面 URL）；微信侧 QQ 互联授权需先在微信内授权一次，之后脚本可自动绑定角色 |
+| `start_dnf_cloud_welfare` | START DNF云游戏福利 | Python | 按动态任务配置领取每日/每周/每月与会员礼包，自动消耗抽奖券 | 需 `start_token`（START 云游戏 Cookie）；任务/抽奖 flow 从 `query-act` 动态读取，角色绑定异常时逐项跳过 |
 
 几个活动的额外说明：
 

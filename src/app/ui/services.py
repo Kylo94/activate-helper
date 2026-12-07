@@ -121,6 +121,7 @@ LOGIN_CHANNELS: dict[str, tuple[str, ...]] = {
     "xinyue": ("xy_openid", "xy_token"),
     "helper": ("helper_userId", "helper_token", "helper_roleId"),
     "wechat": ("wechat_game_url",),
+    "start": ("start_token",),
 }
 CHANNEL_LABELS = {
     "qq": "QQ 主态",
@@ -129,6 +130,7 @@ CHANNEL_LABELS = {
     "xinyue": "心悦",
     "helper": "助手凭证",
     "wechat": "微信游戏",
+    "start": "START 云游戏",
 }
 # 渠道行右侧直接显示可执行动作，避免只放「…」图标让人以为没有登录入口。
 CHANNEL_ACTION_LABELS = {
@@ -138,6 +140,7 @@ CHANNEL_ACTION_LABELS = {
     "xinyue": "心悦登录",
     "helper": "扫码登录",
     "wechat": "扫码回填",
+    "start": "导入 Token",
 }
 CHANNEL_ACTION_ICONS = {
     "qq": "qr_code",
@@ -146,6 +149,7 @@ CHANNEL_ACTION_ICONS = {
     "xinyue": "login",
     "helper": "qr_code",
     "wechat": "qr_code",
+    "start": "key",
 }
 
 

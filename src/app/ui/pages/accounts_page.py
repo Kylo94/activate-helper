@@ -233,6 +233,45 @@ def render(settings: Settings) -> None:
                 ui.button("关闭", on_click=dlg.close).classes("ah-btn").props("flat")
         dlg.open()
 
+    # ---------- 弹窗：START 云游戏 start_token 导入 ----------
+    def open_start_token_dialog() -> None:
+        from app.activities.start_common import parse_start_token
+
+        aid = selected["id"]
+        if not aid:
+            ui.notify("请先在左侧选择账号", type="warning")
+            return
+        cached = services.list_credential_values(aid, settings).get("start_token", "")
+        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:560px"):
+            ui.label("导入 START 云游戏 Token").classes("ah-title q-mb-sm")
+            ui.label(
+                "在电脑浏览器登录 https://my.start.qq.com/ ，从开发者工具 / Cookie 里复制"
+                " start_token 的值（也支持粘贴整段 Cookie）。START 活动任务与领奖都用这个"
+                " 登录态，QQ 主态 skey 不能替代。"
+            ).classes("ah-muted text-caption")
+            ui.label(
+                "Token 会随 START 登录态变化，失效后重新导入即可；只保存在本机加密凭证库。"
+            ).classes("text-caption text-warning")
+            token_input = ui.textarea("start_token", value=cached).classes("w-full").props("rows=3")
+
+            def do_import() -> None:
+                raw = (token_input.value or "").strip()
+                token = parse_start_token(raw)
+                if not token:
+                    ui.notify("请粘贴 start_token 或包含它的 Cookie", type="warning")
+                    return
+                services.set_credential_value(aid, "start_token", token, settings)
+                ui.notify("START 云游戏 Token 已保存", type="positive")
+                dlg.close()
+                refresh_credentials()
+
+            with ui.row().classes("w-full justify-end q-mt-md gap-2"):
+                ui.button("关闭", on_click=dlg.close).classes("ah-btn").props("flat")
+                ui.button("保存", icon="save", on_click=do_import).classes("ah-btn").props(
+                    "color=primary"
+                )
+        dlg.open()
+
     async def open_channel(key: str) -> None:
         """渠道卡片的操作入口：打开对应的登录/导入弹窗。
 
@@ -261,6 +300,8 @@ def render(settings: Settings) -> None:
         elif key == "wechat":
             # 主用：扫码回填（手机端直接写库）；手动粘贴保留在备用区
             open_wechat_relay_dialog()
+        elif key == "start":
+            open_start_token_dialog()
 
     # ---------- 账号列表 ----------
     def confirm_delete(aid: int) -> None:
