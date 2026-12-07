@@ -2,7 +2,7 @@
 
 DNF「蚊子腿」活动领取工具，提供 **CLI** 与 **Web UI** 两种形态。把多账号、登录态、活动执行与运行记录收拢到一个界面里，普通活动用 JSON 声明即可新增，复杂接口保留 Python 适配器。
 
-- 当前版本：`1.17.0`
+- 当前版本：`1.18.0`
 - 运行形态：本地 CLI 或浏览器 Web UI（NiceGUI），SQLite 文件持久化；可 Docker 部署
 - 活动定义：`src/app/activities/definitions/*.json`，详见 [活动配置文档](docs/activity-config.md)
 
@@ -105,6 +105,7 @@ make run                # uv run python -m app.cli
 | [卡赞里程碑活动生成记录](docs/activity-generation/kazan_milestone.md) | 从独立 H5 官网还原两段式鉴权与里程碑接口，生成「卡赞预约里程碑」脚本与测试的全过程 |
 | [微信签到活动生成记录](docs/activity-generation/wechat_circle_signin.md) | 从二维码识别、微信 XWeb Inspector 抓包到 ACS 签到/领奖接口还原，生成「微信游戏圈签到有礼」脚本与测试的全过程 |
 | [START 云游戏活动生成记录](docs/activity-generation/start_dnf_cloud_welfare.md) | 从 START SPA bundle 还原 query-act / PaasFlow 任务与抽奖链路，生成「START DNF云游戏福利」脚本与测试的全过程 |
+| [心悦赏光杯活动生成记录](docs/activity-generation/xinyue_shangguang_cup.md) | 从 tgclub/Ceiba bundle 还原 WPE 资格 flow 与动态 holdList 领取链路，生成「心悦赏光杯」脚本与测试的全过程 |
 | [登录流程速查](docs/login-guide.md) | 最省事的登录配置、五渠道快捷入口、缓存复用与 skey 自动重登全流程、排障速查 |
 | [登录态与凭证管理](docs/credentials.md) | 扫码/Cookie/账密登录、自动重登方式、QC 与助手三件套、助手 QQ 扫码登录（主用）/网页回填（备用）、论坛/心悦凭证、登录态验证 |
 | [配置与安全](docs/configuration.md) | 全部 `DNF_*` 环境变量、Webhook 通知、安全注意事项 |

@@ -11,6 +11,7 @@ from app.activities.builtin import (  # noqa: F401
     wechat_circle_signin,
     xiaojiangyou,
     xinyue_escort,
+    xinyue_shangguang_cup,
     xinyue_wpe,
 )
 from app.activities.configured_http import register_configured_http_activities

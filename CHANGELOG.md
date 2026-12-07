@@ -2,6 +2,14 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.18.0] - 2026-12-08
+
+### 新增
+
+- 新增 `xinyue_shangguang_cup`（心悦赏光杯）：从 tgclub/Ceiba 页面模块 `35575` 还原 activity_id=31743、biz_id=tgclub 与资格 flow 540244，运行时按 `holdList` 的动态 flow key 领取全部可领礼包，不硬编码礼包 ID。
+- 心悦赏光杯复用 WPE 网关鉴权：优先 `xy_openid`/`xy_token`（appid 1101958653，仅 appid 不匹配时回退历史 appid），否则回退 QQ 主态 uin/skey；能解析道聚城角色时随请求携带，未绑定时按页面默认行为继续。已领取、白名单、无角色、登录失效与限频分别归类为跳过或对应错误。
+- 新增活动生成记录 `docs/activity-generation/xinyue_shangguang_cup.md`，同步 README 索引、架构表与 CLI 文档；测试 497 → 508 passed。按用户要求暂不做手动真实账号测试，仅用无登录态请求确认 WPE 返回 `7006 tourist mode`。
+
 ## [1.17.0] - 2026-12-08
 
 ### 新增
