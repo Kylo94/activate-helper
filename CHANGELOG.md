@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.4.2] - 2026-12-07
+
+### 修复
+
+- 将 GitHub Actions 依赖升级到 Node 24 兼容版本：`actions/checkout`、`actions/upload-artifact`、`actions/download-artifact`、`softprops/action-gh-release`、`astral-sh/setup-uv` 以及 Docker 官方 buildx / login / build-push action。消除 runner 上 `Node.js 20 is deprecated` 警告，Release 与 Docker workflow 的输入参数保持兼容。
+
 ## [1.4.1] - 2026-12-07
 
 ### 修复
