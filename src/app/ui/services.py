@@ -57,6 +57,7 @@ from app.sessions import (
     collect_cookies,
     collect_qc_cookies,
     collect_xinyue_tickets,
+    cookie_is_valid,
 )
 from app.sessions.helper_link import parse_helper_share_url
 from app.sessions.qr_login import LOGIN_URL
@@ -132,14 +133,14 @@ CHANNEL_ACTION_LABELS = {
     "djc": "QC 登录",
     "bbs": "论坛登录",
     "xinyue": "心悦登录",
-    "helper": "导入链接",
+    "helper": "扫码回填",
 }
 CHANNEL_ACTION_ICONS = {
     "qq": "qr_code",
     "djc": "login",
     "bbs": "login",
     "xinyue": "login",
-    "helper": "link",
+    "helper": "qr_code",
 }
 
 
@@ -783,12 +784,18 @@ def do_password_login(
 
 
 def do_bbs_login(account_id: int, timeout: float, settings: Settings) -> None:
+    # 已存论坛 cookie 仍有效时直接复用，无需再次扫码
+    cached_cookie = list_credentials(account_id, settings).get("bbs_cookie", "")
+    if cookie_is_valid(cached_cookie):
+        return
     cookie = collect_bbs_cookies(timeout=timeout)
     set_credential(account_id, "bbs_cookie", cookie, settings)
 
 
 def do_qc_login(account_id: int, timeout: float, settings: Settings) -> None:
-    cookies = collect_qc_cookies(timeout=timeout)
+    credentials = list_credentials(account_id, settings)
+    cached = {key: credentials[key] for key in ("openid", "access_token") if credentials.get(key)}
+    cookies = collect_qc_cookies(timeout=timeout, cached=cached)
     merge_qc_cookies(account_id, cookies, settings, include_skey=True)
 
 
@@ -809,7 +816,14 @@ def do_xinyue_login(account_id: int, timeout: float, settings: Settings) -> None
     account = get_account(account_id)
     if account is None:
         raise ValueError("账号不存在")
-    tickets = collect_xinyue_tickets(timeout=timeout, expected_uin=account.uin)
+    credentials = list_credentials(account_id, settings)
+    cached = {
+        "openid": credentials.get("xy_openid", ""),
+        "access_token": credentials.get("xy_token", ""),
+    }
+    tickets = collect_xinyue_tickets(
+        timeout=timeout, expected_uin=account.uin, cached=cached
+    )
     for key, value in tickets.items():
         set_credential(account_id, key, value, settings)
 

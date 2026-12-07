@@ -114,14 +114,6 @@ def render(settings: Settings) -> None:
                     ).classes("ah-btn").props("flat size=sm color=primary").tooltip(
                         f"{action_label}：{st.label}"
                     )
-                    if st.key == "helper":
-                        ui.button(
-                            "扫码回填",
-                            icon="qr_code",
-                            on_click=open_relay_dialog,
-                        ).classes("ah-btn").props("flat size=sm color=primary").tooltip(
-                            "手机扫码，两步回填助手凭证"
-                        )
 
             with ui.expansion("高级凭证（原始 key）", icon="code").classes(
                 "ah-form-section w-full q-mt-sm"
@@ -166,7 +158,8 @@ def render(settings: Settings) -> None:
         elif key == "xinyue":
             await with_account(services.do_xinyue_login)
         elif key == "helper":
-            open_helper_dialog()
+            # 助手凭证行只保留扫码回填；手动粘贴链接入口在「其他登录 / 导入方式」
+            open_relay_dialog()
 
     # ---------- 账号列表 ----------
     def confirm_delete(aid: int) -> None:
@@ -672,6 +665,7 @@ def render(settings: Settings) -> None:
             await run.io_bound(fn, selected["id"], 300.0, settings)
             ui.notify("登录态已更新", type="positive")
             refresh_credentials()
+            state.notify_account_changed()
         except Exception as exc:  # noqa: BLE001
             ui.notify(f"登录失败：{exc}", type="negative")
 

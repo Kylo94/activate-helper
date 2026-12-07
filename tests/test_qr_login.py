@@ -10,6 +10,7 @@ from app.sessions.browser import (
     BROWSER_PROFILE_DIR,
     LOGIN_VIEWPORT,
     OAUTH_VIEWPORT,
+    add_cached_cookies,
     close_login_context,
     reveal_captcha,
     reveal_login_frame,
@@ -36,6 +37,25 @@ def test_browser_profile_dir_is_fixed() -> None:
     """登录态持久化到固定目录，才能跨运行显示头像。"""
     assert BROWSER_PROFILE_DIR.name == "browser-profile"
     assert ".dnf-helper" in str(BROWSER_PROFILE_DIR)
+
+
+def test_add_cached_cookies_injects_only_nonempty_values() -> None:
+    """已存票据回灌浏览器；空值不写入，失败不影响登录。"""
+    added: list[list[dict[str, str]]] = []
+    context = SimpleNamespace(add_cookies=lambda cookies: added.append(cookies))
+    add_cached_cookies(
+        context,
+        {"openid": "oid", "access_token": "", "": "ignored"},
+        domain=".act.xinyue.qq.com",
+    )
+    assert added == [
+        [{"name": "openid", "value": "oid", "domain": ".act.xinyue.qq.com", "path": "/"}]
+    ]
+
+
+def test_add_cached_cookies_tolerates_missing_api() -> None:
+    """老版本/测试替身没有 add_cookies 时静默跳过。"""
+    add_cached_cookies(SimpleNamespace(), {"openid": "oid"}, domain=".daoju.qq.com")
 
 
 def test_close_login_context_handles_persistent_mode() -> None:
@@ -204,3 +224,48 @@ def test_ensure_browser_raises_friendly_error(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr(subprocess, "run", always_fail)
     with pytest.raises(RuntimeError, match="浏览器内核自动安装失败"):
         _ensure_browser(_playwright_stub(exists=False))
+
+
+def test_bbs_login_auto_refreshes_after_qr_frame_disappears(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """论坛扫码后 iframe 消失但登录态未写入时，自动刷新而不是等用户手动刷。"""
+    import app.sessions.bbs_login as bbs
+
+    ticks = [0.0]
+
+    def fake_time() -> float:
+        ticks[0] += 0.5
+        return ticks[0]
+
+    monkeypatch.setattr(bbs.time, "time", fake_time)
+    monkeypatch.setattr(bbs.time, "sleep", lambda _: None)
+    monkeypatch.setattr(bbs, "reveal_login_frame", lambda _: None)
+    monkeypatch.setattr(bbs, "reveal_captcha", lambda _: None)
+
+    state = {"auth": False, "reloads": 0}
+    frame_checks = [0]
+
+    def frame_count() -> int:
+        frame_checks[0] += 1
+        # 第一次仍在扫码；第二次模拟扫码完成、iframe 消失但登录态尚未写入
+        return 1 if frame_checks[0] == 1 else 0
+
+    def cookies() -> list[dict[str, str]]:
+        if state["auth"]:
+            return [{"name": "TQjV_2132_auth", "value": "ok"}]
+        return [{"name": "eas_sid", "value": "sid"}]
+
+    def reload(**_: object) -> None:
+        state["reloads"] += 1
+        state["auth"] = True
+
+    page = SimpleNamespace(
+        locator=lambda _: SimpleNamespace(count=frame_count),
+        reload=reload,
+    )
+    result = bbs.wait_for_bbs_cookies(
+        SimpleNamespace(cookies=cookies), timeout=6, page=page
+    )
+    assert "TQjV_2132_auth=ok" in result
+    assert state["reloads"] >= 1

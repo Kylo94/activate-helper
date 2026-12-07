@@ -7,6 +7,7 @@ from typing import Any
 
 from app.sessions.browser import (
     LOGIN_VIEWPORT,
+    add_cached_cookies,
     close_login_context,
     ensure_browser,
     new_login_context,
@@ -96,6 +97,7 @@ def collect_xinyue_tickets(
     url: str = XINYUE_URL,
     timeout: float = DEFAULT_TIMEOUT,
     expected_uin: str = "",
+    cached: dict[str, str] | None = None,
 ) -> dict[str, str]:
     """打开本地浏览器并等待扫码登录心悦页面，返回 xy_* 凭证。"""
     try:
@@ -108,11 +110,15 @@ def collect_xinyue_tickets(
     with sync_playwright() as playwright:
         ensure_browser(playwright)
         browser, context = new_login_context(playwright, viewport=LOGIN_VIEWPORT)
+        add_cached_cookies(context, cached or {}, domain=".act.xinyue.qq.com")
         page = context.new_page()
         try:
             print(f"即将打开浏览器：{url}")
-            print("请在页面中点击登录，并选择目标 QQ 扫码。")
-            print("如果页面显示已登录，请先退出，再用正确的 QQ 重新登录。")
+            if cached:
+                print("已尝试复用保存的心悦票据；若已失效请在页面中重新登录。")
+            else:
+                print("请在页面中点击登录，并选择目标 QQ 扫码。")
+                print("如果页面显示已登录，请先退出，再用正确的 QQ 重新登录。")
             page.goto(url, wait_until="domcontentloaded", timeout=60_000)
             return wait_for_xinyue_tickets(
                 context, timeout=timeout, expected_uin=expected_uin, page=page

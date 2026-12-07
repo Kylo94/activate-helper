@@ -87,6 +87,27 @@ def notify_account_changed() -> None:
             client.safe_invoke(listener)
 
 
+def notify_credential_updated(message: str) -> None:
+    """凭证在 PC 之外被写入时，刷新所有页面并在各客户端弹出提示。
+
+    手机扫码回填走的是 FastAPI 路由，没有 NiceGUI 客户端上下文，
+    因此通过 ``Client.safe_invoke`` 把刷新与通知投递到每个已连接页面。
+    """
+    from nicegui import ui
+
+    notify_account_changed()
+
+    def show_notice() -> None:
+        ui.notify(message, type="positive")
+
+    for client_id in list(_LISTENERS):
+        client = Client.instances.get(client_id)
+        if client is None or client.is_deleted:
+            _LISTENERS.pop(client_id, None)
+            continue
+        client.safe_invoke(show_notice)
+
+
 def account_options() -> dict[int, str]:
     return {a.id: f"#{a.id} {a.name}" for a in list_accounts()}
 

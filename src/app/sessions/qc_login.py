@@ -7,6 +7,7 @@ from typing import Any
 
 from app.sessions.browser import (
     OAUTH_VIEWPORT,
+    add_cached_cookies,
     close_login_context,
     ensure_browser,
     new_login_context,
@@ -126,7 +127,10 @@ def focus_login_frame(page: Any) -> None:
 
 
 def collect_qc_cookies(
-    *, url: str = MALL_URL, timeout: float = DEFAULT_TIMEOUT
+    *,
+    url: str = MALL_URL,
+    timeout: float = DEFAULT_TIMEOUT,
+    cached: dict[str, str] | None = None,
 ) -> dict[str, str]:
     """打开本机浏览器并等待用户完成道聚城登录。"""
     try:
@@ -139,6 +143,7 @@ def collect_qc_cookies(
     with sync_playwright() as playwright:
         ensure_browser(playwright)
         browser, context = new_login_context(playwright, viewport=OAUTH_VIEWPORT)
+        add_cached_cookies(context, cached or {}, domain=".daoju.qq.com")
         page = context.new_page()
         try:
             print(f"即将打开浏览器：{url}")

@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 from app.accounts import get_account
 from app.config import Settings
@@ -43,7 +46,7 @@ def test_channel_actions_are_explicit_buttons() -> None:
         "djc": "QC 登录",
         "bbs": "论坛登录",
         "xinyue": "心悦登录",
-        "helper": "导入链接",
+        "helper": "扫码回填",
     }
     assert services.CHANNEL_ACTION_LABELS == expected
     for key, label in expected.items():
@@ -51,6 +54,35 @@ def test_channel_actions_are_explicit_buttons() -> None:
         assert action_label == label
         assert icon
     assert services.channel_action("unknown")[0] == "配置"
+
+
+def test_notify_credential_updated_refreshes_and_notifies(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """手机端回填后，PC 页面自动刷新并收到提示，无需手动刷新。"""
+    from nicegui import ui
+
+    from app.ui import state
+
+    refreshes: list[str] = []
+    notices: list[tuple[str, str]] = []
+    monkeypatch.setattr(state, "notify_account_changed", lambda: refreshes.append("refresh"))
+    monkeypatch.setattr(
+        ui, "notify", lambda msg, **kwargs: notices.append((msg, kwargs.get("type", "")))
+    )
+
+    invoked: list[object] = []
+    client = SimpleNamespace(
+        is_deleted=False, safe_invoke=lambda fn: invoked.append(fn)
+    )
+    monkeypatch.setattr(state.Client, "instances", {"cid": client})
+    monkeypatch.setattr(state, "_LISTENERS", {"cid": [lambda: None]})
+
+    state.notify_credential_updated("助手凭证已回填")
+    assert refreshes == ["refresh"]
+    assert len(invoked) == 1
+    invoked[0]()  # type: ignore[operator]
+    assert notices == [("助手凭证已回填", "positive")]
 
 
 def test_qr_session_initial_state() -> None:

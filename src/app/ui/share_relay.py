@@ -30,7 +30,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from app.accounts import get_account
 from app.config import Settings
 from app.sessions.helper_link import parse_helper_share_url
-from app.ui import services
+from app.ui import services, state
 
 _RELAY_PATH = "/share-relay"
 _SUBMIT_PATH = "/api/share-relay/submit"
@@ -261,6 +261,8 @@ async def handle_submit(request: Request, settings: Settings) -> JSONResponse:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
     for key, value in imported.items():
         services.set_credential_value(account_id, key, value, settings)
+    # 手机端提交后，PC 端无需手动刷新即可看到渠道状态变化
+    state.notify_credential_updated("助手凭证已回填，页面已自动刷新")
     return JSONResponse({"ok": True, "keys": sorted(imported)})
 
 

@@ -46,6 +46,26 @@ def new_login_context(
     return browser, context
 
 
+def add_cached_cookies(context: Any, cookies: dict[str, str], *, domain: str) -> None:
+    """把已保存的渠道票据预注入浏览器，让页面直接识别为已登录。
+
+    心悦/道聚城的 openid/access_token 是会话 Cookie，浏览器关闭即丢失；
+    固定 profile 只能保留头像与长期 Cookie。这里从本地凭证表回灌，
+    票据仍有效时无需再次扫码；失效则页面会自然回到登录态。
+    """
+    entries = [
+        {"name": name, "value": value, "domain": domain, "path": "/"}
+        for name, value in cookies.items()
+        if name and value
+    ]
+    if not entries:
+        return
+    try:
+        context.add_cookies(entries)
+    except Exception:  # noqa: BLE001  预注入失败不影响正常扫码流程
+        pass
+
+
 def close_login_context(browser: Any | None, context: Any) -> None:
     """关闭登录浏览器；persistent 模式下 browser 为 None，只关 context。"""
     try:
