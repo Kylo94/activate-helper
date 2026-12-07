@@ -1,5 +1,6 @@
 """道聚城纯 HTTP 扫码实验的协议层测试（全部离线，不发真实请求）。"""
 
+import json
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
 
@@ -12,11 +13,13 @@ from app.sessions.djc_http_qr import (
     REDIRECT_URI,
     S_URL,
     DjcQrError,
+    build_authorize_payload,
     build_authorize_url,
     build_poll_payload,
     build_session,
     describe_cookies,
     extract_xlogin_url,
+    follow_login,
     poll_once,
     redact_url,
     start_qr,
@@ -141,3 +144,57 @@ def test_describe_cookies_marks_key_fields() -> None:
     assert any("openid = 12345678" in line for line in lines)
     assert any("[无] access_token" in line for line in lines)
     assert any("qrsig" in line for line in lines)
+
+
+def test_build_authorize_payload_mimics_pc_page() -> None:
+    payload = build_authorize_payload("p-skey-value", now_ms=1700000000000)
+    assert payload["response_type"] == "code"
+    assert payload["client_id"] == CLIENT_ID
+    assert payload["redirect_uri"] == REDIRECT_URI
+    assert payload["from_ptlogin"] == "1"
+    assert payload["update_auth"] == "1"
+    assert payload["openapi"] == "1010"
+    assert payload["auth_time"] == "1700000000000"
+    assert payload["g_tk"].isdigit()
+    assert payload["ui"]
+
+
+def test_follow_login_exchanges_code_for_tickets() -> None:
+    calls: list[str] = []
+    jar: dict[str, str] = {"p_skey": "VAQp93AaBC"}
+    callback = "https://daoju.qq.com/connect/qc_redirect.html?code=abcdef&state=STATE"
+
+    def fake_get(url: str, timeout: int, **_: object) -> SimpleNamespace:
+        calls.append(url)
+        if "qc_redirect" in url:
+            jar.update({"openid": "1234567890", "access_token": "token-value"})
+        if "mall" in url:
+            jar["skey"] = "djc-skey-value"
+        return SimpleNamespace(status_code=200, history=[], url=url, headers={})
+
+    def fake_post(url: str, data: dict[str, str], timeout: int) -> SimpleNamespace:
+        calls.append(url)
+        return SimpleNamespace(text=json.dumps({"ret": 0, "callback": callback}))
+
+    session = SimpleNamespace(
+        get=fake_get, post=fake_post, cookies=SimpleNamespace(get_dict=lambda: jar)
+    )
+    reports: list[str] = []
+    follow_login(session, "https://ssl.ptlogin2.graph.qq.com/check_sig?x=1", reports.append)  # type: ignore[arg-type]
+    assert any("graph.qq.com/oauth2.0/authorize" in call for call in calls)
+    assert any("code=***" in line for line in reports)
+    assert any("openid = 12345678" in line for line in reports)
+    assert any("skey = djc-ske" in line for line in reports)
+
+
+def test_follow_login_rejects_non_json_authorize_response() -> None:
+    def fake_get(url: str, timeout: int, **_: object) -> SimpleNamespace:
+        return SimpleNamespace(status_code=200, history=[], url=url, headers={})
+
+    session = SimpleNamespace(
+        get=fake_get,
+        post=lambda *args, **kwargs: SimpleNamespace(text="<html>error</html>"),
+        cookies=SimpleNamespace(get_dict=lambda: {"p_skey": "abc"}),
+    )
+    with pytest.raises(DjcQrError, match="不是 JSON"):
+        follow_login(session, "https://check_sig", lambda _: None)  # type: ignore[arg-type]

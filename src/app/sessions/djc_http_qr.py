@@ -17,16 +17,19 @@ openid/access_token 写进 cookie。本实验验证这条纯 HTTP 回调是否�
 
 from __future__ import annotations
 
+import json
 import random
 import re
 import time
 import urllib.parse
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import requests
 
+from app.http.tencent import calc_g_tk
 from app.sessions.qq_http_qr import hash33, parse_ptui_cb
 
 CLIENT_ID = "1101958653"
@@ -37,6 +40,9 @@ REDIRECT_URI = (
 APPID = "716027609"
 DAID = "383"
 S_URL = "https://graph.qq.com/oauth2.0/login_jump"
+AUTHORIZE_URL = "https://graph.qq.com/oauth2.0/authorize"
+# 授权页唯一的 api_choose 项（默认勾选且不可取消）
+OPENAPI = "1010"
 MALL_URL = "https://daoju.qq.com/mall/"
 UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
@@ -198,6 +204,80 @@ def describe_cookies(cookies: dict[str, str]) -> list[str]:
     return lines
 
 
+def build_authorize_payload(p_skey: str, now_ms: int = 0) -> dict[str, str]:
+    """模拟授权页收到 qclogin_success 后提交的 POST 表单。"""
+    return {
+        "response_type": "code",
+        "client_id": CLIENT_ID,
+        "redirect_uri": REDIRECT_URI,
+        "scope": "",
+        "state": "STATE",
+        "switch": "",
+        "from_ptlogin": "1",
+        "src": "1",
+        "update_auth": "1",
+        "openapi": OPENAPI,
+        "g_tk": str(calc_g_tk(p_skey)),
+        "auth_time": str(now_ms or int(time.time() * 1000)),
+        "ui": str(uuid.uuid4()).upper(),
+    }
+
+
+def _report_hops(response: requests.Response, report: Callable[[str], None]) -> None:
+    """打印每一跳的 URL 与 Set-Cookie 字段名。"""
+    for hop in [*response.history, response]:
+        names = re.findall(r"(?:^|,\s*)([A-Za-z0-9_-]+)=", hop.headers.get("Set-Cookie", ""))
+        report(f"  {hop.status_code} {redact_url(hop.url)}  Set-Cookie: {names}")
+
+
+def follow_login(
+    session: requests.Session,
+    payload: str,
+    report: Callable[[str], None],
+) -> None:
+    """跟随 check_sig → login_jump → 授权 POST → code 回调，检查票据是否落地。"""
+    response = session.get(payload, timeout=20, allow_redirects=True)
+    report("正在跟随 check_sig，观察服务端 Set-Cookie…")
+    _report_hops(response, report)
+
+    cookies = session.cookies.get_dict()
+    p_skey = cookies.get("p_skey", "")
+    if not p_skey:
+        raise DjcQrError("check_sig 后未拿到 p_skey，无法完成授权")
+    report("login_jump 只发 postMessage；模拟父页面提交授权表单…")
+
+    auth_response = session.post(
+        AUTHORIZE_URL, data=build_authorize_payload(p_skey), timeout=20
+    )
+    try:
+        result = json.loads(auth_response.text)
+    except json.JSONDecodeError as exc:
+        raise DjcQrError(f"授权响应不是 JSON：{auth_response.text[:300]}") from exc
+    callback = result.get("callback", "") if isinstance(result, dict) else ""
+    report(f"授权响应：ret={result.get('ret') if isinstance(result, dict) else '?'} "
+           f"callback={redact_url(callback) if callback else '无'}")
+    if not isinstance(result, dict) or result.get("ret") != 0 or not callback:
+        raise DjcQrError(f"授权失败：{auth_response.text[:300]}")
+
+    report(f"正在访问 code 回调：{redact_url(callback)}")
+    code_response = session.get(callback, timeout=20, allow_redirects=True)
+    _report_hops(code_response, report)
+
+    cookies = session.cookies.get_dict()
+    report("回调落地后的 cookie：")
+    for line in describe_cookies(cookies):
+        report(line)
+    if cookies.get("openid") and cookies.get("access_token"):
+        report("openid/access_token 已落地；再访问商城首页，检查道域 skey…")
+        session.get(MALL_URL, timeout=20, allow_redirects=True)
+        after = session.cookies.get_dict()
+        report(f"商城新增 cookie：{sorted(set(after) - set(cookies))}")
+        for line in describe_cookies(after):
+            report(line)
+    else:
+        report("仍未拿到 openid/access_token，需要检查 code 回调链")
+
+
 def run_login(
     timeout: int = 300,
     *,
@@ -229,26 +309,7 @@ def run_login(
                 if not payload:
                     raise DjcQrError("扫码成功但未返回回调 URL")
                 report(f"回调 URL：{redact_url(payload)}")
-                report("正在跟随回调，观察服务端 Set-Cookie…")
-                response = session.get(payload, timeout=20, allow_redirects=True)
-                for hop in [*response.history, response]:
-                    raw = hop.headers.get("Set-Cookie", "")
-                    names = re.findall(r"(?:^|,\s*)([A-Za-z0-9_-]+)=", raw)
-                    report(f"  {hop.status_code} {redact_url(hop.url)}  Set-Cookie: {names}")
-                report("回调落地后的 cookie：")
-                cookies = session.cookies.get_dict()
-                for line in describe_cookies(cookies):
-                    report(line)
-                if cookies.get("openid") and cookies.get("access_token"):
-                    report("openid/access_token 已落地；再访问商城首页，检查道域 skey…")
-                    session.get(MALL_URL, timeout=20, allow_redirects=True)
-                    after = session.cookies.get_dict()
-                    added = sorted(set(after) - set(cookies))
-                    report(f"商城新增 cookie：{added if added else '无'}")
-                    for line in describe_cookies(after):
-                        report(line)
-                else:
-                    report("未拿到 openid/access_token：回调可能依赖商城父页面的 postMessage")
+                follow_login(session, payload, report)
                 return 0
             if code == EXPIRED:
                 report("二维码已失效，正在刷新…")
