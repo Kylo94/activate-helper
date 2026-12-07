@@ -84,4 +84,4 @@ docker compose up -d
 
 ## 定时自动执行
 
-想让活动每天自动领取？三种方式（系统 cron / Docker ofelia / GitHub Actions 自托管 runner）的完整配置和注意事项见 **[定时执行指南](scheduling.md)**，示例文件为 `.github/workflows/daily.yml` 与 `docker-compose.cron.yml`。
+想让活动每天自动领取？两种方式的完整配置和注意事项见 **[定时执行指南](scheduling.md)**：系统 cron 与 Docker ofelia，示例文件为 `docker-compose.cron.yml`。GitHub Actions 定时形态已暂移除，后续会重新设计。

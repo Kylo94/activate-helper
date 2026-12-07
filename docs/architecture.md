@@ -45,7 +45,6 @@ data/dnf_helper_local.db       # 本地数据库（已 gitignore）
 docs/activity-config.md        # ★ JSON 配置完整参考
 docs/activity-editor.md        # ★ 活动配置编辑器操作教程
 docs/scheduling.md             # ★ 定时执行指南（cron / Docker / GitHub Actions）
-.github/workflows/daily.yml    # 每日定时执行示例（自托管 runner）
 .github/workflows/docker.yml   # 构建并推送 Docker Hub 镜像（v* tag 触发）
 docker-compose.cron.yml        # Docker 定时执行示例（ofelia，同样拉取远端镜像）
 ```

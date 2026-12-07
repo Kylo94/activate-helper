@@ -2,7 +2,7 @@
 
 DNF「蚊子腿」活动领取工具，提供 **CLI** 与 **Web UI** 两种形态。把多账号、登录态、活动执行与运行记录收拢到一个界面里，普通活动用 JSON 声明即可新增，复杂接口保留 Python 适配器。
 
-- 当前版本：`1.4.0`
+- 当前版本：`1.4.1`
 - 运行形态：本地 CLI 或浏览器 Web UI（NiceGUI），SQLite 文件持久化；可 Docker 部署
 - 活动定义：`src/app/activities/definitions/*.json`，详见 [活动配置文档](docs/activity-config.md)
 
@@ -106,7 +106,7 @@ make run                # uv run python -m app.cli
 | [常见问题](docs/faq.md) | 密钥、登录态、角色绑定、活动时间窗等高频问题 |
 | [活动配置文档](docs/activity-config.md) | JSON 全部字段、四种步骤类型、变量系统、条件与循环、旧版迁移 |
 | [活动配置编辑器使用教程](docs/activity-editor.md) | 从零新建活动的逐步示例 |
-| [定时执行指南](docs/scheduling.md) | cron / Docker ofelia / GitHub Actions 自托管 runner |
+| [定时执行指南](docs/scheduling.md) | 系统 cron / Docker ofelia（GitHub Actions 定时形态暂移除，后续重做） |
 | [打包与发布](docs/packaging.md) | 三平台单文件打包、Docker Hub 镜像构建与拉取、tag 触发 Release、数据目录与无头登录 |
 | [变更记录](CHANGELOG.md) | 各版本变更明细 |
 

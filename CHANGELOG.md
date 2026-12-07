@@ -2,6 +2,16 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.4.1] - 2026-12-07
+
+### 修复
+
+- **GitHub Release 打包失败**：`release.yml` 的 PyInstaller 命令写在 YAML 普通标量里并用行尾 `\` 接续，YAML 折叠换行后 `\` 变成转义空格，spec 文件被当成多余参数，Windows 报 `unrecognized arguments: packaging/dnf-helper.spec`。改为单行命令，三平台构建步骤不再受影响；重新推送 tag 后 Release 会按 tag 生成并显示产物。
+
+### 移除
+
+- **GitHub Actions 定时任务**：删除 `.github/workflows/daily.yml`，Actions 页面不再显示「每日领取」；后续会重新设计定时执行形态。当前保留宿主机 cron 与 Docker ofelia 两种方式，README、`docs/web-ui.md`、`docs/scheduling.md`、`docs/architecture.md` 已同步。
+
 ## [1.4.0] - 2026-12-07
 
 ### 新增

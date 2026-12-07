@@ -1,8 +1,10 @@
 # 定时执行指南
 
-本助手是"手动跑一次"的工具，但你大概率希望它每天自动领取。本文给出三种定时方式，
-按你的运行环境选一种即可。三者都基于同一个 CLI 命令 `run --all`（执行所有账号的启用活动），
+本助手是"手动跑一次"的工具，但你大概率希望它每天自动领取。本文给出两种定时方式，
+按你的运行环境选一种即可。两者都基于同一个 CLI 命令 `run --all`（执行所有账号的启用活动），
 因此登录态、运行记录、活动开关的语义与手动执行完全一致。
+
+> GitHub Actions 定时形态已暂移除，后续会重新设计；当前保留宿主机 cron 与 Docker ofelia 两种。
 
 > 无论哪种方式，都先确认两件事：
 > 1. 已用 `qr-login` / `import-cookie` 导入登录态，且 `activity-enable` 启用了目标活动；
@@ -60,22 +62,7 @@ docker compose -f docker-compose.cron.yml up -d
 
 > 注意：ofelia 需要挂载宿主机 `/var/run/docker.sock` 来启动任务容器，
 > 这在 Linux/macOS 上开箱即用；Windows Docker Desktop 也支持，但路径是模拟的，
-> 若遇到问题，建议优先用「方式一」或「方式三」。
-
----
-
-## 方式三：GitHub Actions（自托管 runner）
-
-提供 `.github/workflows/daily.yml` 示例。关键点：
-
-- **必须用 self-hosted runner**，不能用 GitHub 托管的 ubuntu runner。
-  因为 `data/*.db` 存的是加密登录态，即使加密也不应上传到公开仓库；
-  自托管让数据库和 `.env` 始终留在本机。
-- 在仓库 `Settings → Actions → Runners` 按提示把 runner 装在项目目录**之外**，
-  并确保本机已装 `uv`、已 `uv sync`、已配置 `.env` 且完成一次扫码登录。
-- 默认每天 UTC 00:00（北京时间 08:00）执行，也可在 Actions 页面手动触发。
-
-把 workflow 里的 cron 改成你需要的时间即可。
+> 若遇到问题，建议优先用「方式一」。
 
 ---
 
