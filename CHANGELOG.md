@@ -2,6 +2,13 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.16.2] - 2026-12-08
+
+### 修复
+
+- 微信扫码回填的默认活动链接补全 `act_query_str`（含「签到有礼」的 `kid`）并去掉 `wechat_pkgid=lite_circlecenter`，避免扫码后打开圈子首页 / LiteApp 而不是签到有礼，也更便于在普通 H5 里复制链接。
+- 中间页和账号页文案同步指向「打开签到有礼」，并补充 LiteApp 无复制菜单时删除 `wechat_pkgid` 的提示；测试断言覆盖默认链接带 `kid`。
+
 ## [1.16.1] - 2026-12-08
 
 ### 修复

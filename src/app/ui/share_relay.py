@@ -48,12 +48,20 @@ _DEFAULT_SCHEME = (
     "dnfgamehelper://webopenapi/startapp?action=20002&gameId=1006"
     "&url=https://game.bilibili.com/nslg/gw/h5/"
 )
-# 微信活动 H5 入口：realnameversion=1 让页面留在普通 WebView 而非 LiteApp，
-# 这样右上角「… → 复制链接」才能拿到带 uin/key/pass_ticket 的当前页 URL。
+# 微信活动 H5 入口：必须带完整的 act_query_str（含签到有礼的 kid），否则打开的
+# 只是圈子首页 / LiteApp，既看不到「签到有礼」，右上角也没有普通 H5 的复制链接菜单。
+# realnameversion=1 让页面留在普通 WebView 而非 LiteApp，这样复制的当前页 URL 才带票据。
+_WECHAT_ACT_KID = (
+    "A1Obt6ah6RdLSO8M1TOMAhr8yX04iwB5qC8iJ_1WiKYIdu0tRq7LUr79GZL8Ws46wNgG5x2Sj3Jm1ofhYzkipw-v2"
+)
 _DEFAULT_WECHAT_ACT_URL = (
     "https://game.weixin.qq.com/cgi-bin/h5/lite/circlecenter/index.html"
     "?ssid=203&appid=wx59d0befe3cd8bedb&tab_id=162375&wxag_act_id=658894"
-    "&wxag_act_type=3&realnameversion=1&wechat_pkgid=lite_circlecenter"
+    "&wxag_act_type=3&realnameversion=1"
+    "&act_query_str=%7B%22bid%22%3A%22acs_page%22%2C%22aid%22%3A%22658894%22%2C"
+    "%22pid%22%3A0%2C%22kid%22%3A%22"
+    + _WECHAT_ACT_KID
+    + "%22%7D"
 )
 _TOKEN_TTL_SECONDS = 30 * 60
 _MAX_URL_LENGTH = 8192
@@ -344,19 +352,20 @@ def render_wechat_relay_page(token: str, account_name: str, act_url: str) -> str
   <div class="card">
     <h2>第 1 步 · 在微信里打开活动页</h2>
     <ol>
-      <li>点「打开活动页」在微信内进入 DNF 游戏圈</li>
-      <li>进入「签到有礼」，点右上角「… → 复制链接」</li>
-      <li>回到本页，把复制的链接粘贴到下面第 2 步</li>
+      <li>点「打开签到有礼」进入 DNF 游戏圈活动页</li>
+      <li>点右上角「… → 复制链接」复制当前页链接</li>
+      <li>回到本页，把链接粘贴到下面第 2 步</li>
     </ol>
-    <div class="muted" style="margin-top:10px">若活动页地址有变，可在此修改：</div>
+    <div class="muted" style="margin-top:10px">活动页地址（已指向签到有礼，如有变化可修改）：</div>
     <input id="actUrl" value="{safe_act_url}" placeholder="微信活动 H5 地址">
-    <div style="margin-top:10px"><button id="openAct" class="ghost">打开活动页</button></div>
+    <div style="margin-top:10px"><button id="openAct" class="ghost">打开签到有礼</button></div>
     <div class="muted" style="margin-top:8px">
-      必须留在微信内置浏览器打开；普通浏览器不会注入票据，复制的链接无法使用。
+      必须在微信内置浏览器打开；普通浏览器不会注入票据，复制的链接无法使用。
+      若页面跳到 LiteApp 导致没有复制链接菜单，请把地址末尾的 wechat_pkgid 参数删掉再打开。
     </div>
   </div>
   <div class="card">
-    <h2>第 2 步 · 粘贴带票据的链接并提交</h2>
+    <h2>第 2 步 · 提交票据</h2>
     <textarea id="url" placeholder="粘贴微信「… → 复制链接」得到的完整链接"></textarea>
     <div style="margin-top:10px"><button id="submit">提交并写入票据</button></div>
     <div class="msg" id="msg"></div>
@@ -366,18 +375,18 @@ def render_wechat_relay_page(token: str, account_name: str, act_url: str) -> str
 const TOKEN = {json.dumps(token)};
 const SUBMIT = {json.dumps(_WECHAT_SUBMIT_PATH)};
 const msg = document.getElementById('msg');
+const urlBox = document.getElementById('url');
 document.getElementById('openAct').onclick = () => {{
   const value = document.getElementById('actUrl').value.trim();
   if (value) window.location.href = value;
 }};
-document.getElementById('submit').onclick = async () => {{
-  const url = document.getElementById('url').value.trim();
-  msg.className = 'msg';
-  if (!url) {{ msg.textContent = '请先粘贴链接'; msg.classList.add('err'); return; }}
+
+async function submitUrl(url) {{
+  if (!url) {{ msg.textContent = '请先粘贴链接'; msg.className = 'msg err'; return false; }}
   if (url.length > {_MAX_URL_LENGTH}) {{
-    msg.textContent = '链接过长'; msg.classList.add('err'); return;
+    msg.textContent = '链接过长'; msg.className = 'msg err'; return false;
   }}
-  msg.textContent = '正在校验并提交…';
+  msg.textContent = '正在校验并提交…'; msg.className = 'msg';
   try {{
     const resp = await fetch(SUBMIT, {{
       method: 'POST', headers: {{'Content-Type': 'application/json'}},
@@ -386,16 +395,16 @@ document.getElementById('submit').onclick = async () => {{
     const data = await resp.json();
     if (data.ok) {{
       msg.textContent = '已保存微信票据（' + data.keys.join('、') + '），可关闭本页';
-      msg.classList.add('ok');
-    }} else {{
-      msg.textContent = data.error || '写入失败';
-      msg.classList.add('err');
+      msg.className = 'msg ok';
+      return true;
     }}
+    msg.textContent = data.error || '写入失败'; msg.className = 'msg err';
   }} catch (e) {{
-    msg.textContent = '网络错误：' + e;
-    msg.classList.add('err');
+    msg.textContent = '网络错误：' + e; msg.className = 'msg err';
   }}
-}};
+  return false;
+}}
+document.getElementById('submit').onclick = () => submitUrl(urlBox.value.trim());
 </script>
 </body>
 </html>"""

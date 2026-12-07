@@ -139,6 +139,8 @@ def test_wechat_relay_url_and_page(tmp_path: Path) -> None:
     assert "第 2 步" in page_resp.text
     assert "微信号" in page_resp.text
     assert "realnameversion=1" in page_resp.text
+    # 默认活动链接必须带签到有礼的 kid，否则打开的不是活动页
+    assert "A1Obt6ah6" in page_resp.text
     assert client.get("/wechat-relay?t=bad").status_code == 400
 
 

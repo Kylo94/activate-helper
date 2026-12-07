@@ -201,8 +201,8 @@ def render(settings: Settings) -> None:
             ui.label(f"账号：{account}").classes("ah-muted text-caption")
             ui.label(
                 "带票据的微信链接只能在手机微信里产生，传回电脑很麻烦。用手机微信扫码"
-                "打开中间页，在页面里进入活动、复制带票据的链接并提交，票据会直接写入"
-                "当前账号，电脑上无需手动粘贴。二维码 30 分钟内有效。"
+                "打开中间页，点「打开签到有礼」进入活动，再用微信「… → 复制链接」把链接"
+                "粘回页面提交，票据会直接写入当前账号。二维码 30 分钟内有效。"
             ).classes("ah-muted text-caption")
             ui.html(share_relay.qrcode_svg(url)).classes("self-center q-my-sm").style(
                 "width:240px;height:240px"
@@ -219,8 +219,8 @@ def render(settings: Settings) -> None:
                     "DNF_SHARE_RELAY_HOST=192.168.x.x:8080（服务器部署填公网地址）后重启助手。"
                 ).classes("text-caption text-warning")
             ui.label(
-                "中间页里若活动地址有变，可直接修改；复制的链接必须带 "
-                "uin / key / pass_ticket 才算有效。"
+                "中间页的活动地址已指向「签到有礼」并带完整参数；若跳到 LiteApp 导致"
+                "没有复制链接菜单，把地址末尾的 wechat_pkgid 参数删掉再打开。"
             ).classes("text-caption text-warning")
             def switch_to_manual() -> None:
                 dlg.close()
