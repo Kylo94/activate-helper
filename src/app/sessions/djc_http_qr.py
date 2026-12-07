@@ -74,7 +74,6 @@ class DjcQrState:
 
     qrsig: str
     ptqrtoken: int
-    openlogin_data: str
     png: bytes = field(repr=False)
 
 
@@ -140,16 +139,15 @@ def start_qr(session: requests.Session) -> DjcQrState:
     if not response.content.startswith(b"\x89PNG"):
         raise DjcQrError("ptqrshow 未返回 PNG 二维码")
 
-    return DjcQrState(
-        qrsig=qrsig,
-        ptqrtoken=hash33(qrsig),
-        openlogin_data=urllib.parse.urlparse(xlogin_url).query,
-        png=response.content,
-    )
+    return DjcQrState(qrsig=qrsig, ptqrtoken=hash33(qrsig), png=response.content)
 
 
 def build_poll_payload(state: DjcQrState) -> dict[str, str]:
-    """ptqrlogin 查询参数（网页 OAuth 版）。"""
+    """ptqrlogin 查询参数（网页 OAuth 版）。
+
+    与助手扫码不同，网页版不能带 ``pt_openlogin_data``：那是移动版 m_authorize
+    透传的 OAuth 数据，带上去服务端会回 ``ptuiCB('7', ..., '提交参数错误')``。
+    """
     return {
         "u1": S_URL,
         "from_ui": "1",
@@ -159,7 +157,6 @@ def build_poll_payload(state: DjcQrState) -> dict[str, str]:
         "daid": DAID,
         "aid": APPID,
         "pt_3rd_aid": CLIENT_ID,
-        "pt_openlogin_data": state.openlogin_data,
         "device": "2",
         "ptopt": "1",
         "pt_uistyle": "33",
@@ -202,7 +199,7 @@ def describe_cookies(cookies: dict[str, str]) -> list[str]:
 
 
 def run_login(
-    timeout: int = 180,
+    timeout: int = 300,
     *,
     trust_env: bool = False,
     on_progress: Callable[[str], None] | None = None,
@@ -253,8 +250,15 @@ def run_login(
                 else:
                     report("未拿到 openid/access_token：回调可能依赖商城父页面的 postMessage")
                 return 0
-            if code in (EXPIRED, CANCELLED):
-                raise DjcQrError("二维码已失效或被取消，请重新打开")
+            if code == EXPIRED:
+                report("二维码已失效，正在刷新…")
+                state = start_qr(session)
+                qr_path.write_bytes(state.png)
+                last_code = ""
+                report(f"新二维码已保存：{qr_path}，请尽快扫码")
+                continue
+            if code == CANCELLED:
+                raise DjcQrError("已取消扫码，请重新打开")
             time.sleep(1)
         raise DjcQrError("扫码超时，请重新打开")
     except DjcQrError as exc:

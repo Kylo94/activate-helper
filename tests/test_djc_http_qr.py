@@ -102,13 +102,14 @@ def test_start_qr_rejects_non_png() -> None:
 
 
 def test_build_poll_payload_uses_djc_oauth_params() -> None:
-    state = SimpleNamespace(qrsig="sig", ptqrtoken=42, openlogin_data="appid=1")
+    state = SimpleNamespace(qrsig="sig", ptqrtoken=42)
     params = build_poll_payload(state)  # type: ignore[arg-type]
     assert params["aid"] == APPID
     assert params["daid"] == DAID
     assert params["pt_3rd_aid"] == CLIENT_ID
     assert params["u1"] == S_URL
-    assert params["pt_openlogin_data"] == "appid=1"
+    # 移动版 m_authorize 的透传参数，网页版带上会回「提交参数错误」
+    assert "pt_openlogin_data" not in params
 
 
 def test_poll_once_parses_status() -> None:
