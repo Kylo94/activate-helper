@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.4.3] - 2026-12-07
+
+### 修复
+
+- 将 Release workflow 的 macOS arm64 runner 从已不受支持的 `macos-14` 改为官方当前支持的 `macos-15`，避免 `The configuration 'macos-14-arm64-us-xl' is not supported` 导致 macOS 构建被取消、`release` job 被跳过。同步更新 `docs/packaging.md` 中的 runner 表格。
+
 ## [1.4.2] - 2026-12-07
 
 ### 修复

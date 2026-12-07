@@ -30,7 +30,7 @@ docker compose up -d
 | --- | --- | --- |
 | Windows x64 | `windows-latest` | `dnf-helper-windows-x64.exe` |
 | Linux x64 | `ubuntu-22.04` | `dnf-helper-linux-x64` |
-| macOS arm64 | `macos-14` | `dnf-helper-macos-arm64` |
+| macOS arm64 | `macos-15` | `dnf-helper-macos-arm64` |
 
 Release 还附带 `SHA256SUMS.txt`，下载后可核对完整性。tag 版本必须与 `pyproject.toml` 的 `version` 一致，否则 workflow 会主动失败，避免发错版本。
 

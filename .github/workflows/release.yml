@@ -26,7 +26,7 @@ jobs:
             label: Linux x64
             asset: dnf-helper-linux-x64
             binary: dnf-helper
-          - os: macos-14
+          - os: macos-15
             label: macOS arm64
             asset: dnf-helper-macos-arm64
             binary: dnf-helper
