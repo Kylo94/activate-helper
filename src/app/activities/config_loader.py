@@ -21,7 +21,7 @@ DEFINITIONS_DIR = Path(
     or (user_data_dir() / "definitions" if is_frozen() else BUILTIN_DEFINITIONS_DIR)
 ).resolve()
 
-_STEP_KINDS = {"op", "query", "skip", "repeat"}
+_STEP_KINDS = {"op", "query", "skip", "repeat", "foreach", "branch", "set"}
 
 
 def ensure_definitions_dir() -> Path:
@@ -56,6 +56,21 @@ def _validate_steps(steps: Any, label: str) -> None:
                 raise ValueError(f"活动配置 {label} 的 repeat 步骤缺少 count/count_var")
             _validate_steps(step.get("steps"), label)
             continue
+        if kind == "foreach":
+            if not step.get("list_var"):
+                raise ValueError(f"活动配置 {label} 的 foreach 步骤缺少 list_var")
+            _validate_steps(step.get("steps"), label)
+            continue
+        if kind == "branch":
+            if not (step.get("then") or step.get("else")):
+                raise ValueError(f"活动配置 {label} 的 branch 步骤缺少 then/else")
+            if step.get("then"):
+                _validate_steps(step["then"], label)
+            if step.get("else"):
+                _validate_steps(step["else"], label)
+            continue
+        if kind == "set" and not isinstance(step.get("set"), dict):
+            raise ValueError(f"活动配置 {label} 的 set 步骤缺少 set 映射")
         # op/query 凭 flow_id 定位（HTTP 步骤用它引用 requests 里的请求定义）；
         # skip 只做条件判断，不需要 flow_id
         if kind in {"op", "query"} and not step.get("flow_id"):

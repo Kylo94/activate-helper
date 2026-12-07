@@ -20,6 +20,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from app.activities import expressions, templating
 from app.activities.base import Activity, ActivityContext, ActivityResult
 from app.activities.config_loader import load_activity_configs
 from app.activities.errors import ActivityError, ErrorKind
@@ -45,10 +46,7 @@ class _SkipActivity(Exception):
 
 
 def _render(value: str, variables: dict[str, Any]) -> str:
-    result = value
-    for key, item in variables.items():
-        result = result.replace("{" + key + "}", str(item))
-    return result
+    return templating.render_text(value, variables)
 
 
 def _active_windows(config: dict[str, Any], timezone: str) -> list[dict[str, str]]:
@@ -68,13 +66,8 @@ def _active_windows(config: dict[str, Any], timezone: str) -> list[dict[str, str
 
 
 def _get_path(data: Any, path: str) -> Any:
-    """按点号路径取值；任一层缺失都按解析失败处理。"""
-    current = data
-    for part in path.split("."):
-        if not isinstance(current, dict) or part not in current:
-            raise KeyError(path)
-        current = current[part]
-    return current
+    """按点号/数组下标路径取值；任一层缺失都按解析失败处理。"""
+    return templating.get_path(data, path)
 
 
 def _coerce(value: Any, type_name: str, path: str) -> Any:
@@ -89,6 +82,16 @@ def _coerce(value: Any, type_name: str, path: str) -> Any:
             if isinstance(value, bool):
                 return value
             return int(value) != 0
+        if type_name == "list":
+            if not isinstance(value, list):
+                raise TypeError("不是列表")
+            return value
+        if type_name == "dict":
+            if not isinstance(value, dict):
+                raise TypeError("不是对象")
+            return value
+        if type_name == "any":
+            return value
     except (TypeError, ValueError) as exc:
         raise ValueError(f"{path}={value!r} 无法转为 {type_name}") from exc
     raise ValueError(f"未知变量类型 {type_name}")
@@ -225,6 +228,18 @@ def _execute_steps(
         _execute_one_step(step, variables, client, details, in_loop=in_loop, on_step=on_step)
 
 
+def _set_value(spec: Any, variables: dict[str, Any]) -> Any:
+    if isinstance(spec, dict) and "func" in spec:
+        args = [_set_value(arg, variables) for arg in (spec.get("args") or [])]
+        return expressions.call(str(spec["func"]), args)
+    return templating.render_tree(spec, variables)
+
+
+def _execute_set(step: dict[str, Any], variables: dict[str, Any]) -> None:
+    for name, spec in (step.get("set") or {}).items():
+        variables[str(name)] = _set_value(spec, variables)
+
+
 def _execute_one_step(
     step: dict[str, Any],
     variables: dict[str, Any],
@@ -248,11 +263,28 @@ def _execute_one_step(
     detail_start = len(details)
     _emit_step(on_step, label, "running")
 
-    if not _eval_when(step.get("when"), variables):
+    if kind != "branch" and not _eval_when(step.get("when"), variables):
         else_detail = _render(step.get("else_detail") or "条件不满足，跳过", variables)
         if step.get("else_detail"):
             details.append(else_detail)
         _emit_step(on_step, label, "skipped", else_detail)
+        return
+
+    if kind == "set":
+        _execute_set(step, variables)
+        _emit_step(on_step, label, "success", "变量已更新")
+        return
+
+    if kind == "branch":
+        matched = _eval_when(step.get("when"), variables)
+        branch = step.get("then") if matched else step.get("else")
+        fallback = f"{label}：{'条件成立' if matched else '条件不成立'}"
+        details.append(_render(step.get("detail", ""), variables) or fallback)
+        if branch:
+            _execute_steps(
+                branch, variables, client, details, in_loop=in_loop, on_step=on_step
+            )
+        _emit_step(on_step, label, "success", details[-1])
         return
 
     params = {
@@ -304,14 +336,14 @@ def _execute_one_step(
                     extra=params or None,
                 )
             except ActivityError as exc:
+                if in_loop and _should_break(exc, step.get("break_codes") or []):
+                    _emit_step(on_step, label, "skipped", str(exc))
+                    raise _BreakLoop from exc
                 soft = _match_skip(on_error, str(exc))
                 if soft:
                     text = _render(soft, variables)
                     details.append(text)
                     _emit_step(on_step, label, "skipped", text)
-                elif in_loop and _should_break(exc, step.get("break_codes") or []):
-                    _emit_step(on_step, label, "skipped", str(exc))
-                    raise _BreakLoop from exc
                 else:
                     _emit_step(on_step, label, "failed", str(exc))
                     raise
@@ -325,14 +357,14 @@ def _execute_one_step(
             try:
                 client.op(flow_id, label, extra=params or None)
             except ActivityError as exc:
+                if in_loop and _should_break(exc, step.get("break_codes") or []):
+                    _emit_step(on_step, label, "skipped", str(exc))
+                    raise _BreakLoop from exc
                 soft = _match_skip(on_error, str(exc))
                 if soft:
                     text = _render(soft, variables)
                     details.append(text)
                     _emit_step(on_step, label, "skipped", text)
-                elif in_loop and _should_break(exc, step.get("break_codes") or []):
-                    _emit_step(on_step, label, "skipped", str(exc))
-                    raise _BreakLoop from exc
                 else:
                     _emit_step(on_step, label, "failed", str(exc))
                     raise
@@ -341,6 +373,38 @@ def _execute_one_step(
                 details.append(text)
                 _emit_step(on_step, label, "success", text)
         _apply_delay(step)
+        return
+
+    if kind == "foreach":
+        list_name = str(step.get("list_var") or "")
+        items = variables.get(list_name, [])
+        if not isinstance(items, list):
+            raise ValueError(f"foreach 变量 {list_name} 不是列表")
+        item_name = str(step.get("item_var", "item"))
+        index_name = str(step.get("index_var", "index"))
+        nested = step.get("steps") or []
+        broke = False
+        for index, item in enumerate(items[:_MAX_REPEAT], 1):
+            variables[item_name] = item
+            variables[index_name] = index
+            try:
+                _execute_steps(
+                    nested, variables, client, details, in_loop=True, on_step=None
+                )
+            except _BreakLoop:
+                broke = True
+                details.append(
+                    _render(
+                        step.get("break_detail", f"{label} 提前结束（第 {index} 项）"),
+                        variables,
+                    )
+                )
+                break
+        variables.pop(item_name, None)
+        variables.pop(index_name, None)
+        added = details[detail_start:]
+        text = "；".join(added) if added else f"共处理 {min(len(items), _MAX_REPEAT)} 项"
+        _emit_step(on_step, label, "skipped" if broke else "success", text)
         return
 
     if kind == "repeat":

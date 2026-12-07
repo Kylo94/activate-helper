@@ -2,6 +2,18 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.22.0] - 2026-12-08
+
+### 新增
+
+- JSON 活动引擎新增 `foreach`（遍历查询列表）、`branch`（条件分支流程）、`set`（白名单安全表达式）三种步骤类型；`extract` 支持 `list`/`dict`/`any` 与数组下标路径，变量渲染支持 `{item.id}`。循环内 `break_codes` 优先于软跳过，便于按已领取文案提前结束。
+- 新增认证插件注册表与 `milo` / `start` / `ceiba` / `helper_hmac` 四种插件：Milo 自动加 `g_tk` 与 Referer，START 读取 `start_token`，心悦 WPE 支持 QQ 主态回退与 Ceiba `T-*` 头，助手接口自动写 `Clsq-Verify` 并可按配置追加 HMAC 签名字段。HTTP 配置新增 `optional_role`，有角色则用、无角色不阻断。
+- 表单编辑器支持新增步骤类型、认证方式与提取类型；活动配置文档同步七种步骤、表达式白名单、认证插件与 `optional_role`。测试 530 → 539 passed，ruff 与 mypy strict 全绿（97 文件）。
+
+### 修复
+
+- 按用户新规则调整活动生成策略：长期/常驻活动默认 Python；有明确时限的活动优先 JSON，确实无法表达才 Python。本地 skill 新增 COLG 活动汇总帖监控脚本，可识别登录墙、提取活动链接并与现有活动对照；该脚本位于 `.workbuddy/`，按约定不随仓库提交。
+
 ## [1.21.2] - 2026-12-08
 
 ### 修复

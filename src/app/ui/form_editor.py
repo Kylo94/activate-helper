@@ -22,6 +22,9 @@ KINDS = {
     "query": "查询 query",
     "skip": "跳过 skip",
     "repeat": "循环 repeat",
+    "foreach": "遍历 foreach",
+    "branch": "分支 branch",
+    "set": "计算 set",
 }
 ENGINES = {"ide": "腾讯 IDE 网关", "http": "HTTP 请求"}
 METHODS = {m: m for m in ["GET", "GET_TEXT", "POST_FORM", "POST_FORM_TEXT", "POST_JSON"]}
@@ -31,10 +34,14 @@ AUTHS = {
     "qc": "道聚城 QC",
     "djc_sign": "道聚城 + 签名",
     "xinyue": "心悦票据",
+    "wpe": "心悦 WPE（兼容）",
+    "milo": "Milo / AMS",
+    "start": "START 云游戏",
+    "helper_hmac": "助手 HMAC 签名",
 }
 TEXT_MODES = {m: m for m in ["json", "jsonp", "regex", "raw"]}
 OPS = {o: o for o in ["eq", "ne", "gt", "gte", "lt", "lte", "in", "exists"]}
-EXTRACT_TYPES = {t: t for t in ["str", "int", "float", "bool"]}
+EXTRACT_TYPES = {t: t for t in ["str", "int", "float", "bool", "list", "dict", "any"]}
 
 
 def as_text(value: Any) -> str:
@@ -405,6 +412,41 @@ def step_fields(
                 "提前结束关键词（逗号分隔，响应文案命中即跳出循环）",
             )
 
+        if kind == "foreach":
+            with ui.row().classes("ah-form-grid w-full"):
+                ui.input("列表变量名", value=as_text(step.get("list_var", ""))).on_value_change(
+                    lambda e: put(step, "list_var", e.value, changed)
+                )
+                ui.input("元素变量名", value=as_text(step.get("item_var", "item"))).on_value_change(
+                    lambda e: put(step, "item_var", e.value, changed)
+                )
+                ui.input("序号变量名", value=as_text(step.get("index_var", "index"))).on_value_change(
+                    lambda e: put(step, "index_var", e.value, changed)
+                )
+            ui.input("提前结束提示", value=as_text(step.get("break_detail", ""))).on_value_change(
+                lambda e: put(step, "break_detail", e.value, changed)
+            )
+
+        if kind == "branch":
+            ui.label("条件成立时 then").classes("ah-form-subtitle")
+            render_steps(
+                ui.element("div").classes("ah-substeps w-full"),
+                step.setdefault("then", []),
+                changed,
+                depth=1,
+            )
+            ui.label("条件不成立时 else").classes("ah-form-subtitle")
+            render_steps(
+                ui.element("div").classes("ah-substeps w-full"),
+                step.setdefault("else", []),
+                changed,
+                depth=1,
+            )
+
+        if kind == "set":
+            ui.label("🧮 变量计算 set").classes("ah-form-subtitle")
+            kv_editor(ui.element("div").classes("w-full"), ensure_dict(step, "set"), changed)
+
         ui.label("🔀 执行条件 when").classes("ah-form-subtitle")
         when_editor(ui.element("div").classes("w-full"), step, changed)
 
@@ -433,7 +475,7 @@ def step_fields(
             lambda e: put(step, "else_detail", e.value, changed)
         )
 
-        if kind == "repeat":
+        if kind in ("repeat", "foreach"):
             ui.label("↻ 循环体子步骤").classes("ah-form-subtitle")
             render_steps(
                 ui.element("div").classes("ah-substeps w-full"),

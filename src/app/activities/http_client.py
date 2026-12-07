@@ -32,6 +32,7 @@ import json
 import re
 from typing import Any
 
+from app.activities import auth_plugins, templating
 from app.activities.base import ActivityContext
 from app.activities.errors import ActivityError
 from app.activities.ide import is_ok
@@ -43,6 +44,7 @@ from app.http.tencent import (
     build_djc_headers,
     build_headers,
     qq_number,
+    qq_plain,
 )
 
 _DONE_TOKENS = (
@@ -60,6 +62,7 @@ _DONE_TOKENS = (
 )
 
 _SKEY_HEADERS = ("uin", "skey", "openid", "access_token", "device_id", "cookies")
+WPE_AUTHS = ("xinyue", "wpe", "ceiba")
 
 # 单步调试的请求快照要能安全展示在网页上，按 key 脱敏
 _SENSITIVE_KEYS = ("skey", "token", "cookie", "secret", "authorization", "password")
@@ -83,21 +86,12 @@ def _redact(value: Any) -> Any:
 
 
 def _render(value: str, variables: dict[str, Any]) -> str:
-    result = value
-    for key, item in variables.items():
-        result = result.replace("{" + key + "}", str(item))
-    return result
+    return templating.render_text(value, variables)
 
 
 def _render_tree(value: Any, variables: dict[str, Any]) -> Any:
     """递归渲染字符串（url/headers/params/body 里的 {变量}）。"""
-    if isinstance(value, str):
-        return _render(value, variables)
-    if isinstance(value, dict):
-        return {str(k): _render_tree(v, variables) for k, v in value.items()}
-    if isinstance(value, list):
-        return [_render_tree(item, variables) for item in value]
-    return value
+    return templating.render_tree(value, variables)
 
 
 def context_variables(ctx: ActivityContext, device_id: str) -> dict[str, str]:
@@ -110,6 +104,7 @@ def context_variables(ctx: ActivityContext, device_id: str) -> dict[str, str]:
         "cookies": ctx.cookies,
         "device_id": device_id,
         "qq": qq_number(ctx.uin),
+        "qq_plain": qq_plain(ctx.uin),
     }
     variables.update(ctx.credentials)
     return variables
@@ -144,12 +139,20 @@ class ConfiguredHttpClient:
             return build_headers(ctx.uin, ctx.skey, self.device_id)
         if auth in ("qc", "skey_qc", "djc_sign"):
             return build_djc_headers(ctx.openid, ctx.access_token, self.device_id)
-        if auth == "xinyue":
-            return wpe_headers(
-                ctx.credentials.get("xy_openid", ""),
-                ctx.credentials.get("xy_token", ""),
-                appid or WPE_APPIDS[0],
-            )
+        if auth in WPE_AUTHS:
+            openid = ctx.credentials.get("xy_openid", "")
+            token = ctx.credentials.get("xy_token", "")
+            if openid and token:
+                return wpe_headers(openid, token, appid or WPE_APPIDS[0])
+            uin = qq_plain(ctx.uin)
+            if uin and ctx.skey:
+                return {
+                    "T-ACCOUNT-TYPE": "qq",
+                    "T-APPID": "",
+                    "T-OPENID": uin,
+                    "T-ACCESS-TOKEN": ctx.skey,
+                }
+            return {}
         return {}
 
     def _error_message(self, response: Any) -> str:
@@ -220,7 +223,10 @@ class ConfiguredHttpClient:
             return self._parse_text(text, spec)
         if method == "POST_JSON":
             return self.ctx.http.post_json(
-                url, json=body if body is not None else params, headers=headers
+                url,
+                json=body if body is not None else params,
+                params=params,
+                headers=headers,
             )
         raise ActivityError(f"不支持的请求方法 {method}", details=self.details)
 
@@ -249,12 +255,21 @@ class ConfiguredHttpClient:
             )
             params["sDjcSign"] = sign
 
+        plugin_headers, params, body = auth_plugins.apply(
+            auth,
+            self.ctx,
+            rendered,
+            params,
+            dict(rendered.get("headers") or {}),
+            body,
+        )
+
         # 心悦票据与 appid 强绑定：先用当前 appid，仅服务端明确报不匹配时回退。
-        appids: tuple[str | None, ...] = WPE_APPIDS if auth == "xinyue" else (None,)
+        appids: tuple[str | None, ...] = WPE_APPIDS if auth in WPE_AUTHS else (None,)
         entry: dict[str, Any] | None = None
         response: dict[str, Any] = {}
         for appid in appids:
-            headers = {**self._headers(auth, appid), **(rendered.get("headers") or {})}
+            headers = {**self._headers(auth, appid), **plugin_headers}
             if entry is None:
                 entry = {
                     "flow_id": flow_id,
@@ -282,7 +297,7 @@ class ConfiguredHttpClient:
                     entry.update(ok=False, error=message)
                 raise ActivityError(message, details=self.details) from exc
 
-            if auth == "xinyue" and is_appid_error(response):
+            if auth in WPE_AUTHS and is_appid_error(response):
                 continue
             break
 

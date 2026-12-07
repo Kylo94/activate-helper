@@ -11,7 +11,7 @@
 - [一个最小示例](#一个最小示例)
 - [顶层字段](#顶层字段)
 - [步骤通用字段](#步骤通用字段)
-- [四种步骤类型](#四种步骤类型)
+- [七种步骤类型](#七种步骤类型)
 - [变量系统](#变量系统)
 - [条件 when](#条件-when)
 - [时间窗口](#时间窗口)
@@ -63,7 +63,8 @@
 | `engine` | 是 | string | `"ide"`（腾讯 AMS IDE 网关）或 `"http"`（任意 HTTP 接口，见后文「HTTP 引擎」） |
 | `activity_id` | 是 | string | IDE 活动 ID，用于拉取活动描述和 `sIdeToken` |
 | `url` | 是 | string | 活动页 URL，写入请求的 `eas_url`/`eas_refer` |
-| `role_binding` | 否 | bool | `true` 时执行前自动绑定道聚城角色 |
+| `role_binding` | 否 | bool | `true` 时执行前自动绑定道聚城角色（IDE 引擎） |
+| `optional_role` | 否 | bool | HTTP 引擎：尝试读取道聚城角色，缺失时以空角色变量继续，不跳过活动 |
 | `time_windows` | 否 | array | 开放时间窗；不填表示一直有效；**所有窗口结束后看板自动归档**（仅 UI 展示，不改 JSON） |
 | `disabled` | 否 | bool | `true` 时活动注册为不可用：看板归入「已归档」折叠区并灰化禁用、执行前拦截 |
 | `unavailable_reason` | 否 | string | 非空时活动仍注册但标记为不可用（与 `disabled` 任一生效即可），看板显示原因、执行前拦截 |
@@ -95,7 +96,7 @@
 
 ---
 
-## 四种步骤类型
+## 七种步骤类型
 
 ### 1. `op` — 执行一次领取
 
@@ -166,8 +167,8 @@
 
 | 字段 | 说明 |
 | --- | --- |
-| `path` | 点号分隔的字段路径，如 `jData.result.iLotteryChance` |
-| `type` | `int` / `float` / `str` / `bool`，默认 `str` |
+| `path` | 点号分隔的字段路径，支持数组下标，如 `data.list[0].id` |
+| `type` | `int` / `float` / `str` / `bool` / `list` / `dict` / `any`，默认 `str` |
 | `default` | 字段不存在时的默认值；**顶层字段缺失仍按解析失败处理** |
 
 行为约定：
@@ -252,6 +253,55 @@
 }
 ```
 
+### 5. `foreach` — 遍历查询返回的列表
+
+`query` 用 `type: list` 抽出列表后，`foreach` 逐项执行子步骤；`item_var` 默认 `item`，`index_var` 默认 `index`，可用 `{item.field}` 访问元素字段。次数上限 100，防止异常数据失控。
+
+```json
+{
+  "kind": "foreach",
+  "label": "遍历礼包",
+  "list_var": "hold_rows",
+  "item_var": "hold",
+  "steps": [
+    { "flow_id": "claim", "label": "领取 {hold.key}", "params": { "flowId": "{hold.key}" } }
+  ]
+}
+```
+
+循环内 `break_codes` 命中时整组提前结束；`break_detail` 可写明原因。
+
+### 6. `branch` — 条件分支执行子步骤组
+
+`when` 满足时执行 `then`，否则执行 `else`；两者都是步骤数组。与步骤级 `when` 不同，`branch` 条件控制的是整组流程。
+
+```json
+{
+  "kind": "branch",
+  "label": "按状态分流",
+  "when": [{ "var": "status", "op": "eq", "value": 1 }],
+  "then": [{ "flow_id": "claim", "label": "可领取" }],
+  "else": [{ "flow_id": "query", "label": "继续查询" }]
+}
+```
+
+### 7. `set` — 安全表达式计算变量
+
+只用白名单函数，不执行任意 Python 代码。`func` 可嵌套，结果会作为下一步的变量使用。
+
+```json
+{
+  "kind": "set",
+  "label": "计算签名变量",
+  "set": {
+    "g_tk": { "func": "hash33", "args": ["{skey}"] },
+    "payload": { "func": "json_encode", "args": [{ "a": 1 }] }
+  }
+}
+```
+
+可用函数：`hash33` / `gtk`、`hmac_sha1`、`make_signature`、`base64`、`urlencode`、`json_encode`、`json_decode`、`json_get`、`dict_items`、`is_digit`、`safe_int`、`min`、`max`、`uuid`、`ts`、`ts_ms`、`len`、`str`、`int`。未知函数直接报错，不会静默跳过。
+
 ---
 
 ## 变量系统
@@ -265,7 +315,7 @@
 | 步骤的 `vars` | 步骤级常量，执行前合入 | `{ "gift_index": "2" }` |
 | `repeat` 的 `index_var` | 循环序号，1-based | `reward_index` |
 
-渲染规则：字符串里的 `{变量名}` 会被替换成变量值，用于 `label`、`flow_id`、`params` 的值、`detail` / `message` 等文案。例如 `params: {"rewardId": "{week_id}"}`，当 `week_id="3"` 时发出 `rewardId=3`。
+渲染规则：字符串里的 `{变量名}` 会被替换成变量值，也支持 `{item.id}` / `{rows[0].name}` 形式的对象与数组路径，用于 `label`、`flow_id`、`params` 的值、`detail` / `message` 等文案。例如 `params: {"rewardId": "{week_id}"}`，当 `week_id="3"` 时发出 `rewardId=3`。
 
 注意：
 
@@ -420,7 +470,10 @@ IDE 引擎只适用于走 `comm.ams.game.qq.com/ide/` 统一网关的活动（�
 | `skey` | 腾讯 AMS 头（uin/skey） |
 | `qc` | 道聚城 QC 登录态 |
 | `djc_sign` | QC 登录态 +自动生成 `sDjcSign` 参数 |
-| `xinyue` | 心悦 `t-*` 票据头（读 `xy_openid` / `xy_token` 凭证）；与固定活动共用 appid 回退，服务端明确报 `appid校验不通过` 时自动换历史 appid 重试 |
+| `xinyue` / `wpe` / `ceiba` | 心悦 WPE 头；有 `xy_openid`/`xy_token` 时走票据，否则回退 QQ 主态 uin/skey；appid 不匹配时自动换历史 appid 重试。`ceiba` 另带 Ceiba/tgclub 的 `T-*` 头 |
+| `milo` | Milo/AMS：自动加 `g_tk`，并用 `page_url` 覆盖 `Referer` / `eas_url` |
+| `start` | START 云游戏：从 `start_token` 凭证解析并写入同名请求头 |
+| `helper_hmac` | DNF 助手：自动写 `Clsq-Verify`；请求定义带 `sign: true` 时追加 `tghappid`/`cRand`/`sig` |
 
 ### 扩展凭证
 
@@ -436,13 +489,14 @@ uv run python -m app.cli credential-clear --account 1 --key bbs_cookie
 
 ### 什么时候改用 Python 适配器
 
-以下情况放 `builtin/` 而非 JSON：
+按活动时间属性决定：长期/常驻活动默认写 Python；有明确时限的活动优先 JSON，只有下面情况才放 `builtin/`：
 
-- 请求体需要程序化构造（心悦 WPE 的嵌套 JSON、小酱油的序列化角色串）
-- 响应需要多层解析再决定下一步（小酱油问答→answer→token→领奖）
-- 需要按查询结果分支选不同流程（心悦按等级选礼包 flow）
+- 请求体需要程序化构造且白名单表达式无法表达
+- 响应需要多层解析再决定下一步，超出 `query` + `extract` + `when` 能力
+- 需要按查询结果分支选不同流程，且 `foreach` + `branch` 无法表达
+- 私有协议没有对应 `auth` 插件
 
-现有例子：`xiaojiangyou.py`、`xinyue_wpe.py`。
+现有例子：`xiaojiangyou.py`、`xinyue_wpe.py`、`start_dnf_cloud_welfare.py`。
 
 ---
 
@@ -477,6 +531,7 @@ uv run python -m app.cli credential-clear --account 1 --key bbs_cookie
 - 每步必须有 `label`，未知 `kind` 直接拒绝
 - `op` / `query` 必须有 `flow_id`，`query` 必须有 `extract`
 - `repeat` 必须有 `count` 或 `count_var`，且 `steps` 非空
+- `foreach` 必须有 `list_var` 且 `steps` 非空；`branch` 至少有 `then` 或 `else`；`set` 必须有 `set` 映射
 - `delay` 必须是非负数字
 
 `unavailable_reason` 非空的 JSON 仍会注册，但在 `activities` 命令与看板里显示「不可用：原因」，执行前被 runner 拦截。这让用户能看到活动为何不可用，而不是活动凭空消失。

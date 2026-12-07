@@ -22,6 +22,9 @@ src/app/
 │   ├── registry.py            # 活动注册表
 │   ├── step_client.py         # 步骤执行器协议（两套引擎共用）
 │   ├── ide.py                 # IDE 请求客户端（token、已领取态）
+│   ├── templating.py          # 变量渲染与数组/对象路径抽取
+│   ├── expressions.py         # 配置可用的安全表达式函数白名单
+│   ├── auth_plugins.py        # milo / start / ceiba / helper_hmac 认证插件
 │   ├── http_client.py         # 通用 HTTP 请求客户端（认证/渲染/JSONP）
 │   ├── xinyue_wpe_common.py   # 心悦 WPE 公共鉴权、appid 回退、解析与文案
 │   ├── kazan_common.py        # 卡赞后台公共两段式鉴权、端游角色自动绑定、写接口节流/限频退避

@@ -43,45 +43,67 @@ class ConfiguredHttpActivity(Activity):
             details=details,
         )
 
-        if config.get("require_role"):
+        role_keys = {
+            "role_id": "",
+            "role_name": "",
+            "service_id": "",
+            "service_name": "",
+            "area_id": "",
+            "area_name": "",
+        }
+        optional_role = bool(config.get("optional_role"))
+        if config.get("require_role") or optional_role:
+            variables.update(role_keys)
             if not (ctx.openid and ctx.access_token):
-                return ActivityResult(
-                    True, "未导入 QC 登录态，无法读取道聚城绑定角色", details=details
-                )
-            # RoleBindingService 需要 IdeClient.bind_config，这里只借 resolve_role
-            from app.activities.ide import IdeClient
-
-            dummy = IdeClient(
-                http=ctx.http,
-                activity_id="",
-                act_url=config.get("url", ""),
-                uin=ctx.uin,
-                skey=ctx.skey,
-                device_id=ctx.device_id or "http-activity",
-                details=details,
-            )
-            try:
-                role = RoleBindingService(ctx, dummy).resolve_role()
-            except ActivityError as exc:
-                if "绑定大区" in str(exc) or "绑定角色" in str(exc):
+                if optional_role:
+                    details.append("未导入 QC 登录态，按活动页默认角色继续")
+                else:
                     return ActivityResult(
-                        True, "道聚城未绑定 DNF 角色，跳过活动", details=details
+                        True, "未导入 QC 登录态，无法读取道聚城绑定角色", details=details
                     )
-                raise
-            if role is None:
-                return ActivityResult.skip("道聚城未绑定 DNF 角色，跳过活动", details=details)
-            variables.update(
-                {
-                    "role_id": role.role_id,
-                    "role_name": role.role_name,
-                    "service_id": role.service_id,
-                    "service_name": role.service_name,
-                    "area_id": role.area_id,
-                    "area_name": role.area_name,
-                }
-            )
+            else:
+                # RoleBindingService 需要 IdeClient.bind_config，这里只借 resolve_role
+                from app.activities.ide import IdeClient
+
+                dummy = IdeClient(
+                    http=ctx.http,
+                    activity_id="",
+                    act_url=config.get("url", ""),
+                    uin=ctx.uin,
+                    skey=ctx.skey,
+                    device_id=ctx.device_id or "http-activity",
+                    details=details,
+                )
+                role = None
+                try:
+                    role = RoleBindingService(ctx, dummy).resolve_role()
+                except ActivityError as exc:
+                    if not optional_role and (
+                        "绑定大区" in str(exc) or "绑定角色" in str(exc)
+                    ):
+                        return ActivityResult(
+                            True, "道聚城未绑定 DNF 角色，跳过活动", details=details
+                        )
+                    details.append(f"道聚城角色解析失败，按默认角色继续（{exc}）")
+                if role is None:
+                    if not optional_role:
+                        return ActivityResult.skip(
+                            "道聚城未绑定 DNF 角色，跳过活动", details=details
+                        )
+                    details.append("道聚城未绑定 DNF 角色，按活动页默认角色继续")
+                else:
+                    variables.update(
+                        {
+                            "role_id": role.role_id,
+                            "role_name": role.role_name,
+                            "service_id": role.service_id,
+                            "service_name": role.service_name,
+                            "area_id": role.area_id,
+                            "area_name": role.area_name,
+                        }
+                    )
+                    details.append(f"使用道聚城角色：{role.service_name}-{role.role_name}")
             client.set_variables(variables)
-            details.append(f"使用道聚城角色：{role.service_name}-{role.role_name}")
 
         windows = engine._active_windows(config, ctx.timezone)
         if not windows:
