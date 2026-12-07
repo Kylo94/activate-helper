@@ -2,7 +2,7 @@
 
 DNF「蚊子腿」活动领取工具，提供 **CLI** 与 **Web UI** 两种形态。把多账号、登录态、活动执行与运行记录收拢到一个界面里，普通活动用 JSON 声明即可新增，复杂接口保留 Python 适配器。
 
-- 当前版本：`0.37.1`
+- 当前版本：`1.0.0`
 - 运行形态：本地 CLI 或浏览器 Web UI（NiceGUI），SQLite 文件持久化；可 Docker 部署
 - 活动定义：`src/app/activities/definitions/*.json`，详见 [活动配置文档](docs/activity-config.md)
 
@@ -10,7 +10,7 @@ DNF「蚊子腿」活动领取工具，提供 **CLI** 与 **Web UI** 两种形�
 
 1. **本地扫码登录**、账号密码登录或手动导入浏览器 Cookie，登录态加密后存在本地 SQLite；可先只建账号名，再逐步补登各类凭证。
 2. **多账号**独立管理，每个账号各自保存登录态、设备指纹和活动开关。
-3. **双引擎 + 配置化**：IDE 与 HTTP 活动都由 JSON 描述，共用同一套步骤执行器；少数需要私有签名或抓包密文回放的活动由 Python 适配器实现。
+3. **双引擎 + 配置化**：IDE 与 HTTP 活动都由 JSON 描述，共用同一套步骤执行器；少数需要私有签名或复杂流程的活动由 Python 适配器实现。
 4. **自动角色绑定**：读取道聚城已绑定的 DNF 角色，自动完成活动页的大区/角色绑定。
 5. **失败可追溯**：每次「账号 × 活动」执行都落一条运行记录，区分业务跳过、业务失败和内部异常。
 
@@ -84,9 +84,9 @@ make type               # uv run mypy src
 make run                # uv run python -m app.cli
 ```
 
-当前测试 322 个，全部通过；静态检查 ruff 与 mypy（strict，74 个源文件）均无问题。
+当前测试 320 个，全部通过；静态检查 ruff 与 mypy（strict，72 个源文件）均无问题。
 
-新增 IDE/HTTP 活动：在 `src/app/activities/definitions/` 放一个 JSON 文件即可，加载器会自动注册，CLI 无需改动；需要私有签名或抓包回放的活动在 `builtin/` 下写 Python 适配器。
+新增 IDE/HTTP 活动：在 `src/app/activities/definitions/` 放一个 JSON 文件即可，加载器会自动注册，CLI 无需改动；需要私有签名或复杂流程的活动在 `builtin/` 下写 Python 适配器。
 
 ## 文档索引
 

@@ -2,6 +2,15 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.0.0] - 2026-12-07
+
+### 移除（不兼容变更）
+
+- **下架心悦 app G 分兑换（抓包密文回放）功能**：加密在 App native 层完成，仓库无算法/密钥，只能回放用户抓包 body，且每个兑换每天仅能抓一次，维护成本远高于收益。
+  - 移除 `xinyue_app` 活动、`app_cipher.py` 密文整理工具与 `xyapp-import` CLI 命令。
+  - 移除账号页「心悦密文」导入弹窗与 `services.import_cipher()`；历史存入的 `xyapp_body_*` 凭证不再被读取，可在账号页手动删除。
+  - 荣耀镖局不受影响——它走 WPE 明文接口，本就不需要密文。
+
 ## [0.37.1] - 2026-12-07
 
 ### 修复

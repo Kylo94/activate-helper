@@ -124,7 +124,7 @@ def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_escort_runs_all_flows_without_cipher() -> None:
-    """三档运镖/加成/抽奖查询都走 WPE 明文 JSON，不需要 xyapp_body_* 密文。"""
+    """三档运镖/加成/抽奖查询都走 WPE 明文 JSON，不需要任何抓包密文。"""
     fake = FakeHttp(_base_responses())
     result = escort.XinyueEscortActivity().run(_ctx(fake, []))
 

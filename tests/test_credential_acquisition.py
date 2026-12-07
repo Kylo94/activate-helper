@@ -7,7 +7,6 @@ from urllib.parse import quote
 
 import pytest
 
-from app.sessions.app_cipher import normalize_app_cipher
 from app.sessions.bbs_login import wait_for_bbs_cookies
 from app.sessions.helper_link import parse_helper_share_url
 from app.sessions.xinyue_login import wait_for_xinyue_tickets
@@ -155,13 +154,3 @@ def test_wait_for_xinyue_tickets_accepts_o_prefixed_uin() -> None:
         context, timeout=1, expected_uin="12345"
     )
     assert result["xy_openid"] == "oid"
-
-
-def test_normalize_app_cipher_accepts_fiddler_format() -> None:
-    raw = "0x58 0x59 0x01 0x00 0xAB 0xCD 0xEF 0x12 0x34 0x56 0x78 0x9A"
-    assert normalize_app_cipher(raw) == "58590100ABCDEF123456789A"
-
-
-def test_normalize_app_cipher_rejects_wrong_magic() -> None:
-    with pytest.raises(ValueError, match="58 59 01 00"):
-        normalize_app_cipher("112233445566778899AABB")

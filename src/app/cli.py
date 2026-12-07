@@ -46,7 +46,6 @@ from app.sessions import (
     collect_qc_cookies,
     collect_xinyue_tickets,
 )
-from app.sessions.app_cipher import normalize_app_cipher
 from app.sessions.helper_cdp import (
     CDPTargetNotFound,
     CDPUnavailable,
@@ -144,13 +143,6 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     xinyue.add_argument("--account", type=int, required=True)
     xinyue.add_argument("--timeout", type=float, default=300)
-
-    xyapp = sub.add_parser(
-        "xyapp-import", help="导入心悦 app 抓包密文（自动整理十六进制）"
-    )
-    xyapp.add_argument("--account", type=int, required=True)
-    xyapp.add_argument("--key", required=True, help="凭证名，如 xyapp_body_复活币")
-    xyapp.add_argument("--body", required=True, help="抓包 body，0x## 或十六进制串")
 
     sub.add_parser("activities", help="列出已注册活动")
 
@@ -412,15 +404,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             for key, value in tickets.items():
                 set_credential(args.account, key, value, settings)
             print(f"账号 #{args.account} 的心悦票据已保存")
-        elif args.command == "xyapp-import":
-            if not args.key.startswith("xyapp_body_"):
-                raise ValueError("凭证名必须以 xyapp_body_ 开头")
-            value = normalize_app_cipher(args.body)
-            set_credential(args.account, args.key, value, settings)
-            print(
-                f"账号 #{args.account} 的 {args.key} 已保存"
-                f"（{len(value) // 2} 字节）"
-            )
         elif args.command == "activities":
             return _cmd_activities()
         elif args.command == "activity-enable":

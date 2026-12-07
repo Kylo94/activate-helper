@@ -58,7 +58,6 @@ from app.sessions import (
     collect_qc_cookies,
     collect_xinyue_tickets,
 )
-from app.sessions.app_cipher import normalize_app_cipher
 from app.sessions.helper_link import parse_helper_share_url
 from app.sessions.qr_login import LOGIN_URL
 
@@ -787,14 +786,6 @@ def do_helper_cdp_import(
     for key, value in tickets.credentials.items():
         set_credential(account_id, key, value, settings)
     return sorted(tickets.credentials)
-
-
-def import_cipher(account_id: int, key: str, body: str, settings: Settings) -> int:
-    if not key.startswith("xyapp_body_"):
-        raise ValueError("凭证名必须以 xyapp_body_ 开头")
-    value = normalize_app_cipher(body)
-    set_credential(account_id, key, value, settings)
-    return len(value) // 2
 
 
 def delete_account(account_id: int) -> bool:

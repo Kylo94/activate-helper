@@ -529,40 +529,6 @@ def render(settings: Settings) -> None:
         except Exception as exc:  # noqa: BLE001
             ui.notify(f"清除失败：{exc}", type="negative")
 
-    # ---------- 弹窗：心悦 app 密文 ----------
-    def open_cipher_dialog() -> None:
-        if not selected["id"]:
-            ui.notify("请先在左侧选择账号", type="warning")
-            return
-        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:520px"):
-            ui.label("导入心悦 app 抓包密文").classes("ah-title q-mb-sm")
-            ui.label("抓 a.xinyue.qq.com 的 POST body，转十六进制后粘贴").classes(
-                "ah-muted text-caption"
-            )
-            key = ui.input("凭证名", value="xyapp_body_复活币").classes("w-full")
-            body = ui.textarea("抓包 body（0x## 或十六进制）").classes("w-full").props("rows=4")
-
-            def do_import() -> None:
-                if not selected["id"]:
-                    ui.notify("请先选择账号", type="warning")
-                    return
-                try:
-                    n = services.import_cipher(
-                        selected["id"], key.value or "", body.value or "", settings
-                    )
-                    ui.notify(f"已导入 {n} 字节密文", type="positive")
-                    dlg.close()
-                    refresh_credentials()
-                except Exception as exc:  # noqa: BLE001
-                    ui.notify(f"导入失败：{exc}", type="negative")
-
-            with ui.row().classes("w-full justify-end q-mt-md gap-2"):
-                ui.button("取消", on_click=dlg.close).classes("ah-btn").props("flat")
-                ui.button("导入", icon="save", on_click=do_import).classes("ah-btn").props(
-                    "color=primary"
-                )
-        dlg.open()
-
     # ---------- 二维码投屏 ----------
     def open_qr_dialog(account_id: int | None, name: str) -> None:
         timer_holder: dict[str, ui.timer | None] = {"obj": None}
@@ -865,9 +831,6 @@ def render(settings: Settings) -> None:
             ui.button(
                 "QC清除", icon="delete", on_click=do_qc_clear
             ).classes("ah-btn").props("outline size=sm color=negative")
-            ui.button(
-                "心悦密文", icon="content_paste", on_click=open_cipher_dialog
-            ).classes("ah-btn").props("outline size=sm")
             ui.button(
                 "助手链接", icon="link", on_click=open_helper_dialog
             ).classes("ah-btn").props("outline size=sm")
