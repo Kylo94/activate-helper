@@ -150,15 +150,15 @@ if (res.ret === 0) {
 
 ## 实现形态决策
 
-选 **Python 适配器**，不选 JSON 配置驱动：
+最初因动态 `holdList` 与双鉴权路径选了 Python 适配器。JSON 引擎补齐 `foreach` / `branch` / `set` / WPE 认证插件后，这些能力都可以在配置里表达，因此本活动已迁移为 **JSON 配置驱动**：
 
-1. 礼包 flow 从 `holdList` 动态读取，数量与 ID 都不可预先写死；
-2. 需要同时兼容 `xy_openid/xy_token` 与 QQ 主态 uin/skey 两条鉴权路径；
-3. 需要 appid 仅在明确报「appid校验不通过」时回退；
-4. 需要解析道聚城绑定角色并在可用时随请求携带；
-5. 需要对已领/白名单/无角色/登录失效/限频做不同错误分类。
+1. `holdList` 用 `json_decode` + `dict_items` 转成列表，再由 `foreach` 遍历；
+2. `remain` 与 `giftQualified` 用 `set` + `branch` 过滤，`remain` 用 `repeat` 控制重复领取；
+3. `auth: wpe` 复用心悦票据/QQ 主态回退与 appid 失败回退；
+4. 时间窗写在 JSON 的 `time_windows`；
+5. 原 Python 适配器保留作协议参考与历史测试，不再注册，避免同名活动重复。
 
-实现文件：`src/app/activities/builtin/xinyue_shangguang_cup.py`，注册 code `xinyue_shangguang_cup`。
+实现文件：`src/app/activities/definitions/xinyue_shangguang_cup.json`，注册 code `xinyue_shangguang_cup`。
 
 ## 测试与实调结果
 
@@ -192,9 +192,9 @@ POST https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex?flowId=540244&actId=31743
 
 | 文件 | 变更 |
 | --- | --- |
-| `src/app/activities/builtin/xinyue_shangguang_cup.py` | 新增 Python 适配器 |
-| `src/app/activities/builtin/__init__.py` | 注册新活动 |
-| `tests/test_xinyue_shangguang_cup.py` | 新增 11 项测试 |
+| `src/app/activities/definitions/xinyue_shangguang_cup.json` | 限时活动改为 JSON 配置驱动 |
+| `src/app/activities/builtin/xinyue_shangguang_cup.py` | 原 Python 适配器保留作参考，取消注册 |
+| `tests/test_xinyue_shangguang_cup.py` | 保留原协议测试，并新增 JSON 引擎领取测试 |
 | `docs/activity-generation/xinyue_shangguang_cup.md` | 本文档 |
 | `README.md` | 文档索引、版本号 |
 | `docs/architecture.md` | 活动表 |

@@ -300,7 +300,7 @@
 }
 ```
 
-可用函数：`hash33` / `gtk`、`hmac_sha1`、`make_signature`、`base64`、`urlencode`、`json_encode`、`json_decode`、`json_get`、`dict_items`、`is_digit`、`safe_int`、`min`、`max`、`uuid`、`ts`、`ts_ms`、`len`、`str`、`int`。未知函数直接报错，不会静默跳过。
+可用函数：`hash33` / `gtk`、`hmac_sha1`、`make_signature`、`base64`、`urlencode`、`json_encode`、`json_decode`、`json_get`、`json_get_default`、`coalesce`、`dict_items`、`is_digit`、`safe_int`、`min`、`max`、`uuid`、`ts`、`ts_ms`、`len`、`str`、`int`。未知函数直接报错，不会静默跳过。
 
 ---
 

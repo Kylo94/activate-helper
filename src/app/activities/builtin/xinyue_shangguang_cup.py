@@ -19,7 +19,6 @@ from typing import Any
 
 from app.activities.base import Activity, ActivityContext, ActivityResult
 from app.activities.errors import ActivityError, ErrorKind
-from app.activities.registry import register
 from app.activities.xinyue_wpe_common import (
     WPE_APPIDS,
     WPE_DONE_WORDS,
@@ -258,7 +257,6 @@ def _claimable(holds: dict[str, Any]) -> list[tuple[int, int]]:
     return sorted(result)
 
 
-@register
 class XinyueShangguangCupActivity(Activity):
     start_time = "2026-12-04 00:00:00"
     end_time = "2026-12-25 23:59:59"

@@ -20,6 +20,16 @@ from app.activities.templating import get_path
 from app.chronicle_sign import make_signature
 from app.http.tencent import calc_g_tk
 
+
+def _has_path(value: Any, path: str) -> bool:
+    current = value
+    for part in path.split("."):
+        if not isinstance(current, dict) or part not in current:
+            return False
+        current = current[part]
+    return True
+
+
 FUNCTIONS: dict[str, Callable[..., Any]] = {
     "hash33": lambda value: calc_g_tk(str(value)),
     "gtk": lambda value: calc_g_tk(str(value)),
@@ -38,6 +48,12 @@ FUNCTIONS: dict[str, Callable[..., Any]] = {
     "json_get": lambda value, path: get_path(
         json.loads(value) if isinstance(value, str) else value, str(path)
     ),
+    "json_get_default": lambda value, path, default: (
+        get_path(json.loads(value) if isinstance(value, str) else value, str(path))
+        if _has_path(json.loads(value) if isinstance(value, str) else value, str(path))
+        else default
+    ),
+    "coalesce": lambda *values: next((value for value in values if value), ""),
     "is_digit": lambda value: 1 if str(value).strip().isdigit() else 0,
     "safe_int": lambda value, default=0: (
         int(value) if str(value).strip().lstrip("-").isdigit() else int(default)

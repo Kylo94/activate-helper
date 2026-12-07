@@ -2,6 +2,15 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.24.0] - 2026-12-08
+
+### 新增
+
+- 心悦赏光杯从 Python 适配器迁移为 JSON 配置驱动：`foreach` 遍历动态 `holdList`，`branch` / `set` 过滤可领礼包，`repeat` 控制重复领取，WPE 认证与 appid 回退复用公共插件。原 Python 适配器保留作协议参考，不再注册。
+- 表达式白名单新增 `json_get_default` 与 `coalesce`，便于配置处理可选字段与双凭证回退。
+- COLG Cookie 导入支持 DevTools Application → Cookies 表格，自动转成请求头并过滤非 colg/qq 域名。
+- 新增 [活动日期清单](docs/activity-dates.md)，集中列出限时、已结束与长期活动的起止时间。
+
 ## [1.23.3] - 2026-12-08
 
 ### 修复

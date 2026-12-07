@@ -1,0 +1,259 @@
+{
+  "code": "xinyue_shangguang_cup",
+  "name": "心悦赏光杯",
+  "description": "心悦 tgclub「DNF赏光杯」：从 WPE 资格 flow 动态领取 holdList 中的可领礼包；需 xy_openid/xy_token 或 QQ 登录态",
+  "engine": "http",
+  "url": "https://act.xinyue.qq.com/tgclub/act/a7877647d51d64ca89201267262319f7c/index.html?closeTgclubTopBar=1",
+  "time_windows": [
+    {
+      "start": "2026-12-04T00:00:00",
+      "end": "2026-12-25T23:59:59"
+    }
+  ],
+  "requests": {
+    "query": {
+      "url": "https://bgw.xinyue.qq.com/amp2.WPESrv/WPEIndex",
+      "method": "POST_JSON",
+      "auth": "wpe",
+      "headers": {
+        "Content-Type": "application/json",
+        "T-MODE": "true",
+        "T-ACT-ENV": "production",
+        "T-DEVICE-TYPE": "pc",
+        "X-Request-Source": "ceiba",
+        "x-request-id": "{request_id}"
+      },
+      "params": {
+        "flowId": "540244",
+        "actId": "31743"
+      },
+      "body": {
+        "biz_id": "tgclub",
+        "act_id": 31743,
+        "flow_id": 540244,
+        "gid": "1",
+        "role": {},
+        "data": "{\"ceiba_plat_id\":\"pc\",\"gid\":\"1\",\"c_bind_club_id\":\"\",\"user_attach\":\"{\\\"nickName\\\":\\\"\\\",\\\"avatar\\\":\\\"\\\",\\\"avatarUrl\\\":\\\"\\\"}\",\"c_frontend_context\":\"{\\\"via\\\":\\\"\\\",\\\"via_source\\\":\\\"\\\"}\",\"cExtData\":{}}"
+      },
+      "ok_field": "ret",
+      "ok_values": [
+        0
+      ],
+      "code_field": "ret"
+    },
+    "claim": {
+      "url": "https://bgw.xinyue.qq.com/amp2.WPESrv/WPEIndex",
+      "method": "POST_JSON",
+      "auth": "wpe",
+      "headers": {
+        "Content-Type": "application/json",
+        "T-MODE": "true",
+        "T-ACT-ENV": "production",
+        "T-DEVICE-TYPE": "pc",
+        "X-Request-Source": "ceiba",
+        "x-request-id": "{request_id}"
+      },
+      "params": {
+        "flowId": "{flow_id}",
+        "actId": "31743"
+      },
+      "body": {
+        "biz_id": "tgclub",
+        "act_id": 31743,
+        "flow_id": "{flow_id}",
+        "gid": "1",
+        "role": {},
+        "data": "{\"ceiba_plat_id\":\"pc\",\"gid\":\"1\",\"c_bind_club_id\":\"\",\"user_attach\":\"{\\\"nickName\\\":\\\"\\\",\\\"avatar\\\":\\\"\\\",\\\"avatarUrl\\\":\\\"\\\"}\",\"c_frontend_context\":\"{\\\"via\\\":\\\"\\\",\\\"via_source\\\":\\\"\\\"}\",\"cExtData\":{}}"
+      },
+      "ok_field": "ret",
+      "ok_values": [
+        0
+      ],
+      "code_field": "ret"
+    }
+  },
+  "steps": [
+    {
+      "kind": "set",
+      "label": "生成请求 ID 并检查登录态",
+      "set": {
+        "request_id": {
+          "func": "uuid"
+        },
+        "auth_ready": {
+          "func": "coalesce",
+          "args": [
+            "{xy_token}",
+            "{skey}"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "branch",
+      "label": "检查心悦/QQ 登录态",
+      "when": [
+        {
+          "var": "auth_ready",
+          "op": "exists"
+        }
+      ],
+      "then": [
+        {
+          "kind": "query",
+          "flow_id": "query",
+          "label": "查询活动资格",
+          "extract": {
+            "wpe_data": {
+              "path": "data",
+              "type": "any"
+            }
+          }
+        },
+        {
+          "kind": "set",
+          "label": "解析资格列表",
+          "set": {
+            "inner_ret": {
+              "func": "json_get_default",
+              "args": [
+                "{wpe_data}",
+                "ret",
+                0
+              ]
+            },
+            "hold_rows": {
+              "func": "dict_items",
+              "args": [
+                {
+                  "func": "json_decode",
+                  "args": [
+                    {
+                      "func": "json_get_default",
+                      "args": [
+                        "{wpe_data}",
+                        "holdList",
+                        {}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "kind": "branch",
+          "label": "按资格结果分流",
+          "when": [
+            {
+              "var": "inner_ret",
+              "op": "eq",
+              "value": 0
+            }
+          ],
+          "then": [
+            {
+              "kind": "foreach",
+              "label": "遍历礼包资格",
+              "list_var": "hold_rows",
+              "item_var": "hold",
+              "steps": [
+                {
+                  "kind": "set",
+                  "label": "解析礼包资格项",
+                  "set": {
+                    "flow_id": "{hold.key}",
+                    "flow_id_num": {
+                      "func": "safe_int",
+                      "args": [
+                        "{hold.key}"
+                      ]
+                    },
+                    "remain": {
+                      "func": "safe_int",
+                      "args": [
+                        "{hold.value.remain}"
+                      ]
+                    },
+                    "qualified": {
+                      "func": "safe_int",
+                      "args": [
+                        "{hold.value.giftQualified}"
+                      ]
+                    },
+                    "claim_count": {
+                      "func": "min",
+                      "args": [
+                        {
+                          "func": "safe_int",
+                          "args": [
+                            "{hold.value.remain}"
+                          ]
+                        },
+                        50
+                      ]
+                    }
+                  }
+                },
+                {
+                  "kind": "branch",
+                  "label": "判断礼包可领取",
+                  "when": [
+                    {
+                      "var": "flow_id_num",
+                      "op": "ne",
+                      "value": 540244
+                    },
+                    {
+                      "var": "remain",
+                      "op": "gt",
+                      "value": 0
+                    },
+                    {
+                      "var": "qualified",
+                      "op": "eq",
+                      "value": 1
+                    }
+                  ],
+                  "then": [
+                    {
+                      "kind": "repeat",
+                      "label": "领取-flow:{flow_id}",
+                      "count_var": "claim_count",
+                      "steps": [
+                        {
+                          "kind": "op",
+                          "flow_id": "claim",
+                          "label": "领取 flow {flow_id}",
+                          "expect_done": true,
+                          "done_detail": "flow {flow_id} 领取成功",
+                          "already_detail": "flow {flow_id} 已领取或当前不可领取，跳过",
+                          "delay": 0.3
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "else": [
+            {
+              "kind": "skip",
+              "message": "心悦赏光杯资格查询失败，本次跳过",
+              "label": "跳过条件不满足"
+            }
+          ]
+        }
+      ],
+      "else": [
+        {
+          "kind": "skip",
+          "message": "未配置心悦票据或 QQ 登录态，跳过心悦赏光杯",
+          "label": "跳过条件不满足"
+        }
+      ]
+    }
+  ]
+}

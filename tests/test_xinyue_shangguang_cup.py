@@ -273,3 +273,36 @@ def test_appid_error_retries_with_historical_appid() -> None:
         cup_activity.QUALIFICATION_FLOW,
         540245,
     ]
+
+
+def test_json_activity_claims_all_hold_flows() -> None:
+    """JSON 配置已接管赏光杯：动态 holdList 与重复领取走配置引擎。"""
+    holds = _qualified(
+        {540245: {"giftQualified": 1}, 540246: {"remain": 2, "giftQualified": 1}}
+    )
+    fake = FakeHttp(
+        {
+            cup_activity.QUALIFICATION_FLOW: _response({"ret": 0, "holdList": holds}),
+            540245: _response({"ret": 0, "msg": "领取成功"}),
+            540246: _response({"ret": 0, "msg": "再次领取成功"}),
+        }
+    )
+    steps: list[tuple[str, str, str]] = []
+    result = get_activity("xinyue_shangguang_cup").run(_ctx(fake, steps))
+
+    assert result.success is True
+    assert [call[1]["flow_id"] for call in fake.calls] == [
+        cup_activity.QUALIFICATION_FLOW,
+        "540245",
+        "540246",
+        "540246",
+    ]
+    assert [call[3]["flowId"] for call in fake.calls] == [
+        str(cup_activity.QUALIFICATION_FLOW),
+        "540245",
+        "540246",
+        "540246",
+    ]
+    assert fake.calls[0][2]["t-appid"] == "1101958653"
+    assert fake.calls[0][2]["T-ACT-ENV"] == "production"
+    assert fake.calls[0][2]["X-Request-Source"] == "ceiba"

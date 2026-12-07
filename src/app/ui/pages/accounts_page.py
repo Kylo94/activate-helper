@@ -351,8 +351,9 @@ def render(settings: Settings) -> None:
         with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:600px"):
             ui.label("导入 COLG 论坛 Cookie").classes("ah-title q-mb-sm")
             ui.label(
-                "在浏览器登录 https://bbs.colg.cn/ 后，从开发者工具 Network 里复制"
-                "任意请求的 Cookie 请求头原文（形如 k=v; k2=v2），粘贴到下方。"
+                "在浏览器登录 https://bbs.colg.cn/ 后，从开发者工具 Network 复制 Cookie "
+                "请求头（k=v; k2=v2），或直接从 Application → Cookies 复制整张表格；"
+                "表格会自动转成请求头并过滤非 colg/qq 域名。"
             ).classes("ah-muted text-caption")
             ui.label(
                 "这份 Cookie 仅用于读取活动汇总帖；与 DNF 论坛的 bbs_cookie 分开存放，"
@@ -363,12 +364,23 @@ def render(settings: Settings) -> None:
             )
 
             def do_import() -> None:
+                from app.cookie_utils import COLG_COOKIE_DOMAINS, normalize_cookie_header
+
                 raw = (cookie_input.value or "").strip()
                 if not raw:
                     ui.notify("请先粘贴 Cookie 原文", type="warning")
                     return
-                services.set_credential_value(aid, services.COLG_COOKIE_KEY, raw, settings)
-                ui.notify("COLG 论坛 Cookie 已保存", type="positive")
+                normalized = normalize_cookie_header(raw, COLG_COOKIE_DOMAINS)
+                if not normalized:
+                    ui.notify("没有识别到可用的 colg/qq Cookie", type="negative")
+                    return
+                services.set_credential_value(
+                    aid, services.COLG_COOKIE_KEY, normalized, settings
+                )
+                ui.notify(
+                    f"COLG 论坛 Cookie 已保存（{len(normalized.split('; '))} 项）",
+                    type="positive",
+                )
                 dlg.close()
                 refresh_credentials()
                 sync_meta_only()
