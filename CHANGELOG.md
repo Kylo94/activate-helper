@@ -2,6 +2,14 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.16.0] - 2026-12-08
+
+### 新增
+
+- 微信游戏票据支持扫码回填：复用助手凭证的 HMAC 令牌 + 二维码 + 手机中间页框架，把「必须带票据才能用、却又只能从手机微信复制」的 `wechat_game_url` 改成手机端直接提交写库，PC 端无需手动粘贴。账号页「微信游戏」渠道动作升级为「扫码回填」弹窗，手动粘贴保留在「其他登录/导入方式 → 微信链接回填」。
+- 中间页内置签到有礼活动 H5 入口（`realnameversion=1` 防跳 LiteApp），地址可用 `DNF_WECHAT_ACT_URL` 覆盖，页面上也可直接修改；提交时用 `parse_wechat_game_url` 强校验 `uin/key/pass_ticket`，缺票据的分享链接一律拒绝。
+- 扫码回填测试新增微信页渲染、URL 生成、票据提交与拒绝对比；全套质量门通过。
+
 ## [1.15.0] - 2026-12-08
 
 ### 新增

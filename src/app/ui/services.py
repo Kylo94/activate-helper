@@ -137,7 +137,7 @@ CHANNEL_ACTION_LABELS = {
     "bbs": "论坛登录",
     "xinyue": "心悦登录",
     "helper": "扫码登录",
-    "wechat": "导入链接",
+    "wechat": "扫码回填",
 }
 CHANNEL_ACTION_ICONS = {
     "qq": "qr_code",
@@ -145,7 +145,7 @@ CHANNEL_ACTION_ICONS = {
     "bbs": "login",
     "xinyue": "login",
     "helper": "qr_code",
-    "wechat": "link",
+    "wechat": "qr_code",
 }
 
 

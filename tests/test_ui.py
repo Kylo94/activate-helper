@@ -47,7 +47,7 @@ def test_channel_actions_are_explicit_buttons() -> None:
         "bbs": "论坛登录",
         "xinyue": "心悦登录",
         "helper": "扫码登录",
-        "wechat": "导入链接",
+        "wechat": "扫码回填",
     }
     assert services.CHANNEL_ACTION_LABELS == expected
     for key, label in expected.items():

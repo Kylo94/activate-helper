@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     # 扫码回填：局域网访问地址（留空自动探测）；助手 App 唤起链接（留空用 intent 包名唤起）
     share_relay_host: str = ""
     helper_app_scheme: str = ""
+    # 微信票据回填中间页的默认活动 H5 地址（留空用内置签到有礼入口）
+    wechat_act_url: str = ""
     # 纯 HTTP 扫码（QQ 主态 + 助手凭证）：默认不走系统代理，代理环境才需开启
     helper_qr_trust_env: bool = False
 

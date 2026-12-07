@@ -188,6 +188,51 @@ def render(settings: Settings) -> None:
                 )
         dlg.open()
 
+    # ---------- 弹窗：微信票据扫码回填（主用，手机端直接写库） ----------
+    def open_wechat_relay_dialog() -> None:
+        aid = selected["id"]
+        if not aid:
+            ui.notify("请先在左侧选择账号", type="warning")
+            return
+        account = next((a.name for a in list_accounts() if a.id == aid), f"#{aid}")
+        url = share_relay.build_wechat_relay_url(aid, settings)
+        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:440px"):
+            ui.label("微信游戏票据 · 扫码回填").classes("ah-title q-mb-sm")
+            ui.label(f"账号：{account}").classes("ah-muted text-caption")
+            ui.label(
+                "带票据的微信链接只能在手机微信里产生，传回电脑很麻烦。用手机微信扫码"
+                "打开中间页，在页面里进入活动、复制带票据的链接并提交，票据会直接写入"
+                "当前账号，电脑上无需手动粘贴。二维码 30 分钟内有效。"
+            ).classes("ah-muted text-caption")
+            ui.html(share_relay.qrcode_svg(url)).classes("self-center q-my-sm").style(
+                "width:240px;height:240px"
+            )
+            with ui.row().classes("w-full items-center gap-2"):
+                ui.input("手机访问地址", value=url).classes("flex-1").props("readonly")
+                ui.button(
+                    icon="content_copy",
+                    on_click=lambda: ui.run_javascript(f"navigator.clipboard.writeText({url!r})"),
+                ).props("flat dense round").tooltip("复制地址")
+            if url.startswith("http://127.0.0.1"):
+                ui.label(
+                    "当前探测到回环地址：若手机无法访问，请设 "
+                    "DNF_SHARE_RELAY_HOST=192.168.x.x:8080（服务器部署填公网地址）后重启助手。"
+                ).classes("text-caption text-warning")
+            ui.label(
+                "中间页里若活动地址有变，可直接修改；复制的链接必须带 "
+                "uin / key / pass_ticket 才算有效。"
+            ).classes("text-caption text-warning")
+            def switch_to_manual() -> None:
+                dlg.close()
+                open_wechat_url_dialog()
+
+            with ui.row().classes("w-full justify-between q-mt-md"):
+                ui.button("改用手动粘贴", icon="link", on_click=switch_to_manual).classes(
+                    "ah-btn"
+                ).props("flat size=sm")
+                ui.button("关闭", on_click=dlg.close).classes("ah-btn").props("flat")
+        dlg.open()
+
     async def open_channel(key: str) -> None:
         """渠道卡片的操作入口：打开对应的登录/导入弹窗。
 
@@ -214,7 +259,8 @@ def render(settings: Settings) -> None:
             # 主用：纯 HTTP 扫码（无需手机跳转助手）；网页回填保留在备用区
             open_helper_qr_dialog()
         elif key == "wechat":
-            open_wechat_url_dialog()
+            # 主用：扫码回填（手机端直接写库）；手动粘贴保留在备用区
+            open_wechat_relay_dialog()
 
     # ---------- 账号列表 ----------
     def confirm_delete(aid: int) -> None:
@@ -1234,6 +1280,11 @@ def render(settings: Settings) -> None:
                 "ah-btn"
             ).props("outline size=sm").tooltip(
                 "备用：手机扫码打开页面 → 唤起助手分享 → 粘贴链接回填"
+            )
+            ui.button(
+                "微信链接回填", icon="link", on_click=open_wechat_url_dialog
+            ).classes("ah-btn").props("outline size=sm").tooltip(
+                "备用：在电脑端粘贴从微信复制的带票据链接"
             )
             ui.button("QC导入", icon="content_paste", on_click=open_qc_import_dialog).classes(
                 "ah-btn"
