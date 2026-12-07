@@ -209,13 +209,15 @@ def query_bound_dnf_role(account_id: int, settings: Settings) -> BoundRoleView:
 
 
 # 活动设置页的三组划分：组内互斥，按此顺序展示。
+# 每组带默认展开状态：脚本活动默认展开，固定活动与禁用活动默认折叠；
+# 工作台齿轮跳转会强制展开目标活动所在组。
+# - script：definitions/*.json 定义，可编辑、校验与单步调试；
 # - builtin：Python 适配器实现，无 JSON 定义可编辑；
-# - disabled：已手动禁用 / 官方下线 / 窗口结束，统一收纳；
-# - script：definitions/*.json 定义，可编辑、校验与单步调试。
+# - disabled：已手动禁用 / 官方下线 / 窗口结束，统一收纳。
 SETTING_GROUPS = (
-    ("builtin", "🔒 不可修改（固定活动）", "Python 适配器实现，无 JSON 定义可编辑"),
-    ("disabled", "📦 已禁用 / 不可用", "已禁用或当前不可用，脚本活动可在此重新启用"),
-    ("script", "📝 脚本活动", "definitions/*.json 定义，可编辑、校验与单步调试"),
+    ("script", "📝 脚本活动", "definitions/*.json 定义，可编辑、校验与单步调试", True),
+    ("builtin", "🔒 不可修改（固定活动）", "Python 适配器实现，无 JSON 定义可编辑", False),
+    ("disabled", "📦 已禁用 / 不可用", "已禁用或当前不可用，脚本活动可在此重新启用", False),
 )
 
 
@@ -292,11 +294,11 @@ def activity_setting_items() -> list[ActivitySettingItem]:
 
 def group_setting_items(
     items: list[ActivitySettingItem],
-) -> list[tuple[str, str, str, list[ActivitySettingItem]]]:
-    """按 SETTING_GROUPS 顺序分组，供活动设置页按组渲染。空组也会被返回。"""
+) -> list[tuple[str, str, str, bool, list[ActivitySettingItem]]]:
+    """按 SETTING_GROUPS 顺序分组，返回每组的默认展开状态。空组也会被返回。"""
     return [
-        (key, label, hint, [i for i in items if i.group == key])
-        for key, label, hint in SETTING_GROUPS
+        (key, label, hint, default_open, [i for i in items if i.group == key])
+        for key, label, hint, default_open in SETTING_GROUPS
     ]
 
 

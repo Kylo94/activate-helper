@@ -282,10 +282,6 @@ body {
 .ah-def-row.ah-def-row-archived { opacity: .6; filter: grayscale(.8); }
 /* 活动定义分组 */
 .ah-def-group { margin-bottom: 10px; }
-.ah-def-group-title {
-  font-weight: 700; font-size: .84rem; color: var(--ah-text);
-  padding: 6px 10px 2px; border-left: 3px solid var(--ah-primary);
-}
 .ah-def-group-selected {
   border-left: 3px solid var(--ah-primary);
   border-radius: var(--ah-radius);

@@ -322,10 +322,11 @@ def test_activity_setting_item_group_is_exclusive() -> None:
         "script_off": "disabled",
     }
     grouped = group_setting_items(items)
-    assert [g[0] for g in grouped] == ["builtin", "disabled", "script"]
-    assert [i.code for i in grouped[0][3]] == ["fixed"]
-    assert [i.code for i in grouped[1][3]] == ["fixed_off", "script_off"]
-    assert [i.code for i in grouped[2][3]] == ["script"]
-    assert sorted(i.code for g in grouped for i in g[3]) == [
+    assert [g[0] for g in grouped] == ["script", "builtin", "disabled"]
+    assert [g[3] for g in grouped] == [True, False, False]
+    assert [i.code for i in grouped[0][4]] == ["script"]
+    assert [i.code for i in grouped[1][4]] == ["fixed"]
+    assert [i.code for i in grouped[2][4]] == ["fixed_off", "script_off"]
+    assert sorted(i.code for g in grouped for i in g[4]) == [
         "fixed", "fixed_off", "script", "script_off",
     ]

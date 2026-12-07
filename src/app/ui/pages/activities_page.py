@@ -28,6 +28,9 @@ _STATUS_BADGE = {
 # 工作台齿轮跳转：预填要选中的活动 code，render 侧 timer 消费
 _FOCUS_REQUEST: dict[str, str] = {}
 
+# 活动设置分组图标；顺序与默认展开状态由 services.SETTING_GROUPS 统一定义
+_GROUP_ICONS = {"script": "edit_note", "builtin": "lock", "disabled": "archive"}
+
 
 def request_focus(code: str) -> None:
     """工作台「活动设置」入口：跳转后自动选中指定活动（脚本或固定均可）。"""
@@ -222,29 +225,24 @@ def render(settings: Settings) -> None:
         key: str,
         label: str,
         hint: str,
+        default_open: bool,
         items: list[Any],
     ) -> None:
-        """渲染一个分组；禁用组折叠收纳，其余直接展开。"""
+        """渲染一个可折叠分组；选中项所在组强制展开。"""
         if not items:
             return
         selected_here = any(i.code == state["code"] for i in items)
-        if key == "disabled":
-            expansion = ui.expansion(
-                f"{label}（{len(items)}）", icon="archive"
-            ).classes("ah-def-group w-full")
-            expansion.classes(add="ah-def-group-selected" if selected_here else "")
-            with expansion:
-                ui.label(hint).classes("ah-muted text-caption q-mb-xs")
-                for item in items:
-                    _render_def_row(item)
-            if selected_here:
-                expansion.open()
-        else:
-            with ui.column().classes("ah-def-group w-full gap-0"):
-                ui.label(f"{label}（{len(items)}）").classes("ah-def-group-title")
-                ui.label(hint).classes("ah-muted text-caption q-mb-xs")
-                for item in items:
-                    _render_def_row(item)
+        expansion = ui.expansion(
+            f"{label}（{len(items)}）",
+            icon=_GROUP_ICONS.get(key, "folder"),
+        ).classes("ah-def-group w-full")
+        expansion.classes(add="ah-def-group-selected" if selected_here else "")
+        with expansion:
+            ui.label(hint).classes("ah-muted text-caption q-mb-xs")
+            for item in items:
+                _render_def_row(item)
+        if default_open or selected_here:
+            expansion.open()
 
     def refresh_list() -> None:
         area = holder.get("list")
@@ -253,8 +251,10 @@ def render(settings: Settings) -> None:
         area.clear()
         items = services.activity_setting_items()
         with area:
-            for key, label, hint, group_items in services.group_setting_items(items):
-                _render_group(key, label, hint, group_items)
+            for key, label, hint, default_open, group_items in (
+                services.group_setting_items(items)
+            ):
+                _render_group(key, label, hint, default_open, group_items)
 
     def current_text() -> str:
         if state["mode"] == "form":
@@ -656,7 +656,11 @@ def render(settings: Settings) -> None:
 
     ui_state.subscribe(on_global_account_change)
     refresh_list()
-    items = services.activity_setting_items()
-    if items:
-        select_activity(items[0].code)
+    # 默认选中首个分组的首个活动，避免首屏就展开默认折叠的固定/禁用组
+    first_group = next(
+        (g for g in services.group_setting_items(services.activity_setting_items()) if g[4]),
+        None,
+    )
+    if first_group:
+        select_activity(first_group[4][0].code)
     ui.timer(0.2, consume_focus)
