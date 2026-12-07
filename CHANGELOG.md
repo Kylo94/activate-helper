@@ -2,6 +2,14 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.11.0] - 2026-12-07
+
+### 新增
+
+- 新增「卡赞预约里程碑」活动（`kazan_milestone`）：从独立 H5 官网还原卡赞后台两段式鉴权（道聚城票据 appid 1101958653 换 JWT + `x-auth-token`）与里程碑接口，自动领取端游/手游各 6 档可领礼包；未预约、未绑定角色、已领取、未达成按跳过处理。
+- 新增 [卡赞里程碑活动生成记录](docs/activity-generation/kazan_milestone.md)：完整记录 bundle 清单、两段式鉴权实测、接口表、里程碑状态语义、实现决策与手写步骤；README 文档索引、架构活动表、CLI 活动数同步。
+- 质量门 469 passed / ruff 全绿 / mypy strict 85 文件全绿。登录/状态/里程碑/角色查询与无效 ID 错误语义已实调验证；有效档位真实领取需先在游戏内绑定角色，文档中已标注。
+
 ## [1.10.0] - 2026-12-07
 
 ### 新增
