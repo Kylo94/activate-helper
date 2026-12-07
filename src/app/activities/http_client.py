@@ -35,6 +35,7 @@ from typing import Any
 from app.activities.base import ActivityContext
 from app.activities.errors import ActivityError
 from app.activities.ide import is_ok
+from app.activities.xinyue_wpe_common import WPE_APPIDS
 from app.crypto import make_djc_sign
 from app.http.tencent import (
     app_version,
@@ -146,7 +147,7 @@ class ConfiguredHttpClient:
             return {
                 "t-account-type": "qc",
                 "t-mode": "true",
-                "t-appid": "101478665",
+                "t-appid": WPE_APPIDS[0],
                 "t-openid": ctx.credentials.get("xy_openid", ""),
                 "t-access-token": ctx.credentials.get("xy_token", ""),
             }

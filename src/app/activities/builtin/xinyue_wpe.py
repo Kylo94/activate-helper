@@ -19,6 +19,7 @@ from urllib.parse import quote
 from app.activities.base import Activity, ActivityContext, ActivityResult
 from app.activities.errors import ActivityError, ErrorKind
 from app.activities.registry import register
+from app.activities.xinyue_wpe_common import post_wpe
 
 _WPE_URL = "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex"
 _ACT_ID = "15488"
@@ -112,15 +113,6 @@ class XinyueBattleGroundActivity(Activity):
         details.append(f"使用角色：{role.service_name}-{role.role_name}")
         emit("道聚城绑定角色", "success", f"{role.service_name}-{role.role_name}")
 
-        headers = {
-            "t-account-type": "qc",
-            "t-mode": "true",
-            "t-appid": "101478665",
-            "t-openid": openid,
-            "t-access-token": token,
-            "Content-Type": "application/json",
-        }
-
         def wpe(
             flow_id: int, label: str, p_num: int = 1, *, check_business: bool = True
         ) -> dict[str, Any]:
@@ -139,7 +131,9 @@ class XinyueBattleGroundActivity(Activity):
                     ensure_ascii=False,
                 ),
             }
-            res = ctx.http.post_json(_WPE_URL, json=payload, headers=headers)
+            res = post_wpe(
+                ctx.http, _WPE_URL, payload, openid=openid, token=token
+            )
             outer_msg = str(res.get("msg", ""))
             if str(res.get("ret", "-1")) != "0":
                 raise ActivityError(

@@ -13,11 +13,33 @@ from app.services.role_binding import DnfRole
 
 
 class FakeHttp:
-    def __init__(self, responses: dict[int, dict[str, Any]]) -> None:
+    def __init__(
+        self,
+        responses: dict[int, dict[str, Any]],
+        *,
+        appid_failures: set[str] | None = None,
+    ) -> None:
         self._responses = responses
         self.calls: list[int] = []
+        self.appids: list[str] = []
+        self._appid_failures = appid_failures or set()
 
-    def post_json(self, url: str, *, json: dict[str, Any], headers: dict[str, str]) -> dict:
+    def post_json(
+        self,
+        url: str,
+        *,
+        json: dict[str, Any],
+        headers: dict[str, str],
+        params: dict[str, Any] | None = None,
+    ) -> dict:
+        appid = headers.get("t-appid", "")
+        self.appids.append(appid)
+        if appid in self._appid_failures:
+            return {
+                "ret": 7001,
+                "msg": "login status verification failed: appid校验不通过",
+                "data": {},
+            }
         flow = int(json["flow_id"])
         self.calls.append(flow)
         return self._responses.get(flow, {"ret": 0, "msg": "", "data": '{"ret":0}'})
@@ -168,3 +190,17 @@ def test_maintenance_outer_msg_skips() -> None:
 
     assert result.skipped is True
     assert "维护" in result.message
+
+
+def test_wpe_appid_falls_back_to_legacy_after_mismatch() -> None:
+    """道聚城 appid 优先；服务端明确报 appid 不匹配时才重试历史心悦 appid。"""
+    responses = {131053: _ok(10), 131143: _ok(), 130718: _ok(), 130745: _ok()}
+    normal = FakeHttp(responses)
+    xinyue_wpe.XinyueBattleGroundActivity().run(_ctx(normal, []))
+    assert set(normal.appids) == {"1101958653"}
+
+    fallback = FakeHttp(responses, appid_failures={"1101958653"})
+    result = xinyue_wpe.XinyueBattleGroundActivity().run(_ctx(fallback, []))
+    assert result.success is True
+    assert fallback.appids[:2] == ["1101958653", "101478665"]
+    assert set(fallback.appids) <= {"1101958653", "101478665"}

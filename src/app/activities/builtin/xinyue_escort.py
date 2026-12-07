@@ -26,13 +26,13 @@ from urllib.parse import quote
 from app.activities.base import Activity, ActivityContext, ActivityResult
 from app.activities.errors import ActivityError, ErrorKind
 from app.activities.registry import register
+from app.activities.xinyue_wpe_common import post_wpe
 from app.core.timeutil import now_in_tz
 
 _WPE_URL = "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex"
 _GET_BIND_ROLE_URL = "https://agw.xinyue.qq.com/amp2.RoleSrv/GetBindRole"
 _BIND_ROLE_URL = "https://agw.xinyue.qq.com/amp2.RoleSrv/BindRole"
 _GIFT_RECORD_URL = "https://agw.xinyue.qq.com/amp2.MrmsSrv/GetGiftRecord"
-_APPID = "101478665"
 
 _FLOW_MAINTENANCE = 131143
 _FLOW_LEVEL = 131053
@@ -173,15 +173,6 @@ class XinyueEscortActivity(Activity):
         details.append(f"使用角色：{role.service_name}-{role.role_name}")
         _emit(ctx, "道聚城绑定角色", "success", f"{role.service_name}-{role.role_name}")
 
-        headers = {
-            "t-account-type": "qc",
-            "t-mode": "true",
-            "t-appid": _APPID,
-            "t-openid": openid,
-            "t-access-token": token,
-            "Content-Type": "application/json",
-        }
-
         def wpe(
             flow_id: int,
             label: str,
@@ -209,7 +200,9 @@ class XinyueEscortActivity(Activity):
                 "role": role_dict,
                 "data": json.dumps(data, ensure_ascii=False),
             }
-            res = ctx.http.post_json(_WPE_URL, json=payload, headers=headers)
+            res = post_wpe(
+                ctx.http, _WPE_URL, payload, openid=openid, token=token
+            )
             outer_msg = str(res.get("msg", ""))
             if str(res.get("ret", "-1")) != "0":
                 raise ActivityError(
@@ -429,14 +422,6 @@ class XinyueEscortActivity(Activity):
 
     def _auto_match_eligible(self, ctx: ActivityContext, details: list[str]) -> bool:
         """旧版自动匹配门槛：最近两周运镖令奖励不少于 6 次。"""
-        headers = {
-            "t-account-type": "qc",
-            "t-mode": "true",
-            "t-appid": _APPID,
-            "t-openid": ctx.credentials.get("xy_openid", ""),
-            "t-access-token": ctx.credentials.get("xy_token", ""),
-            "Content-Type": "application/json",
-        }
         payload = {
             "game_code": "dnf",
             "page_size": 40,
@@ -445,7 +430,13 @@ class XinyueEscortActivity(Activity):
             "business_id": "tgclub",
         }
         try:
-            res = ctx.http.post_json(_GIFT_RECORD_URL, json=payload, headers=headers)
+            res = post_wpe(
+                ctx.http,
+                _GIFT_RECORD_URL,
+                payload,
+                openid=ctx.credentials.get("xy_openid", ""),
+                token=ctx.credentials.get("xy_token", ""),
+            )
         except Exception as exc:  # noqa: BLE001
             details.append(f"自动匹配满勤校验失败（{type(exc).__name__}），跳过")
             return False

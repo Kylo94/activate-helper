@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.0.3] - 2026-12-07
+
+### 修复
+
+- **心悦 WPE `appid校验不通过` 回归**：心悦特权专区礼包与荣耀镖局共用 WPE 网关，当前网关实际接受道聚城体系票据（appid `1101958653`）；旧实现固定发送心悦 appid `101478665`，导致两个活动同时失败。新增 `app.activities.xinyue_wpe_common` 统一构造鉴权头：优先 `1101958653`，仅在服务端明确报 `appid校验不通过` 时回退 `101478665`，两种活动与配置驱动 HTTP 客户端共用；加入 appid 回退回归测试。实测真实账号 131053 查询从 `ret=7001` 恢复为 `ret=0`。
+
 ## [1.0.2] - 2026-12-07
 
 ### 修复

@@ -31,12 +31,19 @@ class FakeHttp:
         self.calls: list[int] = []
         self.calls_by_url: list[str] = []
         self.payloads: list[dict[str, Any]] = []
+        self.appids: list[str] = []
 
     def post_json(
-        self, url: str, *, json: dict[str, Any], headers: dict[str, str]
+        self,
+        url: str,
+        *,
+        json: dict[str, Any],
+        headers: dict[str, str],
+        params: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         self.calls_by_url.append(url)
         self.payloads.append(json)
+        self.appids.append(headers.get("t-appid", ""))
         if url != escort._WPE_URL:
             return (self._extra_urls.get(url) or [{}]).pop(0)
         flow = int(json["flow_id"])
@@ -131,6 +138,7 @@ def test_escort_runs_all_flows_without_cipher() -> None:
     assert result.success is True
     assert all(flow in fake.calls for flow in (131323, 131322, 131305, 131432))
     assert all(escort._WPE_URL == url for url in fake.calls_by_url)
+    assert fake.appids and set(fake.appids) == {"1101958653"}
     for payload in fake.payloads:
         assert payload["biz_id"] == "tgclub"
         assert payload["act_id"] == "15488"
