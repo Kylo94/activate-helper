@@ -90,7 +90,21 @@ var fxApiActBaseUrl = 'https://kazan-api.qq.com/kazan-act/a202602milestone';
 
 - 端游档 `level1..level6`，手游档 `level11..level16`，各 6 档；`progress` 是全网预约进度（百万为单位）。
 - 领奖判据与前端 `showMilestone()` 一致：`receiveable && !claimed`。前端忽略 `isMilestoneComplete`，脚本也只认 `receiveable`，避免缺字段误判。
-- 当前账号实调：12 档全部 `receiveable=true / claimed=false`（全网预约量已达标），但 `getBindedRole` 与 `getMDNFBindedRole` 均返回 `null`——**未绑定角色，直接领会失败**。
+- 当前账号实调：12 档全部 `receiveable=true`（全网预约量已达标）；端游角色已绑定，手游未绑定。v1.12.0 前手游 6 档会跳过，端游 6 档在补上节流后已全部领取到账。
+
+### 角色绑定实测（v1.12.0 补充）
+
+最初以为角色绑定必须手动，实测后发现**端游角色可以自动绑定**：
+
+| 项 | 卡赞活动 | 道聚城 `RoleBindingService.resolve_role()` | 对应 |
+| --- | --- | --- | --- |
+| 区服 | `getBindedRole.data.area = "13"` | `service_id = "13"` | ✅ 相同（注意不是 `area_id=32`） |
+| 角色 | `getBindedRole.data.roleId = "48100914"` | `role_id = "48100914"` | ✅ 相同 |
+
+卡赞 `/api/role/list?area=13` 返回的角色列表也用同一套 ID。因此自动绑定路径为：
+`getBindedRole` 未绑定 → `resolve_role()` 拿道聚城角色 → `/api/role/list?area=service_id` 确认角色在列表 → `POST /api/role/bind {roleId, area}`。用无效 roleId 探测确认接口返回 `code:-1 角色不存在` 且不改动已绑定角色（探测安全）。
+
+手游 `/api/role/mdnfRoleList` 无可靠数据源（道聚城只解析端游角色），仍保留手动绑定提示。
 
 ## 5. 状态语义与错误分类
 
@@ -101,10 +115,14 @@ var fxApiActBaseUrl = 'https://kazan-api.qq.com/kazan-act/a202602milestone';
 | 未预约 | `getStatus.data.isReserved=false` | skip（不自动预约，需短信） |
 | 已领取 | `claimed=true` 或领奖返回含「已领取/领取过/已达上限」 | skip |
 | 未达成 | `receiveable=false` | skip |
-| 未绑定角色 | `roleId` 为空 | 该组全套 skip 并提示手动绑定 |
+| 未绑定端游角色 | `getBindedRole` 无 roleId | 用道聚城角色自动绑定（见上）；失败才 skip |
+| 未绑定手游角色 | `getMDNFBindedRole` 无 roleId | 该组全套 skip 并提示手动绑定 |
+| 请求过于频繁 | `code=-1` + 文案含「请求过于频繁/稍后重试」 | 退避重试（2/4/8s，最多 3 次），仍失败抛 `RISK_CONTROL` |
 | 领奖失败 | `claimGift code!=0` 且非上述 | 抛 `ActivityError(SERVER)` |
 
-无效 milestoneId 实调返回 `code:-1 里程碑不存在`，用于确认错误格式，未对有效档位做有副作用的真实领取。
+限频是业务码（HTTP 200 + `code=-1`），HttpClient 层不会自动重试，需在活动层处理。实测连续 5 次领奖：第 1 次成功、第 2-4 次限频、约 1-2 秒后恢复，因此「每次领取间隔 1.5s + 限频指数退避」即可稳定通过。
+
+无效 milestoneId 实调返回 `code:-1 里程碑不存在`，用于确认错误格式；有效档位的真实领取见第 8 节端到端验证。
 
 ## 6. 实现形态决策
 
@@ -117,25 +135,29 @@ var fxApiActBaseUrl = 'https://kazan-api.qq.com/kazan-act/a202602milestone';
 
 ## 7. 生成文件清单
 
-- `src/app/activities/builtin/kazan_milestone.py`：活动适配器，`@register` 自动注册
+- `src/app/activities/kazan_common.py`：**卡赞后台公共模块**（v1.12.0 抽出）——登录换 token、`x-auth-token` 请求、端游角色自动绑定、写接口节流/限频退避、错误分类。**后续卡赞后台活动复用此模块，不要各写一份。**
+- `src/app/activities/builtin/kazan_milestone.py`：活动适配器，`@register` 自动注册，只保留活动特有的业务步骤
 - `src/app/activities/builtin/__init__.py`：加入 `kazan_milestone` 导入
-- `tests/test_kazan_milestone.py`：7 项 FakeHttp 测试
+- `tests/test_kazan_milestone.py`：12 项 FakeHttp 测试（含自动绑定、限频重试）
 - 本文 + README / 架构文档 / CLI 参考索引更新
 
 ## 8. 测试与验证
 
-FakeHttp 覆盖：12 档全领、已领/未达成/未绑角色跳过、缺凭证 skip、未预约 skip、登录失效、已领取文案、服务端失败。
+FakeHttp 覆盖：12 档全领、已领/未达成/未绑角色跳过、缺凭证 skip、未预约 skip、登录失效、已领取文案、服务端失败、**端游角色自动绑定**（含区服确认、角色不在列表跳过）、**限频退避后成功**、**持续限频抛 RISK_CONTROL**。
 
-- `uv run pytest`：**469 passed**（原 462，+7）
+- `uv run pytest`：**474 passed**（v1.11.0 为 469，+5）
 - `uv run ruff check .`：全绿
-- `uv run mypy src`：85 个源文件全绿
+- `uv run mypy src`：86 个源文件全绿
 - `uv run python -m app.cli activities`：`kazan_milestone 卡赞预约里程碑 可用`
 
-**实调验证**：登录换 token、`getStatus`、`userList`、两个角色查询、无效 ID 领奖错误语义，均为真实账号只读/无副作用调用。有效档位的真实领取**未执行**（当前账号未绑定角色），需先在游戏内/活动页绑定端游或手游角色后再跑。
+**实调验证**：
+- 只读：登录换 token、`getStatus`、`userList`、两个角色查询、角色列表、无效 ID 领奖/绑定错误语义。
+- 端到端真实领取（v1.12.0）：用户首次运行 level1 成功、level2 触发「请求过于频繁」。修复后重跑，端游 level2-6 **一次连续领取 5 项全部成功**（1.5s 间隔），只读复查 level1-6 全部 `claimed=true`，到账确认。手游因未绑角色按预期跳过 6 项。
 
 ## 9. 限制与下一步
 
-- **角色绑定必须手动**：活动页绑定需选区服+角色（端游 `/api/role/bind`，手游 `/api/role/bindMDNFRole`），脚本刻意不自动化，避免绑错角色。
+- **端游角色自动绑定**（v1.12.0）：复用道聚城角色，仅在卡赞 `/api/role/list` 确认角色存在后才绑定，避免绑错；道聚城未绑角色时不猜、直接跳过。
+- **手游角色仍需手动**：手游 `/api/role/mdnfRoleList` 无可靠数据源（道聚城只解析端游），未绑时跳过并提示在活动页手动绑定。
 - **预约必须手动**：需手机号 + 短信验证码，脚本不碰。
 - token 是 JWT，服务端签发；脚本每次执行现换，不做本地缓存。
 - 若某天 `appid=1101958653` 失效，需重新抓 `milo.min.js` / 登录链路确认新的互联 appid。
@@ -145,5 +167,7 @@ FakeHttp 覆盖：12 档全领、已领/未达成/未绑角色跳过、缺凭证
 1. 抓 `index` + `fx_act_helper.js` + `index_order.js`，确认两个 API 前缀与 `activityId=a202602milestone`。
 2. 实测 `/api/login` 的 appid（只有 1101958653 通过），用 `xy_openid/xy_token` 换 token。
 3. `getStatus` 判 `isReserved`，`userList` 拿两组里程碑，`getBindedRole`/`getMDNFBindedRole` 判角色。
-4. 对 `receiveable && !claimed && 已绑角色` 的档位 `POST /api/gift/claimGift {milestoneId}`，头部带 `x-auth-token`。
-5. 按项目约定写测试（FakeHttp）与 `ErrorKind` 分类，注册到 `builtin/__init__.py`。
+4. 端游未绑角色时用 `resolve_role()` 拿道聚城角色，经 `/api/role/list` 确认后 `/api/role/bind` 自动绑定。
+5. 对 `receiveable && !claimed && 已绑角色` 的档位 `POST /api/gift/claimGift {milestoneId}`，头部带 `x-auth-token`；**每次领取间隔 1.5s，遇「请求过于频繁」按 2/4/8s 退避重试**。
+6. 鉴权/绑定/节流/错误分类直接复用 `app.activities.kazan_common`，不要复制。
+7. 按项目约定写测试（FakeHttp）与 `ErrorKind` 分类，注册到 `builtin/__init__.py`。

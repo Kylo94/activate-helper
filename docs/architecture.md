@@ -24,6 +24,7 @@ src/app/
 │   ├── ide.py                 # IDE 请求客户端（token、已领取态）
 │   ├── http_client.py         # 通用 HTTP 请求客户端（认证/渲染/JSONP）
 │   ├── xinyue_wpe_common.py   # 心悦 WPE 公共鉴权、appid 回退、解析与文案
+│   ├── kazan_common.py        # 卡赞后台公共两段式鉴权、端游角色自动绑定、写接口节流/限频退避
 │   ├── sign_errors.py         # sDjcSign 签名失效的公共识别与提示
 │   ├── config_loader.py       # JSON 配置加载与校验（ide / http）
 │   ├── configured_ide.py      # IDE 配置驱动执行引擎
@@ -85,7 +86,7 @@ cli.run
 | `dnf_chronicle` | DNF 助手编年史 | Python | 签到奖励、任务经验、等级奖励、兑换、抽奖、QQ 绑定、固定搭档绑定 | 需助手三件套；自动匹配搭档服务已下线 |
 | `dnf_column_subscribe` | 专栏订阅有礼 | Python | 订阅助手专栏、按个人/全站订阅里程碑领奖 | 需助手三件套 + 道聚城绑定角色；App 内票据 |
 | `dnf_miracle_gift` | 神迹冒险家见面礼 | Python | 从 gbot/Ceiba 资格列表领取四个见面礼/抽奖礼包 | 需心悦/道聚城票据或 QQ 登录态；不强制绑定角色 |
-| `kazan_milestone` | 卡赞预约里程碑 | Python | 票据换 JWT 后按里程碑列表领取端游/手游各 6 档礼包 | 需道聚城 QQ 互联票据(appid 1101958653)、已预约、已绑定端游/手游角色 |
+| `kazan_milestone` | 卡赞预约里程碑 | Python | 票据换 JWT 后按里程碑列表领取端游/手游各 6 档礼包 | 需道聚城 QQ 互联票据(appid 1101958653)、已预约；端游角色自动绑定、手游需手动绑定 |
 
 几个活动的额外说明：
 
