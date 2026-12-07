@@ -165,7 +165,22 @@ Content-Type: application/json; charset=utf-8
 | `action_send_reward`（未绑定角色） | `197034002 System Error` |
 | 点击页面「领取」按钮 | 跳转到 `dnf.qq.com` 绑定页，未产生真实领取 |
 
-**账号绑定是硬门槛**：当前测试微信号 `user_partition_info.is_reg=false`，页面提示「登录 QQ/微信账号即可与当前微信号绑定……活动奖励在对应活动周期内仅限领取 1 次」。脚本因此在未绑定时只做签到、跳过领奖。
+**账号绑定是硬门槛**：当前测试微信号 `user_partition_info.is_reg=false`，页面提示「登录 QQ/微信账号即可与当前微信号绑定……活动奖励在对应活动周期内仅限领取 1 次」。未绑定时脚本先做签到，再尝试用道聚城绑定角色自动绑定（见下）。
+
+### 自动绑定角色的尝试（v1.14.0）
+
+微信侧绑定协议本身是纯 HTTP，可在 `acsactionexec` 里直接调用，实测用同一份票据把只读接口全部调通：
+
+| 动作 | 组件 key | 参数 | 结果 |
+| --- | --- | --- | --- |
+| `action_get_init_info` | `222114` | `appid/ck/role_plat_id` | `errcode=0`，返回 `is_reg/is_auth/is_grant` |
+| `action_get_partition_list` | `222114` | `appid/ck/role_plat_id` | `errcode=0`，返回 120 个大区，`partition_id` 与道聚城 `service_id` 同构（1=广东一区、13=东北一区） |
+| `action_get_user_save_partition_info` | `222114` | `appid/ck/role_plat_id` | `errcode=0`，未绑定时返回空列表 |
+| `action_save_partition_info` | `222114` | `appid/area/partition_id/partition_name/role_id/role_name/ck/role_plat_id` | 缺 QQ 互联授权 ticket 时返回 `16103103 角色失效，请重新选择` |
+
+脚本实现：未绑定（`is_reg=false`）时用 `RoleBindingService.resolve_role()` 取道聚城绑定角色（如东北一区/`48100914`），自动提交 `action_save_partition_info`，复查 `action_get_init_info` 的 `is_reg` 确认生效后才继续领奖；道聚城无角色、绑定失败或状态未生效都按跳过处理，不阻断签到。
+
+**但 QQ 互联授权这一步无法纯 HTTP 脚本完成**：活动配置 `is_auth=true` 只代表网页版 QQ 登录；角色绑定真正需要的是微信侧 QQ 互联授权 ticket，而 `action_get_user_auth` 返回空、`action_check_qq_user_auth` 报 `197034050`。前端补授权走 `openQQLogin()` → 微信内嵌小程序 `weapp://wxda09e5b08eb5f65a` 的 `pages/qq-login/index.html?common_auth=1`，依赖微信客户端 JSBridge 与小程序登录上下文，不走标准 HTTP，也不暴露可调试 WebView。因此需在微信内手动完成一次 QQ 授权（长期有效），之后脚本即可自动绑定+领奖。
 
 返回码分级：
 
@@ -185,8 +200,8 @@ Content-Type: application/json; charset=utf-8
 | 文件 | 说明 |
 | --- | --- |
 | `src/app/activities/wechat_acs_common.py` | URL 票据解析、ACS 请求封装、错误码分级、组件合并；后续微信 ACS 活动复用 |
-| `src/app/activities/builtin/wechat_circle_signin.py` | 签到有礼活动：每日签到 + 已达成档位领奖 + 未绑定跳过 |
-| `tests/test_wechat_circle_signin.py` | 票据缺失/无效、活动结束、签到、领奖、已领取、未绑定、登录失效、服务端失败共 8 项 |
+| `src/app/activities/builtin/wechat_circle_signin.py` | 签到有礼活动：每日签到 + 已达成档位领奖 + 复用道聚城角色自动绑定 |
+| `tests/test_wechat_circle_signin.py` | 票据缺失/无效、活动结束、签到、领奖、已领取、未绑定、登录失效、服务端失败、自动绑定成功/无角色/未生效共 11 项 |
 | `docs/credentials.md` | 新增 `wechat_game_url` 凭证说明 |
 
 凭证写入：
@@ -208,7 +223,8 @@ uv run python -m app.cli run --account 1 --activity wechat_circle_signin
 
 ## 8. 限制与下一步
 
-- **未验证真实领取**：测试账号没绑定 DNF 角色，领奖接口只探到未绑定错误；绑定后需再跑一次确认 `action_send_reward` 成功响应与档位状态变化。
+- **未验证真实领取**：测试账号微信侧 QQ 互联授权未建立，`action_save_partition_info` 返回 `16103103 角色失效`；需在微信内完成一次 QQ 授权后，再跑一次确认自动绑定与 `action_send_reward` 成功响应。
+- **QQ 授权无法脚本化**：补授权走微信内嵌小程序 `weapp://wxda09e5b08eb5f65a`，依赖客户端 JSBridge，纯 HTTP 脚本无法签发；脚本已把该步之前的角色复用和绑定提交做完，只差这一个前置动作。
 - **票据有效期未知**：`key/pass_ticket/exportkey` 属于微信客户端会话票据，可能几小时或几天失效；失效后需重新从 DevTools 导入。
 - **iOS / PC 微信**：本次只在 Android XWeb Inspector 下验证；iOS 可用 Safari 网页检查器，PC 微信没有 ADB，需要另做抓包方案。
 - **未实现**：加入游戏圈任务（`task` 组件）、订阅提醒、`抽奖有礼` 页签（aid 可能不同）。

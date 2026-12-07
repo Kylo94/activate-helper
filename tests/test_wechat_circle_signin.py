@@ -20,10 +20,18 @@ WECHAT_URL = (
 
 
 class FakeHttp:
-    def __init__(self, info: dict[str, Any], actions: dict[str, Any] | None = None) -> None:
+    def __init__(
+        self,
+        info: dict[str, Any],
+        actions: dict[str, Any] | None = None,
+        *,
+        info_after_bind: dict[str, Any] | None = None,
+    ) -> None:
         self.info = info
+        self.info_after_bind = info_after_bind
         self.actions = actions or {}
         self.calls: list[tuple[str, dict[str, Any], dict[str, str]]] = []
+        self.bound = False
 
     def post_json(
         self,
@@ -38,9 +46,13 @@ class FakeHttp:
         body = json or {}
         self.calls.append((url, body, dict(headers or {})))
         if url.endswith(acs.GET_ACT_INFO_PATH):
+            if self.bound and self.info_after_bind is not None:
+                return self.info_after_bind
             return self.info
         comm = body["req"]["comm_action_params_map"]
         name = next(iter(comm))
+        if name == "action_save_partition_info":
+            self.bound = True
         return self.actions.get(name, {"errcode": 0, "data": {}})
 
     def close(self) -> None:
@@ -269,3 +281,88 @@ def test_claim_server_error_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     assert exc.value.kind is ErrorKind.SERVER
     assert "领取失败" in str(exc.value)
     assert any(status == "failed" for _, status, _ in steps)
+
+
+def _djc_role() -> Any:
+    from app.services.role_binding import DnfRole
+
+    return DnfRole(
+        role_id="123456",
+        role_name="测试角色",
+        service_id="13",
+        service_name="东北一区",
+        area_id="1",
+        area_name="游戏区",
+    )
+
+
+def test_auto_binds_role_then_claims(monkeypatch: pytest.MonkeyPatch) -> None:
+    """未绑定时用道聚城角色自动绑定，绑定生效后继续领奖。"""
+    import json
+
+    monkeypatch.setattr(sign_activity.time, "sleep", lambda _: None)
+    bind_succeeded_info = _info(is_reg=True)
+    fake = FakeHttp(_info(is_reg=False), info_after_bind=bind_succeeded_info)
+    steps: list[tuple[str, str, str]] = []
+
+    activity = sign_activity.WechatCircleSigninActivity(resolve_role=lambda _: _djc_role())
+    result = activity.run(_ctx(fake, steps))
+
+    assert result.success is True
+    assert "领取 2 项" in result.message
+    assert any(label == "自动绑定角色" and status == "success" for label, status, _ in steps)
+    names = _action_names(fake)
+    assert names == [
+        "action_sign_in",
+        "action_save_partition_info",
+        "action_send_reward",
+        "action_send_reward",
+    ]
+
+    bind_calls = [
+        call
+        for call in fake.calls
+        if call[0].endswith(acs.ACTION_EXEC_PATH)
+        and "action_save_partition_info" in call[1]["req"]["comm_action_params_map"]
+    ]
+    params = json.loads(
+        bind_calls[0][1]["req"]["comm_action_params_map"]["action_save_partition_info"]["param"]
+    )
+    assert params["appid"] == sign_activity.WX_APPID
+    assert params["partition_id"] == "13"
+    assert params["role_id"] == "123456"
+    assert params["ck"] == "qq"
+
+
+def test_auto_bind_no_djc_role_skips(monkeypatch: pytest.MonkeyPatch) -> None:
+    """未绑定且道聚城无角色时跳过领奖，不提交绑定。"""
+    monkeypatch.setattr(sign_activity.time, "sleep", lambda _: None)
+    fake = FakeHttp(_info(is_reg=False))
+    steps: list[tuple[str, str, str]] = []
+
+    activity = sign_activity.WechatCircleSigninActivity(resolve_role=lambda _: None)
+    result = activity.run(_ctx(fake, steps))
+
+    assert result.success is True
+    assert result.skipped is True
+    assert "道聚城无可用角色" in result.message
+    assert "action_save_partition_info" not in _action_names(fake)
+
+
+def test_auto_bind_not_effective_skips(monkeypatch: pytest.MonkeyPatch) -> None:
+    """绑定请求提交但复查 is_reg 仍为 false 时跳过领奖。"""
+    monkeypatch.setattr(sign_activity.time, "sleep", lambda _: None)
+    fake = FakeHttp(
+        _info(is_reg=False),
+        info_after_bind=_info(is_reg=False),
+    )
+    steps: list[tuple[str, str, str]] = []
+
+    activity = sign_activity.WechatCircleSigninActivity(resolve_role=lambda _: _djc_role())
+    result = activity.run(_ctx(fake, steps))
+
+    assert result.success is True
+    assert result.skipped is True
+    assert "暂未生效" in result.message
+    assert "action_save_partition_info" in _action_names(fake)
+    assert "action_send_reward" not in _action_names(fake)

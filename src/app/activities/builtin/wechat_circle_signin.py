@@ -9,12 +9,15 @@
 - `POST /cgi-bin/gameacsplatformwap/acsactionexec`：
   - `action_sign_in`（组件 222112，参数 `{}`）：每日签到。
   - `action_send_reward`（组件 222111，参数 reward_id/ck/serial/amount）：领取签到档位奖励。
+  - `action_save_partition_info`（组件 222114）：自动绑定 DNF 角色。
 
 微信票据由客户端注入 URL query，脚本不能自行签发；账号扩展凭证
 `wechat_game_url` 保存一份带票据的完整页面 URL，运行时提取鉴权参数。
 
-领奖前需要在活动页把微信号与 DNF 游戏账号绑定；未绑定时签到可做，
-但奖励领取会跳过并提示绑定。
+微信号未绑定 DNF 角色时（is_reg=false），脚本复用道聚城绑定角色（大区 ID 与
+微信 partition_id 一致）自动提交 `action_save_partition_info`，无需在微信里
+手动选区服；QQ 互联授权（is_auth/is_grant）完成后长期有效。缺少道聚城登录态
+或绑定失败时才跳过领奖。
 """
 
 from __future__ import annotations
@@ -25,7 +28,9 @@ from typing import Any
 from app.activities import wechat_acs_common as acs
 from app.activities.base import Activity, ActivityContext, ActivityResult
 from app.activities.errors import ActivityError, ErrorKind
+from app.activities.ide import IdeClient
 from app.activities.registry import register
+from app.services.role_binding import DnfRole, RoleBindingService
 
 BID = "acs_page"
 AID = "658894"
@@ -35,6 +40,9 @@ PTID = 2  # Android（前端 ptid：IOS=1 / ANDROID=2 / MAC=3 / WIN=4）
 
 SIGN_IN_COMPONENT = "222112"
 REWARD_COMPONENT = "222111"
+ROLE_COMPONENT = "222114"
+WX_APPID = "wx59d0befe3cd8bedb"
+ROLE_PLAT_ID = 1  # 1=Android，与 ptid=2 的微信客户端对应
 
 # 签到档位状态：1=未达成，2=已签到可领取，3=已领取。
 SIGN_IN_CLAIMABLE = 2
@@ -68,6 +76,80 @@ def _reward_received(data: dict[str, Any]) -> dict[str, int]:
     return received
 
 
+def _resolve_bind_role(
+    ctx: ActivityContext,
+    details: list[str],
+    resolve_role: Any | None = None,
+) -> DnfRole | None:
+    """复用道聚城绑定角色作为微信侧绑定目标。
+
+    微信 ``partition_id`` 与道聚城 ``service_id`` 是同一套大区 ID（1=广东一区、
+    13=东北一区等），因此可直接复用。``resolve_role`` 可注入以便测试。
+    """
+    if resolve_role is None:
+        probe = IdeClient(
+            http=ctx.http,
+            activity_id="",
+            act_url="",
+            uin=ctx.uin,
+            skey=ctx.skey,
+            device_id=ctx.device_id or "wechat-role-binding",
+        )
+        resolve_role = RoleBindingService(ctx, probe).resolve_role
+    role = resolve_role(details)
+    if role is None:
+        details.append("道聚城未绑定 DNF 角色，无法自动绑定微信游戏账号")
+        return None
+    if not (role.service_id and role.role_id):
+        details.append("道聚城角色缺少区服/角色 ID，无法自动绑定微信游戏账号")
+        return None
+    return role
+
+
+def _bind_wechat_role(
+    ctx: ActivityContext,
+    auth: dict[str, str],
+    role: DnfRole,
+    details: list[str],
+    emit: Any,
+) -> bool:
+    """提交 action_save_partition_info 并检查绑定结果，返回是否绑定成功。"""
+    params = {
+        "appid": WX_APPID,
+        "area": "",
+        "partition_id": role.service_id,
+        "partition_name": role.service_name,
+        "role_id": role.role_id,
+        "role_name": role.role_name,
+        "ck": "qq",
+        "role_plat_id": ROLE_PLAT_ID,
+    }
+    emit("自动绑定角色", "running", f"{role.service_name}-{role.role_name}")
+    acs.action(
+        ctx,
+        bid=BID,
+        aid=AID,
+        kid=KID,
+        pid=PID,
+        ptid=PTID,
+        actions={"action_save_partition_info": (ROLE_COMPONENT, params)},
+        auth=auth,
+    )
+    # 绑定接口可能不立即生效，复查一次 is_reg 确认。
+    check = acs.get_act_info(ctx, BID, AID, KID, PID, PTID, auth)
+    check_crm = acs.merge_component_results(check.get("data") or {})
+    check_info = _component_map(check_crm.get("game_role") or {}).get("action_get_init_info") or {}
+    bound = bool((check_info.get("user_partition_info") or {}).get("is_reg"))
+    desc = f"{role.service_name}-{role.role_name}"
+    if bound:
+        details.append(f"微信游戏账号已自动绑定 DNF 角色：{desc}")
+        emit("自动绑定角色", "success", desc)
+    else:
+        details.append(f"微信绑定角色请求已提交，但状态未生效：{desc}")
+        emit("自动绑定角色", "skipped", f"状态未生效：{desc}")
+    return bound
+
+
 @register
 class WechatCircleSigninActivity(Activity):
     """微信游戏圈 DNF「签到有礼」：每日签到并领取已达成档位奖励。"""
@@ -76,8 +158,13 @@ class WechatCircleSigninActivity(Activity):
     name = "微信游戏圈签到有礼"
     description = (
         "微信游戏圈 DNF 频道每日签到+领取签到档位奖励；"
-        "需先把带票据的微信游戏 URL 写入 wechat_game_url 凭证，且微信号已绑定 DNF 角色"
+        "需先把带票据的微信游戏 URL 写入 wechat_game_url 凭证；"
+        "微信号未绑定 DNF 角色时复用道聚城角色自动绑定"
     )
+
+    def __init__(self, resolve_role: Any | None = None) -> None:
+        """``resolve_role`` 可注入以便测试；默认走道聚城 RoleBindingService。"""
+        self._resolve_role = resolve_role
 
     def run(self, ctx: ActivityContext) -> ActivityResult:
         details: list[str] = []
@@ -151,19 +238,43 @@ class WechatCircleSigninActivity(Activity):
             details.append("今日已签到，跳过签到动作")
             emit("每日签到", "skipped", "今日已签到")
 
-        # 奖励领取需要绑定 DNF 角色；未绑定时仍保留签到结果，只跳过领奖。
+        # 奖励领取需要绑定 DNF 角色；未绑定时用道聚城角色自动绑定。
         partition = role_info.get("user_partition_info") or {}
         if not isinstance(partition, dict):
             partition = {}
         is_reg = bool(partition.get("is_reg"))
         ck = str(partition.get("ck") or "weixin")
         if not is_reg:
-            detail = "微信号尚未绑定 DNF 游戏账号，签到档位奖励跳过（请在活动页完成绑定）"
-            details.append(detail)
-            emit("领取签到奖励", "skipped", detail)
-            return ActivityResult.skip(
-                f"今日签到已处理；{detail}", details=details, category=ErrorKind.NOT_ELIGIBLE.value
-            )
+            role = _resolve_bind_role(ctx, details, self._resolve_role)
+            if role is None:
+                detail = "微信号未绑定 DNF 角色，且道聚城无可用角色，签到档位奖励跳过"
+                details.append(detail)
+                emit("领取签到奖励", "skipped", detail)
+                return ActivityResult.skip(
+                    f"今日签到已处理；{detail}",
+                    details=details,
+                    category=ErrorKind.NOT_ELIGIBLE.value,
+                )
+            try:
+                is_reg = _bind_wechat_role(ctx, auth, role, details, emit)
+            except ActivityError as exc:
+                detail = f"微信角色自动绑定失败：{exc}"
+                details.append(detail)
+                emit("自动绑定角色", "failed", detail)
+                return ActivityResult.skip(
+                    f"今日签到已处理；{detail}",
+                    details=details,
+                    category=ErrorKind.NOT_ELIGIBLE.value,
+                )
+            if not is_reg:
+                detail = "微信角色绑定已提交但暂未生效，本次签到档位奖励跳过"
+                details.append(detail)
+                emit("领取签到奖励", "skipped", detail)
+                return ActivityResult.skip(
+                    f"今日签到已处理；{detail}",
+                    details=details,
+                    category=ErrorKind.NOT_ELIGIBLE.value,
+                )
 
         received = _reward_received(crm.get("reward_send") or {})
         conf_list = sign_info.get("sign_in_conf_list") or []

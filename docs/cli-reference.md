@@ -53,7 +53,7 @@ uv run python -m app.cli activity-extra --account 1 --activity my_exchange \
 uv run python -m app.cli activity-extra --account 1 --activity my_exchange  # 查看
 ```
 
-`activities` 会列出全部活动并标注可用性；`unavailable_reason` 非空或 JSON 里设了 `disabled=true` 时显示不可用且无法运行。当前 16 个活动中，`dnf_recall_guide`（回流引导秘籍，官方窗口结束）、`dnf_jinggai_pk_gift`（井盖杯决斗场，官方活动页下线）和 `dnf_lucky_coin`（土罐的幸运金币，时间窗已过且 `disabled=true`）不可用，其余可用；`dnf_column_subscribe`（专栏订阅有礼）需助手三件套与道聚城绑定角色，`dnf_miracle_gift`（神迹冒险家见面礼）需心悦/道聚城票据或 QQ 登录态，`kazan_milestone`（卡赞预约里程碑）需道聚城 QQ 互联票据、已预约并绑定端游/手游角色，`wechat_circle_signin`（微信游戏圈签到有礼）需 `wechat_game_url` 凭证且微信号已绑定 DNF 角色才能领奖。
+`activities` 会列出全部活动并标注可用性；`unavailable_reason` 非空或 JSON 里设了 `disabled=true` 时显示不可用且无法运行。当前 16 个活动中，`dnf_recall_guide`（回流引导秘籍，官方窗口结束）、`dnf_jinggai_pk_gift`（井盖杯决斗场，官方活动页下线）和 `dnf_lucky_coin`（土罐的幸运金币，时间窗已过且 `disabled=true`）不可用，其余可用；`dnf_column_subscribe`（专栏订阅有礼）需助手三件套与道聚城绑定角色，`dnf_miracle_gift`（神迹冒险家见面礼）需心悦/道聚城票据或 QQ 登录态，`kazan_milestone`（卡赞预约里程碑）需道聚城 QQ 互联票据、已预约并绑定端游/手游角色，`wechat_circle_signin`（微信游戏圈签到有礼）需 `wechat_game_url` 凭证；微信侧 QQ 互联授权需先在微信内授权一次，之后脚本会用道聚城绑定角色自动完成绑定并领奖。
 
 ## 执行与运行记录
 
