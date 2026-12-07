@@ -27,6 +27,7 @@ from app.accounts import (
     get_account,
     list_accounts,
     list_credentials,
+    load_session_cookies,
     merge_qc_cookies,
     parse_cookie_string,
     save_cookies_for_account,
@@ -58,6 +59,8 @@ from app.sessions import (
     collect_xinyue_tickets,
     cookie_is_valid,
 )
+from app.sessions.bbs_silent_login import collect_bbs_cookie_via_skey
+from app.sessions.credential_reuse import xinyue_from_djc
 from app.sessions.helper_link import parse_helper_share_url
 
 _STATUS_ICON = {
@@ -938,6 +941,57 @@ class DjcQrSession:
             self._done.set()
 
 
+# ---- 派生凭证静默补齐（登录成功后自动串联） ----
+
+
+def try_bbs_silent(account_id: int, settings: Settings) -> bool:
+    """用账号已存主态 skey 静默补论坛凭证；成功写入返回 True。
+
+    失败（skey 失效、论坛改版、网络异常）一律静默返回 False，不抛异常、
+    不打断登录主流程——扫码兜底由调用方决定。
+    """
+    try:
+        saved = load_session_cookies(account_id, settings)
+        cookie = collect_bbs_cookie_via_skey(
+            saved, trust_env=settings.helper_qr_trust_env
+        )
+        if not cookie:
+            return False
+        set_credential(account_id, "bbs_cookie", cookie, settings)
+        return True
+    except Exception:  # noqa: BLE001  派生凭证失败不影响主登录
+        return False
+
+
+def try_xinyue_reuse(account_id: int, settings: Settings) -> bool:
+    """把账号已存的道聚城票据复用为心悦票据；成功写入返回 True。
+
+    心悦 WPE 网关接受道聚城 appid 的票据，无需再次扫码。失败静默返回 False。
+    """
+    try:
+        saved = load_session_cookies(account_id, settings)
+        reused = xinyue_from_djc(saved)  # appid 不符/字段缺失会抛 ReuseError
+        for key, value in reused.items():
+            set_credential(account_id, key, value, settings)
+        return True
+    except Exception:  # noqa: BLE001  派生凭证失败不影响主登录
+        return False
+
+
+def auto_fill_derived(account_id: int, settings: Settings) -> dict[str, bool]:
+    """登录成功后自动补齐可派生的渠道凭证。
+
+    - 论坛：主态 skey 静默登录 → ``bbs_cookie``
+    - 心悦：道聚城票据复用 → ``xy_openid`` / ``xy_token``
+
+    两条链路彼此独立、失败互不影响；返回各自是否补齐成功，供 UI 提示。
+    """
+    return {
+        "bbs": try_bbs_silent(account_id, settings),
+        "xinyue": try_xinyue_reuse(account_id, settings),
+    }
+
+
 # ---- 登录入口封装（后台可调用函数） ----
 
 
@@ -956,8 +1010,11 @@ def do_qr_login(
     if not uin:
         raise RuntimeError("扫码完成但未获取到 uin，请改用手动导入")
     if account_id is not None:
-        return save_cookies_for_account(account_id, uin, cookies, settings)
-    return upsert_account_with_cookies(name=name, uin=uin, cookies=cookies, settings=settings)
+        aid = save_cookies_for_account(account_id, uin, cookies, settings)
+    else:
+        aid = upsert_account_with_cookies(name=name, uin=uin, cookies=cookies, settings=settings)
+    auto_fill_derived(aid, settings)
+    return aid
 
 
 def do_main_qr_login(
@@ -987,8 +1044,11 @@ def do_main_qr_login(
     finally:
         session.close()
     if account_id is not None:
-        return save_cookies_for_account(account_id, uin, cookies, settings)
-    return upsert_account_with_cookies(name=name, uin=uin, cookies=cookies, settings=settings)
+        aid = save_cookies_for_account(account_id, uin, cookies, settings)
+    else:
+        aid = upsert_account_with_cookies(name=name, uin=uin, cookies=cookies, settings=settings)
+    auto_fill_derived(aid, settings)
+    return aid
 
 
 def do_import_cookie(name: str, cookie: str, uin: str, settings: Settings) -> int:
@@ -1016,8 +1076,10 @@ def do_password_login(
         if not uin:
             raise RuntimeError("登录完成但未获取到 uin")
         save_cookies_for_account(account_id, uin, cookies, settings)
+        auto_fill_derived(account_id, settings)
     elif mode == "djc":
         merge_qc_cookies(account_id, cookies, settings, include_skey=True)
+        auto_fill_derived(account_id, settings)
     elif mode == "xinyue":
         for key, value in cookies.items():
             set_credential(account_id, key, value, settings)
@@ -1026,10 +1088,14 @@ def do_password_login(
 
 
 def do_bbs_login(account_id: int, timeout: float, settings: Settings) -> None:
-    # 已存论坛 cookie 仍有效时直接复用，无需再次扫码
+    # 1) 已存论坛 cookie 仍有效时直接复用，无需再次扫码
     cached_cookie = list_credentials(account_id, settings).get("bbs_cookie", "")
     if cookie_is_valid(cached_cookie):
         return
+    # 2) 有主态 skey 时先尝试静默登录（无需扫码）
+    if try_bbs_silent(account_id, settings):
+        return
+    # 3) 静默失败才降级到浏览器扫码兜底
     cookie = collect_bbs_cookies(timeout=timeout)
     set_credential(account_id, "bbs_cookie", cookie, settings)
 
@@ -1039,6 +1105,7 @@ def do_qc_login(account_id: int, timeout: float, settings: Settings) -> None:
     cached = {key: credentials[key] for key in ("openid", "access_token") if credentials.get(key)}
     cookies = collect_qc_cookies(timeout=timeout, cached=cached)
     merge_qc_cookies(account_id, cookies, settings, include_skey=True)
+    auto_fill_derived(account_id, settings)
 
 
 def do_djc_http_qr_import(account_id: int, tickets: Any, settings: Settings) -> list[str]:
@@ -1055,6 +1122,7 @@ def do_djc_http_qr_import(account_id: int, tickets: Any, settings: Settings) -> 
     if tickets.uin:
         cookies["uin"] = tickets.uin
     merge_qc_cookies(account_id, cookies, settings, include_skey=False)
+    auto_fill_derived(account_id, settings)
     return sorted(tickets.credentials)
 
 
@@ -1095,6 +1163,7 @@ def do_qc_import(account_id: int, cookie_string: str, settings: Settings) -> Non
     if not cookies:
         raise ValueError("cookie 字符串为空或格式不正确")
     merge_qc_cookies(account_id, cookies, settings, include_skey=True)
+    auto_fill_derived(account_id, settings)
 
 
 def do_qc_clear(account_id: int, settings: Settings) -> None:
@@ -1106,6 +1175,8 @@ def do_xinyue_login(account_id: int, timeout: float, settings: Settings) -> None
     account = get_account(account_id)
     if account is None:
         raise ValueError("账号不存在")
+    # 有道聚城票据时先静默复用，减少一次扫码；collect_xinyue_tickets 仍会校验其有效性
+    try_xinyue_reuse(account_id, settings)
     credentials = list_credentials(account_id, settings)
     cached = {
         "openid": credentials.get("xy_openid", ""),
@@ -1254,13 +1325,17 @@ def list_credential_values(account_id: int, settings: Settings) -> dict[str, str
 def save_account_cookies(
     name: str, uin: str, cookies: dict[str, str], settings: Settings
 ) -> int:
-    return upsert_account_with_cookies(name=name, uin=uin, cookies=cookies, settings=settings)
+    aid = upsert_account_with_cookies(name=name, uin=uin, cookies=cookies, settings=settings)
+    auto_fill_derived(aid, settings)
+    return aid
 
 
 def save_cookies_to_account(
     account_id: int, uin: str, cookies: dict[str, str], settings: Settings
 ) -> int:
-    return save_cookies_for_account(account_id, uin, cookies, settings)
+    aid = save_cookies_for_account(account_id, uin, cookies, settings)
+    auto_fill_derived(aid, settings)
+    return aid
 
 
 def save_channel_qr_result(
@@ -1272,8 +1347,10 @@ def save_channel_qr_result(
         if not uin:
             raise ValueError("扫码完成但未获取到 uin，请手动导入")
         save_cookies_for_account(account_id, uin, cookies, settings)
+        auto_fill_derived(account_id, settings)
     elif channel == "djc":
         merge_qc_cookies(account_id, cookies, settings, include_skey=True)
+        auto_fill_derived(account_id, settings)
     elif channel == "bbs":
         cookie = cookies.get("bbs_cookie", "")
         if not cookie:

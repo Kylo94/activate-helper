@@ -70,7 +70,7 @@ skey 有效期通常几小时到一天，隔几天失效属正常。按账号配
 
 > 密码不会出现在 `credentials` 列表、UI 凭证表或日志里；只以密文存在 `login_password` 凭证中，可随时用 `--clear-password` 或 UI「删除已存密码」清除。
 
-> 无头环境（Docker / 打包版跑在服务器上）没有图形界面，账密登录不可用；QQ 主态、道聚城与助手凭证走纯 HTTP 扫码（无需浏览器内核），论坛、心悦两个渠道走 Web UI 的浏览器投屏，详见 [打包与发布](packaging.md#无头环境的登录)。
+> 无头环境（Docker / 打包版跑在服务器上）没有图形界面，账密登录不可用；QQ 主态、道聚城与助手凭证走纯 HTTP 扫码（无需浏览器内核）。论坛由主态 skey 静默登录、心悦复用道聚城票据，都随这两个渠道的扫码**自动补齐**，无需浏览器内核；只有自动补齐失败时，论坛/心悦才降级到 Web UI 的浏览器投屏，详见 [打包与发布](packaging.md#无头环境的登录)。
 
 ## 一次性账号密码登录（Web UI）
 
@@ -118,8 +118,8 @@ uv run python -m app.cli qc-clear --account 1     # 填错了清掉重来
 | `helper_partner_userId` / `helper_partner_name` | 编年史固定搭档 | 手动填入搭档 userId（可选，昵称仅用于日志） |
 | `helper_exchange_items` | 编年史兑换清单 | 在「编年史设置」里勾选道具并设次数；CLI 可写 JSON 数组如 `[{"sLbcode":"ex_0001","count":2}]` |
 | `helper_lottery` | 编年史碎片抽奖 | `1` / `true` 开启，默认关闭 |
-| `bbs_cookie` | 论坛签到 | `bbs-login` 浏览器登录自动写入 |
-| `xy_openid` / `xy_token` | 心悦特权专区、荣耀镖局 | `xinyue-login` 浏览器扫码自动写入 |
+| `bbs_cookie` | 论坛签到 | QQ 主态登录后用 skey 静默写入；`bbs-login` 浏览器扫码兜底 |
+| `xy_openid` / `xy_token` | 心悦特权专区、荣耀镖局 | 道聚城登录后自动复用；`xinyue-login` 浏览器扫码兜底 |
 | `xy_team_mode` | 荣耀镖局组队模式 | 活动设置页「镖局设置」：`off`（默认，仅个人）/ `manual`（手动互组）/ `auto`（第三方匹配，默认不建议） |
 | `xy_team_code` | 荣耀镖局手动互组的队伍 ID | 队友创建队伍后把 ID 填入；在「镖局设置」里保存 |
 | `xy_match_server` | 荣耀镖局第三方匹配服务地址 | 可选，仅 `xy_team_mode=auto` 使用；默认 `http://101.43.54.94:8439` |
@@ -189,14 +189,23 @@ uv run python -m app.cli helper-cdp-import --account 1
 
 adb 会从 PATH、`ANDROID_HOME`/`ANDROID_SDK_ROOT`、以及 `~/Library/Android/sdk/platform-tools/adb` 等默认位置自动查找；找不到时可用 `--adb /绝对路径/adb` 指定。
 
-### 论坛 Cookie 与心悦票据：浏览器登录自动写入
+### 论坛 Cookie 与心悦票据：随主态/道聚城登录自动补齐
+
+论坛和心悦通常不用单独登录：
+
+- 用 `qr-login --http --account 1` 刷新 QQ 主态后，工具用已存 skey 纯 HTTP 静默登录论坛，落地 `*_auth` 后自动写入 `bbs_cookie`。
+- 用 `qc-login --http --account 1` 刷新道聚城后，工具把 `openid`/`access_token` 自动复用为 `xy_openid`/`xy_token`。
+
+两条链路都在登录写库后执行，失败静默跳过、不影响主登录。只有自动补齐失败（skey 失效、道聚城票据缺失）时才用浏览器命令兜底：
 
 ```bash
-uv run python -m app.cli bbs-login --account 1        # 打开论坛签到页，登录后自动写入 bbs_cookie
-uv run python -m app.cli xinyue-login --account 1     # 打开心悦特权专区，扫码后自动写入 xy_openid/xy_token
+uv run python -m app.cli bbs-login --account 1        # 打开论坛签到页扫码，写入 bbs_cookie
+uv run python -m app.cli xinyue-login --account 1     # 打开心悦特权专区扫码，写入 xy_openid/xy_token
 ```
 
-两个命令复用 `qr-login` 的浏览器内核自动安装逻辑，首次运行也会自动装 Chromium；心悦登录会校验页面 QQ 与账号一致，避免串号。论坛扫码后 QQ 登录 iframe 会先消失、登录 Cookie 稍后才写入，工具会自动刷新页面最多 3 次，无需手动按 F5。
+兜底命令复用 `qr-login` 的浏览器内核自动安装逻辑，首次运行也会自动装 Chromium；心悦登录会校验页面 QQ 与账号一致，避免串号。论坛扫码后 QQ 登录 iframe 会先消失、登录 Cookie 稍后才写入，工具会自动刷新页面最多 3 次，无需手动按 F5。
+
+论坛静默登录的协议实现在 `app/sessions/bbs_silent_login.py`，心悦票据复用的纯函数在 `app/sessions/credential_reuse.py`；服务层 `auto_fill_derived()` 在登录成功后串联两者。
 
 ### 荣耀镖局不需要抓包密文
 

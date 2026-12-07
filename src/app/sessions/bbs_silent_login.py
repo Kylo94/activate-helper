@@ -1,14 +1,18 @@
-"""实验：用已有 QQ 主态 skey 静默登录 DNF 论坛（不写库、只打印诊断）。
+"""用已有 QQ 主态 skey 静默登录 DNF 论坛（纯 HTTP，无需浏览器）。
 
-思路来自用户观察：QQ 主态与道聚城登录后，论坛/心悦页面点一下登录就能通过，
-不必重复扫码——因为浏览器已有 `.qq.com` 的 skey，xlogin 走的是头像快捷登录
-（qlogin）而非二维码。本脚本尝试用纯 HTTP 复现这一步：把账号里已存的 skey
-注入 `.qq.com`，走论坛 appid 的 xlogin，观察是否能落地 Discuz 的 ``*_auth``。
+实测结论：把账号里已存的 ``.qq.com`` 登录态（uin/skey/p_skey 等）注入
+requests.Session，访问论坛首页后 Discuz 服务端会自行签发 ``*_auth`` cookie，
+无需打开浏览器、也无需扫码。这实现了用户观察到的事实现：QQ 登录过后，
+论坛那一步「点开登录」其实可以自动完成。
 
-前提：账号里的主态 skey 必须有效（刚用 ``qr-login --http`` 扫码刷新过）。
-skey 失效时 xlogin 会退回二维码，这正是扫码兜底的触发条件。
+关键判据只有一个：访问论坛首页后是否落地 ``*_auth``。早期实验用 xlogin
+页面的 ``ptui_loginuin`` 判断「快捷登录态」，实测 skey 有效时该标记也可能
+缺失（误报），已废弃；``looks_logged_in`` 仅保留作诊断参考。
 
-手动验证（只打印、不写数据库）::
+前提：账号里的主态 skey 必须有效（刚扫码/账密登录刷新过）。skey 失效时
+论坛不会签发 auth，此时返回空串，由调用方降级到浏览器扫码兜底。
+
+手动诊断（只打印、不写数据库）::
 
     uv run python -m app.sessions.bbs_silent_login --account 1
 
@@ -22,6 +26,7 @@ import urllib.parse
 
 import requests
 
+from app.sessions.bbs_login import cookie_string
 from app.sessions.qq_main_qr import build_main_session
 
 FORUM_APPID = "1600000527"
@@ -33,7 +38,7 @@ QQ_COOKIE_NAMES = ("uin", "p_uin", "skey", "p_skey", "pt_login_sig", "pt4_token"
 
 
 def build_xlogin_url(*, s_url: str = FORUM_URL, appid: str = FORUM_APPID) -> str:
-    """论坛 xlogin 入口：带 skey 时服务端会让页面走头像快捷登录。"""
+    """论坛 xlogin 入口：带 skey 时让服务端补全 ``pt_login_sig`` 等辅助 cookie。"""
     params = {
         "appid": appid,
         "daid": FORUM_DAID,
@@ -46,7 +51,7 @@ def build_xlogin_url(*, s_url: str = FORUM_URL, appid: str = FORUM_APPID) -> str
 
 
 def inject_qq_cookies(session: requests.Session, cookies: dict[str, str]) -> list[str]:
-    """把 QQ 主态 cookie 注入 `.qq.com` 域，返回实际注入的字段名。"""
+    """把 QQ 主态 cookie 注入 ``.qq.com`` 域，返回实际注入的字段名。"""
     injected: list[str] = []
     for name in QQ_COOKIE_NAMES:
         value = cookies.get(name, "")
@@ -56,14 +61,17 @@ def inject_qq_cookies(session: requests.Session, cookies: dict[str, str]) -> lis
     return injected
 
 
-def looks_logged_in(html: str) -> bool:
-    """xlogin 页面是否呈现「已登录」（头像快捷登录）而非二维码。
+def has_forum_auth(cookies: dict[str, str]) -> bool:
+    """是否落地了 Discuz 登录态 cookie（形如 ``xxx_auth``）。"""
+    return any(name.lower().endswith("_auth") and value for name, value in cookies.items())
 
-    判据取页面脚本里的快捷登录标记；skey 失效时页面只给 ``qrlogin``，
-    ``ptui_loginuin`` / ``defaultUin`` 为空。
+
+def looks_logged_in(html: str) -> bool:
+    """（仅诊断参考）xlogin 页面是否呈现头像快捷登录。
+
+    实测该判据不可靠：skey 有效时页面也可能不带 ``ptui_loginuin``。
+    正式判定一律以 :func:`has_forum_auth` 为准，不要用本函数决定是否降级扫码。
     """
-    if "qrlogin" in html and "ptui_loginuin" not in html:
-        return False
     patterns = (
         r"ptui_loginuin\s*[:=]\s*['\"]([^'\"]+)",
         r"defaultUin\s*[:=]\s*['\"]([^'\"]+)",
@@ -75,17 +83,42 @@ def looks_logged_in(html: str) -> bool:
     return False
 
 
-def has_forum_auth(cookies: dict[str, str]) -> bool:
-    """是否落地了 Discuz 登录态 cookie（形如 ``xxx_auth``）。"""
-    return any(name.lower().endswith("_auth") and value for name, value in cookies.items())
-
-
 def trace_hops(response: requests.Response) -> list[str]:
     """打印重定向链每一步的状态码与 URL，便于定位断点。"""
     return [f"  {hop.status_code} {hop.url[:180]}" for hop in [*response.history, response]]
 
 
-def run_login(account_id: int) -> int:
+def collect_bbs_cookie_via_skey(
+    cookies: dict[str, str], *, timeout: float = 20, trust_env: bool = False
+) -> str:
+    """用主态 cookie 静默登录论坛，成功返回可写入 ``bbs_cookie`` 的字符串。
+
+    步骤：注入 ``.qq.com`` 主态 cookie → 访问 xlogin 补全辅助 cookie →
+    访问论坛首页 → 检查是否落地 ``*_auth``。只有落地 auth 才算成功；
+    否则（skey 失效、论坛改版等）返回空串，调用方应降级到扫码兜底。
+
+    ``cookies`` 直接取账号已存的 login_sessions cookie（含 skey）。
+    """
+    skey = cookies.get("skey", "")
+    # 真实主态 skey 形如 @EvgLdJ9Gp（@ 开头、约 10 字符）；明显无效的值不发请求。
+    if not (skey.startswith("@") and len(skey) >= 10):
+        return ""
+    session = build_main_session(trust_env=trust_env)
+    try:
+        inject_qq_cookies(session, cookies)
+        session.get(build_xlogin_url(), timeout=timeout, allow_redirects=True)
+        session.get(FORUM_URL, timeout=timeout, allow_redirects=True)
+        all_cookies = session.cookies.get_dict()
+        if not has_forum_auth(all_cookies):
+            return ""
+        return cookie_string(all_cookies)
+    except Exception:  # noqa: BLE001  静默失败交回调用方走扫码兜底
+        return ""
+    finally:
+        session.close()
+
+
+def run_login(account_id: int) -> int:  # pragma: no cover - CLI 手动诊断入口
     """从数据库读账号 skey，走一遍论坛静默登录并打印诊断。"""
     from app.accounts import _load_cookies, get_account
     from app.config import get_settings
@@ -104,7 +137,7 @@ def run_login(account_id: int) -> int:
               f"{account_id}")
         return 2
 
-    session = build_main_session()
+    session = build_main_session(trust_env=settings.helper_qr_trust_env)
     injected = inject_qq_cookies(session, saved)
     print(f"账号：{account.name} (#{account_id}) uin={account.uin}")
     print(f"注入 QQ cookie：{injected}")
@@ -114,10 +147,8 @@ def run_login(account_id: int) -> int:
     print("\n[1] xlogin 响应：")
     for line in trace_hops(response):
         print(line)
-    print(f"  快捷登录态：{'是' if looks_logged_in(response.text) else '否（skey 失效，需扫码）'}")
     print(f"  session cookie：{sorted(session.cookies.get_dict())}")
 
-    # 带 skey 再访问论坛首页，看 Discuz 是否据 QQ 登录态签发 *_auth。
     forum = session.get(FORUM_URL, timeout=20, allow_redirects=True)
     cookies = session.cookies.get_dict()
     print("\n[2] 访问论坛首页：")
@@ -125,13 +156,12 @@ def run_login(account_id: int) -> int:
     print(f"  落地 *_auth：{'是' if has_forum_auth(cookies) else '否'}")
     auth_names = [name for name in cookies if name.lower().endswith("_auth")]
     print(f"  auth cookie 名：{auth_names if auth_names else '无'}")
-    print(f"  全部 cookie：{sorted(cookies)}")
+    session.close()
 
     if has_forum_auth(cookies):
-        print("\n结论：纯 HTTP 可静默拿到论坛登录态，可考虑正式化。")
+        print("\n结论：纯 HTTP 可静默拿到论坛登录态。")
         return 0
-    print("\n结论：未拿到论坛登录态；xlogin 快捷登录需要浏览器 JS 回调，纯 HTTP 可能走不通，"
-          "建议保留扫码兜底。")
+    print("\n结论：未拿到论坛登录态（skey 可能失效），需扫码兜底。")
     return 1
 
 

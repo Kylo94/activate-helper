@@ -2,6 +2,14 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.8.0] - 2026-12-07
+
+### 新增
+
+- 论坛与心悦凭证随主态/道聚城登录自动补齐：QQ 主态扫码登录后用已存 skey 纯 HTTP 静默登录论坛写入 `bbs_cookie`，道聚城扫码后把 `openid`/`access_token` 复用为 `xy_openid`/`xy_token`，均无需单独扫码、不依赖浏览器内核，宿主机与容器一致（用户观察的「点开登录可自动化」）。
+- 服务层新增 `auto_fill_derived()` 在登录写库后串联两条派生链路，失败静默降级；论坛/心悦按钮也改为先静默补齐、失败才走浏览器扫码兜底。
+- 新增 `app/sessions/bbs_silent_login.py`（静默登录，废弃不可靠的 xlogin 快捷登录判据，以 `*_auth` 落地为唯一成功标准）与 `app/sessions/credential_reuse.py`（票据复用纯函数）。
+
 ## [1.7.0] - 2026-12-07
 
 ### 新增
