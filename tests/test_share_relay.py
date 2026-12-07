@@ -47,6 +47,19 @@ def test_token_roundtrip_and_expiry(tmp_path: Path) -> None:
         share_relay.verify_token(expired, settings)
 
 
+def test_detect_lan_ip_skips_docker_vpn() -> None:
+    """Docker/VPN 虚拟网卡不能盖过真实局域网地址（172/回环/网关地址降级）。"""
+    # VPN utun 抢了默认路由，UDP 探测拿到 172.20.0.1，但 hostname 解析是 192.168
+    assert share_relay._pick_best_lan_ip(["172.20.0.1", "192.168.31.127"]) == "192.168.31.127"
+    # 物理网卡候选在前，桥接网关地址 .0 降级
+    assert share_relay._pick_best_lan_ip(["192.168.31.127", "192.168.139.3"]) == "192.168.31.127"
+    # 10 段优先于 172 段
+    assert share_relay._pick_best_lan_ip(["172.17.0.1", "10.0.0.5"]) == "10.0.0.5"
+    # 全是不可用地址时回退回环
+    assert share_relay._pick_best_lan_ip(["127.0.0.1", "169.254.1.2", "bad"]) == "127.0.0.1"
+    assert share_relay._score_lan_ip("192.168.31.127") > share_relay._score_lan_ip("172.20.0.1")
+
+
 def test_relay_url_and_qrcode(tmp_path: Path) -> None:
     settings = _settings(tmp_path)
     settings = settings.model_copy(update={"share_relay_host": "192.168.1.9:9999"})

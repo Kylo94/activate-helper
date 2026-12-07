@@ -100,14 +100,69 @@ def verify_token(token: str, settings: Settings) -> int:
     return account_id
 
 
+def _score_lan_ip(ip: str) -> int:
+    """给候选 IP 打分：真实局域网段优先，虚拟网卡/网关地址降级。
+
+    Docker / VPN 常把默认路由抢到 ``172.x``、``192.168.x.0`` 这类虚拟地址上，
+    单靠「出网网卡」会选错；这里按地址段与末位给出稳定优先级。
+    """
+    try:
+        parts = tuple(int(p) for p in ip.split("."))
+    except ValueError:
+        return -1
+    if len(parts) != 4 or any(p < 0 or p > 255 for p in parts):
+        return -1
+    first, second = parts[0], parts[1]
+    # 回环 / 链路本地 / 未指定：不可用
+    if first == 127 or (first == 169 and second == 254) or first == 0:
+        return -1
+    # 网桥/网关地址（末尾 .0 或 .255）通常是 Docker/虚拟网卡，不是宿主局域网地址
+    if parts[3] in (0, 255):
+        return 0
+    if first == 192 and second == 168:
+        return 30
+    if first == 10:
+        return 20
+    # 172.16~31 是私有段，但也是 Docker/VPN 默认段，排在真实局域网之后
+    if first == 172 and 16 <= second <= 31:
+        return 10
+    if first in (172, 192) or first == 100:
+        return 5
+    return 0
+
+
+def _pick_best_lan_ip(candidates: list[str]) -> str:
+    """从候选 IP 中取最高分；平分时保留先出现的（hostname 解析候选优先）。"""
+    best = "127.0.0.1"
+    best_score = _score_lan_ip(best)
+    for ip in candidates:
+        score = _score_lan_ip(ip)
+        if score > best_score:
+            best, best_score = ip, score
+    return best
+
+
 def _detect_lan_ip() -> str:
-    """取本机出网网卡 IP（不实际发包）；无网络时回退回环地址。"""
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        try:
+    """探测手机可访问的局域网 IP，避开 Docker/VPN 虚拟网卡。
+
+    优先用 ``getaddrinfo(hostname)``（通常解析到物理网卡，如 en0 的 192.168.x），
+    再补充 UDP「出网网卡」探测作为兜底，最后按 ``_score_lan_ip`` 选最高分。
+    全部失败时回退回环地址，由 UI 提示用户手动设 ``DNF_SHARE_RELAY_HOST``。
+    """
+    candidates: list[str] = []
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            candidates.append(str(info[4][0]))
+    except OSError:
+        pass
+    # 兜底：让内核按路由选出网网卡（会被 Docker/VPN 抢走，故仅作候选之一）
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             sock.connect(("10.255.255.255", 1))
-            return str(sock.getsockname()[0])
-        except OSError:
-            return "127.0.0.1"
+            candidates.append(str(sock.getsockname()[0]))
+    except OSError:
+        pass
+    return _pick_best_lan_ip(candidates)
 
 
 def relay_base_url(settings: Settings, *, port: int | None = None) -> str:
