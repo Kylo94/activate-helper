@@ -7,7 +7,7 @@
 3. 提供提交接口，校验令牌后解析链接并写入凭证。
 
 局域网访问地址默认取本机网卡 IP + UI 端口，可用 ``DNF_SHARE_RELAY_HOST`` 覆盖。
-DNF 助手的自定义 scheme 未公开，唤起按钮默认用 Android intent 按包名唤起，
+唤起按钮默认用官方活动页 scheme（唤起 App 并直达三国活动页），
 可用 ``DNF_HELPER_APP_SCHEME`` 覆盖，页面上也允许手动输入。
 """
 
@@ -34,7 +34,11 @@ from app.ui import services
 
 _RELAY_PATH = "/share-relay"
 _SUBMIT_PATH = "/api/share-relay/submit"
-_DEFAULT_SCHEME = "intent://#Intent;package=com.tencent.gamehelper.dnf;end"
+# 取自 https://dnf.txmmp.cn/ 官方活动页「点击跳转助手」按钮：唤起 App 并直达三国活动页。
+_DEFAULT_SCHEME = (
+    "dnfgamehelper://webopenapi/startapp?action=20002&gameId=1006"
+    "&url=https://game.bilibili.com/nslg/gw/h5/"
+)
 _TOKEN_TTL_SECONDS = 30 * 60
 _MAX_URL_LENGTH = 8192
 
@@ -159,8 +163,8 @@ def render_relay_page(token: str, account_name: str, scheme: str) -> str:
   <div class="card">
     <h2>第 1 步 · 打开助手并分享</h2>
     <ol>
-      <li>点下方按钮打开 DNF 助手 App（没反应就手动打开助手）</li>
-      <li>进入活动页，点「分享」，复制带 userId/token 的链接</li>
+      <li>点下方按钮唤起 DNF 助手并直达三国活动页（没反应就手动打开助手）</li>
+      <li>在活动页点「分享」，复制带 userId/token 的链接</li>
       <li>回到本页，把链接粘贴到下面第 2 步</li>
     </ol>
     <div style="margin-top:12px">

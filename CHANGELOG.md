@@ -2,6 +2,19 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.2.0] - 2026-12-07
+
+### 新增
+
+- **级联重登 `hybrid` 并设为默认登录方式**：skey 失效时先用保存的 QQ 密码在后台账密重登并复验；失败则**自动弹出扫码登录**兜底，无需再点按钮。未保存密码时直接扫码。保留 `qr_login` / `auto_login` / `by_hand` 兼容旧数据；CLI `login-mode --mode` 增加 `hybrid`。后台执行（runner）同样按 hybrid/auto_login 尝试账密。
+
+### 修复
+
+- **扫码回填唤起助手按钮无效**：原先默认用未经验证的 Android intent（只按包名唤起、不进活动页）。现改为从 `dnf.txmmp.cn` 官方活动页挖到的 scheme `dnfgamehelper://webopenapi/startapp?action=20002&gameId=1006&url=https://game.bilibili.com/nslg/gw/h5/`，唤起 App 并直达三国活动页；仍可用 `DNF_HELPER_APP_SCHEME` 覆盖。
+- **账号页渠道按钮点击无反应**：`open_channel()` 是同步函数，却调用 `do_qr` / `with_account` 等 coroutine，返回的 coroutine 从未被 await，表现为点击无效。改为 async 并正确 await 各登录动作。
+- **登录入口割裂混乱**：「一次性账密登录」与「登录方式设置」两个弹窗合并为账号页「登录渠道」卡片右上角的单一「登录设置」弹窗，一处管理默认重登方式、QQ 密码（保存/删除）与立即账密登录；旧的两个折叠区按钮移除。
+- 补 2 项 hybrid 重登测试（账密成功走复验、失败返回二维码兜底标记），共 335 项测试通过；浏览器验证新弹窗与渠道按钮、手机页 scheme 正确、无 console error。
+
 ## [1.1.0] - 2026-12-07
 
 ### 新增

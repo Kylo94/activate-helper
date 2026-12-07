@@ -151,18 +151,22 @@ def render(settings: Settings) -> None:
                                 on_click=lambda k=key: delete_cred(k),
                             ).props("flat dense round color=negative size=sm").tooltip("删除")
 
-    def open_channel(key: str) -> None:
-        """渠道卡片的操作入口：打开对应的登录/导入弹窗。"""
-        actions = {
-            "qq": do_qr,
-            "djc": lambda: with_account(services.do_qc_login),
-            "bbs": lambda: with_account(services.do_bbs_login),
-            "xinyue": lambda: with_account(services.do_xinyue_login),
-            "helper": open_helper_dialog,
-        }
-        action = actions.get(key)
-        if action is not None:
-            action()
+    async def open_channel(key: str) -> None:
+        """渠道卡片的操作入口：打开对应的登录/导入弹窗。
+
+        登录动作都是 coroutine，必须 await；否则 NiceGUI 只会拿到一个从未执行的
+        coroutine，表现为「点了没反应」。
+        """
+        if key == "qq":
+            await do_qr()
+        elif key == "djc":
+            await with_account(services.do_qc_login)
+        elif key == "bbs":
+            await with_account(services.do_bbs_login)
+        elif key == "xinyue":
+            await with_account(services.do_xinyue_login)
+        elif key == "helper":
+            open_helper_dialog()
 
     # ---------- 账号列表 ----------
     def confirm_delete(aid: int) -> None:
@@ -282,67 +286,8 @@ def render(settings: Settings) -> None:
                 )
         dlg.open()
 
-    # ---------- 弹窗：一次性账密登录（统一入口） ----------
-    def open_password_dialog() -> None:
-        mode_labels = {
-            "normal": "QQ（写入 uin / skey）",
-            "djc": "道聚城 QC（写入 openid / access_token）",
-            "xinyue": "心悦（写入 xy_openid / xy_token）",
-        }
-        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style(
-            "min-width:430px"
-        ):
-            ui.label("一次性账密登录").classes("ah-title q-mb-sm")
-            ui.label(
-                "密码只用于本次登录，不会保存；如需 skey 失效后自动重登，"
-                "请在「登录方式」中保存密码。"
-            ).classes("ah-muted text-caption q-mb-md")
-            if _in_container():
-                ui.label(
-                    "⚠ 当前运行在容器中，无图形界面，账密登录需要有头浏览器无法使用；"
-                    "请改用「扫码登录」（投屏模式）。"
-                ).classes("ah-badge ah-badge-warning q-mb-sm")
-            ui.label("登录目标").classes("ah-muted text-caption")
-            mode_select = ui.select(mode_labels, value="normal").classes("w-full")
-            qq = ui.input("QQ 号", placeholder="纯数字").classes("w-full")
-            password = ui.input("密码").classes("w-full").props("type=password")
-
-            async def do_login() -> None:
-                aid = selected["id"]
-                qq_value = (qq.value or "").strip()
-                if aid is None:
-                    ui.notify("请先在左侧选择账号", type="warning")
-                    return
-                if not qq_value or not password.value:
-                    ui.notify("请填写 QQ 号和密码", type="warning")
-                    return
-                if _in_container():
-                    ui.notify("容器内不支持账密登录，请改用扫码登录", type="warning")
-                    return
-                dlg.close()
-                ui.notify("即将打开浏览器，请按页面提示完成登录…")
-                try:
-                    await run.io_bound(
-                        services.do_password_login,
-                        aid, qq_value, password.value, str(mode_select.value), settings,
-                    )
-                    ui.notify("登录态已更新", type="positive")
-                    refresh_accounts()
-                    refresh_credentials()
-                except Exception as exc:  # noqa: BLE001
-                    ui.notify(f"登录失败：{exc}", type="negative")
-
-            with ui.row().classes("w-full justify-end q-mt-md gap-2"):
-                ui.button("取消", on_click=dlg.close).classes("ah-btn").props("flat")
-                login_btn = ui.button(
-                    "登录", icon="login", on_click=do_login
-                ).classes("ah-btn").props("color=primary")
-                if _in_container():
-                    login_btn.disable()
-        dlg.open()
-
-    # ---------- 弹窗：登录方式与自动重登密码 ----------
-    def open_login_mode_dialog() -> None:
+    # ---------- 弹窗：统一登录设置（模式 + 密码 + 立即登录） ----------
+    def open_login_dialog() -> None:
         from app.sessions.relogin import (
             MODES,
             clear_login_password,
@@ -357,43 +302,92 @@ def render(settings: Settings) -> None:
             ui.notify("请先在左侧选择账号", type="warning")
             return
         mode_labels = {
-            "qr_login": "扫码重登（默认，不存密码）",
-            "auto_login": "账密自动重登（需保存密码）",
-            "by_hand": "手动导入（只提示，不自动重登）",
+            "hybrid": "级联重登（默认）：先后台账密，失败自动弹二维码",
+            "qr_login": "扫码重登：失效时直接弹二维码，不存密码",
+            "auto_login": "账密自动重登：失效时后台账密，失败只提示",
+            "by_hand": "手动导入：只给提示，不自动重登",
+        }
+        target_labels = {
+            "normal": "QQ（写入 uin / skey）",
+            "djc": "道聚城 QC（写入 openid / access_token）",
+            "xinyue": "心悦（写入 xy_openid / xy_token）",
         }
         current_mode = get_login_mode(aid, settings)
         has_pwd = has_login_password(aid, settings)
         with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style(
-            "min-width:480px"
+            "min-width:520px"
         ):
-            ui.label("登录方式与自动重登").classes("ah-title q-mb-sm")
+            ui.label("登录设置").classes("ah-title q-mb-sm")
             ui.label(
-                "与原工程 djc_helper 的 login_mode 对齐：skey 失效时按此方式重登。"
+                "一处设置默认重登方式、保存 QQ 密码，并可立即登录。"
+                "skey 过期时按下方策略自动处理。"
             ).classes("ah-muted text-caption q-mb-md")
+
+            ui.label("① 默认重登方式").classes("ah-muted text-caption")
             mode_select = ui.select(
                 {m: mode_labels[m] for m in MODES}, value=current_mode
             ).classes("w-full")
-            ui.label("QQ 密码（仅 auto_login 使用，加密存储）").classes(
-                "ah-muted text-caption q-mt-sm"
+
+            ui.label("② QQ 密码（供 hybrid / auto_login 后台重登，加密存储）").classes(
+                "ah-muted text-caption q-mt-md"
             )
-            password = ui.input("密码").classes("w-full").props("type=password")
+            password = ui.input("密码", placeholder="留空则不修改已存密码").classes(
+                "w-full"
+            ).props("type=password")
             ui.label(
                 "⚠ 风险：密码经 DNF_SECRET_KEY 加密后存本地数据库，但本机可解密；"
-                "泄露密钥/数据库即泄露密码。自动重登仍需有头浏览器，容器内不可用。"
-            ).classes("ah-badge ah-badge-warning q-mt-sm")
-            ui.label(
+                "泄露密钥/数据库即泄露密码。后台账密仍需有头浏览器，容器内不可用。"
+            ).classes("ah-badge ah-badge-warning q-mt-xs")
+            pwd_status = ui.label(
                 f"当前状态：{'已保存密码' if has_pwd else '未保存密码'}"
             ).classes("ah-muted text-caption q-mt-xs")
 
+            with ui.expansion("③ 立即账密登录（可选，不保存密码）", icon="login").classes(
+                "ah-form-section w-full q-mt-md"
+            ):
+                if _in_container():
+                    ui.label(
+                        "容器内无图形界面，账密登录不可用；请改用「扫码登录」。"
+                    ).classes("ah-badge ah-badge-warning q-mb-sm")
+                else:
+                    ui.label("密码用上方输入框填写，不会因「保存」以外的动作入库。").classes(
+                        "ah-muted text-caption q-mb-sm"
+                    )
+                target_select = ui.select(target_labels, value="normal").classes("w-full")
+                qq = ui.input("QQ 号", placeholder="纯数字").classes("w-full")
+
+                async def do_login() -> None:
+                    qq_value = (qq.value or "").strip()
+                    if not qq_value or not password.value:
+                        ui.notify("请填写 QQ 号与密码（上方输入框）", type="warning")
+                        return
+                    if _in_container():
+                        ui.notify("容器内不支持账密登录，请改用扫码登录", type="warning")
+                        return
+                    dlg.close()
+                    ui.notify("即将打开浏览器，请按页面提示完成登录…")
+                    try:
+                        await run.io_bound(
+                            services.do_password_login,
+                            aid, qq_value, password.value, str(target_select.value), settings,
+                        )
+                        ui.notify("登录态已更新", type="positive")
+                        refresh_accounts()
+                        refresh_credentials()
+                    except Exception as exc:  # noqa: BLE001
+                        ui.notify(f"登录失败：{exc}", type="negative")
+
+                ui.button("立即登录", icon="login", on_click=do_login).classes(
+                    "ah-btn"
+                ).props("color=primary")
+
             def do_save() -> None:
-                if not selected["id"]:
-                    ui.notify("请先选择账号", type="warning")
-                    return
                 try:
-                    set_login_mode(selected["id"], str(mode_select.value), settings)
+                    set_login_mode(aid, str(mode_select.value), settings)
                     if password.value:
-                        set_login_password(selected["id"], password.value, settings)
-                    ui.notify("登录方式已保存", type="positive")
+                        set_login_password(aid, password.value, settings)
+                        pwd_status.text = "当前状态：已保存密码"
+                    ui.notify("登录设置已保存", type="positive")
                     dlg.close()
                     refresh_credentials()
                 except Exception as exc:  # noqa: BLE001
@@ -401,8 +395,8 @@ def render(settings: Settings) -> None:
 
             def do_delete_password() -> None:
                 clear_login_password(aid, settings)
+                pwd_status.text = "当前状态：未保存密码"
                 ui.notify("已删除密码", type="positive")
-                dlg.close()
 
             with ui.row().classes("w-full justify-end q-mt-md gap-2"):
                 if has_pwd:
@@ -716,7 +710,7 @@ def render(settings: Settings) -> None:
         if isinstance(btn, ui.button):
             btn.set_visibility(show)
 
-    async def do_relogin() -> None:
+    async def do_relogin(skip_password: bool = False) -> None:
         aid = selected["id"]
         if not aid:
             ui.notify("请先在左侧选择账号", type="warning")
@@ -724,22 +718,29 @@ def render(settings: Settings) -> None:
         current = {a.id: a.name for a in list_accounts()}
         name = current.get(aid, f"账号#{aid}")
 
-        # auto_login 模式：用加密保存的密码自动账密重登（后台线程，不卡 UI）
-        from app.sessions.relogin import auto_relogin, get_login_mode
+        # hybrid / auto_login：先用加密保存的密码后台账密重登（不卡 UI）。
+        # 失败后 hybrid 继续弹二维码兜底，auto_login 只提示（遵循用户选择）。
+        from app.sessions.relogin import (
+            PASSWORD_RELOGIN_MODES,
+            QR_FALLBACK_MODES,
+            auto_relogin,
+            get_login_mode,
+        )
 
-        if get_login_mode(aid, settings) == "auto_login":
-            ui.notify("正在用保存的密码自动重登…")
+        mode = get_login_mode(aid, settings)
+        if mode in PASSWORD_RELOGIN_MODES and not skip_password:
+            ui.notify("正在用保存的密码后台重登…")
             try:
                 ok, detail = await run.io_bound(auto_relogin, aid, settings)
-                if not ok:
-                    ui.notify(detail, type="warning")
+                if ok:
+                    ui.notify(f"{detail}，正在重新验证…", type="positive")
+                    refresh_credentials()
+                    await do_verify(allow_relogin=False)
                     return
-                ui.notify(f"{detail}，正在重新验证…", type="positive")
-                refresh_credentials()
-                await do_verify(allow_relogin=False)
-                return
+                ui.notify(f"{detail}，改用扫码登录…", type="warning")
             except Exception as exc:  # noqa: BLE001
-                ui.notify(f"自动重登失败：{exc}", type="negative")
+                ui.notify(f"自动重登失败：{exc}，改用扫码登录…", type="warning")
+            if mode not in QR_FALLBACK_MODES:
                 return
 
         if _in_container():
@@ -789,6 +790,15 @@ def render(settings: Settings) -> None:
                 ui.notify(relogin_detail, type="positive" if result.overall_ok else "warning")
                 refresh_accounts()
                 refresh_credentials()
+            # hybrid / qr_login：账密未成功时自动弹二维码兜底（用户无需再点按钮）
+            password_failed = relogin_detail.startswith("自动重登失败：")
+            if not result.overall_ok:
+                from app.sessions.relogin import QR_FALLBACK_MODES, get_login_mode
+
+                should_fallback = get_login_mode(aid, settings) in QR_FALLBACK_MODES
+                if should_fallback and (password_failed or not relogin_detail):
+                    ui.notify("账密未成功，正在打开扫码登录…", type="warning")
+                    await do_relogin(skip_password=True)
             if isinstance(verify_result, ui.label):
                 verify_result.text = f"🛡 {result.summary()}"
                 verify_result.classes(
@@ -801,7 +811,12 @@ def render(settings: Settings) -> None:
                 if result.overall_ok:
                     hint.set_visibility(False)
                 else:
-                    hint.text = f"⚠ {relogin_hint(result)}"
+                    from app.sessions.relogin import get_login_mode
+
+                    hint.text = (
+                        f"⚠ 当前方式：{get_login_mode(aid, settings)}。"
+                        f"{relogin_hint(result)}"
+                    )
                     hint.set_visibility(True)
             show_relogin_button(not result.overall_ok)
         except Exception as exc:  # noqa: BLE001
@@ -875,9 +890,14 @@ def render(settings: Settings) -> None:
     with ui.card().classes("ah-card q-pa-md w-full q-mb-md"):
         with ui.row().classes("w-full items-center justify-between"):
             _header("登录渠道", "🔑")
-            ui.label("缺哪项点右侧按钮补登；登录态按字段合并，不会互相覆盖").classes(
-                "text-caption ah-muted"
+            ui.button(
+                "登录设置", icon="settings", on_click=open_login_dialog
+            ).classes("ah-btn").props("outline size=sm").tooltip(
+                "设置默认重登方式（含级联）、保存 QQ 密码、立即账密登录"
             )
+        ui.label("缺哪项点右侧按钮补登；登录态按字段合并，不会互相覆盖").classes(
+            "text-caption ah-muted"
+        )
         holder["cred_area"] = ui.column().classes("w-full q-mt-sm")
 
     # 卡片 2：其他登录方式（折叠，避免主视图按钮成堆）
@@ -888,14 +908,6 @@ def render(settings: Settings) -> None:
             "ah-muted text-caption q-mb-sm"
         )
         with ui.row().classes("w-full gap-2 flex-wrap"):
-            ui.button("账密登录", icon="lock", on_click=open_password_dialog).classes(
-                "ah-btn"
-            ).props("outline size=sm")
-            ui.button(
-                "登录方式", icon="settings", on_click=open_login_mode_dialog
-            ).classes("ah-btn").props("outline size=sm").tooltip(
-                "设置 skey 失效后的重登方式，可加密保存 QQ 密码"
-            )
             ui.button(
                 "QC导入", icon="content_paste", on_click=open_qc_import_dialog
             ).classes("ah-btn").props("outline size=sm").tooltip("粘贴 cookie 导入道聚城登录态")
@@ -934,7 +946,8 @@ def render(settings: Settings) -> None:
                 "验证", icon="verified_user", on_click=do_verify
             ).classes("ah-btn").props("color=primary size=sm")
         holder["verify_result"] = ui.label(
-            "点「验证」检查登录态；auto_login 模式下 skey 失效会自动重登一次"
+            "点「验证」检查登录态；hybrid/auto_login 模式下 skey 失效会先后台账密重登，"
+            "hybrid 失败会自动弹二维码"
         ).classes("text-caption ah-muted q-mt-sm")
         hint_label = ui.label("").classes("text-caption q-mt-sm ah-relogin-hint")
         hint_label.set_visibility(False)

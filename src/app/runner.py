@@ -124,7 +124,7 @@ def preflight_session(*, account_id: int, settings: Settings) -> str:
     except RunnerError as exc:
         return f"登录态检查失败：{exc}"
     if not result.overall_ok:
-        # auto_login 模式：按原工程 djc_helper 的做法，失效时自动账密重登一次再验证
+        # hybrid/auto_login 模式：失效时后台账密重登一次再验证（无密码则跳过）
         if result.skey_status == STATUS_INVALID:
             try:
                 from app.sessions.relogin import auto_relogin

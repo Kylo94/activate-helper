@@ -112,7 +112,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     mode.add_argument("--account", type=int, required=True)
     mode.add_argument(
-        "--mode", choices=("qr_login", "auto_login", "by_hand"), help="登录方式"
+        "--mode", choices=("hybrid", "qr_login", "auto_login", "by_hand"), help="登录方式"
     )
     mode.add_argument("--password", help="QQ 密码（仅 auto_login 用，加密存储）")
     mode.add_argument(

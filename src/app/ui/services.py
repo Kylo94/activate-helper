@@ -874,30 +874,36 @@ def verify_session_with_relogin(
     *,
     allow_relogin: bool = True,
 ) -> tuple[SessionCheckResult, str]:
-    """验证登录态；auto_login 且 skey 明确失效时用保存密码自动重登一次并复验。
+    """验证登录态；hybrid/auto_login 且 skey 失效时用保存密码后台重登一次并复验。
 
     返回 ``(最终结果, 自动重登说明)``；说明为空表示没有触发自动重登。
+    账密失败时说明以 ``自动重登失败：`` 开头，供 UI 决定是否弹二维码兜底。
     """
     from app.session_verify import STATUS_INVALID
-    from app.sessions.relogin import auto_relogin, get_login_mode, has_login_password
+    from app.sessions.relogin import (
+        PASSWORD_RELOGIN_MODES,
+        auto_relogin,
+        get_login_mode,
+        has_login_password,
+    )
 
     result = verify_session(account_id, settings, on_progress)
     if (
         not allow_relogin
         or result.overall_ok
         or result.skey_status != STATUS_INVALID
-        or get_login_mode(account_id, settings) != "auto_login"
+        or get_login_mode(account_id, settings) not in PASSWORD_RELOGIN_MODES
         or not has_login_password(account_id, settings)
     ):
         return result, ""
 
     if on_progress:
-        on_progress("skey 已失效，正在用保存的密码自动重登…")
+        on_progress("skey 已失效，正在用保存的密码后台重登…")
     ok, detail = auto_relogin(account_id, settings)
     if not ok:
         if on_progress:
             on_progress(f"自动重登失败：{detail}")
-        return result, detail
+        return result, f"自动重登失败：{detail}"
     if on_progress:
         on_progress("自动重登成功，正在重新验证…")
     return verify_session(account_id, settings, on_progress), f"已自动重登：{detail}"

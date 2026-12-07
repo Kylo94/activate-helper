@@ -3,8 +3,9 @@
 登录方式按账号存进 ExtraCredential（Fernet 加密），与原工程 djc_helper 的
 ``login_mode`` 对齐：
 
-- ``qr_login``（默认）：失效时扫码重登，不保存密码。
-- ``auto_login``：失效时用保存的 QQ 密码自动账密重登，无需人工干预。
+- ``hybrid``（默认）：失效时先用保存的密码后台账密重登，失败再弹二维码让用户扫码。
+- ``qr_login``：失效时直接扫码重登，不保存密码。
+- ``auto_login``：失效时用保存的 QQ 密码自动账密重登，无需人工干预；失败只提示。
 - ``by_hand``：只给提示，由用户手动导入新 cookie。
 
 密码只以密文存在数据库（DNF_SECRET_KEY 派生的 Fernet 密钥），不写日志、
@@ -19,8 +20,13 @@ from app.config import Settings
 LOGIN_MODE_KEY = "login_mode"
 LOGIN_PASSWORD_KEY = "login_password"
 
-MODES = ("qr_login", "auto_login", "by_hand")
-DEFAULT_MODE = "qr_login"
+MODES = ("hybrid", "qr_login", "auto_login", "by_hand")
+DEFAULT_MODE = "hybrid"
+
+# 允许后台账密重登的模式（有保存密码才真正执行）
+PASSWORD_RELOGIN_MODES = frozenset({"hybrid", "auto_login"})
+# 账密失败后还应自动弹二维码兜底的模式
+QR_FALLBACK_MODES = frozenset({"hybrid", "qr_login"})
 
 
 def get_login_mode(account_id: int, settings: Settings) -> str:
@@ -39,7 +45,7 @@ def set_login_mode(account_id: int, mode: str, settings: Settings) -> None:
 
 
 def set_login_password(account_id: int, password: str, settings: Settings) -> None:
-    """加密保存 QQ 密码（仅 auto_login 模式使用）。"""
+    """加密保存 QQ 密码（hybrid / auto_login 模式用于后台重登）。"""
     if not password:
         raise ValueError("密码不能为空")
     set_credential(account_id, LOGIN_PASSWORD_KEY, password, settings)
@@ -61,13 +67,13 @@ def has_login_password(account_id: int, settings: Settings) -> bool:
 def auto_relogin(account_id: int, settings: Settings) -> tuple[bool, str]:
     """用保存的密码自动账密重登，写回 QQ 域 skey。
 
-    返回 ``(是否成功, 说明)``。仅 auto_login 模式且有密码时才尝试；
+    返回 ``(是否成功, 说明)``。仅 hybrid/auto_login 模式且有密码时才尝试；
     有头浏览器/验证码由 :func:`collect_by_password` 处理，容器内不支持。
     """
-    if get_login_mode(account_id, settings) != "auto_login":
-        return False, "当前登录方式非 auto_login"
+    if get_login_mode(account_id, settings) not in PASSWORD_RELOGIN_MODES:
+        return False, "当前登录方式不支持账密重登"
     if not has_login_password(account_id, settings):
-        return False, "auto_login 模式但未保存 QQ 密码"
+        return False, "当前模式需要 QQ 密码但未保存"
     account = get_account(account_id)
     if account is None:
         return False, "账号不存在"

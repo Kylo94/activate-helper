@@ -32,7 +32,7 @@ def _account(tmp_path: Path, name: str = "大号") -> int:
 def test_login_mode_default_and_roundtrip(tmp_path: Path) -> None:
     aid = _account(tmp_path)
     settings = _settings()
-    assert get_login_mode(aid, settings) == DEFAULT_MODE == "qr_login"
+    assert get_login_mode(aid, settings) == DEFAULT_MODE == "hybrid"
     set_login_mode(aid, "auto_login", settings)
     assert get_login_mode(aid, settings) == "auto_login"
     with pytest.raises(ValueError, match="不支持的登录方式"):
@@ -59,10 +59,11 @@ def test_password_encrypted_and_not_listed(tmp_path: Path) -> None:
 def test_auto_relogin_requires_auto_login_mode(tmp_path: Path) -> None:
     aid = _account(tmp_path)
     settings = _settings()
+    set_login_mode(aid, "by_hand", settings)  # 明确不支持账密重登的模式
     set_login_password(aid, "pwd", settings)
     ok, detail = auto_relogin(aid, settings)
     assert ok is False
-    assert "非 auto_login" in detail
+    assert "不支持账密重登" in detail
 
 
 def test_auto_relogin_requires_password(tmp_path: Path) -> None:
@@ -71,7 +72,7 @@ def test_auto_relogin_requires_password(tmp_path: Path) -> None:
     set_login_mode(aid, "auto_login", settings)
     ok, detail = auto_relogin(aid, settings)
     assert ok is False
-    assert "未保存 QQ 密码" in detail
+    assert "未保存" in detail
 
 
 def test_verify_auto_relogs_in_once_and_rechecks(
@@ -107,6 +108,66 @@ def test_verify_auto_relogs_in_once_and_rechecks(
     assert calls == ["verify", "relogin", "verify"]
 
 
+def test_verify_hybrid_relogs_in_by_password(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """hybrid 默认模式在 skey 失效时走后台账密重登并复验。"""
+    import app.sessions.relogin as relogin_mod
+    from app.session_verify import SessionCheckResult
+    from app.ui import services
+
+    aid = _account(tmp_path)
+    settings = _settings()
+    set_login_password(aid, "pwd", settings)  # 默认 hybrid
+    invalid = SessionCheckResult("ok", "有效", "invalid", "已失效")
+    valid = SessionCheckResult("ok", "有效", "ok", "有效")
+    calls: list[str] = []
+
+    def fake_verify(account_id: int, settings_arg: Settings, on_progress=None):
+        calls.append("verify")
+        return invalid if calls.count("verify") == 1 else valid
+
+    monkeypatch.setattr(services, "verify_session", fake_verify)
+    monkeypatch.setattr(
+        relogin_mod,
+        "auto_relogin",
+        lambda account_id, settings_arg: (calls.append("relogin"), (True, "账密成功"))[1],
+    )
+
+    result, detail = services.verify_session_with_relogin(aid, settings)
+    assert result.skey_status == "ok"
+    assert "已自动重登" in detail
+    assert calls == ["verify", "relogin", "verify"]
+
+
+def test_verify_hybrid_password_failure_marks_qr_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """hybrid 账密失败返回带前缀说明，供 UI 自动弹二维码兜底。"""
+    import app.sessions.relogin as relogin_mod
+    from app.session_verify import SessionCheckResult
+    from app.ui import services
+
+    aid = _account(tmp_path)
+    settings = _settings()
+    set_login_password(aid, "pwd", settings)
+    invalid = SessionCheckResult("ok", "有效", "invalid", "已失效")
+    monkeypatch.setattr(
+        services,
+        "verify_session",
+        lambda account_id, settings_arg, on_progress=None: invalid,
+    )
+    monkeypatch.setattr(
+        relogin_mod,
+        "auto_relogin",
+        lambda account_id, settings_arg: (False, "验证码待处理"),
+    )
+
+    result, detail = services.verify_session_with_relogin(aid, settings)
+    assert result.skey_status == "invalid"
+    assert detail.startswith("自动重登失败：")
+
+
 def test_verify_does_not_relogin_without_auto_mode(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -116,7 +177,8 @@ def test_verify_does_not_relogin_without_auto_mode(
 
     aid = _account(tmp_path)
     settings = _settings()
-    set_login_password(aid, "pwd", settings)  # 默认仍是 qr_login
+    set_login_mode(aid, "qr_login", settings)  # 显式扫码模式，不触发账密重登
+    set_login_password(aid, "pwd", settings)
     invalid = SessionCheckResult("ok", "有效", "invalid", "已失效")
     calls: list[str] = []
 
