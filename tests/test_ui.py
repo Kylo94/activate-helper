@@ -45,9 +45,9 @@ def test_channel_actions_are_explicit_buttons() -> None:
         "qq": "扫码登录",
         "djc": "QC 登录",
         "bbs": "论坛登录",
-        "xinyue": "心悦登录",
-        "helper": "扫码回填",
-    }
+            "xinyue": "心悦登录",
+            "helper": "扫码登录",
+        }
     assert services.CHANNEL_ACTION_LABELS == expected
     for key, label in expected.items():
         action_label, icon = services.channel_action(key)

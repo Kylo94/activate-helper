@@ -132,11 +132,24 @@ uv run python -m app.cli credential-set --account 1 --key bbs_cookie --value '�
 uv run python -m app.cli helper-link-import --account 1 --url '完整链接'
 ```
 
-工具自动写入 `helper_userId`、`helper_token`、`helper_roleId`。若链接里 `token=` 为空，换一个活动重新分享。Web UI 的同功能入口在「账号 → 其他登录 / 导入方式 → 助手链接」；助手凭证行只保留「扫码回填」。
+工具自动写入 `helper_userId`、`helper_token`、`helper_roleId`。若链接里 `token=` 为空，换一个活动重新分享。Web UI 的同功能入口在「账号 → 其他登录 / 导入方式 → 助手链接」。
 
-### 助手三件套：扫码回填（手机两步操作，推荐）
+### 助手三件套：QQ 扫码登录（主用，推荐）
 
-不想在电脑和手机之间手动复制链接时，用 Web UI 的「账号 → 助手凭证 → 扫码回填」：
+Web UI「账号 → 助手凭证 → 扫码登录」是主用方式：页面投屏二维码，手机 QQ 扫码并确认后自动完成
+
+1. QQ OAuth 换 `openid` / `access_token`（纯 HTTP，不打开浏览器）；
+2. `api.dnfhelper.qq.com/user/login` 换助手 `userId` / `token`；
+3. `/game/chatroles` 取绑定角色，选主角色补齐 `helper_roleId`（= `uniqueRoleId`）；
+4. 三件套写入当前账号，页面自动刷新。
+
+不需要打开助手 App、不需要复制分享链接；宿主机与容器都可用。扫码的 QQ 号与账号 `uin` 不一致时会**拒绝写入**（账号未填 QQ 号则跳过校验）。若代理环境导致直连失败，设 `DNF_HELPER_QR_TRUST_ENV=true` 让请求走系统代理（默认关闭，避免代理干扰腾讯直连）。
+
+失效降级：若扫码失败（如 App 版本变更导致协议参数失效），用下方网页回填或助手链接导入。
+
+### 助手三件套：扫码回填（备用，网页跳转助手）
+
+主用扫码失败时的兜底，用 Web UI 的「其他登录 / 导入方式 → 助手网页回填」（或主用扫码弹窗里的「备用：网页回填」）：
 
 1. 电脑上选中账号，点「扫码回填」，弹出绑定该账号的二维码（30 分钟有效）与手机访问地址。
 2. 手机与电脑连**同一局域网**，扫码打开轻量页面：第 1 步点「打开 DNF 助手」进入活动页分享并复制链接；第 2 步把链接粘贴回页面提交。

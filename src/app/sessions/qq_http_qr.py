@@ -1,12 +1,16 @@
-"""纯 HTTP QQ 扫码登录原型（实验分支，尚未接入生产流程）。
+"""DNF 助手凭证主用登录：QQ 扫码走纯 HTTP，不依赖浏览器内核。
 
-链路：m_authorize → xlogin → ptqrshow → ptqrlogin → /user/login。
-不依赖浏览器内核，适合无头 / 容器环境。
+链路：m_authorize → xlogin → ptqrshow → ptqrlogin → /user/login → /game/chatroles。
 
-协议参数来自对公开接口行为的观察，属于实验性实现；appid / sign 与 App 版本绑定，
-版本升级后需重新核对。参考思路来自公开仓库说明，代码为独立重写。
+前四步拿到 QQ OAuth 的 openid/access_token，`/user/login` 换成助手的
+userId/token，`/game/chatroles` 取主角色补齐 ``helper_roleId``（= uniqueRoleId），
+三者合起来就是编年史需要的凭证三件套。
 
-用法（实验）：::
+无浏览器内核依赖，宿主机与容器都可用；二维码在 UI 里投屏，手机 QQ 扫码即可。
+协议参数（appid / sign）与 App 版本绑定，换版后需重新核对；保留网页回填作为降级。
+代码按协议事实独立重写，未复制任何 GPL 项目源码。
+
+手动验证入口（仅打印，不落库）::
 
     uv run python -m app.sessions.qq_http_qr
 
@@ -19,11 +23,14 @@ import random
 import re
 import time
 import urllib.parse
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import requests
+
+from app.http.tencent import qq_number
 
 APPID = "716027609"
 DAID = "381"
@@ -46,6 +53,11 @@ EXPIRED = "65"
 SUCCESS = "0"
 CANCELLED = "1"
 
+# 写入凭证的键名（与 helper_link / helper_cdp 保持一致）
+CREDENTIAL_USER_ID = "helper_userId"
+CREDENTIAL_TOKEN = "helper_token"
+CREDENTIAL_ROLE_ID = "helper_roleId"
+
 
 @dataclass(frozen=True)
 class QrState:
@@ -56,6 +68,15 @@ class QrState:
     openlogin_data: str
     png: bytes = field(repr=False)
     cookies: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class HelperTickets:
+    """扫码拿到的助手凭证三件套 + 账号一致性校验用的 QQ 号。"""
+
+    credentials: dict[str, str]
+    uin: str
+    nickname: str
 
 
 class QrLoginError(RuntimeError):
@@ -256,6 +277,20 @@ def _json_object(raw: bytes) -> dict[str, Any]:
     return data if isinstance(data, dict) else {"_raw": str(data)[:200]}
 
 
+def _native_headers(user_id: str) -> dict[str, str]:
+    """助手原生接口请求头；gh-header 格式为 2-1-1006-版本码-用户ID。"""
+    return {
+        "host": "api.dnfhelper.qq.com",
+        "x-online-host": "api.dnfhelper.qq.com",
+        "accept-encrypt": "",
+        "content-encrypt": "",
+        "gh-header": f"2-1-1006-2104130004-{user_id}",
+        "user-agent": NATIVE_UA,
+        "content-type": "application/x-www-form-urlencoded",
+        "accept-encoding": "gzip",
+    }
+
+
 def exchange_helper_token(
     session: requests.Session,
     oauth: dict[str, str],
@@ -279,50 +314,140 @@ def exchange_helper_token(
     response = session.post(
         f"{HELPER_BASE}/user/login",
         data=params,
-        headers={
-            "host": "api.dnfhelper.qq.com",
-            "x-online-host": "api.dnfhelper.qq.com",
-            "accept-encrypt": "",
-            "content-encrypt": "",
-            "gh-header": "2-1-1006-2104130004-",
-            "user-agent": NATIVE_UA,
-            "content-type": "application/x-www-form-urlencoded",
-            "accept-encoding": "gzip",
-        },
+        headers=_native_headers(""),
         timeout=20,
     )
     return _json_object(response.content)
 
 
+def fetch_chat_roles(
+    session: requests.Session,
+    user_id: str,
+    token: str,
+    uin: str,
+    *,
+    now_ms: int = 0,
+) -> list[dict[str, Any]]:
+    """取当前 QQ 绑定的游戏角色列表（gameId=10014 端游）。"""
+    params = build_device_params(uin=uin, now_ms=now_ms)
+    params.update({"userId": user_id, "token": token, "gameId": "10014"})
+    response = session.post(
+        f"{HELPER_BASE}/game/chatroles",
+        data=params,
+        headers=_native_headers(user_id),
+        timeout=20,
+    )
+    result = _json_object(response.content)
+    data = result.get("data")
+    if not isinstance(data, dict):
+        return []
+    roles = data.get("roles")
+    return [role for role in roles if isinstance(role, dict)] if isinstance(roles, list) else []
+
+
+def pick_main_role(roles: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """选主角色；没有标记主角色时退回第一个。"""
+    return next((role for role in roles if role.get("isMainRole")), roles[0] if roles else None)
+
+
+def check_uin_matches(tickets: HelperTickets, expected_uin: str) -> None:
+    """校验票据属于目标账号，防止多账号串号。"""
+    if not expected_uin or not tickets.uin:
+        return
+    if qq_number(tickets.uin) != qq_number(expected_uin):
+        raise QrLoginError(
+            f"扫码登录的是 QQ {tickets.uin}，与当前账号的 {expected_uin} 不一致，"
+            "请切换到对应账号后重新扫码"
+        )
+
+
+def collect_helper_tickets(
+    session: requests.Session,
+    state: QrState,
+    *,
+    expected_uin: str = "",
+    timeout: float = 180,
+    on_progress: Callable[[str], None] | None = None,
+    is_stopped: Callable[[], bool] | None = None,
+) -> HelperTickets:
+    """轮询扫码 → 换助手票据 → 补主角色，返回可直接写入的三件套。"""
+    deadline = time.monotonic() + timeout
+    last_code = ""
+    while time.monotonic() < deadline:
+        if is_stopped and is_stopped():
+            raise QrLoginError("已取消扫码")
+        code, payload = poll_once(session, state)
+        if code != last_code:
+            last_code = code
+            if on_progress:
+                on_progress(f"扫码状态：{code}")
+        if code == SUCCESS:
+            oauth = parse_success_url(payload)
+            if not oauth.get("openid") or not oauth.get("access_token"):
+                raise QrLoginError("扫码成功但未拿到 openid/access_token")
+            result = exchange_helper_token(session, oauth, uin=oauth.get("uin", ""))
+            if result.get("returnCode") != 0:
+                raise QrLoginError(
+                    f"助手登录失败：returnCode={result.get('returnCode')} "
+                    f"{result.get('returnMsg', '')}"
+                )
+            data = result.get("data")
+            if not isinstance(data, dict):
+                raise QrLoginError("助手登录响应缺少 data")
+            user_id = str(data.get("userId") or "")
+            token = str(data.get("token") or "")
+            uin = str(data.get("uin") or oauth.get("uin") or "")
+            if not user_id or not token:
+                raise QrLoginError("助手登录响应缺少 userId/token")
+
+            if on_progress:
+                on_progress("正在读取游戏角色…")
+            roles = fetch_chat_roles(session, user_id, token, uin)
+            role = pick_main_role(roles)
+            role_id = str((role or {}).get("roleId") or "")
+            if not role_id:
+                raise QrLoginError(
+                    "未获取到绑定角色（helper_roleId）。请在助手 App 里确认已绑定 DNF 角色，"
+                    "或改用「其他登录 / 导入方式 → 助手链接」回填"
+                )
+            tickets = HelperTickets(
+                credentials={
+                    CREDENTIAL_USER_ID: user_id,
+                    CREDENTIAL_TOKEN: token,
+                    CREDENTIAL_ROLE_ID: role_id,
+                },
+                uin=uin,
+                nickname=str(data.get("userName") or ""),
+            )
+            check_uin_matches(tickets, expected_uin)
+            return tickets
+        if code in (EXPIRED, CANCELLED):
+            raise QrLoginError("二维码已失效或被取消，请重新打开")
+        time.sleep(1)
+    raise QrLoginError("扫码超时，请重新打开")
+
+
 def run_login(timeout: int = 180, *, trust_env: bool = False) -> int:
-    """实验入口：出二维码 → 轮询扫码 → 打印助手登录态（不落盘）。"""
+    """手动验证入口：出二维码 → 轮询扫码 → 打印三件套（不落库）。"""
     session = build_session(trust_env=trust_env)
     state = start_qr(session)
     qr_path = Path.cwd() / "qq_http_qr.png"
     qr_path.write_bytes(state.png)
     print(f"二维码已保存：{qr_path}")
-    print("请用手机 QQ 扫码确认（实验模式：仅打印凭证，不写入数据库）。")
-    last_code = ""
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        code, payload = poll_once(session, state)
-        if code != last_code:
-            print(f"  code={code}")
-            last_code = code
-        if code == SUCCESS:
-            oauth = parse_success_url(payload)
-            print(f"  openid={oauth.get('openid', '')[:20]}")
-            result = exchange_helper_token(session, oauth, uin=oauth.get("uin", ""))
-            print(f"  /user/login returnCode={result.get('returnCode')}")
-            print(f"  {str(result)[:400]}")
-            return 0
-        if code in (EXPIRED, CANCELLED):
-            print(f"二维码失效或被取消（code={code}），请重试。")
-            return 2
-        time.sleep(1)
-    print("轮询超时。")
-    return 3
+    print("请用手机 QQ 扫码确认（手动验证：仅打印凭证，不写入数据库）。")
+    try:
+        tickets = collect_helper_tickets(
+            session, state, timeout=timeout, on_progress=lambda msg: print(f"  {msg}")
+        )
+    except QrLoginError as exc:
+        print(f"失败：{exc}")
+        return 2
+    print("登录成功：")
+    for key, value in tickets.credentials.items():
+        print(f"  {key} = {value[:24]}")
+    print(f"  QQ = {tickets.uin}  昵称 = {tickets.nickname}")
+    return 0
 
 
-if __name__ == "__main__":  # pragma: no cover - 手动实验入口
+if __name__ == "__main__":  # pragma: no cover - 手动验证入口
     raise SystemExit(run_login())

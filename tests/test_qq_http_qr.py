@@ -11,16 +11,21 @@ from app.sessions.qq_http_qr import (
     SCANNED,
     SUCCESS,
     WAITING,
+    HelperTickets,
     QrLoginError,
     QrState,
     _extract_xlogin_url,
     build_authorize_params,
     build_device_params,
     build_session,
+    check_uin_matches,
+    collect_helper_tickets,
     exchange_helper_token,
+    fetch_chat_roles,
     hash33,
     parse_ptui_cb,
     parse_success_url,
+    pick_main_role,
     poll_once,
     poll_payload,
     start_qr,
@@ -220,3 +225,143 @@ def test_authorize_query_round_trips() -> None:
     parsed = parse_qs(f"client_id={query}")
     assert parsed["client_id"] == ["1105742785"]
     assert urlparse("https://xui.ptlogin2.qq.com/ssl/ptqrshow").path.endswith("ptqrshow")
+
+
+# ---- 正式化：角色补齐、账号校验、完整采集 ----
+
+
+def test_fetch_chat_roles_parses_roles() -> None:
+    payload = b'{"returnCode":0,"data":{"roles":[{"roleId":"r1","isMainRole":false},'
+    payload += b'{"roleId":"r2","isMainRole":true}]}}'
+    captured: dict[str, object] = {}
+
+    def fake_post(
+        url: str, data: dict[str, str], headers: dict[str, str], timeout: int
+    ) -> SimpleNamespace:
+        captured.update({"url": url, "data": data, "headers": headers})
+        return SimpleNamespace(content=payload)
+
+    session = SimpleNamespace(post=fake_post)
+    roles = fetch_chat_roles(session, "u1", "tk", "12345", now_ms=99)
+    assert [r["roleId"] for r in roles] == ["r1", "r2"]
+    data = captured["data"]
+    assert isinstance(data, dict)
+    assert data["userId"] == "u1" and data["token"] == "tk"
+    assert data["gameId"] == "10014"
+    assert data["cRand"] == "99"
+    headers = captured["headers"]
+    assert isinstance(headers, dict)
+    assert headers["gh-header"].endswith("-u1")
+
+
+def test_fetch_chat_roles_tolerates_empty_data() -> None:
+    session = SimpleNamespace(post=lambda _url, **_: SimpleNamespace(content=b'{"returnCode":-1}'))
+    assert fetch_chat_roles(session, "u", "t", "1") == []
+
+
+def test_pick_main_role_prefers_flagged_role() -> None:
+    roles = [
+        {"roleId": "first", "isMainRole": False},
+        {"roleId": "main", "isMainRole": True},
+    ]
+    picked = pick_main_role(roles)
+    assert picked is not None and picked["roleId"] == "main"
+
+
+def test_pick_main_role_falls_back_to_first() -> None:
+    picked = pick_main_role([{"roleId": "only"}])
+    assert picked is not None and picked["roleId"] == "only"
+    assert pick_main_role([]) is None
+
+
+def test_check_uin_matches_strips_prefix() -> None:
+    tickets = HelperTickets(credentials={}, uin="o12345", nickname="")
+    check_uin_matches(tickets, "12345")  # 不抛异常即通过
+    with pytest.raises(QrLoginError, match="不一致"):
+        check_uin_matches(tickets, "99999")
+
+
+def test_check_uin_matches_skips_when_either_missing() -> None:
+    check_uin_matches(HelperTickets(credentials={}, uin="", nickname=""), "12345")
+    check_uin_matches(HelperTickets(credentials={}, uin="o12345", nickname=""), "")
+
+
+def _success_session(user_payload: bytes, roles_payload: bytes) -> SimpleNamespace:
+    """构造一次成功扫码所需的 session（轮询→换票→取角色）。"""
+
+    def fake_get(url: str, timeout: int) -> SimpleNamespace:
+        if "ptqrlogin" in url:
+            return SimpleNamespace(
+                text=(
+                    "ptuiCB('0','0','https://connect.qq.com/#openid=oid&access_token=tok&uin=12345',"
+                    "'0','登录成功')"
+                )
+            )
+        return SimpleNamespace(text="")
+
+    def fake_post(
+        url: str, data: dict[str, str], headers: dict[str, str], timeout: int
+    ) -> SimpleNamespace:
+        if "/user/login" in url:
+            return SimpleNamespace(content=user_payload)
+        if "/game/chatroles" in url:
+            return SimpleNamespace(content=roles_payload)
+        return SimpleNamespace(content=b"{}")
+
+    return SimpleNamespace(get=fake_get, post=fake_post)
+
+
+def test_collect_helper_tickets_returns_full_trio() -> None:
+    session = _success_session(
+        b'{"returnCode":0,"data":{"userId":"u1","token":"tk","uin":"o12345","userName":"nick"}}',
+        b'{"returnCode":0,"data":{"roles":[{"roleId":"role-9","isMainRole":true}]}}',
+    )
+    state = QrState(qrsig="sig", ptqrtoken=1, openlogin_data="", png=b"")
+    progress: list[str] = []
+    tickets = collect_helper_tickets(
+        session, state, expected_uin="12345", on_progress=progress.append
+    )
+    assert tickets.credentials == {
+        "helper_userId": "u1",
+        "helper_token": "tk",
+        "helper_roleId": "role-9",
+    }
+    assert tickets.uin == "o12345"
+    assert tickets.nickname == "nick"
+    assert any("扫码状态" in msg for msg in progress)
+
+
+def test_collect_helper_tickets_rejects_wrong_account() -> None:
+    session = _success_session(
+        b'{"returnCode":0,"data":{"userId":"u1","token":"tk","uin":"o999"}}',
+        b'{"returnCode":0,"data":{"roles":[{"roleId":"r","isMainRole":true}]}}',
+    )
+    state = QrState(qrsig="sig", ptqrtoken=1, openlogin_data="", png=b"")
+    with pytest.raises(QrLoginError, match="不一致"):
+        collect_helper_tickets(session, state, expected_uin="12345")
+
+
+def test_collect_helper_tickets_requires_role() -> None:
+    session = _success_session(
+        b'{"returnCode":0,"data":{"userId":"u1","token":"tk","uin":"o12345"}}',
+        b'{"returnCode":0,"data":{"roles":[]}}',
+    )
+    state = QrState(qrsig="sig", ptqrtoken=1, openlogin_data="", png=b"")
+    with pytest.raises(QrLoginError, match="helper_roleId"):
+        collect_helper_tickets(session, state)
+
+
+def test_collect_helper_tickets_reports_login_error() -> None:
+    session = _success_session(b'{"returnCode":-20002,"returnMsg":"server busy"}', b"{}")
+    state = QrState(qrsig="sig", ptqrtoken=1, openlogin_data="", png=b"")
+    with pytest.raises(QrLoginError, match="-20002"):
+        collect_helper_tickets(session, state)
+
+
+def test_collect_helper_tickets_stops_when_requested() -> None:
+    session = SimpleNamespace(
+        get=lambda **_: SimpleNamespace(text="ptuiCB('66','0','','0','未扫码')")
+    )
+    state = QrState(qrsig="sig", ptqrtoken=1, openlogin_data="", png=b"")
+    with pytest.raises(QrLoginError, match="取消"):
+        collect_helper_tickets(session, state, is_stopped=lambda: True)

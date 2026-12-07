@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     # 扫码回填：局域网访问地址（留空自动探测）；助手 App 唤起链接（留空用 intent 包名唤起）
     share_relay_host: str = ""
     helper_app_scheme: str = ""
+    # HTTP 扫码：默认不走系统代理（代理会干扰腾讯直连）；代理环境才需开启
+    helper_qr_trust_env: bool = False
 
     # 重试与退避（P1-4）：HTTP 请求级由 HttpClient 使用；活动级由 runner 使用
     http_timeout: float = Field(default=15.0, gt=0)

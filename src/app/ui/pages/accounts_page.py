@@ -36,6 +36,7 @@ def render(settings: Settings) -> None:
     # 账号选择跟随顶部全局选择器（四页联动）；selected 作为局部快捷引用保留
     selected: dict[str, int | None] = {"id": state.selected_account_id()}
     qr_session: dict[str, services.QrSession | None] = {"obj": None}
+    helper_qr_session: dict[str, services.HelperQrSession | None] = {"obj": None}
     holder: dict[str, object] = {}
     # 验证进度：后台线程只入队，UI 线程由 timer 消费（控件更新必须在事件循环线程）
     verify_queue: list[str] = []
@@ -164,8 +165,8 @@ def render(settings: Settings) -> None:
             }
             await with_account(actions[key])
         elif key == "helper":
-            # 助手凭证行只保留扫码回填；手动粘贴链接入口在「其他登录 / 导入方式」
-            open_relay_dialog()
+            # 主用：纯 HTTP 扫码（无需手机跳转助手）；网页回填保留在备用区
+            open_helper_qr_dialog()
 
     # ---------- 账号列表 ----------
     def confirm_delete(aid: int) -> None:
@@ -474,7 +475,92 @@ def render(settings: Settings) -> None:
                 )
         dlg.open()
 
-    # ---------- 弹窗：扫码回填（手机两步操作） ----------
+    # ---------- 弹窗：助手凭证扫码（纯 HTTP 主用） ----------
+    def open_helper_qr_dialog() -> None:
+        aid = selected["id"]
+        if not aid:
+            ui.notify("请先在左侧选择账号", type="warning")
+            return
+        account = next((a for a in list_accounts() if a.id == aid), None)
+        if account is None:
+            ui.notify("账号不存在", type="negative")
+            return
+        name = account.name
+        timer_holder: dict[str, ui.timer | None] = {"obj": None}
+
+        def on_close() -> None:
+            timer = timer_holder["obj"]
+            if timer:
+                timer.deactivate()
+            session = helper_qr_session["obj"]
+            if session:
+                session.stop()
+
+        def poll_qr() -> None:
+            session = helper_qr_session["obj"]
+            if session is None:
+                return
+            image, age = session.get_qr()
+            if image:
+                qr_image.set_source(f"data:image/png;base64,{base64.b64encode(image).decode()}")
+                status_label.text = f"二维码已加载（{age:.0f} 秒前获取）"
+            done, tickets, error = session.get_result()
+            if error:
+                status_label.text = error
+                timer = timer_holder["obj"]
+                if timer:
+                    timer.deactivate()
+            elif done and tickets:
+                try:
+                    keys = services.do_helper_http_qr_import(aid, tickets, settings)
+                    ui.notify(
+                        f"助手凭证已写入账号「{name}」（#{aid}）：{', '.join(keys)}",
+                        type="positive",
+                    )
+                    refresh_credentials()
+                    state.notify_account_changed()
+                except Exception as exc:  # noqa: BLE001
+                    ui.notify(f"写入失败：{exc}", type="negative")
+                timer = timer_holder["obj"]
+                if timer:
+                    timer.deactivate()
+                dlg.close()
+
+        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg items-center").style(
+            "min-width:360px"
+        ):
+            ui.label("助手凭证扫码登录").classes("ah-title q-mb-sm")
+            ui.label(
+                f"账号：{name}。用手机 QQ 扫描下方二维码并在手机上确认登录，"
+                "凭证会自动写入当前账号（无需打开助手 App）。"
+            ).classes("ah-muted text-caption text-center")
+            qr_image = (
+                ui.image()
+                .classes("w-64 h-64 rounded q-my-sm")
+                .style("border:1px solid var(--ah-border)")
+            )
+            status_label = ui.label("正在获取二维码…").classes("ah-muted text-caption")
+            def switch_to_relay() -> None:
+                on_close()
+                dlg.close()
+                open_relay_dialog()
+
+            ui.button(
+                "备用：网页回填", icon="link", on_click=switch_to_relay
+            ).classes("ah-btn q-mt-sm").props("flat size=sm")
+            ui.button("取消", on_click=on_close).classes("ah-btn q-mt-sm").props("flat")
+        dlg.on("close", lambda: on_close())
+        timer_holder["obj"] = ui.timer(0.5, poll_qr)
+        session = services.HelperQrSession(
+            timeout=180,
+            expected_uin=account.uin or "",
+            trust_env=settings.helper_qr_trust_env,
+        )
+        helper_qr_session["obj"] = session
+        session.start()
+        dlg.open()
+
+    # ---------- 弹窗：扫码回填（备用，网页跳转助手） ----------
     def open_relay_dialog() -> None:
         aid = selected["id"]
         if not aid:
@@ -921,10 +1007,15 @@ def render(settings: Settings) -> None:
     with ui.expansion("其他登录 / 导入方式", icon="more_horiz").classes(
         "ah-form-section w-full q-mb-md"
     ):
-        ui.label("扫码之外的备用方式；大部分场景用上面的渠道入口即可").classes(
+        ui.label("主用扫码失败时的备用方式；助手凭证主用为「扫码登录」，这里保留网页回填").classes(
             "ah-muted text-caption q-mb-sm"
         )
         with ui.row().classes("w-full gap-2 flex-wrap"):
+            ui.button(
+                "助手网页回填", icon="qr_code", on_click=open_relay_dialog
+            ).classes("ah-btn").props("outline size=sm").tooltip(
+                "备用：手机扫码打开页面 → 唤起助手分享 → 粘贴链接回填"
+            )
             ui.button(
                 "QC导入", icon="content_paste", on_click=open_qc_import_dialog
             ).classes("ah-btn").props("outline size=sm").tooltip("粘贴 cookie 导入道聚城登录态")

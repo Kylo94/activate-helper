@@ -131,7 +131,7 @@ CHANNEL_ACTION_LABELS = {
     "djc": "QC 登录",
     "bbs": "论坛登录",
     "xinyue": "心悦登录",
-    "helper": "扫码回填",
+    "helper": "扫码登录",
 }
 CHANNEL_ACTION_ICONS = {
     "qq": "qr_code",
@@ -717,6 +717,85 @@ class QrSession:
             self._done.set()
 
 
+# ---- 助手凭证扫码会话（纯 HTTP，无需浏览器内核） ----
+
+
+@dataclass
+class HelperQrSession:
+    """管理一次纯 HTTP 助手扫码，线程安全地取图与轮询凭证。
+
+    与 ``QrSession`` 接口一致，便于 UI 投屏弹窗复用；区别是无需 playwright。
+    用法：
+        session = HelperQrSession(expected_uin=..., trust_env=...)
+        session.start()
+        img, age = session.get_qr()
+        done, tickets, error = session.get_result()
+        session.stop()
+    """
+
+    timeout: float = 180
+    expected_uin: str = ""
+    trust_env: bool = False
+    _qr_image: bytes | None = None
+    _qr_updated: float = 0.0
+    _tickets: Any = None
+    _error: str = ""
+    _stop: threading.Event = field(default_factory=threading.Event)
+    _done: threading.Event = field(default_factory=threading.Event)
+    _lock: threading.Lock = field(default_factory=threading.Lock)
+    _thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._worker, daemon=True)
+        self._thread.start()
+
+    def _set_qr(self, image: bytes) -> None:
+        with self._lock:
+            self._qr_image = image
+            self._qr_updated = time.monotonic()
+
+    def get_qr(self) -> tuple[bytes | None, float]:
+        with self._lock:
+            return self._qr_image, time.monotonic() - self._qr_updated
+
+    def get_result(self) -> tuple[bool, Any, str]:
+        with self._lock:
+            return self._done.is_set(), self._tickets, self._error
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._done.set()
+
+    def _worker(self) -> None:
+        try:
+            from app.sessions.qq_http_qr import (
+                build_session,
+                collect_helper_tickets,
+                start_qr,
+            )
+
+            session = build_session(trust_env=self.trust_env)
+            try:
+                state = start_qr(session)
+                self._set_qr(state.png)
+                tickets = collect_helper_tickets(
+                    session,
+                    state,
+                    expected_uin=self.expected_uin,
+                    timeout=self.timeout,
+                    is_stopped=self._stop.is_set,
+                )
+                with self._lock:
+                    self._tickets = tickets
+            finally:
+                session.close()
+        except Exception as exc:  # noqa: BLE001
+            with self._lock:
+                self._error = f"扫码失败：{exc}"
+        finally:
+            self._done.set()
+
+
 # ---- 登录入口封装（后台可调用函数） ----
 
 
@@ -823,6 +902,28 @@ def do_helper_link_import(account_id: int, url: str, settings: Settings) -> list
     for key, value in imported.items():
         set_credential(account_id, key, value, settings)
     return sorted(imported)
+
+
+def do_helper_http_qr_import(
+    account_id: int, tickets: Any, settings: Settings
+) -> list[str]:
+    """把 HTTP 扫码拿到的助手凭证三件套写入账号。"""
+    from app.http.tencent import qq_number
+    from app.sessions.qq_http_qr import HelperTickets
+
+    if not isinstance(tickets, HelperTickets):
+        raise ValueError("扫码结果格式错误")
+    account = get_account(account_id)
+    if account is None:
+        raise ValueError("账号不存在")
+    # 双保险：采集阶段已校验，这里再按账号 QQ 号挡一次串号
+    if account.uin and tickets.uin and qq_number(tickets.uin) != qq_number(account.uin):
+        raise ValueError(
+            f"扫码属于 QQ {tickets.uin}，与当前账号 {account.uin} 不一致"
+        )
+    for key, value in tickets.credentials.items():
+        set_credential(account_id, key, value, settings)
+    return sorted(tickets.credentials)
 
 
 def do_helper_cdp_import(

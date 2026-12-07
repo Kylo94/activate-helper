@@ -2,6 +2,15 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.5.0] - 2026-12-07
+
+### 新增
+
+- 助手凭证新增「扫码登录」主用方式：页面投屏二维码，手机 QQ 扫码后纯 HTTP 换取 openid/access_token，再换助手 `userId`/`token`，并用 `/game/chatroles` 取主角色补齐 `helper_roleId`，三件套自动写入账号。无需浏览器内核、无需打开助手 App 或复制分享链接，宿主机与容器都可用；扫码校验 QQ 号与账号 `uin` 一致，防止串号。
+- 原「扫码回填」（网页跳转助手、粘贴分享链接）降为备用，保留在扫码弹窗的「备用：网页回填」及「其他登录 / 导入方式 → 助手网页回填」。
+- 新增 `DNF_HELPER_QR_TRUST_ENV`：代理环境才开启系统代理，默认关闭避免干扰腾讯直连。
+- 更新 `docs/login-guide.md`、`docs/credentials.md`、`docs/web-ui.md` 与 README 的登录说明。
+
 ## [1.4.4] - 2026-12-07
 
 ### 修复
