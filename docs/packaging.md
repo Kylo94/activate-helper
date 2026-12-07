@@ -47,6 +47,8 @@ chmod +x dnf-helper-*
 .\dnf-helper-windows-x64.exe ui
 ```
 
+Windows 直接双击 `dnf-helper-windows-x64.exe` 等价于执行 `ui --show`：启动 Web UI 并自动打开浏览器。若启动失败，控制台会打印完整 traceback，并停在「按回车键关闭窗口...」提示，方便复制报错；正常退出不会停留。后台任务或 CI 里请显式传子命令，非交互终端不会暂停。
+
 ### 数据落在哪里
 
 打包后 `__file__` 指向临时解压目录（每次启动都变），因此可写数据统一放到用户目录：

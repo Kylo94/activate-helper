@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.4.4] - 2026-12-07
+
+### 修复
+
+- Windows 双击 exe 一闪而过：打包入口在无参数启动时默认执行 `ui --show`，直接打开 Web UI；启动失败会打印完整 traceback 并停在「按回车键关闭窗口...」，正常退出与非交互终端不暂停。更新 `docs/packaging.md` 说明双击行为。
+
 ## [1.4.3] - 2026-12-07
 
 ### 修复
