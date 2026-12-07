@@ -123,14 +123,24 @@ uv run python -m app.cli qc-clear --account 1     # 填错了清掉重来
 | `xy_team_mode` | 荣耀镖局组队模式 | 活动设置页「镖局设置」：`off`（默认，仅个人）/ `manual`（手动互组）/ `auto`（第三方匹配，默认不建议） |
 | `xy_team_code` | 荣耀镖局手动互组的队伍 ID | 队友创建队伍后把 ID 填入；在「镖局设置」里保存 |
 | `xy_match_server` | 荣耀镖局第三方匹配服务地址 | 可选，仅 `xy_team_mode=auto` 使用；默认 `http://101.43.54.94:8439` |
-| `wechat_game_url` | 微信游戏圈签到有礼 | **Web UI「账号 → 登录渠道 → 微信游戏 → 扫码回填」**（推荐，手机端直接写库）或「其他登录/导入方式 → 微信链接回填」粘贴；也可在微信内打开活动 H5（带 `realnameversion=1`），右上角「… → 复制链接」复制含 `uin/key/pass_ticket` 的当前页 URL；「发送给文件传输助手」的 `openlink` 链接也能识别。票据失效需重新导入，无需 ADB |
-| `start_token` | START 云游戏 DNF 福利 | **Web UI「账号 → 登录渠道 → START 云游戏 → 导入 Token」**；在电脑浏览器登录 `https://my.start.qq.com/`，从开发者工具 Cookie 里复制 `start_token` 的值（也支持粘贴整段 Cookie，导入时会自动提取）。QQ 主态 skey 不能替代；Token 失效后重新导入即可 |
+| `wechat_game_url` | 微信游戏圈签到有礼 | **Web UI「账号 → 其他登录 / 导入方式 → 云游戏 / 论坛凭证输入 → 微信云游戏票据」**（扫码回填为主，手机端直接写库；旁侧「链接回填」手动粘贴备用）；也可在微信内打开活动 H5（带 `realnameversion=1`），右上角「… → 复制链接」复制含 `uin/key/pass_ticket` 的当前页 URL；「发送给文件传输助手」的 `openlink` 链接也能识别。票据失效需重新导入，无需 ADB |
+| `start_token` | START 云游戏 DNF 福利 | **Web UI「账号 → 其他登录 / 导入方式 → 云游戏 / 论坛凭证输入 → START 云游戏 Token → 导入 Token」**；在电脑浏览器登录 `https://my.start.qq.com/`，从开发者工具 Cookie 里复制 `start_token` 的值（也支持粘贴整段 Cookie，导入时会自动提取）。QQ 主态 skey 不能替代；Token 失效后重新导入即可 |
+| `colg_cookie` | COLG 活动汇总帖监控 | **Web UI「账号 → 其他登录 / 导入方式 → 云游戏 / 论坛凭证输入 → COLG 论坛 Cookie → 导入 Cookie」**；浏览器登录 `https://bbs.colg.cn/` 后从开发者工具 Network 复制 Cookie 请求头原文。与 `bbs_cookie`（DNF 论坛）分开存放，不可混用；随后用 `--account-id` 让监控脚本直接读取，无需落盘 Cookie 文件 |
 
 ```bash
 uv run python -m app.cli credentials --account 1       # 值脱敏显示
 uv run python -m app.cli credential-clear --account 1 --key bbs_cookie
 uv run python -m app.cli credential-set --account 1 --key bbs_cookie --value '手动粘贴的cookie'
 ```
+
+COLG 活动帖监控直接读取上表保存的 `colg_cookie`，不必再把 Cookie 写入本地文件：
+
+```bash
+uv run python .workbuddy/skills/colg-activity-monitor/scripts/colg_activity_monitor.py \
+  --account-id 1 --report /tmp/colg-report.md
+```
+
+`--html <保存的页面>` 与 `--cookie-file <cookie原文文件>` 仍然可用。
 
 编年史的可选设置建议在 Web UI 的「活动设置 → 活动专属参数 → 编年史设置」里操作：系统会列出当前可兑换道具，勾选并设次数即可，保存顺序按列表从上到下（即优先级从高到低），不必手写 JSON 或记凭证名。
 

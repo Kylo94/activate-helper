@@ -113,6 +113,17 @@ def mask(value: str) -> str:
 
 # ---- 登录渠道就绪度（顶部提示 / 账号页共用） ----
 
+# 账号页「其他」区承载的导入入口：仍计入渠道就绪度，但不占主登录渠道卡片。
+OTHER_CHANNEL_KEYS = frozenset({"wechat", "start"})
+# COLG 活动汇总帖需要独立论坛 Cookie，与 DNF 论坛 bbs_cookie 不要混用。
+COLG_COOKIE_KEY = "colg_cookie"
+
+
+def is_primary_channel(key: str) -> bool:
+    """是否显示在账号页「登录渠道」主卡片（微信/START 归「其他」区）。"""
+    return key not in OTHER_CHANNEL_KEYS
+
+
 # 渠道 → 需要的凭证键（全部非空才算就绪）
 LOGIN_CHANNELS: dict[str, tuple[str, ...]] = {
     "qq": ("uin", "skey"),

@@ -2,6 +2,13 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.23.0] - 2026-12-08
+
+### 新增
+
+- 账号页「登录渠道」只显示 QQ / 道聚城 / DNF 论坛 / 心悦 / 助手；微信云游戏票据与 START 云游戏 Token 的输入入口移入「其他登录 / 导入方式」，并在该区展示导入状态。
+- 「其他登录 / 导入方式」新增独立的 `colg_cookie` 导入与清除入口，与 DNF 论坛 `bbs_cookie` 分开存放；COLG 活动监控脚本新增 `--account-id`，可直接读取加密凭证库，保留 `--cookie-file` / `--html` 两种兼容路径。
+
 ## [1.22.0] - 2026-12-08
 
 ### 新增

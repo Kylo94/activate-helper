@@ -58,6 +58,17 @@ def test_channel_actions_are_explicit_buttons() -> None:
     assert services.channel_action("unknown")[0] == "配置"
 
 
+def test_cloud_game_inputs_live_in_other_section() -> None:
+    """微信/START 入口归「其他」，但仍计入渠道就绪度；COLG Cookie 独立存放。"""
+    assert services.COLG_COOKIE_KEY == "colg_cookie"
+    assert not services.is_primary_channel("wechat")
+    assert not services.is_primary_channel("start")
+    assert services.is_primary_channel("qq")
+    assert "wechat" in services.LOGIN_CHANNELS
+    assert "start" in services.LOGIN_CHANNELS
+    assert services.COLG_COOKIE_KEY not in services.LOGIN_CHANNELS
+
+
 def test_notify_credential_updated_refreshes_and_notifies(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

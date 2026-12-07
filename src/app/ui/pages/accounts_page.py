@@ -90,10 +90,13 @@ def render(settings: Settings) -> None:
         if not aid:
             with area:
                 ui.label("请先在顶部选择账号").classes("ah-muted text-caption")
+            refresh_extra_credentials()
             return
         statuses = services.channel_statuses(aid, settings)
         with area:
             for st in statuses:
+                if not services.is_primary_channel(st.key):
+                    continue
                 with ui.row().classes("w-full items-center gap-3 q-px-sm q-py-sm ah-channel-row"):
                     ui.icon(
                         "check_circle" if st.ready else "radio_button_unchecked",
@@ -141,6 +144,71 @@ def render(settings: Settings) -> None:
                                 icon="delete_outline",
                                 on_click=lambda k=key: delete_cred(k),
                             ).props("flat dense round color=negative size=sm").tooltip("删除")
+        refresh_extra_credentials()
+
+    def refresh_extra_credentials() -> None:
+        """「其他」区的云游戏票据与 COLG Cookie 输入状态。"""
+        area = holder.get("extra_area")
+        if not isinstance(area, ui.column):
+            return
+        area.clear()
+        aid = selected["id"]
+        if not aid:
+            with area:
+                ui.label("请先在左侧选择账号").classes("ah-muted text-caption")
+            return
+
+        statuses = {st.key: st for st in services.channel_statuses(aid, settings)}
+        creds = services.list_credential_values(aid, settings)
+
+        def render_row(
+            label: str,
+            ready: bool,
+            hint: str,
+            buttons: list[tuple[str, str, Callable[[], None]]],
+        ) -> None:
+            with ui.row().classes("w-full items-center gap-3 q-px-sm q-py-sm ah-channel-row"):
+                ui.icon(
+                    "check_circle" if ready else "radio_button_unchecked",
+                    color="positive" if ready else "grey",
+                    size="20px",
+                )
+                with ui.column().classes("gap-0 flex-1"):
+                    ui.label(label).classes("text-sm font-bold")
+                    ui.label(hint).classes(
+                        "text-caption text-positive" if ready else "text-caption ah-muted"
+                    )
+                for text, icon_name, action in buttons:
+                    ui.button(text, icon=icon_name, on_click=action).classes("ah-btn").props(
+                        "flat size=sm color=primary"
+                    )
+
+        wechat = statuses.get("wechat")
+        render_row(
+            "微信云游戏票据",
+            bool(wechat and wechat.ready),
+            "已导入票据" if wechat and wechat.ready else "待配置：wechat_game_url",
+            [
+                ("扫码回填", "qr_code", open_wechat_relay_dialog),
+                ("链接回填", "link", open_wechat_url_dialog),
+            ],
+        )
+        start = statuses.get("start")
+        render_row(
+            "START 云游戏 Token",
+            bool(start and start.ready),
+            "已导入 Token" if start and start.ready else "待配置：start_token",
+            [("导入 Token", "key", open_start_token_dialog)],
+        )
+        colg_ready = bool(creds.get(services.COLG_COOKIE_KEY))
+        render_row(
+            "COLG 论坛 Cookie",
+            colg_ready,
+            "已保存，监控脚本可用 --account-id 读取"
+            if colg_ready
+            else "待配置：colg_cookie（COLG 活动帖登录态）",
+            [("导入 Cookie", "content_paste", open_colg_cookie_dialog)],
+        )
 
     # ---------- 弹窗：微信游戏圈票据导入 ----------
     def open_wechat_url_dialog() -> None:
@@ -267,6 +335,58 @@ def render(settings: Settings) -> None:
 
             with ui.row().classes("w-full justify-end q-mt-md gap-2"):
                 ui.button("关闭", on_click=dlg.close).classes("ah-btn").props("flat")
+                ui.button("保存", icon="save", on_click=do_import).classes("ah-btn").props(
+                    "color=primary"
+                )
+        dlg.open()
+
+    # ---------- 弹窗：COLG 论坛 Cookie 导入 ----------
+    def open_colg_cookie_dialog() -> None:
+        aid = selected["id"]
+        if not aid:
+            ui.notify("请先在左侧选择账号", type="warning")
+            return
+        cached = services.list_credential_values(aid, settings).get(services.COLG_COOKIE_KEY, "")
+        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:600px"):
+            ui.label("导入 COLG 论坛 Cookie").classes("ah-title q-mb-sm")
+            ui.label(
+                "在浏览器登录 https://bbs.colg.cn/ 后，从开发者工具 Network 里复制"
+                "任意请求的 Cookie 请求头原文（形如 k=v; k2=v2），粘贴到下方。"
+            ).classes("ah-muted text-caption")
+            ui.label(
+                "这份 Cookie 仅用于读取活动汇总帖；与 DNF 论坛的 bbs_cookie 分开存放，"
+                "不会覆盖游戏内论坛登录态。Cookie 失效后重新导入即可。"
+            ).classes("text-caption text-warning")
+            cookie_input = ui.textarea("Cookie 原文", value=cached).classes("w-full").props(
+                "rows=4"
+            )
+
+            def do_import() -> None:
+                raw = (cookie_input.value or "").strip()
+                if not raw:
+                    ui.notify("请先粘贴 Cookie 原文", type="warning")
+                    return
+                services.set_credential_value(aid, services.COLG_COOKIE_KEY, raw, settings)
+                ui.notify("COLG 论坛 Cookie 已保存", type="positive")
+                dlg.close()
+                refresh_credentials()
+                sync_meta_only()
+
+            def do_clear() -> None:
+                if services.clear_credential_value(aid, services.COLG_COOKIE_KEY):
+                    ui.notify("COLG 论坛 Cookie 已删除", type="positive")
+                else:
+                    ui.notify("当前没有已保存的 COLG Cookie", type="info")
+                dlg.close()
+                refresh_credentials()
+                sync_meta_only()
+
+            with ui.row().classes("w-full justify-between q-mt-md gap-2"):
+                with ui.row().classes("gap-2"):
+                    ui.button("清除", icon="delete", on_click=do_clear).classes("ah-btn").props(
+                        "flat color=negative"
+                    )
+                    ui.button("关闭", on_click=dlg.close).classes("ah-btn").props("flat")
                 ui.button("保存", icon="save", on_click=do_import).classes("ah-btn").props(
                     "color=primary"
                 )
@@ -1313,6 +1433,12 @@ def render(settings: Settings) -> None:
     with ui.expansion("其他登录 / 导入方式", icon="more_horiz").classes(
         "ah-form-section w-full q-mb-md"
     ):
+        _header("云游戏 / 论坛凭证输入", "🎮")
+        ui.label(
+            "微信云游戏、START 云游戏的票据在这里导入；COLG 论坛 Cookie 供活动帖监控使用"
+        ).classes("ah-muted text-caption q-mb-sm")
+        holder["extra_area"] = ui.column().classes("w-full q-mb-sm")
+        _header("备用登录方式", "🔁")
         ui.label("主用扫码失败时的备用方式；助手凭证主用为「扫码登录」，这里保留网页回填").classes(
             "ah-muted text-caption q-mb-sm"
         )
