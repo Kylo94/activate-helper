@@ -31,6 +31,19 @@ _PAGE_URL = "https://dnf.qq.com/cp/a20261102wegame/index.html"
 
 _LOGIN_WORDS = ("请先登录", "请重新登录", "登录失效", "登录态过期", "登录信息已失效")
 _BIND_WORDS = ("请先绑定角色", "未绑定角色", "没有绑定角色", "绑定角色")
+_NOT_ELIGIBLE_WORDS = (
+    "未完成",
+    "尚未完成",
+    "未达到",
+    "未满足",
+    "条件不足",
+    "次数不足",
+    "次数已用完",
+    "资格不足",
+    "不符合条件",
+    "活动已结束",
+    "领取已结束",
+)
 _RISK_WORDS = (
     "操作频繁",
     "操作过于频繁",
@@ -107,7 +120,11 @@ def classify_error(response: dict[str, Any]) -> ErrorKind:
         return ErrorKind.SERVER  # 活动/流程配置不匹配，不是登录态问题
     if module_code == 101 or any(word in text for word in _LOGIN_WORDS):
         return ErrorKind.LOGIN_INVALID
-    if module_code in (-9998, 99998) or any(word in text for word in _BIND_WORDS):
+    if (
+        module_code in (-9998, 99998)
+        or any(word in text for word in _BIND_WORDS)
+        or any(word in text for word in _NOT_ELIGIBLE_WORDS)
+    ):
         return ErrorKind.NOT_ELIGIBLE
     if any(word in text for word in _RISK_WORDS):
         return ErrorKind.RISK_CONTROL
@@ -186,6 +203,7 @@ def call(
     sdid: str = "",
     target_appid: str = DEFAULT_TARGET_APPID,
     extra: dict[str, str] | None = None,
+    page_url: str = _PAGE_URL,
 ) -> dict[str, Any]:
     """调用一个 Milo AMS 流程；失败时抛 ``ActivityError``。"""
     cookie, g_tk = _auth(ctx)
@@ -202,7 +220,7 @@ def call(
         "g_tk": str(g_tk),
         "e_code": "0",
         "g_code": "0",
-        "eas_url": _PAGE_URL,
+        "eas_url": page_url,
         "eas_refer": "",
         "sMiloTag": _serial_num(service_type, activity_id, flow),
         "needGopenid": "1",
@@ -216,7 +234,7 @@ def call(
 
     headers = {
         "Content-Type": "application/x-www-form-urlencoded",
-        "Referer": _PAGE_URL,
+        "Referer": page_url,
         "Origin": "https://dnf.qq.com",
         "User-Agent": (
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "

@@ -2,6 +2,15 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.20.0] - 2026-12-08
+
+### 新增
+
+- 新增 `dnf_cover_challenge`（DNF井盖杯挑战赛）：从 `dnf.qq.com/cp/a20261126covers` 的 Milo act.desc.js 还原 token→flowId 映射，自动领取四周见面礼、每日/每周/重复任务战令经验与 1–30 级战令奖励。
+- `milo_common.call()` 支持 `page_url` 覆盖 `eas_url`/`Referer`，并补充「未完成/未达到/次数不足/活动已结束」等未达成文案的错误分级，便于其他白模板活动复用。
+- 战令 11–20/21–30 级按活动页 `teamList` 人数解锁，脚本不会自动创建队伍（加入后不可退出）；游戏内决斗场行为、组队邀请与排行榜奖励不在自动化范围。
+- 新增活动生成记录 `docs/activity-generation/dnf_cover_challenge.md`，同步 README 索引、架构表与 CLI 文档；测试 517 → 528 passed。按用户要求暂不做手动真实账号测试，仅用无效凭证确认接口参数与错误语义。
+
 ## [1.19.0] - 2026-12-08
 
 ### 新增

@@ -5,6 +5,7 @@ from app.activities.builtin import (  # noqa: F401
     djc_daily_sign,
     dnf_chronicle,
     dnf_column_subscribe,
+    dnf_cover_challenge,
     dnf_miracle_gift,
     dnf_wegame_carnival,
     kazan_milestone,
