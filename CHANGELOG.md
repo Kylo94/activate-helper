@@ -2,6 +2,13 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.8.1] - 2026-12-07
+
+### 文档
+
+- 新增 [本轮改动总览](docs/change-summary.md)：按主题收拢 v1.3.0–v1.8.0 的扫码登录统一化与分发链路修复，包含三条纯 HTTP 扫码链路、`qq_plain()` 分工、论坛/心悦自动补齐、代码地图、关键决策与验证状态。
+- 同步文档遗留项：README 测试数/源文件数更新为 450/82；`DNF_HELPER_QR_TRUST_ENV` 补齐对 QQ 主态扫码的作用；架构文档移除过时的 GitHub Actions 定时与 playwright 描述，编年史推荐方式改为扫码；打包示例 tag 更新为 `v1.8.1`。
+
 ## [1.8.0] - 2026-12-07
 
 ### 新增

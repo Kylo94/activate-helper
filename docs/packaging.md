@@ -116,8 +116,8 @@ uv run pyinstaller --noconfirm --clean \
 3. 打 tag 并推送：
 
    ```bash
-   git tag v1.4.1
-   git push origin v1.4.1
+   git tag v1.8.1
+   git push origin v1.8.1
    ```
 
 4. 打开仓库 Actions 页面确认「发布打包版本」与「构建并推送 Docker 镜像」运行状态；构建完成后 Release 自动发布、镜像推送到 Docker Hub。

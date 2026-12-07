@@ -14,7 +14,7 @@ src/app/
 ├── crypto.py / security.py    # 签名算法与 Fernet 加解密
 ├── models/                    # SQLAlchemy ORM（账号/会话/开关/扩展凭证/记录）
 ├── db.py                      # engine / session / schema
-├── sessions/                  # 扫码登录、QC 登录（playwright）
+├── sessions/                  # 纯 HTTP 扫码（主用）、浏览器扫码（备用）、静默登录与票据复用
 ├── http/                      # HTTP 客户端与腾讯接口 URL 构造
 ├── services/role_binding.py   # 道聚城角色 → 活动角色自动绑定
 ├── activities/
@@ -44,7 +44,8 @@ Dockerfile / docker-compose.yml # 容器部署（Compose 从 Docker Hub 拉取�
 data/dnf_helper_local.db       # 本地数据库（已 gitignore）
 docs/activity-config.md        # ★ JSON 配置完整参考
 docs/activity-editor.md        # ★ 活动配置编辑器操作教程
-docs/scheduling.md             # ★ 定时执行指南（cron / Docker / GitHub Actions）
+docs/scheduling.md             # ★ 定时执行指南（cron / Docker ofelia）
+docs/change-summary.md         # 本轮改动总览（扫码统一化与分发修复）
 .github/workflows/docker.yml   # 构建并推送 Docker Hub 镜像（v* tag 触发）
 docker-compose.cron.yml        # Docker 定时执行示例（ofelia，同样拉取远端镜像）
 ```
@@ -91,7 +92,7 @@ cli.run
   两个登录态需都有效。重复领取返回「礼包单版本new异常」视为已领取。
   签名参数变更（旧版 CHANGELOG 记录过 aes_key/rsa 公钥更新）通过 `app/activities/sign_errors.py`
   公共识别，签到、余额、角色绑定与配置驱动 HTTP 活动都会给出统一提示。
-- **编年史**：userId/token/uniqueRoleId 需按旧版方式配置（推荐 `helper-link-import`），与旧版一样是账号级配置。脚本可完成签到/礼物、任务经验领取、等级奖励、兑换、抽奖、QQ 绑定与固定搭档绑定；只有周任务 `047/008/049` 会 `actionreport`，其余任务只尝试领取经验不做无效上报。助手签到、浏览资讯、游戏内行为任务无法脚本完成，需手动或 auto.js。自动匹配搭档依赖作者自建服务，现已不可用；有固定搭档时可用 `helper_partner_userId` 让脚本绑定。
+- **编年史**：userId/token/uniqueRoleId 是账号级配置，推荐账号页「助手凭证 → 扫码登录」（纯 HTTP，自动补齐 `helper_roleId`），`helper-link-import` 与网页回填保留作降级。脚本可完成签到/礼物、任务经验领取、等级奖励、兑换、抽奖、QQ 绑定与固定搭档绑定；只有周任务 `047/008/049` 会 `actionreport`，其余任务只尝试领取经验不做无效上报。助手签到、浏览资讯、游戏内行为任务无法脚本完成，需手动或 auto.js。自动匹配搭档依赖作者自建服务，现已不可用；有固定搭档时可用 `helper_partner_userId` 让脚本绑定。
 - **荣耀镖局**：走 `agw.xinyue.qq.com` 的 WPE 明文接口。只需心悦票据和道聚城绑定角色，**不需要任何抓包密文**，adb/WebView 抓包对它也用不上。流程对齐旧版：维护检测 → 组队（可选）→ 三档运镖（131323/131322/131305）→ 队伍幸运加成（131432）→ 抽奖（131324，次数查 131051）→ 任务状态查询。组队由 `xy_team_mode` 控制：`off`（默认，仅个人）、`manual`（用 `xy_team_code` 手动互组，纯官方接口）、`auto`（旧版作者的第三方匹配服务器 `101.43.54.94:8439`，带两周满勤门槛，不受控且可能失效，默认关闭）。活动设置页有「镖局设置」弹窗配置这些参数。
 
 > 心悦 app 的 G 分兑换（抓包密文回放）功能已在 v1.0.0 下架：加密在 App native 层完成，仓库无算法/密钥，只能回放用户抓包 body，且每个兑换每天仅能抓一次，投入产出比过低。相关活动、CLI 命令与 UI 入口均已移除。

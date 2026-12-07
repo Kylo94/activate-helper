@@ -15,7 +15,7 @@
 | `DNF_DEFINITIONS_DIR` | 空（用内置定义） | 自定义活动定义目录；容器/打包版建议指向持久卷 |
 | `DNF_SHARE_RELAY_HOST` | 空（自动探测本机网卡 IP） | 扫码回填的中间页访问地址，如 `192.168.1.9:8080` |
 | `DNF_HELPER_APP_SCHEME` | 空（用官方三国活动页 scheme） | 扫码回填页唤起助手 App 的自定义链接 |
-| `DNF_HELPER_QR_TRUST_ENV` | `false` | 助手 QQ 扫码登录（主用）是否走系统代理；默认关闭避免代理干扰腾讯直连，仅代理环境需要开启 |
+| `DNF_HELPER_QR_TRUST_ENV` | `false` | 助手与 QQ 主态两条纯 HTTP 扫码是否走系统代理；默认关闭避免代理干扰腾讯直连，仅代理环境需要开启 |
 | `DNF_APP_NAME` | `dnf-helper` | 应用名（内部使用） |
 | `DNF_IN_DOCKER` | 空 | 由 `docker-compose.yml` 设为 `1`，UI 据此切换容器模式（二维码投屏、禁用账密登录） |
 | `DNF_LOG_LEVEL` | `INFO` | 日志级别 |
