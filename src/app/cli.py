@@ -114,7 +114,7 @@ def _build_parser() -> argparse.ArgumentParser:
     cred_clear.add_argument("--key", required=True)
 
     mode = sub.add_parser(
-        "login-mode", help="设置登录方式与自动重登密码（对齐原工程 login_mode）"
+        "login-mode", help="设置登录方式与自动重登密码（login_mode）"
     )
     mode.add_argument("--account", type=int, required=True)
     mode.add_argument(

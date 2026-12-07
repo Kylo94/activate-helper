@@ -251,7 +251,7 @@ def test_qq_skey_fallback_header() -> None:
     assert headers["T-APPID"] == ""
 
 
-def test_appid_error_retries_with_legacy_appid() -> None:
+def test_appid_error_retries_with_historical_appid() -> None:
     holds = _qualified({540245: {}})
     fake = FakeHttp(
         {

@@ -13,8 +13,8 @@ from app.http.tencent import build_headers
 
 _IDE_URL = "https://comm.ams.game.qq.com/ide/"
 
-# 原工程（djc_helper）长期 skey 探测桩：绑定手机活动 3_Rsi2sk / flow 414203，
-# sIdeToken 预置 HL2qNl（原工程注释：活动预计结束 2029-03-31）。
+# 长期 skey 探测桩：绑定手机活动 3_Rsi2sk / flow 414203，
+# sIdeToken 预置 HL2qNl（接口注释：活动预计结束 2029-03-31）。
 # 实测：过期 skey → ret=101/请先登录；不同于业务 amesvr flow 可能返回 88888 无法判定。
 SKEY_PROBE_ACTIVITY_ID = "3_Rsi2sk"
 SKEY_PROBE_FLOW_ID = "414203"
@@ -38,7 +38,7 @@ _STOP_TOKENS = ("未满足领取条件", "未加入过小队", "8001")
 
 
 def double_quote_plus(value: str) -> str:
-    """旧版对 eas_url/eas_refer 做双重 quote_plus。"""
+    """对 eas_url/eas_refer 做双重 quote_plus。"""
     return quote_plus(quote_plus(value))
 
 
@@ -99,9 +99,9 @@ def is_stop_message(exc: ActivityError) -> bool:
 def probe_skey(
     http: HttpClient, uin: str, skey: str, device_id: str
 ) -> dict[str, Any]:
-    """用原工程的长期 IDE 活动探测 skey 是否过期（只读，无活动 desc 依赖）。
+    """用长期 IDE 活动探测 skey 是否过期（只读，无活动 desc 依赖）。
 
-    ``sIdeToken`` 直接预置，避免查询活动描述失败导致探测中断（原工程同样处理）。
+    ``sIdeToken`` 直接预置，避免查询活动描述失败导致探测中断。
     返回服务端原始响应；调用方按 ``ret`` 判定（101=过期，0=有效，其它=无法判定）。
     """
     eas_url = SKEY_PROBE_ACT_URL

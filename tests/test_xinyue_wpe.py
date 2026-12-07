@@ -192,7 +192,7 @@ def test_maintenance_outer_msg_skips() -> None:
     assert "维护" in result.message
 
 
-def test_wpe_appid_falls_back_to_legacy_after_mismatch() -> None:
+def test_wpe_appid_falls_back_to_historical_after_mismatch() -> None:
     """道聚城 appid 优先；服务端明确报 appid 不匹配时才重试历史心悦 appid。"""
     responses = {131053: _ok(10), 131143: _ok(), 130718: _ok(), 130745: _ok()}
     normal = FakeHttp(responses)

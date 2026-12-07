@@ -1,4 +1,4 @@
-"""QQ 账号密码登录：参考 djc_helper 的 ptlogin 账密流程，用 Playwright 获取登录态。
+"""QQ 账号密码登录：基于 ptlogin 账密流程，用 Playwright 获取登录态。
 
 密码只用于本次浏览器登录，不写入数据库或日志。验证码需要用户在浏览器窗口手动完成。
 """

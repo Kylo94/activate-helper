@@ -28,7 +28,7 @@ from app.activities.xinyue_wpe_common import (
     post_wpe,
 )
 
-# 与原工程 dao.XinYueInfo 对齐：131053 返回的 value 是 xytype，不是 VIP 等级
+# 131053 返回的 value 是 xytype，不是 VIP 等级
 _XIN_YUE_MIN_LEVEL = 3
 _SPECIAL_MEMBER_LEVEL = 10
 _LEVEL_NAMES = {
@@ -177,7 +177,7 @@ class XinyueBattleGroundActivity(Activity):
             emit("维护检测", "skipped", text[:60])
             details.append(f"维护检测异常（{text[:60]}）")
 
-        # 与原工程一致：xytype < 3 或特邀走特邀礼包；3/4-5/6-7 对应 VIP1/2-3/4-5
+        # xytype < 3 或特邀走特邀礼包；3/4-5/6-7 对应 VIP1/2-3/4-5
         if level < _XIN_YUE_MIN_LEVEL or level == _SPECIAL_MEMBER_LEVEL:
             gift_flows = [(130718, "周礼包-特邀会员"), (130745, "月礼包-特邀会员")]
         elif level == 3:

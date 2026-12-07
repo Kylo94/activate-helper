@@ -3,13 +3,13 @@
 本活动走 ``agw.xinyue.qq.com`` 的 WPE 明文接口，只需要心悦票据
 ``xy_openid``/``xy_token`` 和道聚城绑定角色，**不需要任何抓包密文**。
 
-流程对齐旧版 djc_helper：维护检测 → 组队（可选）→ 三档运镖 → 队伍幸运加成
+流程：维护检测 → 组队（可选）→ 三档运镖 → 队伍幸运加成
 → 抽奖券抽奖 → 任务状态查询。
 
 组队模式由扩展凭证 ``xy_team_mode`` 控制：
 - 未设置 / ``off``：只做个人运镖，不碰队伍（默认）；
 - ``manual``：用 ``xy_team_code`` 里保存的队伍 ID 互组（推荐，纯官方接口）；
-- ``auto``：旧版作者的第三方匹配服务器（默认不启用，需显式确认风险）。
+- ``auto``：第三方匹配服务器（默认不启用，需显式确认风险）。
 
 频率控制：组队查询 flow 有约 1.8 秒的服务端限频，抽奖每轮间隔 3 秒。
 """
@@ -64,7 +64,7 @@ _SPEED_LIMIT_WORDS = ("操作过于频繁", "请求过快")
 _NO_TEAM_WORDS = ("请先组队", "没有队伍", "未加入队伍", "队伍不存在")
 _ESCORT_AWARD_IDS = {"4748214", "4748279", "4748280"}
 
-# 旧版作者的第三方匹配服务；仅 xy_team_mode=auto 时使用
+# 第三方匹配服务；仅 xy_team_mode=auto 时使用
 _DEFAULT_MATCH_SERVER = "http://101.43.54.94:8439"
 
 
@@ -82,7 +82,7 @@ def _emit(ctx: ActivityContext, label: str, status: str, detail: str = "") -> No
 def count_recent_escort_awards(
     records: list[dict[str, Any]], now: datetime
 ) -> int:
-    """统计最近两周（不含本周）的运镖令奖励数量，用于旧版自动匹配的满勤门槛。"""
+    """统计最近两周（不含本周）的运镖令奖励数量，用于自动匹配的满勤门槛。"""
     monday = now - timedelta(days=now.weekday())
     start = monday - timedelta(days=14)
     count = 0
@@ -407,7 +407,7 @@ class XinyueEscortActivity(Activity):
         _emit(ctx, "组队", "success", detail)
 
     def _auto_match_eligible(self, ctx: ActivityContext, details: list[str]) -> bool:
-        """旧版自动匹配门槛：最近两周运镖令奖励不少于 6 次。"""
+        """自动匹配门槛：最近两周运镖令奖励不少于 6 次。"""
         payload = {
             "game_code": "dnf",
             "page_size": 40,
@@ -444,7 +444,7 @@ class XinyueEscortActivity(Activity):
         wpe: Callable[..., dict[str, Any]],
         details: list[str],
     ) -> None:
-        """调用旧版作者的第三方匹配服务器（需显式开启 xy_team_mode=auto）。"""
+        """调用第三方匹配服务器（需显式开启 xy_team_mode=auto）。"""
         import requests
 
         server = ctx.credentials.get("xy_match_server", "").strip() or _DEFAULT_MATCH_SERVER

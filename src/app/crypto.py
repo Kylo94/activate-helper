@@ -1,7 +1,7 @@
 """腾讯道聚城签名原语（crypto 模块）。
 
 sDjcSign = RSA(AES-ECB/PKCS5(QQ号 + 设备ID + 毫秒时间戳 + appVersion)) 的 hex。
-AES 共享密钥与 RSA 公钥均取自旧版道聚城客户端（客户端内置值，非秘密）。
+AES 共享密钥与 RSA 公钥取自道聚城客户端内置值（非秘密）。
 """
 
 import time
@@ -15,7 +15,7 @@ from cryptography.hazmat.primitives.serialization import load_der_public_key
 
 from app.paths import resource_root
 
-# 旧版道聚城客户端内置的 AES-ECB 共享密钥（对应 sDjcSign 的 app 侧实现）
+# 道聚城客户端内置的 AES-ECB 共享密钥（对应 sDjcSign 的 app 侧实现）
 DJC_AES_KEY = "se35d32s63r7m23m"
 _ASSET_PATH = resource_root() / "app" / "assets" / "public_key.der"
 
@@ -38,7 +38,7 @@ def _aes_ecb_encrypt(key_bytes: bytes, data: bytes) -> bytes:
 def make_djc_sign(
     qq_number: str, device_id: str, app_version: str, now_ms: int | None = None
 ) -> str:
-    """生成一次请求的 sDjcSign（旧版：QQ号 + 设备ID + 时间戳 + appVersion）。"""
+    """生成一次请求的 sDjcSign（QQ号 + 设备ID + 时间戳 + appVersion）。"""
     now_ms = now_ms if now_ms is not None else int(time.time() * 1000.0)
     raw = f"{qq_number}+{device_id}+{now_ms}+{app_version}".encode()
     aes_out = _aes_ecb_encrypt(DJC_AES_KEY.encode(), raw)

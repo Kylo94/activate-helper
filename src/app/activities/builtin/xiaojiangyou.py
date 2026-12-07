@@ -2,7 +2,7 @@
 
 走 xyapi.game.qq.com 的 JSONP 问答接口：先带角色查询 certificate，再问"每周礼包"/
 "生日礼包"，从 answer 里取 token/ams_id 等参数领取。角色通过 xychat_lumen_role
-序列化串注入 Cookie，那段格式是旧版逆向所得，原样复刻。
+序列化串注入 Cookie，按抓包格式原样复刻。
 """
 
 from __future__ import annotations
@@ -77,7 +77,7 @@ def _extract_certificate(info: dict[str, Any]) -> str:
 def _extract_answer_content(answer: dict[str, Any], index: int) -> str:
     """从 ask 响应提取指定 answer 的 content，兼容异常回包。
 
-    服务端维护/风控时 ``result`` 会返回成字符串（如「系统繁忙」），旧代码
+    服务端维护/风控时 ``result`` 会返回成字符串（如「系统繁忙」），直接读取
     ``answer['result']['answer'][i]['content']`` 会抛 ``TypeError:
     string indices must be integers``，被外层 except 吞掉后误记为「已领取」。
     这里逐层做类型判断，任何非预期形态统一返回空串，由调用方跳过该礼包。

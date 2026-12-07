@@ -10,7 +10,7 @@
 2) peak GET：sig 不能提前 quote_plus。原始 base64 交给 requests 编码一次即可；
    提前编码会被二次编码成 %2B/%2F/%3D，服务端返回 401 api sig verification failed。
    peak 还需要 common 鉴权参数，只带 appidTask 会返回 auth verification failed；
-   但不能带旧版模板的空参数（isLock/iCard/appid 等），send/basic 会返回
+   但不能带空参数（isLock/iCard/appid 等），send/basic 会返回
    code=51「请升级APP到最新版本后再尝试」。
 签名算法与密钥本身正确（HMAC-SHA1 + `decodeURIComponent` 变体）。
 
@@ -138,10 +138,10 @@ def _response_msg(res: dict[str, Any], default: str = "?") -> str:
 
 
 def _exchange_payload(res: dict[str, Any]) -> dict[str, Any]:
-    """兑换列表响应兼容：新版把 gifts/level 放在顶层，旧版在 data 里。
+    """兑换列表响应兼容：gifts/level 可能在顶层，也可能在 data 里。
 
     2026-12 用真实凭证确认 list/exchange 返回
-    ``{"code":200,"level":16,"exp":608,"gifts":[...]}``；旧代码只读 data.gifts，
+    ``{"code":200,"level":16,"exp":608,"gifts":[...]}``；只读 data.gifts 会漏掉数据，
     导致 UI 列表为空、活动兑换也找不到任何道具。
 
     注意：顶层 ``exp`` 是累计经验（等于 getUserActivityTopInfo 的 totalExp），
@@ -158,7 +158,7 @@ def _exchange_payload(res: dict[str, Any]) -> dict[str, Any]:
 def _peak_params(common: dict[str, Any], api: str, **extra: Any) -> dict[str, Any]:
     """H5 同款参数：yvOp 公共参数 + appidTask + 业务参数。
 
-    旧版模板会额外带 isLock/iCard/appid 等空值；实测 send/basic 因此返回
+    额外带 isLock/iCard/appid 等空值时，实测 send/basic 会返回
     code=51「请升级APP到最新版本后再尝试」，去掉后领取成功。
     """
     params: dict[str, Any] = {**common, "appidTask": "1000042", **extra}
@@ -346,7 +346,7 @@ class DnfChronicleActivity(Activity):
             details.append(detail)
             emit(label, status, detail)
 
-        # ---- QQ 绑定：原工程 bindcheatguard ----
+        # ---- QQ 绑定：bindcheatguard ----
         emit("查询编年史 QQ 绑定", "running")
         try:
             bind_res = post("getcheatguardbinding")
@@ -623,7 +623,7 @@ class DnfChronicleActivity(Activity):
                 record("领取等级奖励", "skipped", msg)
             else:
                 # 实测 list/basic 把 basic1List/basic2List 放在响应顶层（不是 data 里）；
-                # 旧版/部分环境可能包在 data 中，这里两种都兼容。
+                # 部分环境可能包在 data 中，这里两种都兼容。
                 data = basic
                 if not isinstance(data.get("basic1List"), list) and not isinstance(
                     data.get("basic2List"), list
@@ -693,7 +693,7 @@ class DnfChronicleActivity(Activity):
                             if isinstance(g, dict)
                         }
                         level = _to_int(data.get("level"))
-                        # 余额来自 getUserActivityTopInfo().point（与旧版脚本、抽奖段
+                        # 余额来自 getUserActivityTopInfo().point（与抽奖段
                         # 同款）；list/exchange 顶层只有累计经验 exp，不是可消费碎片。
                         top_info = post("getUserActivityTopInfo")
                         top_data = top_info.get("data") or {}

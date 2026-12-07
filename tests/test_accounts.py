@@ -272,18 +272,18 @@ def test_qc_skey_does_not_overwrite_qq_skey(tmp_path: Path) -> None:
     assert get_djc_skey(account_id, settings) == "daoju-domain-skey"
 
 
-def test_get_djc_skey_falls_back_to_legacy(tmp_path: Path) -> None:
+def test_get_djc_skey_falls_back_to_skey_cookie(tmp_path: Path) -> None:
     """老数据只有 skey 时，p_tk 派生回退到 skey。"""
-    init_db(f"sqlite:///{tmp_path / 'legacy-skey.db'}")
+    init_db(f"sqlite:///{tmp_path / 'fallback-skey.db'}")
     ensure_schema()
     settings = _settings()
     account_id = upsert_account_with_cookies(
         name="大号",
         uin="o10001",
-        cookies={"uin": "o10001", "skey": "legacy-skey"},
+        cookies={"uin": "o10001", "skey": "fallback-skey"},
         settings=settings,
     )
-    assert get_djc_skey(account_id, settings) == "legacy-skey"
+    assert get_djc_skey(account_id, settings) == "fallback-skey"
 
 
 def test_clear_qc_cookies_keeps_skey(tmp_path: Path) -> None:

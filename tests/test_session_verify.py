@@ -101,7 +101,7 @@ def test_verify_does_not_call_login_event() -> None:
 
 
 def test_skey_probe_uses_long_lived_ide_template() -> None:
-    """skey 探测走原工程长期 IDE 桩（414203/HL2qNl），预置 token 不查 desc。"""
+    """skey 探测走长期 IDE 桩（414203/HL2qNl），预置 token 不查 desc。"""
     from app.activities.ide import (
         SKEY_PROBE_FLOW_ID,
         SKEY_PROBE_IDE_TOKEN,

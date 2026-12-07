@@ -2,7 +2,7 @@
 
 DNF「蚊子腿」活动领取工具，提供 **CLI** 与 **Web UI** 两种形态。把多账号、登录态、活动执行与运行记录收拢到一个界面里，普通活动用 JSON 声明即可新增，复杂接口保留 Python 适配器。
 
-- 当前版本：`1.23.0`
+- 当前版本：`1.23.1`
 - 运行形态：本地 CLI 或浏览器 Web UI（NiceGUI），SQLite 文件持久化；可 Docker 部署
 - 活动定义：`src/app/activities/definitions/*.json`，详见 [活动配置文档](docs/activity-config.md)
 
@@ -13,8 +13,6 @@ DNF「蚊子腿」活动领取工具，提供 **CLI** 与 **Web UI** 两种形�
 3. **双引擎 + 配置化**：IDE 与 HTTP 活动都由 JSON 描述，共用同一套步骤执行器；少数需要私有签名或复杂流程的活动由 Python 适配器实现。
 4. **自动角色绑定**：读取道聚城已绑定的 DNF 角色，自动完成活动页的大区/角色绑定。
 5. **失败可追溯**：每次「账号 × 活动」执行都落一条运行记录，区分业务跳过、业务失败和内部异常。
-
-项目从旧版 `fzls/djc_helper` 重构而来：把旧版硬编码的 `check_xxx_ide()` + `xxx_ide_op()` 抽成声明式 JSON 配置 + 通用执行引擎。
 
 ## 安装
 
@@ -113,7 +111,7 @@ make run                # uv run python -m app.cli
 | [配置与安全](docs/configuration.md) | 全部 `DNF_*` 环境变量、Webhook 通知、安全注意事项 |
 | [架构与活动清单](docs/architecture.md) | 目录结构、一次 `run` 的调用链、当前活动与前置条件 |
 | [常见问题](docs/faq.md) | 密钥、登录态、角色绑定、活动时间窗等高频问题 |
-| [活动配置文档](docs/activity-config.md) | JSON 全部字段、七种步骤类型、表达式与认证插件、变量系统、条件与循环、旧版迁移 |
+| [活动配置文档](docs/activity-config.md) | JSON 全部字段、七种步骤类型、表达式与认证插件、变量系统、条件与循环、新增活动步骤 |
 | [活动配置编辑器使用教程](docs/activity-editor.md) | 从零新建活动的逐步示例 |
 | [定时执行指南](docs/scheduling.md) | 系统 cron / Docker ofelia（GitHub Actions 定时形态暂移除，后续重做） |
 | [打包与发布](docs/packaging.md) | 三平台单文件打包、Docker Hub 镜像构建与拉取、tag 触发 Release、数据目录与无头登录 |

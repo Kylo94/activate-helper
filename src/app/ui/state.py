@@ -20,7 +20,7 @@ from app.config import Settings, get_settings
 _LOGGER = logging.getLogger(__name__)
 
 # 账号变更订阅者按 NiceGUI client 隔离：签名为 () -> None。
-# 旧实现用一个全局列表，页面重载后旧 client 的回调仍持有已删除元素，
+# 若用全局列表，页面重载后旧 client 的回调仍持有已删除元素，
 # 通知时会抛 "The client this element belongs to has been deleted"。
 _LISTENERS: dict[str, list[Callable[[], None]]] = {}
 

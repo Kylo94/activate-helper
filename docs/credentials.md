@@ -64,7 +64,7 @@ skey 有效期通常几小时到一天，隔几天失效属正常。按账号配
 
 **保存 QQ 密码的利弊（务必了解）**：
 
-- ✅ 利：skey 失效后完全无人值守，批量执行不会整批跳过；等价于原工程 `auto_login`。
+- ✅ 利：skey 失效后完全无人值守，批量执行不会整批跳过；由项目的自动登录流程完成。
 - ⚠️ 弊：密码用 `DNF_SECRET_KEY` 派生的 Fernet 密钥加密后存在本地 SQLite，但**本机任何能读到 `.env` 与数据库的人都能解密**；更换密钥后密码无法解密需重录；滑块/短信验证仍需人工在浏览器窗口完成，无法保证每次都自动成功。
 - 🚫 容器/Docker 无图形界面，账密登录（包括自动重登）不可用，会自动回退为提示；这类环境请用 `qr_login` + 二维码投屏。
 
@@ -148,7 +148,7 @@ uv run python .workbuddy/skills/colg-activity-monitor/scripts/colg_activity_moni
 
 助手的 `userId`/`token`/`uniqueRoleId` 是 App 私域票据；已确认 dzhu.qq.com 没有网页端扫码/账密换票接口，QQ 登录态也换不到这三件套。因此目前最可靠的方式是从助手活动页分享出带票据的链接：
 
-1. 打开 DNF 助手 App，进入「**三国谋定天下**」活动页（旧版的生日/塔罗牌入口已失效）。
+1. 打开 DNF 助手 App，进入「**三国谋定天下**」活动页（以活动页当前入口为准）。
    - 找不到入口时，可从 `https://dnf.txmmp.cn/` 的「幸运星活动」跳转到助手。
 2. 点右上角分享 → 分享到**微博** → 在微博里复制那条分享链接。
 3. 复制到的链接形如 `https://game.bilibili.com/nslg/gw/h5/?...&userId=...&token=...&uniqueRoleId=...`，
@@ -250,7 +250,7 @@ uv run python -m app.cli verify --account 1
 
 分别探测：
 
-- **skey**：沿用原工程 `djc_helper` 的长期 IDE 探测桩（`iActivityId=3_Rsi2sk` / `iFlowId=414203` / 预置 `sIdeToken=HL2qNl`，原工程注释预计 2029-03-31 结束），`ret=0` 为有效，`ret=101` 为失效。业务 amesvr flow（如 321961）在过期时可能返回 `88888` 无法判定，已弃用；探测桩自身结束/维护时归为「无法判定」而非失效。
+- **skey**：使用长期 IDE 探测桩（`iActivityId=3_Rsi2sk` / `iFlowId=414203` / 预置 `sIdeToken=HL2qNl`，接口注释预计 2029-03-31 结束），`ret=0` 为有效，`ret=101` 为失效。业务 amesvr flow（如 321961）在过期时可能返回 `88888` 无法判定，已弃用；探测桩自身结束/维护时归为「无法判定」而非失效。
 - **QC 凭证**：调用道聚城余额查询，`ret=0` 为有效，`-990301` / `-9908` 为失效。
 
 结果写入 `login_sessions` 表。退出码：两套都没有明确失效时返回 0，否则返回 1。

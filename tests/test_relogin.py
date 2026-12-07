@@ -49,7 +49,7 @@ def test_password_encrypted_and_not_listed(tmp_path: Path) -> None:
     assert LOGIN_PASSWORD_KEY not in list_credentials(aid, settings)
 
     # 强制写入的旧数据也不会被列表带出
-    set_credential(aid, LOGIN_PASSWORD_KEY, "legacy-password", settings)
+    set_credential(aid, LOGIN_PASSWORD_KEY, "fallback-password", settings)
     assert LOGIN_PASSWORD_KEY not in list_credentials(aid, settings)
 
     clear_login_password(aid, settings)

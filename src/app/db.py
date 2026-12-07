@@ -76,7 +76,7 @@ def ensure_schema() -> None:
     tables = set(inspect(engine).get_table_names())
     if "users" in tables or "user_sessions" in tables:
         raise RuntimeError(
-            "检测到旧版服务器结构，本地 CLI 版不兼容旧数据库。"
-            "请删除旧库或设置 DNF_DATABASE_URL 指向新的本地库。"
+            "检测到不兼容的数据库结构，请备份后重新初始化本地库，"
+            "或设置 DNF_DATABASE_URL 指向新的本地库。"
         )
     Base.metadata.create_all(engine)

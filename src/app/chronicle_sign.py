@@ -1,4 +1,4 @@
-"""DNF 助手编年史 HMAC-SHA1 签名（移植自旧版 encrypt.py）。
+"""DNF 助手编年史 HMAC-SHA1 签名。
 
 签名 = base64(HMAC-SHA1(secret, "METHOD&encodeURIComponent(path)&encodeURIComponent(data)"))
 GET/POST 都返回原始 base64：sig 作为 URL 参数交给 requests 编码一次即可。

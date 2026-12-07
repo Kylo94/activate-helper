@@ -13,7 +13,7 @@ def test_reuse_happy_path() -> None:
     assert result == {"xy_openid": "DF700FB66E64", "xy_token": "B0826D079B28"}
 
 
-def test_reuse_accepts_legacy_xinyue_appid() -> None:
+def test_reuse_accepts_historical_xinyue_appid() -> None:
     # 历史心悦 appid 也在 WPE 网关接受列表里，允许复用。
     result = xinyue_from_djc(
         {"openid": "OID", "access_token": "TOK", "appid": WPE_APPIDS[1]}

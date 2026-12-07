@@ -313,7 +313,7 @@ def test_unfinished_game_task_claim_is_skipped() -> None:
 
 
 def test_peak_params_have_no_empty_template_keys() -> None:
-    """旧版空模板参数会让 send/basic 返回 code=51，必须保留 H5 同款参数集。"""
+    """空模板参数会让 send/basic 返回 code=51，必须保留 H5 同款参数集。"""
     params = chronicle_mod._peak_params(
         {"userId": "u", "token": "t", "openid": "o"},
         "send/basic",
@@ -527,7 +527,7 @@ def test_exchange_balance_uses_top_info_not_exp() -> None:
 
 
 def test_fetch_exchange_items_accepts_top_level_gifts(monkeypatch: pytest.MonkeyPatch) -> None:
-    """真实 list/exchange 把 gifts/level 放响应顶层，旧版只读 data 会得到空列表。"""
+    """真实 list/exchange 把 gifts/level 放响应顶层，只读 data 会得到空列表。"""
     import app.db as db_module
     import app.runner as runner
     from app.config import Settings

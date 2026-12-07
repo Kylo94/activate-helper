@@ -16,7 +16,7 @@ from app.ui import services
 _TEAM_MODES = {
     "off": "仅个人运镖（默认，不碰队伍）",
     "manual": "手动互组（填队伍 ID，纯官方接口）",
-    "auto": "旧版第三方自动匹配（需满勤门槛，服务不受控）",
+    "auto": "第三方自动匹配（需满勤门槛，服务不受控）",
 }
 
 
@@ -47,7 +47,7 @@ def open_escort_dialog(
         ).classes("w-full")
         ui.label(
             "推荐「手动互组」：一个账号创建队伍后把 ID 填给队友；"
-            "「自动匹配」依赖旧版作者的第三方服务器，可能失效，请自行评估。"
+            "「自动匹配」依赖第三方服务器，可能失效，请自行评估。"
         ).classes("ah-muted text-caption q-mb-sm")
 
         team_code = ui.input(

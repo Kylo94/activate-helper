@@ -90,7 +90,7 @@ def build_djc_headers(openid: str, access_token: str, device_id: str) -> dict[st
 
 
 def calc_g_tk(skey: str) -> int:
-    """由 skey 派生 g_tk（AMS 的 hash33 变体，算法与旧版一致）。"""
+    """由 skey 派生 g_tk（AMS 的 hash33 变体）。"""
     token = 5381
     for byte in skey.encode():
         token += byte + (token << 5 & 0x7FFFFFFF)
@@ -209,7 +209,7 @@ def build_djc_role_list_url(
 
 
 def triple_quote(value: str) -> str:
-    """旧项目对大区名/角色名使用的三重 quote_plus。"""
+    """对大区名/角色名做三重 quote_plus。"""
     return quote_plus(quote_plus(quote_plus(value)))
 
 

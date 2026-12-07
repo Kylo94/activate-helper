@@ -2,7 +2,7 @@
 
 `dnf-helper` 的可用活动主要由 `src/app/activities/definitions/*.json` 定义，支持两套引擎：`engine=ide`（腾讯 AMS IDE 网关）与 `engine=http`（任意 HTTP 接口）。两者共用同一套步骤语义（`op/query/skip/repeat`、`when`、`extract`），新增活动通常不需要写 Python 代码；只有协议特别复杂的活动才用 `builtin/` 里的 Python 适配器。
 
-本文覆盖字段含义、两套引擎、步骤类型、变量与条件、循环、完成码语义，以及如何把旧版 `djc_helper` 的活动迁过来。
+本文覆盖字段含义、两套引擎、步骤类型、变量与条件、循环、完成码语义，以及如何从零新增一个活动。
 
 ---
 
@@ -19,7 +19,7 @@
 - [HTTP 引擎](#http-引擎)
 - [完成码与跳过语义](#完成码与跳过语义)
 - [加载与校验](#加载与校验)
-- [从旧版迁移活动](#从旧版迁移活动)
+- [新增活动的落地步骤](#新增活动的落地步骤)
 - [调试技巧](#调试技巧)
 
 ---
@@ -70,7 +70,7 @@
 | `unavailable_reason` | 否 | string | 非空时活动仍注册但标记为不可用（与 `disabled` 任一生效即可），看板显示原因、执行前拦截 |
 | `steps` | 是 | array | 步骤列表，至少一步 |
 
-**URL 注意事项**：必须填去掉 `index.html` 后缀的形式（如 `https://dnf.qq.com/cp/celebration/`）。旧版工具会对 URL 做 `preprocess_eas_url` 去掉这些后缀，新版引擎不做预处理，直接原样发送。填错会导致服务端 token 校验失败。
+**URL 注意事项**：必须填去掉 `index.html` 后缀的形式（如 `https://dnf.qq.com/cp/celebration/`）。引擎不做预处理，直接原样发送。填错会导致服务端 token 校验失败。
 
 ---
 
@@ -515,7 +515,7 @@ uv run python -m app.cli credential-clear --account 1 --key bbs_cookie
 
 「软跳过」和「已达成」的区别：前者是玩家任务条件没达成（需手动去做），后者是奖励已领取/已达上限。两者都继续后续步骤，但 detail 文案不同，前者明确写出「需手动完成什么」。井盖杯的每日/每周任务、落地页的补签任务都用了这个机制。
 
-这个设计来自旧版井盖杯决斗场的行为：`rewardId` 遍历到某档返回 `8001 未满足领取条件` 时，后续档位都不必再试。
+井盖杯决斗场就用了这个设计：`rewardId` 遍历到某档返回 `8001 未满足领取条件` 时，后续档位都不必再试。
 
 **注意**：配置里的各种「跳过」最终都以 `success=True` 落到运行记录。这是有意设计——账号状态不满足不是工具故障。统计「真实领取数」时需额外解析 `message` 和 `details`。
 
@@ -542,41 +542,41 @@ uv run python -m app.cli credential-clear --account 1 --key bbs_cookie
 
 ---
 
-## 从旧版迁移活动
+## 新增活动的落地步骤
 
-参考仓库 `fzls/djc_helper` 的活动方法 `check_xxx_ide` / `xxx_ide_op`。迁移步骤如下。
+按下面顺序从活动页与接口取证并实现，无需依赖第三方活动脚本。
 
 ### 1. 提取基本信息
 
-从旧版 `urls.py` 找：
+从活动页、bundle 与接口响应取证：
 
-- `ide_iActivityId_xxx` → JSON 的 `activity_id`
-- `act_url_xxx` → JSON 的 `url`（**手动去掉 `index.html` 等后缀**）
-- `urls.py` 里活动有效期 → JSON 的 `time_windows`
+- 活动 ID / `iActivityId` → JSON 的 `activity_id`
+- 活动落地页 URL → JSON 的 `url`（**手动去掉 `index.html` 等后缀**）
+- 页面明示或 bundle 里实际生效的起止时间 → JSON 的 `time_windows`（开始与结束成对，常驻活动留空并写明依据）
 
-### 2. 把 IDE 调用列出成表
+### 2. 把请求列出成表
 
-从 `xxx_ide_op(ctx, "说明", "flow_id", 参数=值)` 的调用里提取：
+从抓包或前端 bundle 的 flow 调用里提取：
 
-| 旧版代码 | JSON 字段 |
+| 请求要素 | JSON 字段 |
 | --- | --- |
-| `"flow_id"` 参数 | `flow_id` |
-| `"说明"` 参数 | `label` |
+| `flow_id` | `flow_id` |
+| 步骤说明 | `label` |
 | 关键字参数 `index=1` / `rewardId=3` | `params: { "index": "1" }` |
-| `now_in_range(...)` 判断 | `when` + `time_windows` |
-| `for idx in range_from_one(n)` | `repeat` + `count_var` |
-| `query_info()` 后按字段判断 | `query` + `extract` + `when` |
-| `ide_check_bind_account(...)` | 顶层 `role_binding: true` |
+| 时间窗判断 | `when` + `time_windows` |
+| 固定档位遍历 | `repeat` + `count_var` |
+| 查询后按字段判断 | `query` + `extract` + `when` |
+| 需要角色绑定 | 顶层 `role_binding: true` |
 
 ### 3. 处理延时
 
-旧版每个 flow 后的 `time.sleep(3)` 对应 JSON 的 `"delay": 3`。不要省掉——这些等待是防风控的。
+请求之间按实测需要设置 `"delay": 3`。不要省掉——这些等待是防风控的。
 
-### 4. 判断能不能迁
+### 4. 判断实现形态
 
-适合迁移：纯 IDE 请求 + 静态参数/可枚举档位 + 简单时间判断。
+适合 JSON：纯 IDE 请求 + 静态参数/可枚举档位 + 简单时间判断。
 
-不适合迁移（需要 Python 活动或新增 engine）：
+需要 Python 适配器或先扩展引擎：
 
 - 依赖非 IDE 接口，如 `dzhu.qq.com/zangyi/activity/act`（助手限定活动）、`x6m5.ams.game.qq.com`（AMS 活动）
 - 参数来自其他接口查询结果且需要复杂编码（如格斗大赛报名要 `quote(role_name)`）
@@ -591,7 +591,7 @@ uv run python -m app.cli credential-clear --account 1 --key bbs_cookie
 - 把 `configured_ide.sleeper` 替换成 no-op，避免测试真等 3 秒
 - 断言发出的 flow 顺序和参数值
 
-### 6. 已迁活动参考
+### 6. 配置参考
 
 | 活动 | 值得看的点 |
 | --- | --- |

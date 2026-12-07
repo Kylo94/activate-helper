@@ -153,7 +153,7 @@ def check_account_session(
 ) -> SessionCheckResult:
     """验证某账号的登录态是否仍有效，并把结果写回 login_sessions。
 
-    ``on_progress`` 为可选阶段回调，CLI 不传时行为与旧版一致。
+    ``on_progress`` 为可选阶段回调，CLI 不传时不输出阶段进度。
     """
     db = create_session()
     try:

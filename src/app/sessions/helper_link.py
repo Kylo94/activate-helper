@@ -1,6 +1,5 @@
 """从 DNF 助手活动分享链接解析扩展凭证。
 
-旧版 djc_helper 的配置工具支持「填入助手生日活动链接，自动解析四个参数」。
 分享链接的 query/fragment 里带有 userId、token、uniqueRoleId，不需要手机抓包。
 """
 

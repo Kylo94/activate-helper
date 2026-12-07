@@ -128,7 +128,7 @@ def send_webhook(
 
 def notify_summary(settings: Settings, items: list[NotifyItem]) -> bool:
     """按配置推送汇总；未启用或未配置 URL 时直接返回 False。"""
-    # getattr 容错：部分调用方（如测试或旧代码）可能传入非 Settings 占位对象
+    # getattr 容错：部分调用方（如测试或占位对象）可能传入非 Settings 实例
     if not getattr(settings, "webhook_enabled", False) or not getattr(settings, "webhook_url", ""):
         return False
     if not items:

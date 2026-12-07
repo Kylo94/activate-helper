@@ -1,7 +1,6 @@
 """登录方式与 skey 失效自动重登。
 
-登录方式按账号存进 ExtraCredential（Fernet 加密），与原工程 djc_helper 的
-``login_mode`` 对齐：
+登录方式按账号存进 ExtraCredential（Fernet 加密），取值如下：
 
 - ``hybrid``（默认）：失效时先用保存的密码后台账密重登，失败再弹二维码让用户扫码。
 - ``qr_login``：失效时直接扫码重登，不保存密码。

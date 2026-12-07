@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.23.1] - 2026-12-08
+
+### 变更
+
+- 用户文档、代码注释、界面文案与测试说明改为完全独立的表述：移除来源叙述与迁移对照，新增活动的步骤改为从活动页、bundle 与接口自行取证。历史 CHANGELOG 记录保持原样。
+
 ## [1.23.0] - 2026-12-08
 
 ### 新增

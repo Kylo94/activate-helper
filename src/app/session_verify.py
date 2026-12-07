@@ -2,9 +2,9 @@
 
 两套鉴权相互独立，必须分开报结果：
 
-- **uin/skey（QQ 登录）**：AMS 活动平台使用。探测方式沿用原工程 djc_helper 的
+- **uin/skey（QQ 登录）**：AMS 活动平台使用。探测使用
   **长期 IDE 活动桩**：``iActivityId=3_Rsi2sk`` + ``iFlowId=414203`` +
-  预置 ``sIdeToken=HL2qNl``（原工程注释预计 2029-03-31 才结束）。
+  预置 ``sIdeToken=HL2qNl``（接口注释预计 2029-03-31 才结束）。
   实测过期 skey → ``ret=101 请先登录``；业务 amesvr flow（如 321961）在同样
   过期 skey 下可能返回 ``88888`` 无法判定，故不再使用。
 - **openid/access_token（QC 互联）**：道聚城 igw 使用。探测方式为余额查询（只读），
@@ -215,7 +215,7 @@ def _check_skey(
     except HttpError as exc:
         return STATUS_UNKNOWN, f"无法判定（网络异常：{exc}）", []
 
-    # 只读探测：使用原工程的长期 IDE 活动桩（3_Rsi2sk/414203）。
+    # 只读探测：使用长期 IDE 活动桩（3_Rsi2sk/414203）。
     # 不再调用 app.login.user.first 登录事件接口（可能改变服务端会话）。
     cookie_names: list[str] = []
 

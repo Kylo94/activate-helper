@@ -84,7 +84,7 @@ def _flow_ids(http: FakeHttp) -> list[str]:
 
 
 def test_config_uses_preprocessed_url() -> None:
-    """eas_url 必须去掉 index.html，与旧版 preprocess_eas_url 对齐。"""
+    """eas_url 必须去掉 index.html，否则服务端 token 校验失败。"""
     config = next(c for c in load_activity_configs() if c["code"] == "dnf_luodiye")
     assert config["url"] == "https://dnf.qq.com/cp/celebration/"
     assert config["activity_id"] == "59_25Jkod"

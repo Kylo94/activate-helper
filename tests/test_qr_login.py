@@ -54,7 +54,7 @@ def test_add_cached_cookies_injects_only_nonempty_values() -> None:
 
 
 def test_add_cached_cookies_tolerates_missing_api() -> None:
-    """老版本/测试替身没有 add_cookies 时静默跳过。"""
+    """测试替身没有 add_cookies 时静默跳过。"""
     add_cached_cookies(SimpleNamespace(), {"openid": "oid"}, domain=".daoju.qq.com")
 
 

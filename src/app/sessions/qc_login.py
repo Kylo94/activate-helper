@@ -64,7 +64,7 @@ def wait_for_qc_cookies(context: Any, *, timeout: float) -> dict[str, str]:
 def open_login_dialog(page: Any, *, timeout: float = 30.0) -> bool:
     """等待道聚城页面加载后点击右上角登录，弹出登录框。
 
-    对齐原项目 djc_helper 的节奏：先等 #unlogin 可见并静置几秒，
+    先等 #unlogin 可见并静置几秒，
     再点 #unlogin > a，最后确认 .loginframe 弹出。返回是否成功弹出。
     """
     try:
