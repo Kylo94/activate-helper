@@ -2,6 +2,15 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.9.0] - 2026-12-07
+
+### 新增
+
+- 新增「专栏订阅有礼」活动（`dnf_column_subscribe`）：从分享链接逆向出 `/zangyi/share/subcolumn`、`/zangyi/dnf/subcloumn`、`/yoyo/subinfocolumn` 三条接口，自动订阅未订阅专栏、按个人/全站订阅里程碑领奖，复用助手三件套与道聚城绑定角色；已领取/未达成按跳过处理，登录态失效明确分类。
+- 新增项目级 agent 技能 `dnf-activity-generator`：抓取活动页 HTML/bundle/chunk、检索接口候选、判断 JSON 配置或 Python 适配器、生成实现与测试的完整工作流，附手写模板与活动编写约定。
+- 新增 [活动生成记录](docs/activity-generation/dnf_column_subscribe.md)：完整记录链接分析、接口表、状态语义、实现决策、验证结果与手写步骤；README 文档索引与架构活动表同步。
+- 质量门 455 passed / ruff 全绿 / mypy strict 83 文件全绿。当前助手票据已失效，订阅与领奖的实调需在重新扫码后验证，文档中已标注。
+
 ## [1.8.1] - 2026-12-07
 
 ### 文档

@@ -46,6 +46,7 @@ docs/activity-config.md        # ★ JSON 配置完整参考
 docs/activity-editor.md        # ★ 活动配置编辑器操作教程
 docs/scheduling.md             # ★ 定时执行指南（cron / Docker ofelia）
 docs/change-summary.md         # 本轮改动总览（扫码统一化与分发修复）
+docs/activity-generation/      # 从活动链接生成脚本的完整分析记录
 .github/workflows/docker.yml   # 构建并推送 Docker Hub 镜像（v* tag 触发）
 docker-compose.cron.yml        # Docker 定时执行示例（ofelia，同样拉取远端镜像）
 ```
@@ -82,6 +83,7 @@ cli.run
 | `djc_daily_sign` | 道聚城每日签到 | Python | 每日签到、聚豆、累计签到奖励 | 需道域 `skey` + QC 登录态；新版 IGW 链路 |
 | `djc_balance` | 道聚城余额诊断 | Python | 只读查询聚豆余额（诊断用途，默认不启用） | 需 QC 登录态 |
 | `dnf_chronicle` | DNF 助手编年史 | Python | 签到奖励、任务经验、等级奖励、兑换、抽奖、QQ 绑定、固定搭档绑定 | 需助手三件套；自动匹配搭档服务已下线 |
+| `dnf_column_subscribe` | 专栏订阅有礼 | Python | 订阅助手专栏、按个人/全站订阅里程碑领奖 | 需助手三件套 + 道聚城绑定角色；App 内票据 |
 
 几个活动的额外说明：
 
