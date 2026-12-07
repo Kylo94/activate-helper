@@ -28,3 +28,4 @@ data/
 # 纯 HTTP 扫码生成的二维码图片（含登录入口票据，勿提交）
 qq_main_qr.png
 djc_http_qr.png
+djc_mobile_qr.png
