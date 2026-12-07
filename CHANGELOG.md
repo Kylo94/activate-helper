@@ -2,6 +2,17 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.21.0] - 2026-12-08
+
+### 修复
+
+- 修复 `dnf_cover_challenge` / `dnf_wegame_carnival` 的「未绑定活动角色」：此前误判 Milo 托管弹层不可脚本化。实证 `ams_md5str/ams_checkparam` 来自 AMS 角色查询接口，现有 `RoleBindingService.resolve_role_with_proof()` 用纯 HTTP 即可拿到；新增 `milo_common.ensure_role_bound()` 自动提交绑定 flow，道聚城未绑定 DNF 角色时才跳过。
+
+### 新增
+
+- `Activity` 基类新增 `start_time` / `end_time`、`window_status()` / `in_window()`；runner 在时间窗外直接跳过，不再打服务端。已为 7 个有官方窗口的 Python 活动写入真实起止日期（专栏订阅 6/12–8/26、井盖杯 11/26–12/27、WeGame 嘉年华 11/27–12/23、赏光杯 12/4–12/25、卡赞 11/20–12/31、微信签到 11/26–12/23、START 至 2032/7/31）；长期活动逐项注明无官方时间窗的原因。
+- UI 时间窗状态改为优先读 Python 适配器日期，再回退 JSON `time_windows`；已结束活动自动归档。测试 528 → 530 passed，ruff 与 mypy strict 全绿。
+
 ## [1.20.0] - 2026-12-08
 
 ### 新增

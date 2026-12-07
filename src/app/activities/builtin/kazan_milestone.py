@@ -42,6 +42,8 @@ def _gift_name(milestone: dict[str, Any]) -> str:
 
 @register
 class KazanMilestoneActivity(Activity):
+    start_time = "2026-11-20 10:00:00"
+    end_time = "2026-12-31 23:59:59"
     """领取卡赞预约里程碑中「可领取且未领取」的端游/手游礼包。"""
 
     code = "kazan_milestone"

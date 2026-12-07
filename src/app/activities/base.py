@@ -112,6 +112,11 @@ class Activity(ABC):
     code: str = ""
     name: str = ""
     description: str = ""
+    # 活动官方起止时间（业务时区，形如 "2026-11-27 00:00:00"）。runner 在执行前
+    # 统一判定，窗口外记 skipped，不再打服务端；取不到官方日期的活动留空
+    # （长期活动/常驻入口），需在文档里说明原因。
+    start_time: str = ""
+    end_time: str = ""
     # 非空表示该活动当前不可用（服务端已不接受我们的登录态/接口已变），
     # 界面据此置灰并禁止运行，避免每天刷失败记录。修复后清空该字段即可恢复。
     unavailable_reason: str = ""
@@ -120,6 +125,32 @@ class Activity(ABC):
     def is_available(cls) -> bool:
         """当前是否可运行。"""
         return not cls.unavailable_reason
+
+    @classmethod
+    def window_status(cls, timezone: str = DEFAULT_TIMEZONE) -> str:
+        """按业务时区返回时间窗状态：未开始 / 开放中 / 已结束 / 长期有效。"""
+        import datetime
+
+        from app.core.timeutil import now_in_tz, resolve_tz
+
+        if not cls.start_time and not cls.end_time:
+            return "长期有效"
+        tz = resolve_tz(timezone)
+        now = now_in_tz(tz)
+        if cls.start_time:
+            start = datetime.datetime.fromisoformat(cls.start_time).replace(tzinfo=tz)
+            if now < start:
+                return "未开始"
+        if cls.end_time:
+            end = datetime.datetime.fromisoformat(cls.end_time).replace(tzinfo=tz)
+            if now > end:
+                return "已结束"
+        return "开放中"
+
+    @classmethod
+    def in_window(cls, timezone: str = DEFAULT_TIMEZONE) -> bool:
+        """当前是否处于活动时间窗内。"""
+        return cls.window_status(timezone) in ("开放中", "长期有效")
 
     @abstractmethod
     def run(self, ctx: ActivityContext) -> ActivityResult:

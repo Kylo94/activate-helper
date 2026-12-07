@@ -49,6 +49,7 @@ def _balance_info(res: dict[str, Any]) -> dict[str, Any]:
 
 @register
 class DjcBalanceActivity(Activity):
+    # 道聚城聚豆查询，常驻功能，官方无活动窗口（常驻/无官方时间窗，不设起止日期）。
     code = "djc_balance"
     name = "道聚城聚豆余额"
     description = "只读查询当前聚豆余额与历史累计获取量（诊断用，默认不启用）"

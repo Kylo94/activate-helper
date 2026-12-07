@@ -258,6 +258,12 @@ def run_activity_for_account(
             raise RunnerError(
                 f"活动「{activity.name}」当前不可用：{type(activity).unavailable_reason}"
             )
+        window_status = type(activity).window_status(settings.timezone)
+        if window_status in ("未开始", "已结束"):
+            raise RunnerError(
+                f"活动「{activity.name}」当前{window_status}（"
+                f"{type(activity).start_time or '?'} ~ {type(activity).end_time or '?'}），跳过"
+            )
 
         record = RunRecord(
             game_account_id=account_id,

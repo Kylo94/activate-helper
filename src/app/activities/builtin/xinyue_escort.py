@@ -104,6 +104,7 @@ def count_recent_escort_awards(
 
 @register
 class XinyueEscortActivity(Activity):
+    # 心悦荣耀镖局，页面未公开固定时间窗（常驻/无官方时间窗，不设起止日期）。
     """荣耀镖局：三档运镖、队伍加成、抽奖与组队。"""
 
     code = "xinyue_escort"

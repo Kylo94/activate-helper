@@ -97,6 +97,7 @@ def _extract_answer_content(answer: dict[str, Any], index: int) -> str:
 
 @register
 class XiaojiangyouActivity(Activity):
+    # 小酱油周礼包，长期周常，官方无结束日期（常驻/无官方时间窗，不设起止日期）。
     """小酱油每周礼包与生日礼包。"""
 
     code = "xiaojiangyou"

@@ -66,7 +66,7 @@ def _parse_role_response(text: str) -> dict[str, Any]:
 class RoleBindingService:
     """复用账号 QC 凭证与 skey，为 IDE 活动绑定 DNF 角色。"""
 
-    def __init__(self, ctx: ActivityContext, client: IdeClient) -> None:
+    def __init__(self, ctx: ActivityContext, client: IdeClient | None = None) -> None:
         self.ctx = ctx
         self.client = client
         self.device_id = ctx.device_id or "role-binding"
@@ -158,8 +158,23 @@ class RoleBindingService:
             )
         return replace(role, checkparam=checkparam, md5str=md5str, force_id=force_id)
 
+    def resolve_role_with_proof(
+        self, details: list[str] | None = None
+    ) -> DnfRole | None:
+        """解析道聚城角色并附带 AMS 托管校验串（checkparam/md5str/forceId）。
+
+        Milo 白模板绑定弹层提交时使用的 ``ams_checkparam``/``ams_md5str``
+        就来自这里；该链路只依赖 QQ 主态 skey 与道聚城 QC 凭证，纯 HTTP 可完成。
+        """
+        role = self.resolve_role(details)
+        if role is None:
+            return None
+        return self._fetch_proof(role)
+
     def ensure_bound(self, details: list[str]) -> bool:
         """确保活动已绑定到道聚城角色；返回是否完成了绑定检查。"""
+        if self.client is None:
+            raise ActivityError("缺少 IDE 活动客户端，无法查询活动绑定模板")
         config = self.client.bind_config()
         if config is None:
             # 活动页 desc 没返回 bind_area 模板（活动页改版/模板下线）：

@@ -152,6 +152,8 @@ def _bind_wechat_role(
 
 @register
 class WechatCircleSigninActivity(Activity):
+    start_time = "2026-11-26 00:00:00"
+    end_time = "2026-12-23 23:59:59"
     """微信游戏圈 DNF「签到有礼」：每日签到并领取已达成档位奖励。"""
 
     code = "wechat_circle_signin"

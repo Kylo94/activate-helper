@@ -19,7 +19,14 @@ from typing import Any
 from app.activities.base import ActivityContext
 from app.activities.errors import ActivityError, ErrorKind
 from app.http.client import HttpError
-from app.http.tencent import calc_g_tk
+from app.http.tencent import calc_g_tk, triple_quote
+
+
+def _encode_proof(value: str) -> str:
+    """对应 Milo ``encodeURIComponent``（POST form 里的校验串）。"""
+    from urllib.parse import quote
+
+    return quote(value, safe="")
 
 # 默认参数取自 a20261102wegame 的 act.desc.js；具体活动可显式覆盖。
 DEFAULT_AMS_URL = "https://x6m5.ams.game.qq.com/ams/ame/amesvr"
@@ -256,3 +263,75 @@ def call(
             details=[f"iFlowId={flow}"],
         )
     return response
+
+
+def ensure_role_bound(
+    ctx: ActivityContext,
+    *,
+    details: list[str],
+    query_flow: str,
+    commit_flow: str,
+    activity_id: str,
+    sdid: str = "",
+    page_url: str = _PAGE_URL,
+) -> bool:
+    """确保 Milo 活动已绑定道聚城 DNF 角色。
+
+    前端 ``bindArea()`` 用托管弹层选角色，弹层回调把 ``md5str/checkparam``
+    改名成 ``ams_md5str/ams_checkparam`` 后提交。这两个校验串来自 AMS 角色查询
+    接口 ``comm.aci.game.qq.com/main?game=dnf&sCloudApiName=ams.gameattr.role``，
+    项目里 ``RoleBindingService._fetch_proof()`` 已经能纯 HTTP 拿到，因此绑定
+    完全可脚本化，不需要浏览器弹层。
+
+    返回是否完成绑定检查；道聚城未绑定角色时返回 False 并由调用方跳过。
+    """
+    from app.services.role_binding import RoleBindingService
+
+    query = call(
+        ctx,
+        label="查询绑定角色",
+        flow_id=query_flow,
+        activity_id=activity_id,
+        sdid=sdid,
+        sdata={"query": "true"},
+        page_url=page_url,
+    )
+    # 前端 `if (res.data)` 判已绑；脚本侧凡是 jData 非空即视为已绑定，
+    # 兼容 {\"areaName\", \"roleName\"} 与 {\"data\": {...}} / {\"bindarea\": {...}} 三种形态。
+    bound = jdata(query)
+    if bound:
+        details.append("活动角色已绑定")
+        _emit(ctx, "绑定角色", "skipped", "已绑定")
+        return True
+
+    service = RoleBindingService(ctx)
+    role = service.resolve_role_with_proof(details)
+    if role is None:
+        message = "道聚城未绑定 DNF 角色，无法自动绑定活动角色"
+        details.append(message)
+        _emit(ctx, "绑定角色", "skipped", message)
+        return False
+
+    extra = {
+        "sRoleId": role.role_id,
+        "sRoleName": triple_quote(role.role_name),
+        "sArea": role.service_id,
+        "sPartition": role.area_id,
+        "sAreaName": triple_quote(role.service_name),
+        "ams_md5str": _encode_proof(role.md5str),
+        "ams_checkparam": _encode_proof(role.checkparam),
+    }
+    call(
+        ctx,
+        label="自动绑定活动角色",
+        flow_id=commit_flow,
+        activity_id=activity_id,
+        sdid=sdid,
+        sdata={"query": "false"},
+        extra=extra,
+        page_url=page_url,
+    )
+    detail = f"已自动绑定活动角色：{role.service_name}-{role.role_name}"
+    details.append(detail)
+    _emit(ctx, "绑定角色", "success", detail)
+    return True

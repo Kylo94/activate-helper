@@ -168,8 +168,52 @@ def test_skips_when_role_not_bound() -> None:
     assert result.success is True
     assert result.skipped is True
     assert result.category == ErrorKind.NOT_ELIGIBLE.value
-    assert "未绑定活动角色" in result.message
+    assert "道聚城未绑定 DNF 角色" in result.message
     assert _flows(fake) == [covers.FLOW_BIND_QUERY]
+
+
+def test_auto_binds_role_with_ams_proof(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = FakeHttp(
+        {
+            covers.FLOW_BIND_QUERY: {
+                "flowRet": {"iRet": "0"},
+                "modRet": {"ret": 0},
+                "jData": {},
+            },
+            covers.FLOW_BIND_COMMIT: _success(),
+            covers.FLOW_INIT: _success(jHolds=_used_holds(), totalUexp=0),
+        }
+    )
+
+    from app.services.role_binding import DnfRole
+
+    proof = DnfRole(
+        role_id="48100914",
+        role_name="Kylo一LS",
+        service_id="13",
+        service_name="东北一区",
+        area_id="32",
+        area_name="东北",
+        force_id="12",
+        checkparam="dnf|yes|903467977|13|48100914*48336964",
+        md5str="F8660B2FCE6D31973BDDEEB1F69F8846",
+    )
+    monkeypatch.setattr(
+        "app.services.role_binding.RoleBindingService.resolve_role_with_proof",
+        lambda self, details=None: proof,
+    )
+    steps: list[tuple[str, str, str]] = []
+
+    result = covers.DnfCoverChallengeActivity().run(_ctx(fake, steps))
+
+    assert result.success is True
+    assert any(label == "自动绑定活动角色" and status == "success" for label, status, _ in steps)
+    commit = next(c for c in fake.calls if c[1]["iFlowId"] == covers.FLOW_BIND_COMMIT)
+    assert commit[1]["sRoleId"] == "48100914"
+    assert commit[1]["sArea"] == "13"
+    assert commit[1]["sPartition"] == "32"
+    assert "%7C" in commit[1]["ams_checkparam"]
+    assert commit[1]["ams_md5str"] == "F8660B2FCE6D31973BDDEEB1F69F8846"
 
 
 def test_skips_when_all_already_claimed() -> None:

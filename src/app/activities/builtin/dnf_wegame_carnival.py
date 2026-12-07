@@ -117,6 +117,8 @@ def _soft_call(
 
 @register
 class DnfWegameCarnivalActivity(Activity):
+    start_time = "2026-11-27 00:00:00"
+    end_time = "2026-12-23 23:59:59"
     code = "dnf_wegame_carnival"
     name = "DNF WeGame嘉年华"
     description = (
@@ -136,11 +138,17 @@ class DnfWegameCarnivalActivity(Activity):
         claimed = 0
         skipped = 0
 
-        # 与前端一致：先查绑定角色，未绑定直接跳过（绑定弹层无法脚本化）。
-        bind_res = _call(ctx, "查询绑定角色", FLOW_BIND_QUERY, {"query": "true"})
-        if not mc.jdata(bind_res):
-            message = "未绑定活动角色，请先在活动页完成角色绑定后重试。"
-            _emit(ctx, "绑定角色", "skipped", message)
+        # 先查绑定角色，未绑定时用道聚城角色 + AMS 校验串自动提交绑定。
+        if not mc.ensure_role_bound(
+            ctx,
+            details=details,
+            query_flow=FLOW_BIND_QUERY,
+            commit_flow=FLOW_BIND_COMMIT,
+            activity_id=AMS_ACTIVITY_ID,
+            sdid=SDID,
+            page_url=ACT_URL,
+        ):
+            message = "道聚城未绑定 DNF 角色，无法自动绑定活动角色，跳过。"
             return ActivityResult.skip(
                 message, details=details, category=ErrorKind.NOT_ELIGIBLE.value
             )

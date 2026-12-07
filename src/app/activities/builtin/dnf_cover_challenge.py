@@ -115,6 +115,8 @@ def _level_flow(level: int) -> str:
 
 @register
 class DnfCoverChallengeActivity(Activity):
+    start_time = "2026-11-26 10:00:00"
+    end_time = "2026-12-27 23:59:59"
     code = "dnf_cover_challenge"
     name = "DNF井盖杯挑战赛"
     description = (
@@ -135,10 +137,16 @@ class DnfCoverChallengeActivity(Activity):
         skipped = 0
         claimed_exp = 0
 
-        bind_res = _call(ctx, "查询绑定角色", FLOW_BIND_QUERY, {"query": "true"})
-        if not mc.jdata(bind_res):
-            message = "未绑定活动角色，请先在活动页完成角色绑定后重试。"
-            _emit(ctx, "绑定角色", "skipped", message)
+        if not mc.ensure_role_bound(
+            ctx,
+            details=details,
+            query_flow=FLOW_BIND_QUERY,
+            commit_flow=FLOW_BIND_COMMIT,
+            activity_id=AMS_ACTIVITY_ID,
+            sdid=SDID,
+            page_url=ACT_URL,
+        ):
+            message = "道聚城未绑定 DNF 角色，无法自动绑定活动角色，跳过。"
             return ActivityResult.skip(
                 message, details=details, category=ErrorKind.NOT_ELIGIBLE.value
             )

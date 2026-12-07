@@ -50,6 +50,7 @@ def _b64(text: str) -> str:
 
 @register
 class XinyueBattleGroundActivity(Activity):
+    # 心悦特权专区，长期入口，官方无结束日期（常驻/无官方时间窗，不设起止日期）。
     """心悦特权专区礼包。"""
 
     code = "xinyue_battle_ground"

@@ -260,6 +260,8 @@ def _claimable(holds: dict[str, Any]) -> list[tuple[int, int]]:
 
 @register
 class XinyueShangguangCupActivity(Activity):
+    start_time = "2026-12-04 00:00:00"
+    end_time = "2026-12-25 23:59:59"
     """按 WPE 资格列表领取心悦赏光杯的全部可领礼包。"""
 
     code = "xinyue_shangguang_cup"

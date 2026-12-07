@@ -90,8 +90,8 @@ cli.run
 | `wechat_circle_signin` | 微信游戏圈签到有礼 | Python | 每日签到 + 领取已达成档位奖励 + 复用道聚城角色自动绑定 | 需 `wechat_game_url`（含微信客户端票据的完整页面 URL）；微信侧 QQ 互联授权需先在微信内授权一次，之后脚本可自动绑定角色 |
 | `start_dnf_cloud_welfare` | START DNF云游戏福利 | Python | 按动态任务配置领取每日/每周/每月与会员礼包，自动消耗抽奖券 | 需 `start_token`（START 云游戏 Cookie）；任务/抽奖 flow 从 `query-act` 动态读取，角色绑定异常时逐项跳过 |
 | `xinyue_shangguang_cup` | 心悦赏光杯 | Python | 从 tgclub 资格 flow 540244 的 `holdList` 动态领取全部可领礼包 | 需 `xy_openid`/`xy_token` 或 QQ 主态 uin/skey；能解析道聚城角色时随请求携带 |
-| `dnf_wegame_carnival` | DNF WeGame嘉年华 | Python | 查询绑定角色与初始化资格后，领取见面礼、任务硬币、兑换/加倍奖励并消耗抽奖次数 | 需 QQ 主态 skey（或 QC 凭证）；角色绑定需先在活动页手动完成，未绑定时跳过 |
-| `dnf_cover_challenge` | DNF井盖杯挑战赛 | Python | 领取四周见面礼、每日/每周/重复任务战令经验与 1–30 级战令奖励 | 需 QQ 主态 skey（或 QC 凭证）；角色绑定需先在活动页手动完成；11–30 级需已有 2/3 人队伍 |
+| `dnf_wegame_carnival` | DNF WeGame嘉年华 | Python | 查询绑定角色与初始化资格后，领取见面礼、任务硬币、兑换/加倍奖励并消耗抽奖次数 | 需 QQ 主态 skey（或 QC 凭证）；用道聚城角色自动绑定活动角色，道聚城未绑定时跳过 |
+| `dnf_cover_challenge` | DNF井盖杯挑战赛 | Python | 领取四周见面礼、每日/每周/重复任务战令经验与 1–30 级战令奖励 | 需 QQ 主态 skey（或 QC 凭证）；用道聚城角色自动绑定活动角色；11–30 级需已有 2/3 人队伍 |
 
 几个活动的额外说明：
 

@@ -347,10 +347,26 @@ class ActivityCard:
 
 
 def _window_status(code: str, settings: Settings) -> str:
-    """判断活动当前是否在时间窗内（复用配置里的 time_windows）。"""
+    """判断活动当前是否在时间窗内。
+
+    优先读 Python 适配器的 ``start_time/end_time``（从官方页面提取），
+    再回退 JSON 配置的 ``time_windows``；两者都没有才是长期有效。
+    """
+    from app.activities.registry import get_activity
+
+    try:
+        cls = type(get_activity(code))
+    except ValueError:
+        cls = None
+    if cls is not None and (cls.start_time or cls.end_time):
+        status = cls.window_status(settings.timezone)
+        if status == "开放中" and cls.end_time:
+            end = datetime.datetime.fromisoformat(cls.end_time)
+            return f"开放中（至 {end.strftime('%m-%d')}）"
+        return status
     config = _config_by_code().get(code)
     if config is None:
-        return "长期有效"  # 纯 Python 活动无 JSON 配置
+        return "长期有效"
     windows = config.get("time_windows")
     if not windows:
         return "长期有效"
@@ -372,6 +388,14 @@ def _is_archived(config: dict[str, Any], available: bool, settings: Settings) ->
     """活动是否应归入看板折叠区：手动禁用 / 标记不可用 / 时间窗已全部结束。"""
     if not available or config.get("disabled") is True or config.get("unavailable_reason"):
         return True
+    from app.activities.registry import get_activity
+
+    try:
+        cls = type(get_activity(config.get("code", "")))
+    except (ValueError, KeyError):
+        cls = None
+    if cls is not None and (cls.start_time or cls.end_time):
+        return cls.window_status(settings.timezone) == "已结束"
     windows = config.get("time_windows")
     if not windows:
         return False

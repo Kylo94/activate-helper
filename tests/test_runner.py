@@ -21,6 +21,28 @@ CODE_SHORT_CIRCUIT = "fake_short_circuit"
 CODE_BUSINESS_FAIL = "fake_business_fail"
 CODE_CRASH = "fake_crash"
 CODE_BOOM = "fake_boom"
+CODE_ENDED = "fake_ended"
+CODE_FUTURE = "fake_future"
+
+
+class _EndedActivity(Activity):
+    code = CODE_ENDED
+    name = "已结束活动"
+    start_time = "2020-01-01 00:00:00"
+    end_time = "2020-12-31 23:59:59"
+
+    def run(self, ctx: ActivityContext) -> ActivityResult:
+        raise AssertionError("窗口外活动不应执行")
+
+
+class _FutureActivity(Activity):
+    code = CODE_FUTURE
+    name = "未开始活动"
+    start_time = "2099-01-01 00:00:00"
+    end_time = "2099-12-31 23:59:59"
+
+    def run(self, ctx: ActivityContext) -> ActivityResult:
+        raise AssertionError("窗口外活动不应执行")
 
 
 class _OkActivity(Activity):
@@ -72,6 +94,8 @@ class _BoomActivity(Activity):
 
 
 _FAKES: list[type[Activity]] = [
+    _EndedActivity,
+    _FutureActivity,
     _OkActivity,
     _ShortCircuitActivity,
     _BusinessFailActivity,
@@ -147,6 +171,14 @@ def test_missing_login_session_raises(db_url: str) -> None:
 def test_unknown_activity_raises(seeded: int) -> None:
     with pytest.raises(RunnerError, match="未知活动"):
         _run(seeded, "not_registered")
+    assert _records() == []
+
+
+def test_window_outside_raises(seeded: int) -> None:
+    with pytest.raises(RunnerError, match="已结束"):
+        _run(seeded, CODE_ENDED)
+    with pytest.raises(RunnerError, match="未开始"):
+        _run(seeded, CODE_FUTURE)
     assert _records() == []
 
 

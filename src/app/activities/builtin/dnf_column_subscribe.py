@@ -76,6 +76,8 @@ def _app_params(ctx: ActivityContext, role: Any) -> dict[str, str]:
 
 @register
 class DnfColumnSubscribeActivity(Activity):
+    start_time = "2026-06-12 14:31:35"
+    end_time = "2026-08-26 23:59:59"
     """按订阅数与全站订阅里程碑领取奖励。"""
 
     code = "dnf_column_subscribe"

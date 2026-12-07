@@ -50,6 +50,8 @@ def _lottery_flows(dnf_config: dict[str, Any]) -> list[tuple[str, int, int, int]
 
 @register
 class StartDnfCloudWelfareActivity(Activity):
+    start_time = ""
+    end_time = "2032-07-31 00:00:00"
     """START 云游戏会员夏日福利：自动领取 DNF 云游戏任务与抽奖券奖励。"""
 
     code = "start_dnf_cloud_welfare"

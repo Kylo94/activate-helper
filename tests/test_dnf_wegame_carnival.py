@@ -153,7 +153,7 @@ def test_skips_when_role_not_bound() -> None:
     assert result.success is True
     assert result.skipped is True
     assert result.category == ErrorKind.NOT_ELIGIBLE.value
-    assert "未绑定活动角色" in result.message
+    assert "道聚城未绑定 DNF 角色" in result.message
     assert _flows(fake) == [wegame.FLOW_BIND_QUERY]
 
 
