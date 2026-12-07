@@ -3,12 +3,16 @@
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
 
+import pytest
+
 from app.sessions.djc_mobile_qr import (
     APPID,
     CLIENT_ID,
     DAID,
     U1,
+    QrLoginError,
     build_poll_payload,
+    collect_djc_tickets,
     poll_once,
     run_login,
     start_mobile_qr,
@@ -72,6 +76,34 @@ def test_poll_once_parses_status() -> None:
     state = QrState(qrsig="sig", ptqrtoken=1, openlogin_data="", png=b"")
     assert poll_once(session, state)[0] == "66"  # type: ignore[arg-type]
     assert "ptqrlogin" in calls[-1]
+
+
+def test_collect_djc_tickets_parses_oauth() -> None:
+    callback = (
+        "https://connect.qq.com/#openid=abc123&access_token=token456&appid=1101958653"
+    )
+    session, _ = _fake_session(poll=f"ptuiCB('0','0','{callback}','0','登录成功')")
+    state = QrState(qrsig="sig", ptqrtoken=1, openlogin_data="", png=b"")
+    tickets = collect_djc_tickets(session, state)  # type: ignore[arg-type]
+    assert tickets.credentials == {"openid": "abc123", "access_token": "token456"}
+    assert tickets.appid == CLIENT_ID
+    assert tickets.uin == ""
+
+
+def test_collect_djc_tickets_rejects_wrong_appid() -> None:
+    callback = "https://connect.qq.com/#openid=abc&access_token=def&appid=999"
+    session, _ = _fake_session(poll=f"ptuiCB('0','0','{callback}','0','登录成功')")
+    state = QrState(qrsig="sig", ptqrtoken=1, openlogin_data="", png=b"")
+    with pytest.raises(QrLoginError, match="appid"):
+        collect_djc_tickets(session, state)  # type: ignore[arg-type]
+
+
+def test_collect_djc_tickets_rejects_wrong_uin() -> None:
+    callback = "https://connect.qq.com/#openid=abc&access_token=def&uin=999"
+    session, _ = _fake_session(poll=f"ptuiCB('0','0','{callback}','0','登录成功')")
+    state = QrState(qrsig="sig", ptqrtoken=1, openlogin_data="", png=b"")
+    with pytest.raises(QrLoginError, match="不一致"):
+        collect_djc_tickets(session, state, expected_uin="12345")  # type: ignore[arg-type]
 
 
 def test_run_login_prints_tickets_without_writing_db(

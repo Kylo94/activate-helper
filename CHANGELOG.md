@@ -2,6 +2,19 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.7.0] - 2026-12-07
+
+### 新增
+
+- 道聚城 QC 登录改用纯 HTTP 移动端 OAuth 扫码作为主用方式：`m_authorize`（appid `1101958653`）→ `xlogin` → `ptqrshow` → `ptqrlogin`，回调 fragment 直接给 `openid`/`access_token`，无需 Playwright 或浏览器内核，宿主机与容器行为一致。浏览器扫码保留为扫码弹窗里的「备用：浏览器扫码」。
+- 这条链路不访问 daoju.qq.com，不会写入道域 `skey`：写库时保留账号已有的 `djc_skey`，签到所需的 `p_tk` 派生不受影响；全新账号可用备用浏览器扫码或 `qc-import` 补一次。回调偶然带 `uin` 时做账号一致性校验。
+- CLI `qc-login` 新增 `--http` 参数，二维码存到当前目录 `djc_mobile_qr.png`；默认仍为浏览器扫码以保持兼容。
+- 同步更新 `docs/login-guide.md`、`docs/credentials.md`、`docs/cli-reference.md`、`docs/web-ui.md`、`docs/packaging.md` 的道聚城登录说明。
+
+### 修复
+
+- `merge_qc_cookies` 的账号一致性比较改用 `qq_plain()`，修复账号 `uin` 为 `o0903467977`、扫码返回 `903467977` 时被误判串号的问题（签名用的 `qq_number()` 语义不变）。
+
 ## [1.6.0] - 2026-12-07
 
 ### 新增

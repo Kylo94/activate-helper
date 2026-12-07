@@ -867,6 +867,77 @@ class MainQrSession:
             self._done.set()
 
 
+@dataclass
+class DjcQrSession:
+    """管理一次道聚城纯 HTTP 扫码，线程安全地取图与轮询票据。
+
+    与 ``QrSession`` / ``HelperQrSession`` / ``MainQrSession`` 接口一致；
+    区别是无需 playwright，成功后直接拿到 ``openid/access_token``。
+    """
+
+    timeout: float = 180
+    expected_uin: str = ""
+    trust_env: bool = False
+    _qr_image: bytes | None = None
+    _qr_updated: float = 0.0
+    _tickets: Any = None
+    _error: str = ""
+    _stop: threading.Event = field(default_factory=threading.Event)
+    _done: threading.Event = field(default_factory=threading.Event)
+    _lock: threading.Lock = field(default_factory=threading.Lock)
+    _thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._worker, daemon=True)
+        self._thread.start()
+
+    def _set_qr(self, image: bytes) -> None:
+        with self._lock:
+            self._qr_image = image
+            self._qr_updated = time.monotonic()
+
+    def get_qr(self) -> tuple[bytes | None, float]:
+        with self._lock:
+            return self._qr_image, time.monotonic() - self._qr_updated
+
+    def get_result(self) -> tuple[bool, Any, str]:
+        with self._lock:
+            return self._done.is_set(), self._tickets, self._error
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._done.set()
+
+    def _worker(self) -> None:
+        try:
+            from app.sessions.djc_mobile_qr import (
+                collect_djc_tickets,
+                start_mobile_qr,
+            )
+            from app.sessions.qq_http_qr import build_session
+
+            session = build_session(trust_env=self.trust_env)
+            try:
+                state = start_mobile_qr(session)
+                self._set_qr(state.png)
+                tickets = collect_djc_tickets(
+                    session,
+                    state,
+                    expected_uin=self.expected_uin,
+                    timeout=self.timeout,
+                    is_stopped=self._stop.is_set,
+                )
+                with self._lock:
+                    self._tickets = tickets
+            finally:
+                session.close()
+        except Exception as exc:  # noqa: BLE001
+            with self._lock:
+                self._error = f"扫码失败：{exc}"
+        finally:
+            self._done.set()
+
+
 # ---- 登录入口封装（后台可调用函数） ----
 
 
@@ -968,6 +1039,54 @@ def do_qc_login(account_id: int, timeout: float, settings: Settings) -> None:
     cached = {key: credentials[key] for key in ("openid", "access_token") if credentials.get(key)}
     cookies = collect_qc_cookies(timeout=timeout, cached=cached)
     merge_qc_cookies(account_id, cookies, settings, include_skey=True)
+
+
+def do_djc_http_qr_import(account_id: int, tickets: Any, settings: Settings) -> list[str]:
+    """写入纯 HTTP 扫码拿到的道聚城票据，保留账号已有的 djc_skey。
+
+    移动端 OAuth 不访问 daoju.qq.com，不会下发道域 skey；签到所需的 p_tk
+    因此必须沿用浏览器扫码时存下的 djc_skey，不能用主态 skey 覆盖。
+    """
+    from app.sessions.djc_mobile_qr import DjcTickets
+
+    if not isinstance(tickets, DjcTickets):
+        raise ValueError("扫码结果格式错误")
+    cookies = dict(tickets.credentials)
+    if tickets.uin:
+        cookies["uin"] = tickets.uin
+    merge_qc_cookies(account_id, cookies, settings, include_skey=False)
+    return sorted(tickets.credentials)
+
+
+def do_djc_qr_login(account_id: int, timeout: float, settings: Settings) -> None:
+    """CLI 入口：纯 HTTP 扫码写 QC 凭证；二维码存在当前目录。"""
+    from pathlib import Path
+
+    from app.sessions.djc_mobile_qr import (
+        collect_djc_tickets,
+        start_mobile_qr,
+    )
+    from app.sessions.qq_http_qr import build_session
+
+    account = get_account(account_id)
+    expected_uin = account.uin if account else ""
+    session = build_session(trust_env=settings.helper_qr_trust_env)
+    try:
+        state = start_mobile_qr(session)
+        qr_path = Path.cwd() / "djc_mobile_qr.png"
+        qr_path.write_bytes(state.png)
+        print(f"二维码已保存：{qr_path}")
+        print("请用手机 QQ 扫码并在手机上确认…")
+        tickets = collect_djc_tickets(
+            session,
+            state,
+            expected_uin=expected_uin,
+            timeout=timeout,
+            on_progress=lambda msg: print(f"  {msg}"),
+        )
+    finally:
+        session.close()
+    do_djc_http_qr_import(account_id, tickets, settings)
 
 
 def do_qc_import(account_id: int, cookie_string: str, settings: Settings) -> None:

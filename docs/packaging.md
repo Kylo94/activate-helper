@@ -63,10 +63,11 @@ Windows 对应 `%USERPROFILE%\.dnf-helper\`。可用 `DNF_USER_DATA_DIR` 改数�
 
 ### 首次扫码登录
 
-QQ 主态与助手凭证的扫码不需要浏览器内核，打包版开箱即用。打包版默认不含 Playwright 浏览器内核（约 130MB，避免安装包过大）；只有道聚城/论坛/心悦登录或 QQ 主态弹窗里的「备用：浏览器扫码」才需要，首次使用会自动下载 Chromium，国内网络失败时会提示镜像地址。命令行提前准备可用：
+QQ 主态、道聚城与助手凭证的扫码不需要浏览器内核，打包版开箱即用。打包版默认不含 Playwright 浏览器内核（约 130MB，避免安装包过大）；只有论坛/心悦登录或各扫码弹窗里的「备用：浏览器扫码」才需要，首次使用会自动下载 Chromium，国内网络失败时会提示镜像地址。命令行提前准备可用：
 
 ```bash
-./dnf-helper-* qr-login --name 大号 --http   # 纯 HTTP，无需浏览器
+./dnf-helper-* qr-login --name 大号 --http   # QQ 主态：纯 HTTP，无需浏览器
+./dnf-helper-* qc-login --account 1 --http   # 道聚城：纯 HTTP，无需浏览器
 ./dnf-helper-* qr-login --name 大号          # 浏览器扫码，需 Playwright
 ```
 
@@ -79,16 +80,16 @@ QQ 主态与助手凭证的扫码不需要浏览器内核，打包版开箱即�
 | 渠道 | 宿主机（有头） | 无头 / 容器 |
 | --- | --- | --- |
 | QQ 主态 | 纯 HTTP 扫码（页面投屏二维码，无需浏览器）；弹窗可切「备用：浏览器扫码」 | 同左：无需浏览器内核，扫码后校验 QQ 与账号一致 |
-| 道聚城 | 弹有头浏览器，打开商城并聚焦登录框 | 二维码投屏：自动点登录入口，抓 iframe 内的二维码 |
+| 道聚城 | 纯 HTTP 扫码（页面投屏二维码）；弹窗可切「备用：浏览器扫码」补道域 skey | 同左：无需浏览器内核，扫码只写 openid/access_token |
 | DNF 论坛 | 弹有头浏览器，扫码后自动刷新最多 3 次 | 二维码投屏：自动点登录入口并等待 `*_auth` cookie |
 | 心悦 | 弹有头浏览器，校验页面 QQ 与账号一致 | 二维码投屏：同样校验，避免串号 |
 | 助手凭证 | 纯 HTTP QQ 扫码（页面投屏二维码，扫码后自动换票据、补角色） | 同左：无需浏览器内核，扫码后校验 QQ 与账号一致 |
 | 账密登录 | 有头浏览器填写并提交 | 禁用并提示改用扫码 |
 | hybrid 重登 | 先账密，失败弹纯 HTTP 扫码二维码 | 跳过账密，直接纯 HTTP 扫码 |
 
-QQ 主态与助手凭证的二维码由服务端直接返回 PNG，链路在 `app/sessions/qq_main_qr.py` 与 `app/sessions/qq_http_qr.py`，UI 侧由 `app/ui/services.py` 的 `MainQrSession` / `HelperQrSession` 投屏，不依赖 Playwright。道聚城/论坛/心悦的投屏实现集中在 `app/sessions/headless_qr.py`：一张渠道表描述入口 URL、viewport、二维码定位与完成后的凭证判定；`QrSession(channel=...)` 在后台线程驱动 Playwright headless 浏览器，定时取二维码图片，写库复用各渠道既有的业务规则。
+QQ 主态、道聚城与助手凭证的二维码由服务端直接返回 PNG，链路在 `app/sessions/qq_main_qr.py`、`app/sessions/djc_mobile_qr.py` 与 `app/sessions/qq_http_qr.py`，UI 侧由 `app/ui/services.py` 的 `MainQrSession` / `DjcQrSession` / `HelperQrSession` 投屏，不依赖 Playwright。道聚城的移动端 OAuth 不写道域 `skey`，`djc_skey` 沿用已有值；论坛/心悦的投屏实现集中在 `app/sessions/headless_qr.py`：一张渠道表描述入口 URL、viewport、二维码定位与完成后的凭证判定；`QrSession(channel=...)` 在后台线程驱动 Playwright headless 浏览器，定时取二维码图片，写库复用各渠道既有的业务规则。
 
-已存凭证仍会先尝试复用：论坛 Cookie 用 HTTP 探测，有效则直接跳过浏览器；道聚城/心悦把票据回灌页面，有效则免扫码。
+已存凭证仍会先尝试复用：论坛 Cookie 用 HTTP 探测，有效则直接跳过浏览器；心悦把票据回灌页面，有效则免扫码。道聚城主用扫码每次重换票据，不走浏览器回灌。
 
 ## 本地构建
 

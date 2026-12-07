@@ -9,6 +9,7 @@ from sqlalchemy import delete, select
 
 from app.config import Settings
 from app.db import create_session
+from app.http.tencent import qq_plain
 from app.models import (
     ActivitySetting,
     ExtraCredential,
@@ -126,7 +127,8 @@ _DJC_PSKEY_KEY = "djc_p_skey"
 
 
 def _same_qq(left: str, right: str) -> bool:
-    return left.lstrip("oOdD") == right.lstrip("oOdD")
+    """账号一致性比较必须忽略前导 0（cookie uin 常写成 o0903467977）。"""
+    return qq_plain(left) == qq_plain(right)
 
 
 def _load_cookies(account_id: int, settings: Settings) -> dict[str, str]:

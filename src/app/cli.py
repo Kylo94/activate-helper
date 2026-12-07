@@ -82,6 +82,9 @@ def _build_parser() -> argparse.ArgumentParser:
     qc = sub.add_parser("qc-login", help="打开道聚城页面补充 openid/access_token")
     qc.add_argument("--account", type=int, required=True, help="要更新的账号 id")
     qc.add_argument("--timeout", type=float, default=300, help="等待登录的秒数")
+    qc.add_argument(
+        "--http", action="store_true", help="纯 HTTP 扫码（无需浏览器；二维码存到当前目录）"
+    )
 
     qc_import = sub.add_parser("qc-import", help="手动合并 QC cookie 到指定账号")
     qc_import.add_argument("--account", type=int, required=True)
@@ -313,9 +316,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 )
                 print(f"账号「{args.name}」已保存（#{account_id}）")
         elif args.command == "qc-login":
-            cookies = collect_qc_cookies(timeout=args.timeout)
-            merge_qc_cookies(args.account, cookies, settings, include_skey=True)
-            print(f"账号 #{args.account} 的 QC 登录态与道域 skey 已更新")
+            if args.http:
+                from app.ui.services import do_djc_qr_login
+
+                do_djc_qr_login(args.account, args.timeout, settings)
+                print(f"账号 #{args.account} 的 QC 登录态已更新（已有道域 skey 保留）")
+            else:
+                cookies = collect_qc_cookies(timeout=args.timeout)
+                merge_qc_cookies(args.account, cookies, settings, include_skey=True)
+                print(f"账号 #{args.account} 的 QC 登录态与道域 skey 已更新")
         elif args.command == "qc-import":
             cookies = parse_cookie_string(args.cookie)
             merge_qc_cookies(args.account, cookies, settings, include_skey=True)

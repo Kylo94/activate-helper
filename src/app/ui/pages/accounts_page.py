@@ -38,6 +38,7 @@ def render(settings: Settings) -> None:
     qr_session: dict[str, services.QrSession | None] = {"obj": None}
     helper_qr_session: dict[str, services.HelperQrSession | None] = {"obj": None}
     main_qr_session: dict[str, services.MainQrSession | None] = {"obj": None}
+    djc_qr_session: dict[str, services.DjcQrSession | None] = {"obj": None}
     holder: dict[str, object] = {}
     # 验证进度：后台线程只入队，UI 线程由 timer 消费（控件更新必须在事件循环线程）
     verify_queue: list[str] = []
@@ -153,14 +154,16 @@ def render(settings: Settings) -> None:
         """
         if key == "qq":
             await do_qr()
-        elif key in {"djc", "bbs", "xinyue"}:
+        elif key == "djc":
+            # 主用：纯 HTTP 扫码（无需浏览器内核）；弹窗内保留网页扫码降级
+            open_djc_qr_dialog()
+        elif key in {"bbs", "xinyue"}:
             # 容器内无图形界面：有头浏览器会直接失败，改用二维码投屏
             if _in_container() and selected["id"]:
                 current = {a.id: a.name for a in list_accounts()}
                 open_qr_dialog(selected["id"], current.get(selected["id"], ""), key)
                 return
             actions = {
-                "djc": services.do_qc_login,
                 "bbs": services.do_bbs_login,
                 "xinyue": services.do_xinyue_login,
             }
@@ -650,6 +653,94 @@ def render(settings: Settings) -> None:
             trust_env=settings.helper_qr_trust_env,
         )
         main_qr_session["obj"] = session
+        session.start()
+        dlg.open()
+
+    # ---------- 弹窗：道聚城 QC 扫码（纯 HTTP 主用） ----------
+    def open_djc_qr_dialog() -> None:
+        aid = selected["id"]
+        if not aid:
+            ui.notify("请先在左侧选择账号", type="warning")
+            return
+        account = next((a for a in list_accounts() if a.id == aid), None)
+        if account is None:
+            ui.notify("账号不存在", type="negative")
+            return
+        name = account.name
+        timer_holder: dict[str, ui.timer | None] = {"obj": None}
+
+        def on_close() -> None:
+            timer = timer_holder["obj"]
+            if timer:
+                timer.deactivate()
+            session = djc_qr_session["obj"]
+            if session:
+                session.stop()
+
+        def poll_qr() -> None:
+            session = djc_qr_session["obj"]
+            if session is None:
+                return
+            image, age = session.get_qr()
+            if image:
+                qr_image.set_source(f"data:image/png;base64,{base64.b64encode(image).decode()}")
+                status_label.text = f"二维码已加载（{age:.0f} 秒前获取）"
+            done, tickets, error = session.get_result()
+            if error:
+                status_label.text = error
+                timer = timer_holder["obj"]
+                if timer:
+                    timer.deactivate()
+            elif done and tickets:
+                try:
+                    keys = services.do_djc_http_qr_import(aid, tickets, settings)
+                    ui.notify(
+                        f"道聚城凭证已写入账号「{name}」（#{aid}）：{', '.join(keys)}",
+                        type="positive",
+                    )
+                    refresh_credentials()
+                    state.notify_account_changed()
+                except Exception as exc:  # noqa: BLE001
+                    ui.notify(f"写入失败：{exc}", type="negative")
+                timer = timer_holder["obj"]
+                if timer:
+                    timer.deactivate()
+                dlg.close()
+
+        async def switch_to_browser() -> None:
+            on_close()
+            dlg.close()
+            if _in_container():
+                ui.notify("容器内无图形界面，请用手机扫码或手动导入 Cookie", type="warning")
+                return
+            await with_account(services.do_qc_login)
+
+        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg items-center").style(
+            "min-width:360px"
+        ):
+            ui.label("道聚城扫码登录").classes("ah-title q-mb-sm")
+            ui.label(
+                f"账号：{name}。用手机 QQ 扫描下方二维码并在手机上确认，"
+                "openid/access_token 会自动写入当前账号；已有的道域 skey 不会被覆盖。"
+            ).classes("ah-muted text-caption text-center")
+            qr_image = (
+                ui.image()
+                .classes("w-64 h-64 rounded q-my-sm")
+                .style("border:1px solid var(--ah-border)")
+            )
+            status_label = ui.label("正在获取二维码…").classes("ah-muted text-caption")
+            ui.button(
+                "备用：浏览器扫码", icon="open_in_browser", on_click=switch_to_browser
+            ).classes("ah-btn q-mt-sm").props("flat size=sm")
+            ui.button("取消", on_click=on_close).classes("ah-btn q-mt-sm").props("flat")
+        dlg.on("close", lambda: on_close())
+        timer_holder["obj"] = ui.timer(0.5, poll_qr)
+        session = services.DjcQrSession(
+            timeout=180,
+            expected_uin=account.uin or "",
+            trust_env=settings.helper_qr_trust_env,
+        )
+        djc_qr_session["obj"] = session
         session.start()
         dlg.open()
 

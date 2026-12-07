@@ -7,7 +7,7 @@
 | 凭证 | 用途 | 获取方式 |
 | --- | --- | --- |
 | `uin` + `skey` | IDE 活动请求（绝大多数活动） | 扫码登录或导入浏览器 Cookie |
-| `openid` + `access_token` | 道聚城接口、自动角色绑定、小酱油 | QC 登录或手动导入 |
+| `openid` + `access_token` | 道聚城接口、自动角色绑定、小酱油 | 扫码登录（纯 HTTP）或手动导入 |
 | 扩展凭证（`credential-set` 写入） | 论坛、助手、心悦相关活动 | 抓包 / 浏览器 Cookie，见下表 |
 
 ## 扫码登录
@@ -20,6 +20,14 @@ uv run python -m app.cli qr-login --name 大号 --http --timeout 180
 
 二维码存到当前目录的 `qq_main_qr.png`，手机 QQ 扫码并确认后，`uin/skey` 合并进账号。工具严格等待真正的 `skey`，不会用 `p_skey` 代替；扫码 QQ 与账号 `uin` 不一致时会拒绝写入（兼容 `o` 前缀与前导 0）。Web UI 的「扫码登录」按钮走同一条链路，页面直接投屏二维码。
 
+道聚城 QC 同样走纯 HTTP 扫码，复用移动端 OAuth（appid `1101958653`），不需要浏览器内核：
+
+```bash
+uv run python -m app.cli qc-login --account 1 --http --timeout 180
+```
+
+二维码存到当前目录的 `djc_mobile_qr.png`，回调直接给 `openid`/`access_token`。这条链路不访问 daoju.qq.com，**不会写入道域 `skey`**，因此签到所需的 `p_tk` 仍从账号已有的 `djc_skey` 派生；新账号可先用弹窗「备用：浏览器扫码」或 `qc-import` 补一次道域 skey。回调里若带 `uin` 会做账号一致性校验（兼容 `o` 前缀与前导 0）。
+
 需要浏览器头像登录时，先装可选依赖再用不带 `--http` 的原命令：
 
 ```bash
@@ -27,7 +35,7 @@ uv sync --group qr
 uv run python -m app.cli qr-login --name 大号 --timeout 180
 ```
 
-> **持久化浏览器 profile 与已存凭证复用**：所有登录页（扫码/道聚城/论坛/心悦/账密）共用固定 profile `~/.dnf-helper/browser-profile`，首次扫码/账密成功后 QQ 会记住该账号，后续打开登录页显示可点击的头像，点一下即可登录。但道聚城/心悦的 `openid`/`access_token` 属于**会话 Cookie**，浏览器关闭即丢失，因此仅靠 profile 不足以免扫码。现在登录时会把数据库里已保存的票据回灌浏览器：道聚城/心悦注入 `openid`/`access_token`，论坛则先探测已存 `bbs_cookie` 是否有效，有效时直接复用、不打开浏览器；票据失效仍会回到扫码流程。要清除头像/browser 登录态，删除该目录即可（不影响数据库里的凭证）。
+> **持久化浏览器 profile 与已存凭证复用**：浏览器登录页（论坛/心悦/账密及道聚城备用流程）共用固定 profile `~/.dnf-helper/browser-profile`，首次扫码/账密成功后 QQ 会记住该账号，后续打开登录页显示可点击的头像，点一下即可登录。但心悦的 `xy_openid`/`xy_token` 属于**会话 Cookie**，浏览器关闭即丢失，因此仅靠 profile 不足以免扫码。现在登录时会把数据库里已保存的票据回灌浏览器：心悦注入 `xy_openid`/`xy_token`，论坛则先探测已存 `bbs_cookie` 是否有效，有效时直接复用、不打开浏览器；票据失效仍会回到扫码流程。道聚城与 QQ 主态主用纯 HTTP 扫码，不走浏览器 profile。要清除头像/browser 登录态，删除该目录即可（不影响数据库里的凭证）。
 
 **skey 失效后的重登**：skey 有效期通常几小时到一天，隔几天失效属正常。Web UI 的「登录态验证」发现失效后，按账号的登录方式处理：默认 `hybrid` 会先用保存的密码在后台账密重登并复验，失败则**自动弹出扫码登录**（容器内为二维码投屏）；没有保存密码则直接弹扫码。CLI 对应 `qr-login --account <账号ID>`。
 
@@ -62,7 +70,7 @@ skey 有效期通常几小时到一天，隔几天失效属正常。按账号配
 
 > 密码不会出现在 `credentials` 列表、UI 凭证表或日志里；只以密文存在 `login_password` 凭证中，可随时用 `--clear-password` 或 UI「删除已存密码」清除。
 
-> 无头环境（Docker / 打包版跑在服务器上）没有图形界面，账密登录不可用；QQ 主态与助手凭证走纯 HTTP 扫码（无需浏览器内核），道聚城、论坛、心悦三个渠道走 Web UI 的浏览器投屏，详见 [打包与发布](packaging.md#无头环境的登录)。
+> 无头环境（Docker / 打包版跑在服务器上）没有图形界面，账密登录不可用；QQ 主态、道聚城与助手凭证走纯 HTTP 扫码（无需浏览器内核），论坛、心悦两个渠道走 Web UI 的浏览器投屏，详见 [打包与发布](packaging.md#无头环境的登录)。
 
 ## 一次性账号密码登录（Web UI）
 
@@ -92,12 +100,13 @@ uv run python -m app.cli import-cookie \
 QC 凭证可单独补充，**不会覆盖已有的 `uin/skey`**：
 
 ```bash
-uv run python -m app.cli qc-login --account 1
+uv run python -m app.cli qc-login --account 1 --http   # 主用：纯 HTTP 扫码
+uv run python -m app.cli qc-login --account 1          # 备用：浏览器扫码，会写入道域 skey
 uv run python -m app.cli qc-import --account 1 --cookie 'openid=xxx; access_token=yyy'
 uv run python -m app.cli qc-clear --account 1     # 填错了清掉重来
 ```
 
-QC 登录会校验浏览器中的 QQ 标识必须与目标账号一致，不一致直接拒绝，避免串号。
+`--http` 只写 `openid`/`access_token`，保留已有 `djc_skey`；不加 `--http` 的浏览器登录会同时写入道域 skey。浏览器登录会校验页面中的 QQ 标识必须与目标账号一致，不一致直接拒绝，避免串号；纯 HTTP 扫码在回调带回 `uin` 时也会校验。
 
 ## 扩展凭证（部分活动需要）
 
@@ -213,6 +222,6 @@ uv run python -m app.cli verify --account 1
 结果写入 `login_sessions` 表。退出码：两套都没有明确失效时返回 0，否则返回 1。
 
 > 注意：QC 余额查询通过只说明凭证格式和基础鉴权没问题；道聚城每日签到还需要道域 `skey`（用于派生 `p_tk`），
-> 若扫码登录（QQ 域）未写入道域 skey，需在执行 `qc-login` / `qc-import` 时一并导入。
+> QQ 域扫码与道聚城纯 HTTP 扫码都不会写入道域 skey，需用浏览器版 `qc-login`（不加 `--http`）或 `qc-import` 补一次。
 > 道域 skey 单独存为 `djc_skey`，不会覆盖 QQ 域 `skey`；两套登录态互不干扰，避免每天互相顶掉。
 > CLI `verify` 为纯只读探测，不会调用登录事件接口改变服务端会话；Web UI 的「验证」在 `hybrid` / `auto_login` 模式下会自动账密重登一次（`hybrid` 失败还会自动弹二维码，其他模式仍只读）。登录态过期后请重新扫码、`qc-login`，或在账号页「登录设置」配置重登方式（默认 `hybrid`，存了密码才先试账密）。
