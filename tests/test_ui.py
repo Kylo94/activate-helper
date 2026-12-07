@@ -69,6 +69,22 @@ def test_cloud_game_inputs_live_in_other_section() -> None:
     assert services.COLG_COOKIE_KEY not in services.LOGIN_CHANNELS
 
 
+def test_extra_credential_rows_attach_to_expansion_container() -> None:
+    """三项扩展凭证必须挂在「其他登录 / 导入方式」容器内，不能落到页面底部。"""
+    from app.ui.pages import accounts_page
+
+    source = Path(accounts_page.__file__).read_text(encoding="utf-8")
+    start = source.index("def refresh_extra_credentials")
+    end = source.index("# ---------- 弹窗：微信游戏圈票据导入", start)
+    block = source[start:end]
+    row_start = block.index("def render_row")
+    row_block = block[row_start : block.index("wechat = statuses.get", row_start)]
+    assert "with area:" in row_block
+    assert row_block.index("with area:") < row_block.index(
+        'with ui.row().classes("w-full items-center'
+    )
+
+
 def test_notify_credential_updated_refreshes_and_notifies(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

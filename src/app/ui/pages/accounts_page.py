@@ -167,21 +167,22 @@ def render(settings: Settings) -> None:
             hint: str,
             buttons: list[tuple[str, str, Callable[[], None]]],
         ) -> None:
-            with ui.row().classes("w-full items-center gap-3 q-px-sm q-py-sm ah-channel-row"):
-                ui.icon(
-                    "check_circle" if ready else "radio_button_unchecked",
-                    color="positive" if ready else "grey",
-                    size="20px",
-                )
-                with ui.column().classes("gap-0 flex-1"):
-                    ui.label(label).classes("text-sm font-bold")
-                    ui.label(hint).classes(
-                        "text-caption text-positive" if ready else "text-caption ah-muted"
+            with area:
+                with ui.row().classes("w-full items-center gap-3 q-px-sm q-py-sm ah-channel-row"):
+                    ui.icon(
+                        "check_circle" if ready else "radio_button_unchecked",
+                        color="positive" if ready else "grey",
+                        size="20px",
                     )
-                for text, icon_name, action in buttons:
-                    ui.button(text, icon=icon_name, on_click=action).classes("ah-btn").props(
-                        "flat size=sm color=primary"
-                    )
+                    with ui.column().classes("gap-0 flex-1"):
+                        ui.label(label).classes("text-sm font-bold")
+                        ui.label(hint).classes(
+                            "text-caption text-positive" if ready else "text-caption ah-muted"
+                        )
+                    for text, icon_name, action in buttons:
+                        ui.button(text, icon=icon_name, on_click=action).classes("ah-btn").props(
+                            "flat size=sm color=primary"
+                        )
 
         wechat = statuses.get("wechat")
         render_row(

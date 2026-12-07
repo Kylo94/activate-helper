@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.23.3] - 2026-12-08
+
+### 修复
+
+- 修复账号页三项扩展凭证（微信云游戏票据、START 云游戏 Token、COLG 论坛 Cookie）没有挂到「其他登录 / 导入方式」折叠区、而是显示在页面底部的问题：`refresh_extra_credentials()` 的 `render_row()` 现在显式以该折叠区容器为父节点创建行。
+
 ## [1.23.2] - 2026-12-08
 
 ### 修复
