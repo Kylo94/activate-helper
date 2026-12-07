@@ -1,0 +1,240 @@
+"""Milo（AMS 白模板）活动公共协议层。
+
+``dnf.qq.com/cp/`` 下的白模板活动页面不直接写死 flow_id，而是在
+``Milo.emit({actId, token, sData})`` 里用短 token 从活动描述文件
+``//<host>/comm-htdocs/js/ams/actDesc/<actId 后三位>/<actId>/act.desc.js``
+换出真实 ``iFlowId``，再向活动描述中的 ``sAmeMobileUrl`` POST 表单。
+
+本模块封装这条链路里与具体活动无关的部分：cookie/g_tk、公共请求参数、
+响应解码与错误分级。具体活动的 actId/token→flow 映射放在各自适配器里。
+"""
+
+from __future__ import annotations
+
+import random
+import string
+import time
+from typing import Any
+
+from app.activities.base import ActivityContext
+from app.activities.errors import ActivityError, ErrorKind
+from app.http.client import HttpError
+from app.http.tencent import calc_g_tk
+
+# 默认参数取自 a20261102wegame 的 act.desc.js；具体活动可显式覆盖。
+DEFAULT_AMS_URL = "https://x6m5.ams.game.qq.com/ams/ame/amesvr"
+DEFAULT_SERVICE_TYPE = "dnf"
+DEFAULT_DEPARTMENT = "group_3_5"
+DEFAULT_TARGET_APPID = "wx59d0befe3cd8bedb"
+
+_PAGE_URL = "https://dnf.qq.com/cp/a20261102wegame/index.html"
+
+_LOGIN_WORDS = ("请先登录", "请重新登录", "登录失效", "登录态过期", "登录信息已失效")
+_BIND_WORDS = ("请先绑定角色", "未绑定角色", "没有绑定角色", "绑定角色")
+_RISK_WORDS = (
+    "操作频繁",
+    "操作过于频繁",
+    "请求频繁",
+    "请求过于频繁",
+    "访问频繁",
+    "操作过快",
+    "请求过快",
+)
+_DONE_WORDS = ("已领取", "已兑换", "已参加", "重复领取", "已达上限")
+
+
+def _emit(ctx: ActivityContext, label: str, status: str, detail: str = "") -> None:
+    if ctx.on_step:
+        ctx.on_step(label, status, detail)
+
+
+def _as_int(value: Any) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return -1
+
+
+def _message(response: dict[str, Any]) -> str:
+    for key in ("sMsg", "msg"):
+        value = response.get(key)
+        if value:
+            return str(value)
+    return ""
+
+
+def _serial_num(service_type: str, activity_id: str, flow_id: str) -> str:
+    """对应 Milo ``Tg.util.serialNum``：AMS-业务-MMDDHHMMSS-6 随机-活动-流程。"""
+    suffix = "".join(random.choice(string.ascii_letters + string.digits) for _ in range(6))
+    return f"AMS-{service_type}-{time.strftime('%m%d%H%M%S')}-{suffix}-{activity_id}-{flow_id}"
+
+
+def _auth(ctx: ActivityContext) -> tuple[str, int]:
+    """返回 (cookie 串, g_tk)。优先 QQ 主态 uin/skey，其次 QC 互联凭证。"""
+    if ctx.skey:
+        return (
+            f"uin={ctx.uin}; skey={ctx.skey};",
+            calc_g_tk(ctx.skey),
+        )
+    if ctx.openid and ctx.access_token:
+        # Milo SDK 在缺少 skey时用默认的 "a1b2c3" 算 g_tk，这里保持一致。
+        return (
+            f"acctype=qc; appid=101491592; openid={ctx.openid}; "
+            f"access_token={ctx.access_token};",
+            calc_g_tk("a1b2c3"),
+        )
+    raise ActivityError("缺少 QQ 主态 skey 或 QC 互联登录态", kind=ErrorKind.LOGIN_INVALID)
+
+
+def classify_error(response: dict[str, Any]) -> ErrorKind:
+    """按 Milo 解码后的 ``flowRet`` / ``modRet`` 判定错误类型。"""
+    flow = response.get("flowRet") or {}
+    module = response.get("modRet") or {}
+    flow_code = _as_int(flow.get("iRet", response.get("ret", -1)))
+    module_code = _as_int(module.get("ret", module.get("iRet", -1)))
+    text = " ".join(
+        filter(
+            None,
+            (
+                _message(flow),
+                _message(module),
+                str(response.get("msg") or ""),
+                str(module.get("sMsg") or ""),
+            ),
+        )
+    )
+    if flow_code == 3 and "actid or flowid" in text.lower():
+        return ErrorKind.SERVER  # 活动/流程配置不匹配，不是登录态问题
+    if module_code == 101 or any(word in text for word in _LOGIN_WORDS):
+        return ErrorKind.LOGIN_INVALID
+    if module_code in (-9998, 99998) or any(word in text for word in _BIND_WORDS):
+        return ErrorKind.NOT_ELIGIBLE
+    if any(word in text for word in _RISK_WORDS):
+        return ErrorKind.RISK_CONTROL
+    if any(word in text for word in _DONE_WORDS):
+        return ErrorKind.ALREADY_DONE
+    return ErrorKind.SERVER
+
+
+def response_message(response: dict[str, Any]) -> str:
+    """取用户可读的服务端文案，优先业务层 modRet。"""
+    module = response.get("modRet") or {}
+    return (
+        _message(module)
+        or _message(response.get("flowRet") or {})
+        or _message(response)
+        or "未知响应"
+    )
+
+
+def ok(response: dict[str, Any]) -> bool:
+    """flowRet 与 modRet 同时为 0 才算业务成功。"""
+    flow = response.get("flowRet") or {}
+    module = response.get("modRet") or {}
+    return _as_int(flow.get("iRet", response.get("ret", -1))) == 0 and (
+        not module or _as_int(module.get("ret", module.get("iRet", -1))) == 0
+    )
+
+
+def jdata(response: dict[str, Any]) -> dict[str, Any]:
+    """业务数据：初始化/抽奖通常在 ``details.jData``，绑定查询在顶层 ``jData``。"""
+    for candidate in (
+        (response.get("details") or {}).get("jData"),
+        response.get("jData"),
+    ):
+        if isinstance(candidate, dict):
+            return candidate
+    return {}
+
+
+def _hold_int(hold: dict[str, Any], key: str, default: int = 0) -> int:
+    try:
+        return int(hold.get(key, default))
+    except (TypeError, ValueError):
+        return default
+
+
+def is_used(hold: Any) -> bool:
+    """资格是否已被用尽：iUsedNum>0 或 iLeftNum<=0（缺失时用 iTotalNum 兜底）。"""
+    if not isinstance(hold, dict):
+        return False
+    if _hold_int(hold, "iUsedNum") > 0:
+        return True
+    # 只有明确给出剩余/总次数时才按次数判断；缺失时不能当作「已用尽」。
+    if "iLeftNum" not in hold and "iTotalNum" not in hold:
+        return False
+    key = "iLeftNum" if "iLeftNum" in hold else "iTotalNum"
+    return _hold_int(hold, key) <= 0
+
+
+def left_num(hold: Any) -> int:
+    if not isinstance(hold, dict):
+        return 0
+    key = "iLeftNum" if "iLeftNum" in hold else "iTotalNum"
+    return _hold_int(hold, key)
+
+
+def call(
+    ctx: ActivityContext,
+    *,
+    label: str,
+    flow_id: str | int,
+    activity_id: str,
+    sdata: dict[str, Any] | None = None,
+    service_type: str = DEFAULT_SERVICE_TYPE,
+    department: str = DEFAULT_DEPARTMENT,
+    sdid: str = "",
+    target_appid: str = DEFAULT_TARGET_APPID,
+    extra: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """调用一个 Milo AMS 流程；失败时抛 ``ActivityError``。"""
+    cookie, g_tk = _auth(ctx)
+    flow = str(flow_id)
+    common = {
+        "sServiceType": service_type,
+        "iActivityId": activity_id,
+        "sServiceDepartment": department,
+    }
+    params = {**common, **({"sSDID": sdid} if sdid else {})}
+    data: dict[str, str] = {
+        **common,
+        "iFlowId": flow,
+        "g_tk": str(g_tk),
+        "e_code": "0",
+        "g_code": "0",
+        "eas_url": _PAGE_URL,
+        "eas_refer": "",
+        "sMiloTag": _serial_num(service_type, activity_id, flow),
+        "needGopenid": "1",
+        "isPreengage": "1",
+        "ams_targetappid": target_appid,
+    }
+    for key, value in (sdata or {}).items():
+        data[key] = str(value)
+    if extra:
+        data.update(extra)
+
+    headers = {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Referer": _PAGE_URL,
+        "Origin": "https://dnf.qq.com",
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+        ),
+    }
+    try:
+        response = ctx.http.post_form(
+            DEFAULT_AMS_URL, data, cookies=cookie, headers=headers, params=params
+        )
+    except HttpError as exc:
+        raise ActivityError(f"{label}网络异常: {exc}", kind=ErrorKind.NETWORK) from exc
+
+    _emit(ctx, label, "success" if ok(response) else "failed", response_message(response))
+    if not ok(response):
+        raise ActivityError(
+            f"{label}失败: {response_message(response)}",
+            kind=classify_error(response),
+            details=[f"iFlowId={flow}"],
+        )
+    return response

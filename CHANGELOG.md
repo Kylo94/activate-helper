@@ -2,6 +2,15 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.19.0] - 2026-12-08
+
+### 新增
+
+- 新增 `dnf_wegame_carnival`（DNF WeGame嘉年华）：从 `dnf.qq.com/cp/a20261102wegame` 的 Milo SDK 还原 act.desc.js 链路，自动领取见面礼、6 项游园会任务硬币、10 档硬币兑换、4 档加倍奖励，并按当日剩余次数消耗幸运抽奖。
+- 新增 `app/activities/milo_common.py`：封装 Milo/AMS 白模板公共协议（token→flowId 由活动 desc 提供、g_tk 派生、公共参数、资格判定与错误分级）；活动内不硬编码 amesvr 请求细节。
+- 角色绑定依赖 Milo 托管弹层的 `ams_md5str/ams_checkparam`，纯 HTTP 无法复现；未绑定时脚本明确跳过并提示先在活动页绑定一次。任务 2–5 的游戏内行为与邀请组队不在自动化范围。
+- 新增活动生成记录 `docs/activity-generation/dnf_wegame_carnival.md`，同步 README 索引、架构表与 CLI 文档；测试 508 → 517 passed，ruff 与 mypy strict 全绿。按用户要求暂不做手动真实账号测试，仅用无效凭证确认接口参数与错误语义。
+
 ## [1.18.0] - 2026-12-08
 
 ### 新增

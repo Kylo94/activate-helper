@@ -6,6 +6,7 @@ from app.activities.builtin import (  # noqa: F401
     dnf_chronicle,
     dnf_column_subscribe,
     dnf_miracle_gift,
+    dnf_wegame_carnival,
     kazan_milestone,
     start_dnf_cloud_welfare,
     wechat_circle_signin,
