@@ -42,6 +42,16 @@ _LEVEL_NAMES = {
     _SPECIAL_MEMBER_LEVEL: "特邀会员",
 }
 _NO_REWARD_WORDS = ("暂无可领取", "没有可领取")
+# WPE 网关对连续写操作有频率限制：维护检测（131143）与紧随其后的周礼包如果
+# 间隔为 0，周礼包会被服务端用「礼包领取失败，请稍后重试」挡回；手机端点按
+# 按钮天然有间隔，所以不会触发。这里统一节流并在限频时退避重试。
+_WPE_MIN_INTERVAL = 2.0
+_WPE_RETRY_WAITS = (2.0, 4.0, 8.0)
+_RETRYABLE_WORDS = ("操作过于频繁", "请稍后重试", "稍后再试")
+
+
+def _is_retryable(text: str) -> bool:
+    return any(word in text for word in _RETRYABLE_WORDS)
 
 
 def _b64(text: str) -> str:
@@ -100,6 +110,8 @@ class XinyueBattleGroundActivity(Activity):
         details.append(f"使用角色：{role.service_name}-{role.role_name}")
         emit("道聚城绑定角色", "success", f"{role.service_name}-{role.role_name}")
 
+        last_call = [0.0]
+
         def wpe(
             flow_id: int, label: str, p_num: int = 1, *, check_business: bool = True
         ) -> dict[str, Any]:
@@ -118,38 +130,54 @@ class XinyueBattleGroundActivity(Activity):
                     ensure_ascii=False,
                 ),
             }
-            res = post_wpe(
-                ctx.http, WPE_URL, payload, openid=openid, token=token
-            )
-            outer_msg = str(res.get("msg", ""))
-            if str(res.get("ret", "-1")) != "0":
-                raise ActivityError(
-                    f"{label}失败: {outer_msg}", kind=ErrorKind.SERVER, details=details
+            for attempt in range(len(_WPE_RETRY_WAITS) + 1):
+                # 所有 WPE 调用统一节流，避免维护检测与紧随其后的周礼包贴在一起。
+                if last_call[0]:
+                    elapsed = time.monotonic() - last_call[0]
+                    if elapsed < _WPE_MIN_INTERVAL:
+                        time.sleep(_WPE_MIN_INTERVAL - elapsed)
+                last_call[0] = time.monotonic()
+                res = post_wpe(
+                    ctx.http, WPE_URL, payload, openid=openid, token=token
                 )
-            data = parse_wpe_data(res.get("data"))
-            inner_ret = data.get("ret")
-            inner_msg = str(data.get("msg") or "")
-            # 维护是硬状态，任何 flow 都要识别；131143 同时用于维护检测和返利领取，
-            # 「暂无可领取的返利」是正常业务跳过，不能在维护检测阶段报错。
-            if "正在维护" in outer_msg or "正在维护" in inner_msg:
-                raise ActivityError(
-                    f"{label}失败: {outer_msg or inner_msg}",
-                    kind=ErrorKind.SERVER,
-                    details=details,
-                )
-            if not check_business:
+                outer_msg = str(res.get("msg", ""))
+                data = parse_wpe_data(res.get("data"))
+                inner_ret = data.get("ret")
+                inner_msg = str(data.get("msg") or "")
+                combined = f"{outer_msg} {inner_msg}".strip()
+
+                if str(res.get("ret", "-1")) != "0":
+                    if _is_retryable(combined) and attempt < len(_WPE_RETRY_WAITS):
+                        time.sleep(_WPE_RETRY_WAITS[attempt])
+                        continue
+                    raise ActivityError(
+                        f"{label}失败: {combined or outer_msg}",
+                        kind=ErrorKind.SERVER,
+                        details=details,
+                    )
+                # 维护是硬状态，任何 flow 都要识别；131143 同时用于维护检测和返利领取，
+                # 「暂无可领取的返利」是正常业务跳过，不能在维护检测阶段报错。
+                if "正在维护" in combined:
+                    raise ActivityError(
+                        f"{label}失败: {combined}",
+                        kind=ErrorKind.SERVER,
+                        details=details,
+                    )
+                # 限频可能只写在内层 data.msg，check_business=False 的维护检测也要退避，
+                # 否则会把限频误判成「活动正常」，随后周礼包继续撞限频。
+                if _is_retryable(combined) and attempt < len(_WPE_RETRY_WAITS):
+                    time.sleep(_WPE_RETRY_WAITS[attempt])
+                    continue
+                if not check_business:
+                    return res
+                # 外层 ret=0 也可能把业务失败塞在 msg / data.ret 里，不能当成领取成功
+                if inner_ret is not None and str(inner_ret) != "0":
+                    text = inner_msg or outer_msg or f"ret={inner_ret}"
+                    raise ActivityError(
+                        f"{label}失败: {text}", kind=ErrorKind.SERVER, details=details
+                    )
                 return res
-            # 外层 ret=0 也可能把业务失败塞在 msg / data.ret 里，不能当成领取成功
-            if "操作过于频繁" in outer_msg:
-                raise ActivityError(
-                    f"{label}失败: {outer_msg}", kind=ErrorKind.SERVER, details=details
-                )
-            if inner_ret is not None and str(inner_ret) != "0":
-                text = inner_msg or outer_msg or f"ret={inner_ret}"
-                raise ActivityError(
-                    f"{label}失败: {text}", kind=ErrorKind.SERVER, details=details
-                )
-            return res
+            raise ActivityError(f"{label}失败: 重试后仍限频", details=details)
 
         def query(flow_id: int) -> int:
             try:
@@ -211,7 +239,6 @@ class XinyueBattleGroundActivity(Activity):
                     status = "failed"
                 details.append(detail)
                 emit(label, status, detail)
-            time.sleep(2)
 
         emit("返利勇士币", "running")
         try:

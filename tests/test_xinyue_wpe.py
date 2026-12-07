@@ -15,7 +15,7 @@ from app.services.role_binding import DnfRole
 class FakeHttp:
     def __init__(
         self,
-        responses: dict[int, dict[str, Any]],
+        responses: dict[int, dict[str, Any] | list[dict[str, Any]]],
         *,
         appid_failures: set[str] | None = None,
     ) -> None:
@@ -42,7 +42,10 @@ class FakeHttp:
             }
         flow = int(json["flow_id"])
         self.calls.append(flow)
-        return self._responses.get(flow, {"ret": 0, "msg": "", "data": '{"ret":0}'})
+        response = self._responses.get(flow, {"ret": 0, "msg": "", "data": '{"ret":0}'})
+        if isinstance(response, list):
+            return response.pop(0) if response else {"ret": 0, "msg": "", "data": '{"ret":0}'}
+        return response
 
     def close(self) -> None:
         pass
@@ -204,3 +207,67 @@ def test_wpe_appid_falls_back_to_historical_after_mismatch() -> None:
     assert result.success is True
     assert fallback.appids[:2] == ["1101958653", "101478665"]
     assert set(fallback.appids) <= {"1101958653", "101478665"}
+
+
+def test_rate_limited_weekly_gift_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    """服务端用「请稍后重试」挡周礼包时退避重试，不能误报失败。"""
+    sleeps: list[float] = []
+    monkeypatch.setattr(xinyue_wpe.time, "sleep", lambda seconds: sleeps.append(seconds))
+    rate_limited = {
+        "ret": 0,
+        "msg": "",
+        "data": json.dumps({"ret": 40006, "msg": "礼包领取失败，请稍后重试"}),
+    }
+    fake = FakeHttp(
+        {
+            131053: _ok(3),
+            131143: _ok(),
+            130742: [rate_limited, _ok()],
+            130746: _ok(),
+        }
+    )
+    steps: list[tuple[str, str, str]] = []
+    result = xinyue_wpe.XinyueBattleGroundActivity().run(_ctx(fake, steps))
+
+    assert result.success is True
+    assert fake.calls.count(130742) == 2
+    assert ("周礼包-心悦VIP1", "success") in [(s[0], s[1]) for s in steps]
+    assert any(seconds >= 2.0 for seconds in sleeps)
+
+
+def test_maintenance_check_retries_inner_rate_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """131143 内层限频也要退避，不能当作维护检测通过。"""
+    sleeps: list[float] = []
+    monkeypatch.setattr(xinyue_wpe.time, "sleep", lambda seconds: sleeps.append(seconds))
+    rate_limited = {
+        "ret": 0,
+        "msg": "",
+        "data": json.dumps({"ret": 40006, "msg": "操作过于频繁，请稍后再试"}),
+    }
+    fake = FakeHttp(
+        {
+            131053: _ok(3),
+            131143: [rate_limited, _ok()],
+            130742: _ok(),
+            130746: _ok(),
+        }
+    )
+    steps: list[tuple[str, str, str]] = []
+    result = xinyue_wpe.XinyueBattleGroundActivity().run(_ctx(fake, steps))
+
+    assert result.success is True
+    assert fake.calls.count(131143) >= 2
+    assert ("维护检测", "success") in [(s[0], s[1]) for s in steps]
+    assert any(seconds >= 2.0 for seconds in sleeps)
+
+
+def test_all_wpe_calls_are_throttled(monkeypatch: pytest.MonkeyPatch) -> None:
+    """连续 WPE 请求之间保留最小间隔，避免再次触发服务端限频。"""
+    sleeps: list[float] = []
+    monkeypatch.setattr(xinyue_wpe.time, "sleep", lambda seconds: sleeps.append(seconds))
+    fake = FakeHttp({131053: _ok(3), 131143: _ok(), 130742: _ok(), 130746: _ok()})
+    xinyue_wpe.XinyueBattleGroundActivity().run(_ctx(fake, []))
+
+    assert len(fake.calls) == 5
+    assert len(sleeps) >= len(fake.calls) - 1
+    assert all(seconds <= xinyue_wpe._WPE_MIN_INTERVAL for seconds in sleeps)
