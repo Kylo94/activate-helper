@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.21.1] - 2026-12-08
+
+### 修复
+
+- 完善本地活动生成 skill：把「开始与结束日期必须成对取证并写入适配器/JSON」和「活动角色绑定默认自动完成，不能自动必须写清根因」固化为交付硬条件；模板、参考文档与抓取脚本同步增加时间窗字段和日期命中输出，避免后续活动再漏配时间窗或误让用户手动绑定。该 skill 位于 `.workbuddy/skills/dnf-activity-generator/`，按项目约定不随仓库提交。
+
 ## [1.21.0] - 2026-12-08
 
 ### 修复
