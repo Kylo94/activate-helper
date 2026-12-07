@@ -1415,7 +1415,7 @@ def render(settings: Settings) -> None:
             "ah-muted text-caption q-mb-md"
         )
 
-    # 卡片 1：登录渠道（每个渠道一行 + 一个入口）
+    # 卡片 1：登录渠道（主渠道一行一个入口；其他方式收进同一卡片内的折叠区）
     with ui.card().classes("ah-card q-pa-md w-full q-mb-md"):
         with ui.row().classes("w-full items-center justify-between"):
             _header("登录渠道", "🔑")
@@ -1429,52 +1429,52 @@ def render(settings: Settings) -> None:
         )
         holder["cred_area"] = ui.column().classes("w-full q-mt-sm")
 
-    # 卡片 2：其他登录方式（折叠，避免主视图按钮成堆）
-    with ui.expansion("其他登录 / 导入方式", icon="more_horiz").classes(
-        "ah-form-section w-full q-mb-md"
-    ):
-        _header("云游戏 / 论坛凭证输入", "🎮")
-        ui.label(
-            "微信云游戏、START 云游戏的票据在这里导入；COLG 论坛 Cookie 供活动帖监控使用"
-        ).classes("ah-muted text-caption q-mb-sm")
-        holder["extra_area"] = ui.column().classes("w-full q-mb-sm")
-        _header("备用登录方式", "🔁")
-        ui.label("主用扫码失败时的备用方式；助手凭证主用为「扫码登录」，这里保留网页回填").classes(
-            "ah-muted text-caption q-mb-sm"
-        )
-        with ui.row().classes("w-full gap-2 flex-wrap"):
-            ui.button("助手网页回填", icon="qr_code", on_click=open_relay_dialog).classes(
-                "ah-btn"
-            ).props("outline size=sm").tooltip(
-                "备用：手机扫码打开页面 → 唤起助手分享 → 粘贴链接回填"
+        # 放在同一张卡片内，避免“其他”凭证排到页面底部。
+        with ui.expansion("其他登录 / 导入方式", icon="more_horiz").classes(
+            "ah-form-section w-full q-mt-sm"
+        ):
+            _header("云游戏 / 论坛凭证输入", "🎮")
+            ui.label(
+                "微信云游戏、START 云游戏的票据在这里导入；COLG 论坛 Cookie 供活动帖监控使用"
+            ).classes("ah-muted text-caption q-mb-sm")
+            holder["extra_area"] = ui.column().classes("w-full q-mb-sm")
+            _header("备用登录方式", "🔁")
+            ui.label("主用扫码失败时的备用方式；助手凭证主用为「扫码登录」，这里保留网页回填").classes(
+                "ah-muted text-caption q-mb-sm"
             )
-            ui.button(
-                "微信链接回填", icon="link", on_click=open_wechat_url_dialog
-            ).classes("ah-btn").props("outline size=sm").tooltip(
-                "备用：在电脑端粘贴从微信复制的带票据链接"
+            with ui.row().classes("w-full gap-2 flex-wrap"):
+                ui.button("助手网页回填", icon="qr_code", on_click=open_relay_dialog).classes(
+                    "ah-btn"
+                ).props("outline size=sm").tooltip(
+                    "备用：手机扫码打开页面 → 唤起助手分享 → 粘贴链接回填"
+                )
+                ui.button(
+                    "微信链接回填", icon="link", on_click=open_wechat_url_dialog
+                ).classes("ah-btn").props("outline size=sm").tooltip(
+                    "备用：在电脑端粘贴从微信复制的带票据链接"
+                )
+                ui.button("QC导入", icon="content_paste", on_click=open_qc_import_dialog).classes(
+                    "ah-btn"
+                ).props("outline size=sm").tooltip("粘贴 cookie 导入道聚城登录态")
+                ui.button("QC清除", icon="delete", on_click=do_qc_clear).classes("ah-btn").props(
+                    "outline size=sm color=negative"
+                )
+                ui.button(
+                    "助手链接", icon="link", on_click=open_helper_dialog
+                ).classes("ah-btn").props("outline size=sm")
+                ui.button(
+                    "手机自动抓取", icon="phone_android", on_click=open_helper_cdp_dialog
+                ).classes("ah-btn").props("outline size=sm").tooltip(
+                    "实验性：仅当助手 WebView 开启 DevTools 调试时可用"
+                )
+                ui.button("写入凭证", icon="add", on_click=open_set_cred_dialog).classes(
+                    "ah-btn"
+                ).props("outline size=sm")
+            ui.label("编年史的搭档 / 兑换清单 / 抽奖开关已移到「活动设置」页。 ").classes(
+                "ah-muted text-caption q-mt-sm"
             )
-            ui.button("QC导入", icon="content_paste", on_click=open_qc_import_dialog).classes(
-                "ah-btn"
-            ).props("outline size=sm").tooltip("粘贴 cookie 导入道聚城登录态")
-            ui.button("QC清除", icon="delete", on_click=do_qc_clear).classes("ah-btn").props(
-                "outline size=sm color=negative"
-            )
-            ui.button("助手链接", icon="link", on_click=open_helper_dialog).classes("ah-btn").props(
-                "outline size=sm"
-            )
-            ui.button(
-                "手机自动抓取", icon="phone_android", on_click=open_helper_cdp_dialog
-            ).classes("ah-btn").props("outline size=sm").tooltip(
-                "实验性：仅当助手 WebView 开启 DevTools 调试时可用"
-            )
-            ui.button("写入凭证", icon="add", on_click=open_set_cred_dialog).classes(
-                "ah-btn"
-            ).props("outline size=sm")
-        ui.label("编年史的搭档 / 兑换清单 / 抽奖开关已移到「活动设置」页。 ").classes(
-            "ah-muted text-caption q-mt-sm"
-        )
 
-    # 卡片 3：道聚城绑定角色
+    # 卡片 2：道聚城绑定角色
     with ui.card().classes("ah-card q-pa-md w-full q-mb-md"):
         with ui.row().classes("w-full items-center justify-between"):
             _header("道聚城绑定角色", "🎮")
@@ -1485,7 +1485,7 @@ def render(settings: Settings) -> None:
             )
         holder["role_area"] = ui.column().classes("w-full q-mt-sm")
 
-    # 卡片 4：登录态验证
+    # 卡片 3：登录态验证
     with ui.card().classes("ah-card q-pa-md w-full"):
         with ui.row().classes("w-full items-center gap-3"):
             _header("登录态验证", "🛡")

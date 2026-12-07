@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.23.2] - 2026-12-08
+
+### 修复
+
+- 账号页把「其他登录 / 导入方式」折叠区移回「登录渠道」卡片内部，微信云游戏票据、START 云游戏 Token 与 COLG 论坛 Cookie 不再出现在页面下部的独立卡片中。
+
 ## [1.23.1] - 2026-12-08
 
 ### 变更
