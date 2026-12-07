@@ -75,6 +75,9 @@ def _build_parser() -> argparse.ArgumentParser:
         "--account", type=int, help="扫码重登到指定账号 ID（失效时一键重登用，推荐）"
     )
     qr.add_argument("--timeout", type=float, default=300, help="等待扫码的秒数")
+    qr.add_argument(
+        "--http", action="store_true", help="纯 HTTP 扫码（无需浏览器；二维码存到当前目录）"
+    )
 
     qc = sub.add_parser("qc-login", help="打开道聚城页面补充 openid/access_token")
     qc.add_argument("--account", type=int, required=True, help="要更新的账号 id")
@@ -285,6 +288,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == "qr-login":
             if not args.name and args.account is None:
                 raise ValueError("qr-login 需指定 --name 或 --account（重登已有账号用 --account）")
+            if args.http:
+                from app.ui.services import do_main_qr_login
+
+                account_id = do_main_qr_login(
+                    args.name or "", args.timeout, settings, args.account
+                )
+                label = args.name or f"#{args.account}"
+                print(f"账号「{label}」的 QQ 登录态已保存（#{account_id}）")
+                return 0
             cookies = collect_cookies(timeout=args.timeout)
             uin = cookies.get("uin") or cookies.get("p_uin", "")
             if not uin:

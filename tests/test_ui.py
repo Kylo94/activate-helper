@@ -103,6 +103,52 @@ def test_qr_session_stop_marks_done() -> None:
     assert done
 
 
+def test_main_qr_session_initial_state() -> None:
+    session = services.MainQrSession(timeout=1)
+    image, age = session.get_qr()
+    assert image is None
+    assert age >= 0
+    done, cookies, error = session.get_result()
+    assert not done
+    assert cookies is None
+    assert error == ""
+
+
+def test_main_qr_session_stop_marks_done() -> None:
+    session = services.MainQrSession(timeout=1)
+    session.stop()
+    done, _, _ = session.get_result()
+    assert done
+
+
+def test_do_main_qr_login_writes_into_existing_account(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """主态纯 HTTP 扫码把 uin/skey 写回已有账号，复用既有合并规则。"""
+    init_db(f"sqlite:///{tmp_path / 'ui-main-qr.db'}")
+    ensure_schema()
+    settings = Settings(_env_file=None, secret_key="test-secret-key")
+    aid = services.create_empty_account("大号", settings)
+
+    import app.sessions.qq_main_qr as main_qr
+
+    fake_session = SimpleNamespace(close=lambda: None)
+    monkeypatch.setattr(main_qr, "build_main_session", lambda **_: fake_session)
+    monkeypatch.setattr(
+        main_qr, "start_main_qr", lambda _session: SimpleNamespace(png=b"\x89PNG")
+    )
+    monkeypatch.setattr(
+        main_qr,
+        "collect_main_cookies",
+        lambda _session, _state, **_: {"uin": "o10001", "skey": "scanned-skey"},
+    )
+    monkeypatch.chdir(tmp_path)
+
+    assert services.do_main_qr_login("大号", 1.0, settings, aid) == aid
+    account = get_account(aid)
+    assert account is not None and account.uin == "o10001"
+
+
 def test_create_empty_account_then_qr_login_writes_into_it(
     tmp_path: Path, monkeypatch
 ) -> None:

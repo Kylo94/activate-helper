@@ -16,7 +16,9 @@ from app.sessions.qq_main_qr import (
     build_main_session,
     build_poll_payload,
     build_qrshow_url,
+    check_main_uin_matches,
     collect_main_cookies,
+    extract_uin,
     poll_once_main,
     start_main_qr,
 )
@@ -139,3 +141,43 @@ def test_key_cookies_cover_main_login_state() -> None:
     assert "uin" in KEY_COOKIES
     assert "skey" in KEY_COOKIES
     assert "p_skey" in KEY_COOKIES
+
+
+def test_check_main_uin_matches_ignores_prefix_and_leading_zeros() -> None:
+    check_main_uin_matches({"uin": "o0903467977"}, "903467977")  # 不抛异常即通过
+    check_main_uin_matches({"p_uin": "o903467977"}, "o0903467977")
+
+
+def test_check_main_uin_matches_rejects_wrong_account() -> None:
+    with pytest.raises(QrLoginError, match="不一致"):
+        check_main_uin_matches({"uin": "o999"}, "12345")
+
+
+def test_check_main_uin_matches_skips_when_missing() -> None:
+    check_main_uin_matches({}, "12345")
+    check_main_uin_matches({"uin": "o12345"}, "")
+
+
+def test_extract_uin_prefers_uin_then_p_uin() -> None:
+    assert extract_uin({"uin": "o12345", "p_uin": "o999"}) == "o12345"
+    assert extract_uin({"p_uin": "o999"}) == "o999"
+
+
+def test_extract_uin_raises_when_missing() -> None:
+    with pytest.raises(QrLoginError, match="未获取到 uin"):
+        extract_uin({})
+
+
+def test_collect_main_cookies_rejects_wrong_account() -> None:
+    def fake_get(url: str, timeout: int, **kwargs: object) -> SimpleNamespace:
+        if "ptqrlogin" in url:
+            return SimpleNamespace(
+                text="ptuiCB('0','0','https://xui.ptlogin2.qq.com/cgi-bin/jump','0','成功')"
+            )
+        return SimpleNamespace(text="ok")
+
+    cookie = SimpleNamespace(get_dict=lambda: {"uin": "o999", "skey": "@abc"})
+    session = SimpleNamespace(get=fake_get, cookies=cookie)
+    state = QrState(qrsig="sig", ptqrtoken=1, openlogin_data="", png=b"")
+    with pytest.raises(QrLoginError, match="不一致"):
+        collect_main_cookies(session, state, expected_uin="12345")  # type: ignore[arg-type]

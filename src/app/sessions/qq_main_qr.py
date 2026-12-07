@@ -1,14 +1,11 @@
-"""实验：QQ 主态 ``uin/skey`` 能否走纯 HTTP 扫码拿到（不落库）。
+"""QQ 主态 ``uin/skey`` 的纯 HTTP 扫码登录（无需浏览器内核）。
 
 与助手扫码的区别：助手走 QQ Connect OAuth（appid 716027609 / pt_3rd_aid
-1105742785），成功后回调 fragment 里带 ``openid/access_token``；主态走的是
-QQ 网站登录（appid 21000127 / daid 8），``ptqrlogin`` 成功后应返回一个 jump
-URL，访问它才会把 ``uin/skey`` 写进 ``.qq.com`` cookie 域。
+1105742785），回调 fragment 里带 ``openid/access_token``；主态走 QQ 网站登录
+（appid 21000127 / daid 8），``ptqrlogin`` 成功后返回 jump URL，访问它才把
+``uin/skey`` 写进 ``.qq.com`` cookie 域。整条链路只用 HTTP，宿主机与容器通用。
 
-本模块只做协议验证：出二维码、轮询、访问 jump URL、打印 session 里的全部
-cookie。不写数据库、不接 UI，验证通过后再决定是否正式化。
-
-手动验证::
+手动验证（只打印 cookie，不写数据库）::
 
     uv run python -m app.sessions.qq_main_qr
 
@@ -24,6 +21,7 @@ from pathlib import Path
 
 import requests
 
+from app.http.tencent import qq_plain
 from app.sessions.qq_http_qr import (
     CANCELLED,
     EXPIRED,
@@ -50,7 +48,7 @@ UA = (
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 
-# 判断实验是否成功时重点看的字段。
+# 判断登录态是否齐备时重点看的字段。
 KEY_COOKIES = (
     "uin",
     "p_uin",
@@ -61,6 +59,26 @@ KEY_COOKIES = (
     "supertoken",
     "pt_login_sig",
 )
+
+
+def check_main_uin_matches(cookies: dict[str, str], expected_uin: str) -> None:
+    """校验扫码登录的 QQ 与目标账号一致（兼容 `o` 前缀与前导 0）。"""
+    if not expected_uin:
+        return
+    uin = cookies.get("uin") or cookies.get("p_uin") or ""
+    if uin and qq_plain(uin) != qq_plain(expected_uin):
+        raise QrLoginError(
+            f"扫码登录的是 QQ {uin}，与当前账号的 {expected_uin} 不一致，"
+            "请切换到对应账号后重新扫码"
+        )
+
+
+def extract_uin(cookies: dict[str, str]) -> str:
+    """从扫码 cookie 中取 QQ 号；缺失时明确报错，避免写入空 uin。"""
+    uin = cookies.get("uin") or cookies.get("p_uin") or ""
+    if not uin:
+        raise QrLoginError("扫码完成但未获取到 uin，请重新扫码或手动导入")
+    return uin
 
 
 def build_main_session(*, trust_env: bool = False) -> requests.Session:
@@ -128,6 +146,7 @@ def collect_main_cookies(
     state: QrState,
     *,
     timeout: float = 180,
+    expected_uin: str = "",
     on_progress: Callable[[str], None] | None = None,
     is_stopped: Callable[[], bool] | None = None,
 ) -> dict[str, str]:
@@ -148,7 +167,10 @@ def collect_main_cookies(
             if on_progress:
                 on_progress("正在访问登录回调，落地 cookie…")
             session.get(payload, timeout=20, allow_redirects=True)
-            return session.cookies.get_dict()
+            cookies = session.cookies.get_dict()
+            check_main_uin_matches(cookies, expected_uin)
+            extract_uin(cookies)
+            return cookies
         if code in (EXPIRED, CANCELLED):
             raise QrLoginError("二维码已失效或被取消，请重新打开")
         time.sleep(1)

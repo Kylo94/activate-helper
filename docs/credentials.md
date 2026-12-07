@@ -12,14 +12,20 @@
 
 ## 扫码登录
 
-需要 playwright 依赖和本机浏览器：
+QQ 主态主用纯 HTTP 扫码，不需要 playwright 或浏览器内核：
+
+```bash
+uv run python -m app.cli qr-login --name 大号 --http --timeout 180
+```
+
+二维码存到当前目录的 `qq_main_qr.png`，手机 QQ 扫码并确认后，`uin/skey` 合并进账号。工具严格等待真正的 `skey`，不会用 `p_skey` 代替；扫码 QQ 与账号 `uin` 不一致时会拒绝写入（兼容 `o` 前缀与前导 0）。Web UI 的「扫码登录」按钮走同一条链路，页面直接投屏二维码。
+
+需要浏览器头像登录时，先装可选依赖再用不带 `--http` 的原命令：
 
 ```bash
 uv sync --group qr
 uv run python -m app.cli qr-login --name 大号 --timeout 180
 ```
-
-程序打开 QQ 登录专用页面，等待扫码完成后保存 Cookie。工具严格等待真正的 `skey`，不会用 `p_skey` 代替。
 
 > **持久化浏览器 profile 与已存凭证复用**：所有登录页（扫码/道聚城/论坛/心悦/账密）共用固定 profile `~/.dnf-helper/browser-profile`，首次扫码/账密成功后 QQ 会记住该账号，后续打开登录页显示可点击的头像，点一下即可登录。但道聚城/心悦的 `openid`/`access_token` 属于**会话 Cookie**，浏览器关闭即丢失，因此仅靠 profile 不足以免扫码。现在登录时会把数据库里已保存的票据回灌浏览器：道聚城/心悦注入 `openid`/`access_token`，论坛则先探测已存 `bbs_cookie` 是否有效，有效时直接复用、不打开浏览器；票据失效仍会回到扫码流程。要清除头像/browser 登录态，删除该目录即可（不影响数据库里的凭证）。
 
@@ -32,7 +38,7 @@ skey 有效期通常几小时到一天，隔几天失效属正常。按账号配
 | 登录方式 | 失效后行为 | 是否保存密码 | 适用场景 |
 | --- | --- | --- | --- |
 | `hybrid`（默认） | 先用保存的密码**后台账密重登**并复验；失败则**自动弹二维码**让你扫码，无需再点按钮 | 可选（存了才先试账密） | 绝大多数用户：能自动就自动，不行就扫码 |
-| `qr_login` | 直接弹扫码登录（容器内二维码投屏）；CLI 用 `qr-login --account <ID>` | 否 | 不愿保存密码、只想扫码 |
+| `qr_login` | 直接弹纯 HTTP 扫码二维码；CLI 用 `qr-login --account <ID> --http` | 否 | 不愿保存密码、只想扫码 |
 | `auto_login` | 执行前预检或点「验证」发现失效时，用保存的密码自动账密重登并复验；**失败只提示、不弹二维码** | **是**（加密存储） | 本地长期挂机、多账号批量执行 |
 | `by_hand` | 只给出提示，由你手动导出新 Cookie | 否 | 特殊环境、不希望自动登录 |
 
@@ -56,7 +62,7 @@ skey 有效期通常几小时到一天，隔几天失效属正常。按账号配
 
 > 密码不会出现在 `credentials` 列表、UI 凭证表或日志里；只以密文存在 `login_password` 凭证中，可随时用 `--clear-password` 或 UI「删除已存密码」清除。
 
-> 无头环境（Docker / 打包版跑在服务器上）没有图形界面，账密登录不可用；QQ、道聚城、论坛、心悦四个渠道均改用 Web UI 的二维码投屏完成登录，详见 [打包与发布](packaging.md#无头环境的登录)。
+> 无头环境（Docker / 打包版跑在服务器上）没有图形界面，账密登录不可用；QQ 主态与助手凭证走纯 HTTP 扫码（无需浏览器内核），道聚城、论坛、心悦三个渠道走 Web UI 的浏览器投屏，详见 [打包与发布](packaging.md#无头环境的登录)。
 
 ## 一次性账号密码登录（Web UI）
 
@@ -99,7 +105,7 @@ QC 登录会校验浏览器中的 QQ 标识必须与目标账号一致，不一�
 
 | 凭证名 | 用于 | 推荐获取方式 |
 | --- | --- | --- |
-| `helper_userId` / `helper_token` / `helper_roleId` | 土罐幸运金币、编年史 | `helper-link-import` 解析助手分享链接（无需抓包） |
+| `helper_userId` / `helper_token` / `helper_roleId` | 土罐幸运金币、编年史 | 「助手凭证 → 扫码登录」（主用，纯 HTTP）；`helper-link-import` 备用 |
 | `helper_partner_userId` / `helper_partner_name` | 编年史固定搭档 | 手动填入搭档 userId（可选，昵称仅用于日志） |
 | `helper_exchange_items` | 编年史兑换清单 | 在「编年史设置」里勾选道具并设次数；CLI 可写 JSON 数组如 `[{"sLbcode":"ex_0001","count":2}]` |
 | `helper_lottery` | 编年史碎片抽奖 | `1` / `true` 开启，默认关闭 |
@@ -143,7 +149,7 @@ Web UI「账号 → 助手凭证 → 扫码登录」是主用方式：页面投�
 3. `/game/chatroles` 取绑定角色，选主角色补齐 `helper_roleId`（= `uniqueRoleId`）；
 4. 三件套写入当前账号，页面自动刷新。
 
-不需要打开助手 App、不需要复制分享链接；宿主机与容器都可用。扫码的 QQ 号与账号 `uin` 不一致时会**拒绝写入**（账号未填 QQ 号则跳过校验）。若代理环境导致直连失败，设 `DNF_HELPER_QR_TRUST_ENV=true` 让请求走系统代理（默认关闭，避免代理干扰腾讯直连）。
+不需要打开助手 App、不需要复制分享链接；宿主机与容器都可用。扫码的 QQ 号与账号 `uin` 不一致时会**拒绝写入**（账号未填 QQ 号则跳过校验）。若代理环境导致直连失败，设 `DNF_HELPER_QR_TRUST_ENV=true` 让请求走系统代理（默认关闭，避免代理干扰腾讯直连）；该开关同时作用于 QQ 主态与助手的纯 HTTP 扫码。
 
 失效降级：若扫码失败（如 App 版本变更导致协议参数失效），用下方网页回填或助手链接导入。
 

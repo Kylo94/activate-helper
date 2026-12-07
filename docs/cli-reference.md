@@ -7,7 +7,7 @@
 | 命令 | 作用 | 主要参数 |
 | --- | --- | --- |
 | `init` | 初始化本地数据库 | — |
-| `qr-login` | 浏览器扫码登录并保存账号 | `--name` 或 `--account` 二选一（`--account` 用于失效重登到已有账号），`--timeout` 默认 300 秒 |
+| `qr-login` | QQ 主态扫码登录并保存账号 | `--name` 或 `--account` 二选一（`--account` 用于失效重登到已有账号），`--timeout` 默认 300 秒；`--http` 走纯 HTTP 扫码（二维码存当前目录 `qq_main_qr.png`，无需浏览器），不加则用浏览器扫码 |
 | `import-cookie` | 从浏览器 Cookie 导入 | `--name` 必填，`--cookie` 必填，`--uin` 可选 |
 | `qc-login` | 扫码补充道聚城 QC 凭证 | `--account` 必填，`--timeout` 默认 300 秒 |
 | `qc-import` | 手动合并 QC 凭证 | `--account`、`--cookie` 必填 |

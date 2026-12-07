@@ -4,6 +4,7 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 .pytest_cache/
+.pytest_tmp/
 .ruff_cache/
 .mypy_cache/
 dist/
@@ -23,3 +24,6 @@ data/
 
 # 扫码登录闸门脚本留档的凭证（勿提交）
 .qr_probe_creds.txt
+
+# 纯 HTTP 扫码生成的二维码图片（含登录入口票据，勿提交）
+qq_main_qr.png

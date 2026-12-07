@@ -796,6 +796,77 @@ class HelperQrSession:
             self._done.set()
 
 
+@dataclass
+class MainQrSession:
+    """管理一次 QQ 主态纯 HTTP 扫码，线程安全地取图与轮询 cookie。
+
+    与 ``QrSession`` / ``HelperQrSession`` 接口一致，便于 UI 投屏弹窗复用；
+    区别是无需 playwright，成功后直接拿到 ``uin/skey`` 整包 cookie。
+    """
+
+    timeout: float = 180
+    expected_uin: str = ""
+    trust_env: bool = False
+    _qr_image: bytes | None = None
+    _qr_updated: float = 0.0
+    _cookies: dict[str, str] | None = None
+    _error: str = ""
+    _stop: threading.Event = field(default_factory=threading.Event)
+    _done: threading.Event = field(default_factory=threading.Event)
+    _lock: threading.Lock = field(default_factory=threading.Lock)
+    _thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._worker, daemon=True)
+        self._thread.start()
+
+    def _set_qr(self, image: bytes) -> None:
+        with self._lock:
+            self._qr_image = image
+            self._qr_updated = time.monotonic()
+
+    def get_qr(self) -> tuple[bytes | None, float]:
+        with self._lock:
+            return self._qr_image, time.monotonic() - self._qr_updated
+
+    def get_result(self) -> tuple[bool, dict[str, str] | None, str]:
+        with self._lock:
+            return self._done.is_set(), self._cookies, self._error
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._done.set()
+
+    def _worker(self) -> None:
+        try:
+            from app.sessions.qq_main_qr import (
+                build_main_session,
+                collect_main_cookies,
+                start_main_qr,
+            )
+
+            session = build_main_session(trust_env=self.trust_env)
+            try:
+                state = start_main_qr(session)
+                self._set_qr(state.png)
+                cookies = collect_main_cookies(
+                    session,
+                    state,
+                    expected_uin=self.expected_uin,
+                    timeout=self.timeout,
+                    is_stopped=self._stop.is_set,
+                )
+                with self._lock:
+                    self._cookies = cookies
+            finally:
+                session.close()
+        except Exception as exc:  # noqa: BLE001
+            with self._lock:
+                self._error = f"扫码失败：{exc}"
+        finally:
+            self._done.set()
+
+
 # ---- 登录入口封装（后台可调用函数） ----
 
 
@@ -813,6 +884,37 @@ def do_qr_login(
     uin = cookies.get("uin") or cookies.get("p_uin", "")
     if not uin:
         raise RuntimeError("扫码完成但未获取到 uin，请改用手动导入")
+    if account_id is not None:
+        return save_cookies_for_account(account_id, uin, cookies, settings)
+    return upsert_account_with_cookies(name=name, uin=uin, cookies=cookies, settings=settings)
+
+
+def do_main_qr_login(
+    name: str, timeout: float, settings: Settings, account_id: int | None = None
+) -> int:
+    """QQ 主态扫码（纯 HTTP，无需浏览器）；指定 account_id 时写入已有账号。"""
+    from pathlib import Path
+
+    from app.sessions.qq_main_qr import (
+        build_main_session,
+        collect_main_cookies,
+        extract_uin,
+        start_main_qr,
+    )
+
+    session = build_main_session(trust_env=settings.helper_qr_trust_env)
+    try:
+        state = start_main_qr(session)
+        qr_path = Path.cwd() / "qq_main_qr.png"
+        qr_path.write_bytes(state.png)
+        print(f"二维码已保存：{qr_path}")
+        print("请用手机 QQ 扫码并在手机上确认…")
+        cookies = collect_main_cookies(
+            session, state, timeout=timeout, on_progress=lambda msg: print(f"  {msg}")
+        )
+        uin = extract_uin(cookies)
+    finally:
+        session.close()
     if account_id is not None:
         return save_cookies_for_account(account_id, uin, cookies, settings)
     return upsert_account_with_cookies(name=name, uin=uin, cookies=cookies, settings=settings)

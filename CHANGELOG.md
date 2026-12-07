@@ -2,6 +2,16 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.6.0] - 2026-12-07
+
+### 新增
+
+- QQ 主态登录改用纯 HTTP 扫码作为主用方式：`xlogin → ptqrshow → ptqrlogin → jump URL` 直接投屏二维码，手机 QQ 确认后把 `uin/skey` 合并进账号，无需 Playwright 或浏览器内核，宿主机与容器行为一致。扫码校验 QQ 与账号一致（兼容 `o` 前缀与前导 0）；浏览器扫码保留为弹窗内「备用：浏览器扫码」。
+- `hybrid` 账密重登失败后的二维码兜底同步切到纯 HTTP 链路。
+- CLI `qr-login` 新增 `--http` 参数，二维码保存为当前目录 `qq_main_qr.png`；默认仍为浏览器扫码以保持兼容。
+- `DNF_HELPER_QR_TRUST_ENV` 现同时控制 QQ 主态与助手凭证两条纯 HTTP 扫码。
+- 更新 `docs/login-guide.md`、`docs/credentials.md`、`docs/cli-reference.md`、`docs/web-ui.md`、`docs/packaging.md` 的登录说明。
+
 ## [1.5.1] - 2026-12-07
 
 ### 修复

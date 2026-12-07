@@ -37,6 +37,7 @@ def render(settings: Settings) -> None:
     selected: dict[str, int | None] = {"id": state.selected_account_id()}
     qr_session: dict[str, services.QrSession | None] = {"obj": None}
     helper_qr_session: dict[str, services.HelperQrSession | None] = {"obj": None}
+    main_qr_session: dict[str, services.MainQrSession | None] = {"obj": None}
     holder: dict[str, object] = {}
     # 验证进度：后台线程只入队，UI 线程由 timer 消费（控件更新必须在事件循环线程）
     verify_queue: list[str] = []
@@ -560,6 +561,98 @@ def render(settings: Settings) -> None:
         session.start()
         dlg.open()
 
+    # ---------- 弹窗：QQ 主态扫码（纯 HTTP 主用） ----------
+    def open_main_qr_dialog(account_id: int | None, name: str) -> None:
+        """主态扫码投屏：手机 QQ 扫码后直接写入 uin/skey，无需浏览器。"""
+        timer_holder: dict[str, ui.timer | None] = {"obj": None}
+        expected_uin = ""
+        if account_id is not None:
+            account = next((a for a in list_accounts() if a.id == account_id), None)
+            expected_uin = account.uin if account else ""
+
+        def on_close() -> None:
+            timer = timer_holder["obj"]
+            if timer:
+                timer.deactivate()
+            session = main_qr_session["obj"]
+            if session:
+                session.stop()
+
+        def poll_qr() -> None:
+            session = main_qr_session["obj"]
+            if session is None:
+                return
+            image, age = session.get_qr()
+            if image:
+                qr_image.set_source(f"data:image/png;base64,{base64.b64encode(image).decode()}")
+                status_label.text = f"二维码已加载（{age:.0f} 秒前刷新）"
+            done, cookies, error = session.get_result()
+            if error:
+                status_label.text = f"错误：{error}"
+                timer = timer_holder["obj"]
+                if timer:
+                    timer.deactivate()
+            elif done and cookies:
+                try:
+                    uin = cookies.get("uin") or cookies.get("p_uin", "")
+                    if not uin:
+                        raise ValueError("扫码完成但未获取到 uin")
+                    if account_id is None:
+                        aid = services.save_account_cookies(name, uin, cookies, settings)
+                    else:
+                        aid = services.save_cookies_to_account(
+                            account_id, uin, cookies, settings
+                        )
+                    ui.notify(
+                        f"QQ 扫码成功，登录态已写入账号「{name}」（#{aid}）", type="positive"
+                    )
+                    state.set_selected_account_id(aid)
+                    state.notify_account_changed()
+                    refresh_credentials()
+                except Exception as exc:  # noqa: BLE001
+                    ui.notify(f"保存失败：{exc}", type="negative")
+                timer = timer_holder["obj"]
+                if timer:
+                    timer.deactivate()
+                dlg.close()
+
+        async def switch_to_browser() -> None:
+            on_close()
+            dlg.close()
+            if _in_container():
+                ui.notify("容器内无图形界面，请用手机扫码或手动导入 Cookie", type="warning")
+                return
+            await do_qr_browser()
+
+        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg items-center").style(
+            "min-width:360px"
+        ):
+            ui.label("QQ 主态扫码登录").classes("ah-title q-mb-sm")
+            ui.label(
+                f"账号：{name}。用手机 QQ 扫描下方二维码并在手机上确认，"
+                "uin/skey 会自动写入当前账号（无需打开浏览器）。"
+            ).classes("ah-muted text-caption text-center")
+            qr_image = (
+                ui.image()
+                .classes("w-64 h-64 rounded q-my-sm")
+                .style("border:1px solid var(--ah-border)")
+            )
+            status_label = ui.label("正在获取二维码…").classes("ah-muted text-caption")
+            ui.button(
+                "备用：浏览器扫码", icon="open_in_browser", on_click=switch_to_browser
+            ).classes("ah-btn q-mt-sm").props("flat size=sm")
+            ui.button("取消", on_click=on_close).classes("ah-btn q-mt-sm").props("flat")
+        dlg.on("close", lambda: on_close())
+        timer_holder["obj"] = ui.timer(0.5, poll_qr)
+        session = services.MainQrSession(
+            timeout=180,
+            expected_uin=expected_uin,
+            trust_env=settings.helper_qr_trust_env,
+        )
+        main_qr_session["obj"] = session
+        session.start()
+        dlg.open()
+
     # ---------- 弹窗：扫码回填（备用，网页跳转助手） ----------
     def open_relay_dialog() -> None:
         aid = selected["id"]
@@ -779,15 +872,23 @@ def render(settings: Settings) -> None:
             ui.notify(f"登录失败：{exc}", type="negative")
 
     async def do_qr() -> None:
+        """QQ 主态扫码：主用纯 HTTP 投屏，浏览器流程保留为备用入口。"""
         current = list_accounts()
         aid = selected["id"]
         label = next((a.name for a in current if a.id == aid), "") if aid else ""
         if not label:
             label = f"账号{len(current) + 1}"
             aid = None
-        if _in_container():
-            open_qr_dialog(aid, label)
-            return
+        open_main_qr_dialog(aid, label)
+
+    async def do_qr_browser() -> None:
+        """备用：有头浏览器扫码（容器内无法使用）。"""
+        current = list_accounts()
+        aid = selected["id"]
+        label = next((a.name for a in current if a.id == aid), "") if aid else ""
+        if not label:
+            label = f"账号{len(current) + 1}"
+            aid = None
         ui.notify("即将打开浏览器，请在页面中扫码登录…")
         try:
             account_id = await run.io_bound(services.do_qr_login, label, 300.0, settings, aid)
@@ -795,6 +896,8 @@ def render(settings: Settings) -> None:
                 f"扫码成功，登录态已写入账号「{label}」（#{account_id}）", type="positive"
             )
             state.set_selected_account_id(account_id)
+            state.notify_account_changed()
+            refresh_credentials()
         except Exception as exc:  # noqa: BLE001
             ui.notify(f"扫码失败：{exc}", type="negative")
 
@@ -846,19 +949,8 @@ def render(settings: Settings) -> None:
             if mode not in QR_FALLBACK_MODES:
                 return
 
-        if _in_container():
-            # 容器内走二维码投屏；扫码成功后弹窗回调会写入同一 account_id
-            open_qr_dialog(aid, name)
-            return
-        ui.notify("即将打开浏览器，请扫码重新登录…")
-        try:
-            await run.io_bound(services.do_qr_login, name, 300.0, settings, aid)
-            ui.notify("扫码成功，登录态已更新，正在重新验证…", type="positive")
-            refresh_accounts()
-            refresh_credentials()
-            await do_verify(allow_relogin=False)
-        except Exception as exc:  # noqa: BLE001
-            ui.notify(f"重登失败：{exc}", type="negative")
+        # 扫码兜底统一走纯 HTTP 投屏；成功后弹窗回调写入同一 account_id
+        open_main_qr_dialog(aid, name)
 
     async def do_verify(allow_relogin: bool = True) -> None:
         aid = selected["id"]
