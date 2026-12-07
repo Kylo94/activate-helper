@@ -38,21 +38,23 @@ crontab -e
 
 ## 方式二：Docker + ofelia 定时容器
 
-适合已经用 Docker 部署的场景。仓库提供 `docker-compose.cron.yml` 作为示例：
+适合已经用 Docker 部署的场景。仓库提供 `docker-compose.cron.yml` 作为示例；镜像由 GitHub Actions 推送到 Docker Hub（`kylo94c/activate_helper`），不本地构建：
 
 ```bash
 # 1. 确保 .env 配好（含 DNF_SECRET_KEY）
-# 2. 首次准备：初始化数据库并扫码登录
+# 2. 拉取镜像
+docker compose -f docker-compose.cron.yml pull
+# 3. 首次准备：初始化数据库并扫码登录
 docker compose -f docker-compose.cron.yml --profile setup run --rm setup \
   uv run --no-sync python -m app.cli init
 # （扫码登录需进容器交互，或先用宿主机 CLI 对同一个 data 卷完成登录）
 
-# 3. 启动定时调度器
+# 4. 启动定时调度器
 docker compose -f docker-compose.cron.yml up -d
 ```
 
 `ofelia` 每天 UTC 00:00（北京时间 08:00）启动一次性 dnf-helper 容器执行 `run --all`，跑完自动退出。
-定时任务与准备步骤共用命名卷 `dnf-data`，登录态和运行记录是同一份。
+定时任务与准备步骤共用命名卷 `dnf-data`，登录态和运行记录是同一份；任务容器带 `--pull=always`，每次都跑 Docker Hub 上的最新镜像。
 
 调整时间：改 `docker-compose.cron.yml` 里的 `OFELIA_JOB_DAILY_SCHEDULE`（标准 5 段 cron，UTC 时区）。
 

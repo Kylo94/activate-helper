@@ -60,23 +60,27 @@ uv run python -m app.cli ui --host 0.0.0.0 --port 9000 --show
 
 ## Docker 部署
 
+镜像由 GitHub Actions 在推送 `vX.Y.Z` tag 时构建并推送到 Docker Hub（`kylo94c/activate_helper:latest`，同时打版本号标签）；Compose 只负责拉取，部署端不需要源码，也不用 `docker build`。
+
 ```bash
-# 1. 确保 .env 已配置（DNF_SECRET_KEY 等，见「配置与安全」）
-# 2. 构建并启动
-docker compose up -d --build
+# 1. 准备 .env（DNF_SECRET_KEY 等，见「配置与安全」）与 ./data 目录
+# 2. 拉取镜像并启动
+docker compose pull
+docker compose up -d
 
 # 3. 浏览器访问 http://<宿主机IP>:8080
 ```
 
 `docker-compose.yml` 已配置：
 
+- `image: kylo94c/activate_helper:latest` + `pull_policy: always`；需要固定版本时把 `latest` 改为 `1.4.0`
 - 端口映射 `8080:8080`，数据卷 `./data:/data` 持久化登录态与运行记录
 - 活动定义默认随镜像打包；如需在 UI 里改配置且容器重建后仍保留，设置 `DNF_DEFINITIONS_DIR=/data/definitions` 并把 `./definitions:/data/definitions` 挂进容器（首次启动会自动复制内置定义作为基线，删掉的活动不会被重建）
 - 内置 Playwright Chromium 支持二维码投屏
 - `NO_PROXY` 包含腾讯域名，避免宿主机代理导致腾讯接口 502
 - 健康检查 `/health`，异常自动重启
 
-> 容器内首次启动会下载 Chromium（约 150MB），构建镜像时需能访问 Playwright 下载源。数据库与 `.env` 中的密钥不会打进镜像。
+> Chromium 已在 GitHub 构建阶段装进镜像，运行时无需再下载；数据库与 `.env` 中的密钥不会打进镜像。镜像构建流程见 [打包与发布](packaging.md#docker-镜像github-构建)。
 
 ## 定时自动执行
 

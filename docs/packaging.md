@@ -1,6 +1,26 @@
 # 打包与发布
 
-本项目提供两种运行形态：**源码运行**（`uv run`）与 **GitHub Releases 单文件打包版**。两者共用同一套代码、数据库格式与登录态加密方式。
+本项目提供三种运行形态：**源码运行**（`uv run`）、**GitHub Releases 单文件打包版**与 **Docker Hub 镜像**。三者共用同一套代码、数据库格式与登录态加密方式。
+
+## Docker 镜像（GitHub 构建）
+
+推送 `vX.Y.Z` tag 后，`.github/workflows/docker.yml` 与 Release workflow 同时触发：前者用根目录 `Dockerfile` 构建 `linux/amd64` 镜像并推送到 Docker Hub。
+
+| 标签 | 用途 |
+| --- | --- |
+| `kylo94c/activate_helper:latest` | Compose 默认拉取，始终指向最近一次成功构建 |
+| `kylo94c/activate_helper:X.Y.Z` | 固定版本，回滚或复现时改用此标签（如 `1.4.0`） |
+
+前置条件：仓库 Settings → Secrets and variables → Actions 配置 `DOCKERHUB_USERNAME`（用户名）与 `DOCKERHUB_TOKEN`（Access Token，勿用账号密码）。tag 版本必须与 `pyproject.toml` 的 `version` 一致，否则 workflow 主动失败；手动触发（workflow_dispatch）按当前 pyproject 版本构建推送。
+
+部署端只需 `docker-compose.yml`、`.env` 与数据目录，不 clone 源码、不本地构建：
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+`docker-compose.yml` 设了 `pull_policy: always`；`docker-compose.cron.yml` 的 setup 与 ofelia 任务容器同样拉取远端镜像（任务容器带 `--pull=always`）。数据仍在宿主机 `./data` 或命名卷 `dnf-data`，不会写进镜像。需要本地调试镜像时也可 `docker build -t kylo94c/activate_helper:dev .`，但发布只走 CI。
 
 ## 单文件打包版
 
@@ -93,6 +113,6 @@ uv run pyinstaller --noconfirm --clean \
    git push origin v1.2.3
    ```
 
-4. 打开仓库 Actions 页面确认「发布打包版本」运行状态；构建完成后 Release 自动发布。
+4. 打开仓库 Actions 页面确认「发布打包版本」与「构建并推送 Docker 镜像」运行状态；构建完成后 Release 自动发布、镜像推送到 Docker Hub。
 
-发布 workflow 在 `.github/workflows/release.yml`，仅 `v*` tag 触发，日常 push 不会发 Release。
+发布 workflow 在 `.github/workflows/release.yml`，Docker workflow 在 `.github/workflows/docker.yml`，均仅 `v*` tag 触发（Docker 另支持手动触发），日常 push 不会发 Release 或推镜像。

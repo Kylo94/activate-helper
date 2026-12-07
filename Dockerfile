@@ -1,6 +1,7 @@
-# DNF 蚊子腿助手 Web UI：跨平台、容器内运行
-# 构建：docker build -t dnf-helper:latest .
-# 运行：见 docker-compose.yml
+# DNF 蚊子腿助手 Web UI：容器内运行
+# CI：推送 v* tag 后 .github/workflows/docker.yml 构建并推送 kylo94c/activate_helper
+# 本地调试：docker build -t kylo94c/activate_helper:dev .
+# 运行：docker compose up -d（从 Docker Hub 拉取镜像）
 
 FROM python:3.12-slim
 
@@ -35,12 +36,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # 用 uv 安装依赖（含 qr 组：二维码投屏需要 Playwright）
+# 先复制源码再 sync，让本项目以 editable 方式装进 venv，避免 uv run 找不到 app 包。
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
-COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-install-project --no-dev --group qr
-
+COPY pyproject.toml uv.lock README.md ./
 COPY src/ ./src/
-COPY README.md ./
+RUN uv sync --frozen --no-dev --group qr
 
 # 安装 Playwright Chromium（headless 扫码投屏用）
 RUN uv run --no-sync playwright install chromium

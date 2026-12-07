@@ -1,8 +1,10 @@
 # 容器内定时领取示例（P0-3）
 #
 # 用法（单独使用本文件，会创建自己的数据卷和容器）：
-#   docker compose -f docker-compose.cron.yml up -d --build
+#   docker compose -f docker-compose.cron.yml pull
+#   docker compose -f docker-compose.cron.yml up -d
 #   首次还需初始化并扫码登录一次（见下方「一次性准备」）。
+# 镜像由 GitHub Actions 推送到 Docker Hub（kylo94c/activate_helper），不本地构建。
 #
 # 原理：ofelia 是轻量定时器容器，通过挂载 /var/run/docker.sock 在指定时间
 # 启动一次性 dnf-helper 容器执行 `run --all`，跑完自动退出。定时任务与准备
@@ -11,8 +13,8 @@
 services:
   # 一次性准备容器：初始化库并提示扫码（也可直接用宿主机 CLI 完成）
   setup:
-    image: dnf-helper:latest
-    build: .
+    image: kylo94c/activate_helper:latest
+    pull_policy: always
     volumes:
       - dnf-data:/data
     env_file:
@@ -42,8 +44,9 @@ services:
         -e DNF_DATABASE_URL=sqlite:////data/dnf_helper_local.db
         -e NO_PROXY=*
         -e TZ=Asia/Shanghai
+        --pull=always
         -v dnf-data:/data
-        dnf-helper:latest
+        kylo94c/activate_helper:latest
         uv run --no-sync python -m app.cli run --all
       TZ: "Asia/Shanghai"
 

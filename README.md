@@ -2,7 +2,7 @@
 
 DNF「蚊子腿」活动领取工具，提供 **CLI** 与 **Web UI** 两种形态。把多账号、登录态、活动执行与运行记录收拢到一个界面里，普通活动用 JSON 声明即可新增，复杂接口保留 Python 适配器。
 
-- 当前版本：`1.3.0`
+- 当前版本：`1.4.0`
 - 运行形态：本地 CLI 或浏览器 Web UI（NiceGUI），SQLite 文件持久化；可 Docker 部署
 - 活动定义：`src/app/activities/definitions/*.json`，详见 [活动配置文档](docs/activity-config.md)
 
@@ -32,6 +32,8 @@ uv sync --group build   # 如需本地打包单文件，额外装 pyinstaller
 ```
 
 **免环境打包版**：GitHub Releases 提供 Windows / Linux / macOS 三个平台的单文件可执行文件（推送 `v*` tag 自动构建发布）。下载后直接运行即可，无需 Python / uv；首次数据落在 `~/.dnf-helper/`（可用 `DNF_USER_DATA_DIR` 覆盖）。扫码登录需要 Playwright 浏览器内核，首次使用会自动下载（约 130MB）。源码运行与打包版共用同一套登录态格式，可互相迁移数据目录。
+
+**Docker 镜像**：推送 `v*` tag 后，GitHub Actions 自动构建镜像并推送到 Docker Hub `kylo94c/activate_helper`（`latest` 与版本号标签）；`docker compose up -d` 直接从 Docker Hub 拉取，无需本地源码或 `docker build`。仓库需配置 `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` 两个 Actions secrets，详见 [打包与发布](docs/packaging.md)。
 
 准备 `.env`（可从 `.env.example` 复制）：
 
@@ -105,7 +107,7 @@ make run                # uv run python -m app.cli
 | [活动配置文档](docs/activity-config.md) | JSON 全部字段、四种步骤类型、变量系统、条件与循环、旧版迁移 |
 | [活动配置编辑器使用教程](docs/activity-editor.md) | 从零新建活动的逐步示例 |
 | [定时执行指南](docs/scheduling.md) | cron / Docker ofelia / GitHub Actions 自托管 runner |
-| [打包与发布](docs/packaging.md) | 三平台单文件打包、tag 触发 Release、数据目录与无头登录 |
+| [打包与发布](docs/packaging.md) | 三平台单文件打包、Docker Hub 镜像构建与拉取、tag 触发 Release、数据目录与无头登录 |
 | [变更记录](CHANGELOG.md) | 各版本变更明细 |
 
 本机使用时建议把 Web UI 监听限制在回环地址，不要暴露到公网；完整安全说明见 [配置与安全](docs/configuration.md)。

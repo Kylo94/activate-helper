@@ -1,0 +1,57 @@
+# 推送 vX.Y.Z tag 后，GitHub Actions 构建 Docker 镜像并推送到 Docker Hub。
+# 需先在仓库 Settings → Secrets and variables → Actions 配置：
+#   DOCKERHUB_USERNAME（Docker Hub 用户名）
+#   DOCKERHUB_TOKEN（Docker Hub Access Token，不要用账号密码）
+# docker-compose.yml / docker-compose.cron.yml 从 Docker Hub 拉取，不再本地构建。
+name: 构建并推送 Docker 镜像
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docker:
+    name: 构建 kylo94c/activate_helper
+    runs-on: ubuntu-latest
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+
+      - name: 读取版本并校验 tag
+        id: version
+        shell: bash
+        run: |
+          VERSION=$(grep -m1 '^version = ' pyproject.toml | cut -d'"' -f2)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME#v}"
+            echo "tag=$TAG pyproject=$VERSION"
+            test "$TAG" = "$VERSION" || { echo "tag 与 pyproject 版本不一致"; exit 1; }
+          fi
+
+      - name: 准备 Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: 登录 Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: 构建并推送镜像
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          platforms: linux/amd64
+          tags: |
+            kylo94c/activate_helper:latest
+            kylo94c/activate_helper:${{ steps.version.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

@@ -2,6 +2,19 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.4.0] - 2026-12-07
+
+### 新增
+
+- **Docker 镜像由 GitHub Actions 构建并推送**：推送 `vX.Y.Z` tag 后，`.github/workflows/docker.yml` 校验 tag 与 `pyproject.toml` 版本一致，用根目录 `Dockerfile` 构建 `linux/amd64` 镜像并推送到 Docker Hub `kylo94c/activate_helper:latest` 与 `:X.Y.Z`；需预先配置 `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` 两个 Actions secrets。
+- `docker-compose.yml` 与 `docker-compose.cron.yml` 移除本地 `build`，统一从 Docker Hub 拉取镜像：Compose 设 `pull_policy: always`，ofelia 任务容器带 `--pull=always`；部署端只需 compose 文件与 `.env`，不再依赖源码。
+
+### 修复
+
+- Dockerfile 先复制 `src/` 再 `uv sync`，让项目以 editable 方式装入 venv，避免镜像里 `uv run` 找不到 `app` 包；Chromium 在构建阶段安装完成，运行时不再下载。
+- 更新 README、`docs/web-ui.md`、`docs/scheduling.md`、`docs/packaging.md`、`docs/architecture.md` 的 Docker 部署说明，统一为拉取镜像流程。
+- 本地实测镜像构建成功，验证容器内 CLI 帮助、活动加载与 Web UI `/health`（healthy）；351 项测试、ruff 与 mypy strict（77 个源文件）全绿，两个 compose 配置与 workflow YAML 解析通过。
+
 ## [1.3.0] - 2026-12-07
 
 ### 新增
