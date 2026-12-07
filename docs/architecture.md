@@ -84,6 +84,7 @@ cli.run
 | `djc_balance` | 道聚城余额诊断 | Python | 只读查询聚豆余额（诊断用途，默认不启用） | 需 QC 登录态 |
 | `dnf_chronicle` | DNF 助手编年史 | Python | 签到奖励、任务经验、等级奖励、兑换、抽奖、QQ 绑定、固定搭档绑定 | 需助手三件套；自动匹配搭档服务已下线 |
 | `dnf_column_subscribe` | 专栏订阅有礼 | Python | 订阅助手专栏、按个人/全站订阅里程碑领奖 | 需助手三件套 + 道聚城绑定角色；App 内票据 |
+| `dnf_miracle_gift` | 神迹冒险家见面礼 | Python | 从 gbot/Ceiba 资格列表领取四个见面礼/抽奖礼包 | 需心悦/道聚城票据或 QQ 登录态；不强制绑定角色 |
 
 几个活动的额外说明：
 

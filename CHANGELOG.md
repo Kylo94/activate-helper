@@ -2,6 +2,14 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.10.0] - 2026-12-07
+
+### 新增
+
+- 新增「神迹冒险家见面礼」活动（`dnf_miracle_gift`）：按 gbot/Ceiba 页面还原心悦 WPE 网关 `/amp2.WPESrv/WPEIndex` 的资格查询与四个领奖 flow，支持心悦/道聚城票据与 QQ uin/skey 两种鉴权，已领取/未达成按跳过处理。
+- 新增 [gbot 活动生成记录](docs/activity-generation/dnf_miracle_gift.md)：完整记录 bundle 清单、flowId 表、两层响应结构、鉴权头、只读实调结果与手写步骤；README 文档索引与架构活动表同步。
+- 质量门 462 passed / ruff 全绿 / mypy strict 84 文件全绿。四个领奖 flow 未做真实副作用调用，文档中已标注。
+
 ## [1.9.0] - 2026-12-07
 
 ### 新增

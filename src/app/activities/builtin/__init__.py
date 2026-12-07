@@ -5,6 +5,7 @@ from app.activities.builtin import (  # noqa: F401
     djc_daily_sign,
     dnf_chronicle,
     dnf_column_subscribe,
+    dnf_miracle_gift,
     xiaojiangyou,
     xinyue_escort,
     xinyue_wpe,
