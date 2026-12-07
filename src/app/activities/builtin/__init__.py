@@ -7,6 +7,7 @@ from app.activities.builtin import (  # noqa: F401
     dnf_column_subscribe,
     dnf_miracle_gift,
     kazan_milestone,
+    wechat_circle_signin,
     xiaojiangyou,
     xinyue_escort,
     xinyue_wpe,

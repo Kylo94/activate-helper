@@ -2,6 +2,19 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.13.0] - 2026-12-07
+
+### 新增
+
+- 新增「微信游戏圈签到有礼」活动（`wechat_circle_signin`）：首个微信生态活动。二维码解出的是微信游戏圈 ACS 入口，原「每日抽补给」（aid=618853）已结束，实际可做的是「签到有礼」（aid=658894）；自动每日签到并领取已达成档位奖励，未绑定 DNF 角色/活动结束/今日已签到按跳过处理。
+- 新增 `wechat_game_url` 扩展凭证与 `wechat_acs_common.py`：从微信 DevTools 复制带 `uin/key/pass_ticket` 的完整页面 URL，脚本提取票据后调用 `getacsactinfo` / `acsactionexec`；公共模块供后续微信 ACS 活动复用。
+- 新增 [微信签到活动生成记录](docs/activity-generation/wechat_circle_signin.md)：记录二维码识别、XWeb Inspector 抓取、ACS 接口表、状态语义与实调限制；README 文档索引、架构活动表、凭证文档与 CLI 活动数同步。
+
+### 修复
+
+- 微信票据 URL 缺少鉴权参数、活动已结束、登录态失效、重复签到、未绑定角色等场景都有明确跳过/错误分级，避免把微信会话问题误报为活动脚本故障。
+- 质量门 482 passed / ruff 全绿 / mypy strict 88 文件全绿。真实领奖未做副作用验证：测试微信号未绑定 DNF 角色，点击领取会跳转绑定页；文档已标注。
+
 ## [1.12.0] - 2026-12-07
 
 ### 新增
