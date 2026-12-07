@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -35,6 +36,30 @@ def user_storage(monkeypatch: pytest.MonkeyPatch) -> _FakeUserStorage:
     fake_app = _FakeApp()
     monkeypatch.setattr(state, "app", fake_app)
     return fake_app.storage.user
+
+
+class _FakeClient:
+    def __init__(self, client_id: str) -> None:
+        self.id = client_id
+        self.is_deleted = False
+        self.delete_handlers: list[Any] = []
+        self.invoked: list[Any] = []
+
+    def on_delete(self, handler: Any) -> None:
+        self.delete_handlers.append(handler)
+
+    def safe_invoke(self, listener: Any) -> None:
+        self.invoked.append(listener)
+
+
+@pytest.fixture
+def isolated_listeners() -> Any:
+    """订阅表按用例隔离，避免单测之间泄漏客户端回调。"""
+    saved = dict(state._LISTENERS)
+    state._LISTENERS.clear()
+    yield state._LISTENERS
+    state._LISTENERS.clear()
+    state._LISTENERS.update(saved)
 
 
 def test_selected_account_id_accepts_int(
@@ -94,6 +119,55 @@ def test_set_selected_account_id_invalid_becomes_none(
     monkeypatch.setattr(state, "notify_account_changed", lambda: None)
     state.set_selected_account_id("bad")
     assert user_storage["selected_account_id"] is None
+
+
+def test_notify_skips_deleted_clients(
+    isolated_listeners: dict[str, list[Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """页面重载后旧 client 残留回调不得收到通知（appid 类误报的 UI 版本）。"""
+    a, b = _FakeClient("client-a"), _FakeClient("client-b")
+    monkeypatch.setattr(state, "context", SimpleNamespace(client=a))
+    state.subscribe(lambda: None)
+    monkeypatch.setattr(state, "context", SimpleNamespace(client=b))
+    state.subscribe(lambda: None)
+    monkeypatch.setattr(state.Client, "instances", {a.id: a, b.id: b})
+
+    state.notify_account_changed()
+    assert len(a.invoked) == 1
+    assert len(b.invoked) == 1
+
+    b.is_deleted = True
+    state.notify_account_changed()
+    assert len(a.invoked) == 2
+    assert len(b.invoked) == 1
+    assert b.id not in isolated_listeners
+
+
+def test_client_delete_removes_subscription(
+    isolated_listeners: dict[str, list[Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = _FakeClient("client-gone")
+    monkeypatch.setattr(state, "context", SimpleNamespace(client=client))
+    state.subscribe(lambda: None)
+    assert client.id in isolated_listeners
+    for handler in client.delete_handlers:
+        handler()
+    assert client.id not in isolated_listeners
+
+
+def test_reset_client_subscriptions_drops_stale_callbacks(
+    isolated_listeners: dict[str, list[Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """同一 client 重建页面时清掉上一轮订阅，防止旧控件被刷新。"""
+    client = _FakeClient("client-rebuild")
+    monkeypatch.setattr(state, "context", SimpleNamespace(client=client))
+    state.subscribe(lambda: None)
+    monkeypatch.setattr(state.Client, "instances", {client.id: client})
+
+    state.reset_client_subscriptions()
+    state.notify_account_changed()
+    assert client.invoked == []
+    assert client.id not in isolated_listeners
 
 
 def test_request_focus_stores_activity_code() -> None:

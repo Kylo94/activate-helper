@@ -8,15 +8,21 @@ NiceGUI 每个客户端连接都会重建页面，因此账号选择存 ``app.st
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Callable
 
-from nicegui import app
+from nicegui import app, context
+from nicegui.client import Client
 
 from app.accounts import list_accounts, list_credentials
 from app.config import Settings, get_settings
 
-# 账号变更订阅者：签名为 () -> None
-_LISTENERS: list[Callable[[], None]] = []
+_LOGGER = logging.getLogger(__name__)
+
+# 账号变更订阅者按 NiceGUI client 隔离：签名为 () -> None。
+# 旧实现用一个全局列表，页面重载后旧 client 的回调仍持有已删除元素，
+# 通知时会抛 "The client this element belongs to has been deleted"。
+_LISTENERS: dict[str, list[Callable[[], None]]] = {}
 
 
 def selected_account_id() -> int | None:
@@ -44,14 +50,41 @@ def set_selected_account_id(account_id: int | str | None) -> None:
 
 
 def subscribe(listener: Callable[[], None]) -> None:
-    """注册账号变更回调；页面 render 时调用。"""
-    if listener not in _LISTENERS:
-        _LISTENERS.append(listener)
+    """注册当前客户端的账号变更回调；页面 render 时调用。"""
+    client = context.client
+    listeners = _LISTENERS.setdefault(client.id, [])
+    if listener in listeners:
+        return
+    listeners.append(listener)
+    client.on_delete(lambda: unsubscribe(client.id, listener))
+
+
+def unsubscribe(client_id: str, listener: Callable[[], None]) -> None:
+    """移除指定客户端的订阅；客户端删除时由 NiceGUI 回调触发。"""
+    listeners = _LISTENERS.get(client_id)
+    if listeners is None:
+        return
+    if listener in listeners:
+        listeners.remove(listener)
+    if not listeners:
+        _LISTENERS.pop(client_id, None)
+
+
+def reset_client_subscriptions() -> None:
+    """清空当前客户端的旧订阅，供页面重建时避免重复注册。"""
+    _LISTENERS.pop(context.client.id, None)
 
 
 def notify_account_changed() -> None:
-    for listener in list(_LISTENERS):
-        listener()
+    """通知各客户端刷新；跳过已删除客户端，单个回调异常不影响其他页。"""
+    for client_id, listeners in list(_LISTENERS.items()):
+        client = Client.instances.get(client_id)
+        if client is None or client.is_deleted:
+            _LISTENERS.pop(client_id, None)
+            continue
+        for listener in list(listeners):
+            # safe_invoke 会在该 client 上下文中执行并兜住异常
+            client.safe_invoke(listener)
 
 
 def account_options() -> dict[int, str]:

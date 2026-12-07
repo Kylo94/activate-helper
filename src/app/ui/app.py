@@ -26,6 +26,8 @@ def _detect_container() -> bool:
 
 def _build_page(settings: Settings) -> None:
     """构建页面内容（每次客户端连接时回调）。"""
+    # 同一 client 重建页面时先清掉上一轮订阅，避免旧控件回调残留
+    state.reset_client_subscriptions()
     theme.inject()
     dark = ui.dark_mode()
     account_select: ui.select | None = None

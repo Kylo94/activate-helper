@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import base64
+import logging
 import os
 from collections.abc import Callable
 
@@ -19,6 +20,8 @@ from app.accounts import list_accounts
 from app.config import Settings
 from app.session_verify import relogin_hint
 from app.ui import services, state
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def _in_container() -> bool:
@@ -152,14 +155,29 @@ def render(settings: Settings) -> None:
 
     # ---------- 账号列表 ----------
     def confirm_delete(aid: int) -> None:
+        name = next((a.name for a in list_accounts() if a.id == aid), f"#{aid}")
+
         def do_delete() -> None:
-            services.delete_account(aid)
+            # 先落库再关弹窗：失败时保留现场，成功时立即给出反馈
+            try:
+                deleted = services.delete_account(aid)
+            except Exception as exc:  # noqa: BLE001
+                ui.notify(f"删除失败：{exc}", type="negative")
+                return
             dlg.close()
+            if not deleted:
+                ui.notify(f"账号「{name}」不存在或已删除", type="warning")
+                refresh_accounts()
+                return
+            ui.notify(f"账号「{name}」（#{aid}）已删除", type="positive")
             if selected["id"] == aid:
                 remaining = list_accounts()
                 state.set_selected_account_id(remaining[0].id if remaining else None)
+            else:
+                # 删除非当前账号也要刷新顶部选择器与就绪度
+                state.notify_account_changed()
             refresh_accounts()
-            refresh_credentials()
+            refresh_accounts_meta()
 
         with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg"):
             ui.label("删除账号？").classes("ah-title q-mb-sm")
@@ -221,6 +239,7 @@ def render(settings: Settings) -> None:
                 if not account_name:
                     ui.notify("请填写账号名", type="warning")
                     return
+                # 只把落库失败归为“添加失败”，避免 UI 刷新异常误报
                 try:
                     if (cookie.value or "").strip():
                         aid = services.do_import_cookie(
@@ -233,11 +252,17 @@ def render(settings: Settings) -> None:
                             f"账号「{account_name}」已创建（#{aid}），"
                             "可点「扫码登录(QQ)」补充登录态"
                         )
-                    ui.notify(message, type="positive")
-                    dlg.close()
-                    state.set_selected_account_id(aid)
                 except Exception as exc:  # noqa: BLE001
                     ui.notify(f"添加失败：{exc}", type="negative")
+                    return
+                dlg.close()
+                ui.notify(message, type="positive")
+                try:
+                    state.set_selected_account_id(aid)
+                    refresh_accounts()
+                    refresh_accounts_meta()
+                except Exception:  # noqa: BLE001 - 账号已创建，刷新失败只记日志
+                    _LOGGER.exception("账号创建后刷新 UI 失败")
 
             with ui.row().classes("w-full justify-end q-mt-md gap-2"):
                 ui.button("取消", on_click=dlg.close).classes("ah-btn").props("flat")
