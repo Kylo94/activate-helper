@@ -13,7 +13,7 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 
-from app.desktop import browser_manager, environment, service, system_tasks
+from app.desktop import browser_manager, environment, launcher, service, system_tasks
 
 # ---- 环境检测 ----
 
@@ -163,6 +163,26 @@ def test_install_chromium_falls_back_to_mirror(monkeypatch: pytest.MonkeyPatch) 
 def test_browser_ready_text(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(browser_manager, "chromium_installed", lambda: True)
     assert "已安装" in browser_manager.browser_ready_text()
+
+
+def test_window_size_tall_enough_and_resize_disabled() -> None:
+    """默认窗口要容纳底部「开机自启/退出」，且禁止用户缩放。"""
+    width, height = (int(part) for part in launcher.WINDOW_SIZE.split("x"))
+    assert width >= 600
+    assert height >= 640  # 560 时底部按钮被裁出可视区
+
+    calls: list[tuple[str, object]] = []
+
+    class FakeRoot:
+        def geometry(self, value: str) -> None:
+            calls.append(("geometry", value))
+
+        def resizable(self, w: bool, h: bool) -> None:
+            calls.append(("resizable", (w, h)))
+
+    launcher.configure_window(FakeRoot())
+    assert ("geometry", launcher.WINDOW_SIZE) in calls
+    assert ("resizable", (False, False)) in calls
 
 
 def test_browser_help_explains_when_needed() -> None:

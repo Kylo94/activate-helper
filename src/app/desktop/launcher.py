@@ -19,9 +19,16 @@ from typing import Any
 from app.desktop import browser_manager, environment, service, system_tasks
 
 WINDOW_TITLE = "DNF 蚊子腿助手"
-WINDOW_SIZE = "620x560"
-MIN_SIZE = (520, 460)
+# 高度必须容纳全部控件（含 10 行环境信息与底部「开机自启 / 退出」）：
+# 早期 620x560 会把底部两个按钮裁到窗口外。窗口禁止缩放，尺寸取一次静态值。
+WINDOW_SIZE = "640x680"
 PAD = 12
+
+
+def configure_window(root: Any, geometry: str = WINDOW_SIZE) -> None:
+    """固定窗口尺寸并禁用缩放；root 可为真实 tk.Tk 或测试用替身。"""
+    root.geometry(geometry)
+    root.resizable(False, False)
 
 
 class Launcher:
@@ -30,8 +37,7 @@ class Launcher:
     def __init__(self) -> None:
         self.root = tk.Tk()
         self.root.title(WINDOW_TITLE)
-        self.root.geometry(WINDOW_SIZE)
-        self.root.minsize(*MIN_SIZE)
+        configure_window(self.root)
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
 
         self._queue: queue.Queue[tuple[str, Any]] = queue.Queue()

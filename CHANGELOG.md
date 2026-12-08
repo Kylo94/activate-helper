@@ -2,6 +2,13 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.30.3] - 2026-12-09
+
+### 修复
+
+- TK 面板默认窗口 `620x560` 高度不足，底部「开机自动启动」「退出」按钮被裁切到可视区外。默认尺寸调为 `640x680`（实测控件请求高度约 507，留足 DPI/字体缩放余量）。
+- TK 面板此前允许拖拽缩放窗口，现通过 `resizable(False, False)` 完全禁用（尺寸固定，避免布局被压变形）。窗口配置提取为 `configure_window()` 纯函数便于测试。
+
 ## [1.30.2] - 2026-12-09
 
 ### 新增
