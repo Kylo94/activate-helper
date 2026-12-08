@@ -11,6 +11,11 @@ on:
 permissions:
   contents: write
 
+env:
+  # Windows runner 控制台默认 cp1252，Python 输出中文（print / 异常堆栈）会抛
+  # UnicodeEncodeError。统一强制 UTF-8，覆盖 build_full.py / build_app.py 等所有脚本。
+  PYTHONIOENCODING: utf-8
+
 jobs:
   build:
     name: 构建 ${{ matrix.label }}

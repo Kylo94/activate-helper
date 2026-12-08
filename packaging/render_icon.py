@@ -156,7 +156,7 @@ def main() -> None:
     render_png(png)
     render_ico(png, assets / "app.ico")
     render_icns(png, assets / "app.icns")
-    print(f"图标已生成：{png} / {assets / 'app.ico'} / {assets / 'app.icns'}")
+    print(f"Icons generated: {png} / {assets / 'app.ico'} / {assets / 'app.icns'}")
 
 
 if __name__ == "__main__":

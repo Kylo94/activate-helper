@@ -72,6 +72,20 @@ def test_pack_app_injects_browser_into_contents_macos(
     assert "dnf-helper.app/Contents/MacOS/browsers/chromium-1234" in names
 
 
+def test_pack_success_message_is_ascii_only(tmp_path: Path) -> None:
+    """成功消息必须 ASCII-only（同 build_full）：cp1252 控制台无法编码汉字。"""
+    import inspect
+
+    mod = _load_build_app()
+    app = _fake_app(tmp_path)
+    mod.build(app, tmp_path / "out.zip", with_browser=False)
+    source = inspect.getsource(mod.build)
+    message = [line for line in source.splitlines() if "print(" in line]
+    assert message
+    for line in message:
+        line.encode("cp1252")
+
+
 def test_pack_rejects_non_app(tmp_path: Path) -> None:
     mod = _load_build_app()
     plain = tmp_path / "dnf-helper"

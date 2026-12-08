@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.30.1] - 2026-12-09
+
+### 修复
+
+- Windows 完整版构建再次失败：上一版修好 `node.exe` 后流程走到末尾，但 `build_full.py` 成功消息里的中文在 Windows runner 的默认 cp1252 控制台编码下抛 `UnicodeEncodeError`（zip 实际已生成，进程却以退出码 1 失败）。修复双保险：Release workflow 顶层设 `PYTHONIOENCODING: utf-8` 覆盖所有 Python 进程的 stdout（含异常堆栈），`build_full.py` / `build_app.py` / `render_icon.py` 的成功消息改为纯 ASCII。新增回归测试断言消息字面量可被 cp1252 编码，并用真实 cp1252 stdout 跑通 build 验证。
+
 ## [1.30.0] - 2026-12-09
 
 ### 新增

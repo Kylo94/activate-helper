@@ -48,7 +48,8 @@ def build(app: Path, out: Path, *, with_browser: bool) -> None:
                 archive.write(path, path.relative_to(staging).as_posix())
 
     shutil.rmtree(staging)
-    print(f"macOS 包已生成：{out} ({out.stat().st_size / 1024 / 1024:.1f} MB)")
+    # ASCII only: 与 build_full.py 同理，避免 cp1252 控制台下 print 失败。
+    print(f"macOS package built: {out} ({out.stat().st_size / 1024 / 1024:.1f} MB)")
 
 
 def main() -> None:

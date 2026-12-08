@@ -89,7 +89,9 @@ def build(exe: Path, out: Path) -> None:
     import shutil
 
     shutil.rmtree(staging)
-    print(f"完整版已生成：{out} ({out.stat().st_size / 1024 / 1024:.1f} MB)")
+    # ASCII only: Windows runner 的 stdout 可能是 cp1252，中文 print 会抛
+    # UnicodeEncodeError（即使 zip 已生成也会让整个 step 失败）。
+    print(f"Full package built: {out} ({out.stat().st_size / 1024 / 1024:.1f} MB)")
 
 
 def main() -> None:

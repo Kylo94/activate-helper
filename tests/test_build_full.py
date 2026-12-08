@@ -42,6 +42,34 @@ def test_build_full_zip_contains_exe_browser_and_readme(
     assert any(name.startswith("browsers/") and name.endswith("chrome.exe") for name in names)
 
 
+def test_build_success_message_is_ascii_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """成功消息必须是 ASCII：Windows runner 的 stdout 编码是 cp1252，
+    中文 print 会抛 UnicodeEncodeError，导致 zip 已生成但整个 step 失败。
+
+    回归 v1.30.1：build() 末尾的「完整版已生成：...」让 Windows 构建失败。
+    """
+    mod = _load_build_full()
+    exe = tmp_path / "dnf-helper.exe"
+    exe.write_bytes(b"fake-exe")
+
+    def fake_download(target: Path) -> None:
+        target.mkdir(parents=True)
+
+    monkeypatch.setattr(mod, "_download_chromium", fake_download)
+    out = tmp_path / "release" / "full.zip"
+    mod.build(exe, out)
+    # 源码里的成功消息字面量不得含非 ASCII 字符（cp1252 无法编码汉字）
+    import inspect
+
+    source = inspect.getsource(mod.build)
+    message = [line for line in source.splitlines() if "print(" in line]
+    assert message
+    for line in message:
+        line.encode("cp1252")  # 若含中文则抛 UnicodeEncodeError
+
+
 def test_driver_node_name_matches_platform(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
