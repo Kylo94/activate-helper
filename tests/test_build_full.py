@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import importlib.util
+import sys
 import zipfile
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
+
+import pytest
 
 
 def _load_build_full() -> ModuleType:
@@ -18,7 +21,7 @@ def _load_build_full() -> ModuleType:
 
 
 def test_build_full_zip_contains_exe_browser_and_readme(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     mod = _load_build_full()
     exe = tmp_path / "dnf-helper.exe"
@@ -37,3 +40,37 @@ def test_build_full_zip_contains_exe_browser_and_readme(
     assert "dnf-helper.exe" in names
     assert "使用说明.txt" in names
     assert any(name.startswith("browsers/") and name.endswith("chrome.exe") for name in names)
+
+
+def test_driver_node_name_matches_platform(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows 的 Playwright node 带 .exe 后缀，其他平台不带。
+
+    回归：build_full.py 曾写死 "node"，导致 Windows 完整版打包报
+    「Playwright 驱动不完整」（实际文件是 node.exe）。用假 driver 目录
+    真实调用 _driver()，验证按平台选对文件名。
+    """
+    mod = _load_build_full()
+    driver = tmp_path / "driver"
+    (driver / "package").mkdir(parents=True)
+    (driver / "package" / "cli.js").write_text("// fake")
+
+    fake_pw = type(sys)("playwright")
+    fake_pw.__file__ = str(tmp_path / "__init__.py")
+    monkeypatch.setitem(sys.modules, "playwright", fake_pw)
+    # 只替换 build_full 模块内的 os，不改全局 os.name（否则 pathlib 误判为 WindowsPath）
+    monkeypatch.setattr(mod, "os", SimpleNamespace(name="nt"))
+
+    # Windows：driver 里只有 node.exe，必须选中它
+    (driver / "node.exe").write_bytes(b"")
+    node, cli = mod._driver()
+    assert node.name == "node.exe"
+    assert cli.name == "cli.js"
+
+    # 非 Windows：换成只有 node（去掉 node.exe，确认不会退回错误的 .exe）
+    (driver / "node.exe").unlink()
+    (driver / "node").write_bytes(b"")
+    monkeypatch.setattr(mod, "os", SimpleNamespace(name="posix"))
+    node, cli = mod._driver()
+    assert node.name == "node"

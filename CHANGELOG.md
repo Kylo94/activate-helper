@@ -2,6 +2,13 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.29.7] - 2026-12-09
+
+### 修复
+
+- Windows 完整版打包失败：根因是 `packaging/build_full.py` 的 `_driver()` 写死 Playwright 驱动文件名为 `node`，而 Windows 上该文件是 `node.exe`，导致误判「Playwright 驱动不完整」、`build_full.py` 以退出码 1 失败。现按 `os.name` 选择 `node.exe`/`node`，错误信息带上完整路径便于诊断；新增跨平台回归测试（假 driver 目录真实调用 `_driver()`，分别验证 Windows 只存在 `node.exe`、非 Windows 只存在 `node`）。
+- 注：macOS job 长时间停留在 `Waiting for a runner` 属 GitHub Actions runner 排队，非代码问题；v1.29.6 的 macOS 构建不受此 Windows 专属 bug 影响。
+
 ## [1.29.6] - 2026-12-08
 
 ### 修复

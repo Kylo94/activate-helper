@@ -23,9 +23,14 @@ def _driver() -> tuple[Path, Path]:
     import playwright
 
     driver = Path(playwright.__file__).resolve().parent / "driver"
-    node, cli = driver / "node", driver / "package" / "cli.js"
+    # Windows 的 node 可执行文件带 .exe 后缀，Linux/macOS 无后缀。
+    # 写死 "node" 会在 Windows 上误判为「驱动不完整」（实际只是文件名不同）。
+    node_name = "node.exe" if os.name == "nt" else "node"
+    node, cli = driver / node_name, driver / "package" / "cli.js"
     if not node.is_file() or not cli.is_file():
-        raise RuntimeError("Playwright 驱动不完整，无法预下载浏览器")
+        raise RuntimeError(
+            f"Playwright 驱动不完整，无法预下载浏览器（node={node}, cli={cli}）"
+        )
     return node, cli
 
 
