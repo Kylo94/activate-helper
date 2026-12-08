@@ -131,6 +131,9 @@ class Launcher:
         ttk.Button(schedule, text="取消", command=self._remove_schedule).grid(
             row=0, column=5
         )
+        ttk.Button(schedule, text="说明", command=self._show_schedule_help).grid(
+            row=0, column=6, padx=(6, 0)
+        )
 
         autostart = ttk.Checkbutton(
             main,
@@ -221,6 +224,21 @@ class Launcher:
 
     def _remove_schedule(self) -> None:
         self._run_in_thread(system_tasks.remove_schedule, "task")
+
+    def _show_schedule_help(self) -> None:
+        """弹窗解释定时任务的调度方式、限制与验证方法。"""
+        window = tk.Toplevel(self.root)
+        window.title("定时领取说明")
+        window.geometry("580x420")
+        window.transient(self.root)
+        text = tk.Text(window, wrap=tk.WORD, height=20)
+        text.insert("1.0", system_tasks.SCHEDULE_HELP)
+        text.configure(state="disabled")
+        scroll = ttk.Scrollbar(window, orient=tk.VERTICAL, command=text.yview)
+        text.configure(yscrollcommand=scroll.set)
+        scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(12, 0), pady=12)
+        ttk.Button(window, text="关闭", command=window.destroy).pack(pady=(0, 12))
 
     def _toggle_autostart(self) -> None:
         enabled = self._autostart.get()

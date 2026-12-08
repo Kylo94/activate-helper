@@ -215,6 +215,17 @@ def test_remove_schedule_windows(monkeypatch: pytest.MonkeyPatch) -> None:
     assert system_tasks.remove_schedule().ok is True
 
 
+def test_schedule_help_explains_scheduling() -> None:
+    """面板「说明」按钮展示的内容要覆盖调度方式、限制与验证方法。"""
+    help_text = system_tasks.SCHEDULE_HELP
+    assert "run --all" in help_text
+    assert "不经过本面板" in help_text
+    assert "不依赖" in help_text
+    assert "不会补跑" in help_text
+    assert "重新扫码" in help_text
+    assert "records --limit" in help_text
+
+
 def test_schedule_command_contains_run_all(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(system_tasks, "_executable", lambda: Path("/exe/dnf-helper.exe"))
     monkeypatch.setattr(sys, "frozen", True, raising=False)
