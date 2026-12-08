@@ -32,8 +32,22 @@ docker compose up -d
 | Linux x64 | `ubuntu-22.04` | `dnf-helper-linux-x64` | `dnf-helper-linux-x64-full.zip` |
 | macOS arm64 | `macos-15` | `dnf-helper-macos-arm64` | `dnf-helper-macos-arm64-full.zip` |
 
-- **精简版**：PyInstaller 单文件（`packaging/dnf-helper.spec`），不含浏览器内核；双击显示原生设置面板，首次扫码时按需下载浏览器（约 130MB）。
+- **精简版**：PyInstaller 单文件（`packaging/dnf-helper.spec`），不含浏览器内核；双击显示原生设置面板，首次用到浏览器功能时按需下载浏览器（约 130MB）。
 - **完整版**：`packaging/build_full.py` 在 CI 预下载 Chromium，与 exe 一起打成 zip；解压后 exe 与 `browsers/` 同目录，入口 `configure_bundled_browser()` 自动设置 `PLAYWRIGHT_BROWSERS_PATH` 指向它，无需联网下载。
+
+**怎么选**：日常只用手机 QQ 扫码登录（QQ 主态 / 道聚城 / 助手凭证均为纯 HTTP）+ 论坛心悦自动补齐的话，**精简版**足够，体积最小；若要用账密自动登录、浏览器扫码，或网络不便下载 130MB 浏览器，选**完整版**开箱即用。两版本的活动领取逻辑、数据库格式与登录态加密完全一致，差别仅在浏览器内核是否随包附带。
+
+**内置浏览器（Playwright Chromium）的作用**——只用于登录态获取，活动领取本身不依赖它：
+
+| 能力 | 说明 | 需要浏览器 |
+| --- | --- | --- |
+| 手机扫码登录（QQ 主态 / 道聚城 / 助手） | 页面投屏二维码，手机确认即写入凭证，宿主机与容器一致 | 否（纯 HTTP） |
+| 论坛 / 心悦自动补齐 | 主态 skey 静默登录论坛、道聚城票据复用为心悦凭证 | 否（自动补齐失败才降级浏览器） |
+| **账密自动登录** | 在「登录设置」保存 QQ 密码并保持 `hybrid`，skey 失效后后台用浏览器账密重登，失败再弹二维码；滑块验证需在浏览器窗口手动完成 | 是 |
+| **打开原网页扫码 / 头像快捷登录** | 扫码弹窗的「备用：浏览器扫码」打开腾讯原登录页；固定 profile 记住已登录账号，下次显示头像，点一下即可登录；道聚城移动端扫码不写道域 skey，此方式可补 | 是 |
+| 论坛 / 心悦浏览器兜底 | 自动补齐失败时点「论坛登录 / 心悦登录」，浏览器打开对应页面扫码或复用头像 | 是 |
+
+浏览器 profile 固定在 `~/.dnf-helper/browser-profile/`（持久化），删除该目录可清除头像等浏览器登录态，不影响数据库凭证。容器内无图形界面，所有需要浏览器的能力都不可用，会提示改用纯 HTTP 扫码；详见 [无头环境的登录](#无头环境的登录) 与 [登录流程速查](login-guide.md)。
 
 双击 exe（无命令行参数）显示的是 tkinter 桌面设置面板（终端默认隐藏），提供环境检测、浏览器按需下载、定时领取、开机自启，点「启动主程序」才打开浏览器 Web UI。环境检测会检查服务端口（默认 8080），被占用时自动向上改用空闲端口，启动日志打印实际地址，不会因端口冲突失败；浏览器内核检测后才显示动作——已安装显示就绪，未安装才出现「下载浏览器」按钮。带参数时仍走原 CLI（定时任务用 `run --all`）。入口在 `packaging/entrypoint.py`，桌面模块在 `src/app/desktop/`。图标由 `packaging/render_icon.py` 纯标准库渲染（SVG 源在 `src/app/assets/icon.svg`），spec 用 `app.ico`、Web UI 用 `icon.png`。
 
