@@ -468,12 +468,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == "desktop":
             from app.desktop.launcher import show_launcher
 
-            # 与打包版双击行为一致：点了「启动主程序」才继续开 Web UI。
-            # 端口由 run() 统一做占用检测与自动避让。
-            if show_launcher():
-                from app.ui.app import run as run_ui
-
-                run_ui(host="0.0.0.0", port=8080, show=True)
+            # 与打包版双击行为一致：面板以后台子进程管理 Web UI，主线程不阻塞。
+            show_launcher()
         return 0
     except KeyboardInterrupt:
         # uvicorn/uvloop 下 Ctrl+C 会以 KeyboardInterrupt 逃出 asyncio.run，

@@ -75,9 +75,10 @@ def test_auto_relogin_requires_password(tmp_path: Path) -> None:
     assert "未保存" in detail
 
 
-def test_verify_auto_relogs_in_once_and_rechecks(
+def test_verify_skips_auto_relogin_when_disabled(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """自动账密重登暂停时，即使存了密码也不调用 auto_relogin。"""
     import app.sessions.relogin as relogin_mod
     from app.session_verify import SessionCheckResult
     from app.ui import services
@@ -88,32 +89,29 @@ def test_verify_auto_relogs_in_once_and_rechecks(
     set_login_password(aid, "pwd", settings)
 
     invalid = SessionCheckResult("ok", "有效", "invalid", "已失效")
-    valid = SessionCheckResult("ok", "有效", "ok", "有效")
     calls: list[str] = []
 
     def fake_verify(account_id: int, settings_arg: Settings, on_progress=None):
         calls.append("verify")
-        return invalid if calls.count("verify") == 1 else valid
+        return invalid
 
-    def fake_relogin(
-        account_id: int, settings_arg: Settings, cancel=None
-    ) -> tuple[bool, str]:
+    def must_not_relogin(*args, **kwargs):  # pragma: no cover - 暂停期间不应被调用
         calls.append("relogin")
-        return True, "自动重登成功"
+        raise AssertionError("自动账密重登暂未启用")
 
     monkeypatch.setattr(services, "verify_session", fake_verify)
-    monkeypatch.setattr(relogin_mod, "auto_relogin", fake_relogin)
+    monkeypatch.setattr(relogin_mod, "auto_relogin", must_not_relogin)
 
     result, detail = services.verify_session_with_relogin(aid, settings)
-    assert result.skey_status == "ok"
-    assert "已自动重登" in detail
-    assert calls == ["verify", "relogin", "verify"]
+    assert result.skey_status == "invalid"
+    assert detail == ""
+    assert calls == ["verify"]
 
 
-def test_verify_hybrid_relogs_in_by_password(
+def test_verify_hybrid_does_not_use_saved_password(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """hybrid 默认模式在 skey 失效时走后台账密重登并复验。"""
+    """默认 hybrid 在暂停自动登录后也不会读取保存的密码。"""
     import app.sessions.relogin as relogin_mod
     from app.session_verify import SessionCheckResult
     from app.ui import services
@@ -122,33 +120,29 @@ def test_verify_hybrid_relogs_in_by_password(
     settings = _settings()
     set_login_password(aid, "pwd", settings)  # 默认 hybrid
     invalid = SessionCheckResult("ok", "有效", "invalid", "已失效")
-    valid = SessionCheckResult("ok", "有效", "ok", "有效")
     calls: list[str] = []
 
     def fake_verify(account_id: int, settings_arg: Settings, on_progress=None):
         calls.append("verify")
-        return invalid if calls.count("verify") == 1 else valid
+        return invalid
 
     monkeypatch.setattr(services, "verify_session", fake_verify)
     monkeypatch.setattr(
         relogin_mod,
         "auto_relogin",
-        lambda account_id, settings_arg, cancel=None: (
-            calls.append("relogin"),
-            (True, "账密成功"),
-        )[1],
+        lambda account_id, settings_arg, cancel=None: (calls.append("relogin"), (True, "ok"))[1],
     )
 
     result, detail = services.verify_session_with_relogin(aid, settings)
-    assert result.skey_status == "ok"
-    assert "已自动重登" in detail
-    assert calls == ["verify", "relogin", "verify"]
+    assert result.skey_status == "invalid"
+    assert detail == ""
+    assert calls == ["verify"]
 
 
-def test_verify_hybrid_password_failure_marks_qr_fallback(
+def test_verify_invalid_session_leaves_qr_fallback_to_ui(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """hybrid 账密失败返回带前缀说明，供 UI 自动弹二维码兜底。"""
+    """验证服务只返回失效结果，二维码弹窗由 UI 层负责。"""
     import app.sessions.relogin as relogin_mod
     from app.session_verify import SessionCheckResult
     from app.ui import services
@@ -165,12 +159,14 @@ def test_verify_hybrid_password_failure_marks_qr_fallback(
     monkeypatch.setattr(
         relogin_mod,
         "auto_relogin",
-        lambda account_id, settings_arg, cancel=None: (False, "验证码待处理"),
+        lambda account_id, settings_arg, cancel=None: (_ for _ in ()).throw(
+            AssertionError("不应调用自动重登")
+        ),
     )
 
     result, detail = services.verify_session_with_relogin(aid, settings)
     assert result.skey_status == "invalid"
-    assert detail.startswith("自动重登失败：")
+    assert detail == ""
 
 
 def test_verify_does_not_relogin_without_auto_mode(
@@ -234,10 +230,10 @@ def test_verify_cancellation_interrupts_auto_relogin(
     assert "页面已关闭" in info.value.reason
 
 
-def test_verify_passes_cancel_down_to_auto_relogin(
+def test_verify_does_not_start_auto_relogin_with_cancel(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """验证链路必须把取消器透传给 auto_relogin。"""
+    """自动登录暂停期间，取消器不应被传给 auto_relogin（该函数不会被调用）。"""
     import app.sessions.relogin as relogin_mod
     from app.session_verify import SessionCheckResult
     from app.sessions.login_cancel import LoginCancel
@@ -254,11 +250,11 @@ def test_verify_passes_cancel_down_to_auto_relogin(
     )
     seen: list[object] = []
 
-    def fake_relogin(account_id: int, settings_arg: Settings, cancel=None):
+    def must_not_relogin(account_id: int, settings_arg: Settings, cancel=None):
         seen.append(cancel)
-        return False, "验证码待处理"
+        raise AssertionError("自动账密重登暂未启用")
 
-    monkeypatch.setattr(relogin_mod, "auto_relogin", fake_relogin)
+    monkeypatch.setattr(relogin_mod, "auto_relogin", must_not_relogin)
     cancel = LoginCancel()
     services.verify_session_with_relogin(aid, settings, cancel=cancel)
-    assert seen == [cancel]
+    assert seen == []

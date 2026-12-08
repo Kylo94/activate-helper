@@ -14,19 +14,28 @@ def test_desktop_command_parses() -> None:
 def test_desktop_command_shows_launcher(monkeypatch) -> None:
     calls: list[bool] = []
 
-    monkeypatch.setattr(launcher, "show_launcher", lambda: calls.append(True) or False)
+    def fake_show_launcher() -> None:
+        calls.append(True)
+
+    monkeypatch.setattr(launcher, "show_launcher", fake_show_launcher)
     assert cli.main(["desktop"]) == 0
     assert calls == [True]
 
 
-def test_desktop_launcher_cancelled_skips_ui(monkeypatch) -> None:
-    """面板被取消时不启动 Web UI。"""
+def test_desktop_launcher_does_not_start_ui_inline(monkeypatch) -> None:
+    """面板返回后 CLI 不再阻塞调用 Web UI；服务由面板的子进程管理。"""
     import app.ui.app as ui_app
 
-    monkeypatch.setattr(launcher, "show_launcher", lambda: False)
+    calls: list[bool] = []
+
+    def fake_show_launcher() -> None:
+        calls.append(True)
+
+    monkeypatch.setattr(launcher, "show_launcher", fake_show_launcher)
 
     def fail_ui(*_args, **_kwargs) -> None:
-        raise AssertionError("取消面板后不应启动 Web UI")
+        raise AssertionError("桌面面板不应在 CLI 主线程内启动 Web UI")
 
     monkeypatch.setattr(ui_app, "run", fail_ui)
     assert cli.main(["desktop"]) == 0
+    assert calls == [True]

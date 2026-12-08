@@ -1333,11 +1333,25 @@ def verify_session_with_relogin(
     allow_relogin: bool = True,
     cancel: LoginCancel | None = None,
 ) -> tuple[SessionCheckResult, str]:
-    """验证登录态；hybrid/auto_login 且 skey 失效时用保存密码后台重登一次并复验。
+    """验证登录态；自动账密重登暂未启用，失效时只返回结果，由 UI 弹二维码。
 
-    返回 ``(最终结果, 自动重登说明)``；说明为空表示没有触发自动重登。
-    账密失败时说明以 ``自动重登失败：`` 开头，供 UI 决定是否弹二维码兜底。
+    返回 ``(最终结果, 自动重登说明)``；当前说明始终为空。保留
+    ``allow_relogin`` / ``cancel`` 参数是为了兼容既有调用方与后续恢复自动登录。
     """
+    from app.sessions.relogin import AUTO_PASSWORD_RELOGIN_ENABLED
+
+    if cancel is not None:
+        cancel.raise_if_cancelled()
+    result = verify_session(account_id, settings, on_progress)
+
+    if (
+        not AUTO_PASSWORD_RELOGIN_ENABLED
+        or not allow_relogin
+        or result.overall_ok
+    ):
+        return result, ""
+
+    # 后期恢复自动登录时启用以下分支。
     from app.session_verify import STATUS_INVALID
     from app.sessions.relogin import (
         PASSWORD_RELOGIN_MODES,
@@ -1346,13 +1360,8 @@ def verify_session_with_relogin(
         has_login_password,
     )
 
-    if cancel is not None:
-        cancel.raise_if_cancelled()
-    result = verify_session(account_id, settings, on_progress)
     if (
-        not allow_relogin
-        or result.overall_ok
-        or result.skey_status != STATUS_INVALID
+        result.skey_status != STATUS_INVALID
         or get_login_mode(account_id, settings) not in PASSWORD_RELOGIN_MODES
         or not has_login_password(account_id, settings)
     ):

@@ -18,28 +18,33 @@ def _load_entrypoint():
     return module
 
 
-def test_no_args_shows_launcher_and_starts_ui(monkeypatch) -> None:
+def test_no_args_shows_launcher(monkeypatch) -> None:
     calls: list[list[str]] = []
+    launcher_calls: list[bool] = []
     monkeypatch.setattr(cli, "main", lambda argv: calls.append(list(argv)) or 0)
     monkeypatch.setattr(sys, "argv", ["dnf-helper.exe"])
 
     import app.desktop.launcher as launcher
 
-    monkeypatch.setattr(launcher, "show_launcher", lambda: True)
+    def fake_show_launcher() -> None:
+        launcher_calls.append(True)
+
+    monkeypatch.setattr(launcher, "show_launcher", fake_show_launcher)
     entrypoint = _load_entrypoint()
 
     assert entrypoint.run() == 0
-    assert calls == [["ui", "--show"]]
+    assert launcher_calls == [True]
+    assert calls == []  # Web UI 由面板的后台子进程管理，不再走入口主线程
 
 
-def test_no_args_launcher_cancelled_skips_ui(monkeypatch) -> None:
+def test_no_args_launcher_does_not_block_in_cli(monkeypatch) -> None:
     calls: list[list[str]] = []
     monkeypatch.setattr(cli, "main", lambda argv: calls.append(list(argv)) or 0)
     monkeypatch.setattr(sys, "argv", ["dnf-helper.exe"])
 
     import app.desktop.launcher as launcher
 
-    monkeypatch.setattr(launcher, "show_launcher", lambda: False)
+    monkeypatch.setattr(launcher, "show_launcher", lambda: None)
     entrypoint = _load_entrypoint()
 
     assert entrypoint.run() == 0

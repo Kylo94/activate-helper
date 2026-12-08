@@ -2,10 +2,13 @@
 
 登录方式按账号存进 ExtraCredential（Fernet 加密），取值如下：
 
-- ``hybrid``（默认）：失效时先用保存的密码后台账密重登，失败再弹二维码让用户扫码。
+- ``hybrid``（默认）：历史级联模式，失效时弹二维码让用户扫码。
 - ``qr_login``：失效时直接扫码重登，不保存密码。
-- ``auto_login``：失效时用保存的 QQ 密码自动账密重登，无需人工干预；失败只提示。
-- ``by_hand``：只给提示，由用户手动导入新 cookie。
+- ``auto_login``：历史账密模式，当前暂停自动重登，失效时同样弹二维码。
+- ``by_hand``：历史手动模式，当前暂停自动重登，失效时同样弹二维码。
+
+自动账密重登暂未启用（验证码/官网弹窗链路仍待完善）：检测到登录态失效后统一弹二维码。
+已保存的密码与登录方式配置继续保留，待自动登录恢复后可直接复用，无需用户重新录入。
 
 密码只以密文存在数据库（DNF_SECRET_KEY 派生的 Fernet 密钥），不写日志、
 不回显到 UI/CLI。更换 DNF_SECRET_KEY 后密码无法解密，需重新录入。
@@ -24,9 +27,11 @@ LOGIN_PASSWORD_KEY = "login_password"
 MODES = ("hybrid", "qr_login", "auto_login", "by_hand")
 DEFAULT_MODE = "hybrid"
 
-# 允许后台账密重登的模式（有保存密码才真正执行）
+# 自动账密重登暂未启用：登录失败统一弹二维码，后期恢复时只需改为 True。
+AUTO_PASSWORD_RELOGIN_ENABLED = False
+
+# 以下常量保留给后续恢复自动登录与兼容旧配置使用；当前流程不会走到账密重登。
 PASSWORD_RELOGIN_MODES = frozenset({"hybrid", "auto_login"})
-# 账密失败后还应自动弹二维码兜底的模式
 QR_FALLBACK_MODES = frozenset({"hybrid", "qr_login"})
 
 

@@ -20,7 +20,7 @@
 uv run python -m app.cli verify --account <账号ID>
 ```
 
-若保存了 QQ 密码且为 `hybrid` / `auto_login`，可先试「一键扫码重登」让系统自动恢复；否则按提示重新扫码或重新导入 Cookie。详见 [登录流程速查](login-guide.md)。
+自动账密重登暂未启用，点「一键扫码重登」会直接弹二维码；按提示重新扫码或重新导入 Cookie 即可。此前保存的密码与登录方式配置会保留。详见 [登录流程速查](login-guide.md)。
 
 ## 活动显示「当前不在活动开放时间」
 

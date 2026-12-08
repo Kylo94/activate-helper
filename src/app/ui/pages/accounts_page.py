@@ -18,7 +18,7 @@ from nicegui import context, run, ui
 
 from app.accounts import list_accounts
 from app.config import Settings
-from app.session_verify import relogin_hint
+from app.session_verify import STATUS_INVALID, relogin_hint
 from app.sessions.login_cancel import LoginCancel, LoginCancelled
 from app.ui import services, share_relay, state
 
@@ -587,6 +587,7 @@ def render(settings: Settings) -> None:
     # ---------- 弹窗：统一登录设置（模式 + 密码 + 立即登录） ----------
     def open_login_dialog() -> None:
         from app.sessions.relogin import (
+            AUTO_PASSWORD_RELOGIN_ENABLED,
             MODES,
             clear_login_password,
             get_login_mode,
@@ -599,12 +600,20 @@ def render(settings: Settings) -> None:
         if not aid:
             ui.notify("请先在左侧选择账号", type="warning")
             return
-        mode_labels = {
-            "hybrid": "级联重登（默认）：先后台账密，失败自动弹二维码",
-            "qr_login": "扫码重登：失效时直接弹二维码，不存密码",
-            "auto_login": "账密自动重登：失效时后台账密，失败只提示",
-            "by_hand": "手动导入：只给提示，不自动重登",
-        }
+        if AUTO_PASSWORD_RELOGIN_ENABLED:
+            mode_labels = {
+                "hybrid": "级联重登（默认）：先后台账密，失败自动弹二维码",
+                "qr_login": "扫码重登：失效时直接弹二维码，不存密码",
+                "auto_login": "账密自动重登：失效时后台账密，失败只提示",
+                "by_hand": "手动导入：只给提示，不自动重登",
+            }
+        else:
+            mode_labels = {
+                "hybrid": "级联重登（兼容旧配置）：当前按扫码处理",
+                "qr_login": "扫码重登：失效时直接弹二维码",
+                "auto_login": "账密自动重登（暂不可用）：当前按扫码处理",
+                "by_hand": "手动导入（暂不可用）：当前按扫码处理",
+            }
         target_labels = {
             "normal": "QQ（写入 uin / skey）",
             "djc": "道聚城 QC（写入 openid / access_token）",
@@ -615,7 +624,8 @@ def render(settings: Settings) -> None:
         with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:520px"):
             ui.label("登录设置").classes("ah-title q-mb-sm")
             ui.label(
-                "一处设置默认重登方式、保存 QQ 密码，并可立即登录。skey 过期时按下方策略自动处理。"
+                "自动账密重登暂未启用：skey 过期时统一弹二维码扫码。"
+                "当前设置与密码仅保留给后续恢复自动登录使用。"
             ).classes("ah-muted text-caption q-mb-md")
 
             ui.label("① 默认重登方式").classes("ah-muted text-caption")
@@ -623,7 +633,7 @@ def render(settings: Settings) -> None:
                 "w-full"
             )
 
-            ui.label("② QQ 密码（供 hybrid / auto_login 后台重登，加密存储）").classes(
+            ui.label("② QQ 密码（保留给后续自动重登，当前不用于后台登录）").classes(
                 "ah-muted text-caption q-mt-md"
             )
             password = (
@@ -1344,41 +1354,9 @@ def render(settings: Settings) -> None:
         current = {a.id: a.name for a in list_accounts()}
         name = current.get(aid, f"账号#{aid}")
 
-        # hybrid / auto_login：先用加密保存的密码后台账密重登（不卡 UI）。
-        # 失败后 hybrid 继续弹二维码兜底，auto_login 只提示（遵循用户选择）。
-        from app.sessions.relogin import (
-            PASSWORD_RELOGIN_MODES,
-            QR_FALLBACK_MODES,
-            auto_relogin,
-            get_login_mode,
-        )
-
-        mode = get_login_mode(aid, settings)
-        if mode in PASSWORD_RELOGIN_MODES and not skip_password:
-            cancel = LoginCancel()
-            active_login["cancel"] = cancel
-            ui.notify("正在用保存的密码后台重登…")
-            try:
-                ok, detail = await run.io_bound(auto_relogin, aid, settings, cancel)
-                if cancel.is_cancelled():
-                    return
-                if ok:
-                    ui.notify(f"{detail}，正在重新验证…", type="positive")
-                    refresh_credentials()
-                    await do_verify(allow_relogin=False)
-                    return
-                ui.notify(f"{detail}，改用扫码登录…", type="warning")
-            except LoginCancelled as exc:
-                ui.notify(exc.reason, type="warning")
-                return
-            except Exception as exc:  # noqa: BLE001
-                ui.notify(f"自动重登失败：{exc}，改用扫码登录…", type="warning")
-            finally:
-                active_login["cancel"] = None
-            if mode not in QR_FALLBACK_MODES:
-                return
-
-        # 扫码兜底统一走纯 HTTP 投屏；成功后弹窗回调写入同一 account_id
+        # 自动账密重登暂未启用：不再读取保存的密码，统一走纯 HTTP 扫码投屏。
+        # 保留 skip_password 参数兼容既有调用方，恢复自动登录时再启用分支。
+        del skip_password
         open_main_qr_dialog(aid, name)
 
     async def do_verify(allow_relogin: bool = True) -> None:
@@ -1419,15 +1397,10 @@ def render(settings: Settings) -> None:
                 ui.notify(relogin_detail, type="positive" if result.overall_ok else "warning")
                 refresh_accounts()
                 refresh_credentials()
-            # hybrid / qr_login：账密未成功时自动弹二维码兜底（用户无需再点按钮）
-            password_failed = relogin_detail.startswith("自动重登失败：")
-            if not result.overall_ok:
-                from app.sessions.relogin import QR_FALLBACK_MODES, get_login_mode
-
-                should_fallback = get_login_mode(aid, settings) in QR_FALLBACK_MODES
-                if should_fallback and (password_failed or not relogin_detail):
-                    ui.notify("账密未成功，正在打开扫码登录…", type="warning")
-                    await do_relogin(skip_password=True)
+            # 自动账密重登暂未启用：skey 失效时直接打开扫码登录（用户无需再点按钮）。
+            if not result.overall_ok and result.skey_status == STATUS_INVALID:
+                ui.notify("登录态失效，正在打开扫码登录…", type="warning")
+                await do_relogin(skip_password=True)
             if isinstance(verify_result, ui.label):
                 verify_result.text = f"🛡 {result.summary()}"
                 verify_result.classes(
@@ -1440,11 +1413,7 @@ def render(settings: Settings) -> None:
                 if result.overall_ok:
                     hint.set_visibility(False)
                 else:
-                    from app.sessions.relogin import get_login_mode
-
-                    hint.text = (
-                        f"⚠ 当前方式：{get_login_mode(aid, settings)}。{relogin_hint(result)}"
-                    )
+                    hint.text = f"⚠ 自动账密重登暂不可用，失效请扫码。{relogin_hint(result)}"
                     hint.set_visibility(True)
             show_relogin_button(not result.overall_ok)
         except LoginCancelled as exc:

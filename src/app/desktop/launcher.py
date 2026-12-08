@@ -2,9 +2,9 @@
 
 设计原则：
 - 只在本模块内部 import tkinter，避免无 GUI 环境导入主程序时报错；
-- 所有耗时动作（环境检测、下载浏览器）放后台线程，结果通过队列回主线程刷新，
-  不阻塞 UI 事件循环；
-- 「启动主程序」退出启动器后由入口启动 Web UI（浏览器），不在 GUI 内嵌服务。
+- 所有耗时动作（环境检测、下载浏览器、启动/关闭主服务）放后台线程，结果通过队列回主线程刷新；
+- Web UI 是阻塞服务，必须在独立子进程里运行；tkinter 主页面保持可响应，
+  并提供启动、状态显示与关闭服务。
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from collections.abc import Callable
 from tkinter import messagebox, ttk
 from typing import Any
 
-from app.desktop import browser_manager, environment, system_tasks
+from app.desktop import browser_manager, environment, service, system_tasks
 
 WINDOW_TITLE = "DNF 蚊子腿助手"
 WINDOW_SIZE = "620x560"
@@ -41,8 +41,13 @@ class Launcher:
         self._autostart = tk.BooleanVar(value=system_tasks.autostart_enabled())
         self._info = tk.StringVar(value="")
         self._browser_action_text = tk.StringVar(value="")
-        self._start_requested = False
+        self._service_status = tk.StringVar(value="主服务：未启动")
+        self._service = service.MainService()
+        self._service_was_running = False
         self._browser_action_button: ttk.Button | None = None
+        self._start_button: ttk.Button | None = None
+        self._stop_button: ttk.Button | None = None
+        self._service_label: ttk.Label | None = None
 
         self._build_widgets()
         self._poll_queue()
@@ -65,6 +70,24 @@ class Launcher:
 
         status = ttk.Label(main, textvariable=self._status, foreground="#2a7")
         status.pack(anchor=tk.W, pady=(0, PAD))
+
+        service_frame = ttk.LabelFrame(main, text="主服务", padding=PAD)
+        service_frame.pack(fill=tk.X, pady=(0, PAD))
+        self._service_label = ttk.Label(
+            service_frame, textvariable=self._service_status, foreground="#666"
+        )
+        self._service_label.grid(row=0, column=0, columnspan=2, sticky=tk.W)
+        self._start_button = ttk.Button(
+            service_frame, text="打开主服务", command=self._start_main_app
+        )
+        self._start_button.grid(row=1, column=0, sticky=tk.EW, padx=(0, 6), pady=(8, 0))
+        self._stop_button = ttk.Button(
+            service_frame, text="关闭服务", command=self._stop_main_app
+        )
+        self._stop_button.grid(row=1, column=1, sticky=tk.EW, pady=(8, 0))
+        self._stop_button.state(["disabled"])
+        service_frame.columnconfigure(0, weight=1)
+        service_frame.columnconfigure(1, weight=1)
 
         env_frame = ttk.LabelFrame(main, text="环境信息", padding=PAD)
         env_frame.pack(fill=tk.BOTH, expand=True)
@@ -119,10 +142,7 @@ class Launcher:
 
         footer = ttk.Frame(main)
         footer.pack(fill=tk.X, pady=(PAD, 0))
-        ttk.Button(footer, text="退出", command=self._on_close).pack(side=tk.RIGHT, padx=(6, 0))
-        ttk.Button(footer, text="启动主程序", command=self._start_main_app).pack(
-            side=tk.RIGHT
-        )
+        ttk.Button(footer, text="退出", command=self._on_close).pack(side=tk.RIGHT)
 
     # ---- 队列与线程 ----
 
@@ -145,8 +165,14 @@ class Launcher:
                 elif kind == "task":
                     self._status.set(payload.message)
                     messagebox.showinfo("定时任务", payload.message)
+                elif kind == "service":
+                    self._status.set(payload.message)
+                    self._refresh_service_state()
+                    if not payload.ok:
+                        messagebox.showerror("主服务", payload.message)
         except queue.Empty:
             pass
+        self._refresh_service_state()
         self.root.after(200, self._poll_queue)
 
     def _run_in_thread(self, action: Callable[[], Any], kind: str) -> None:
@@ -154,7 +180,7 @@ class Launcher:
             try:
                 self._queue.put((kind, action()))
             except Exception as exc:  # noqa: BLE001  线程异常必须回传，否则界面无响应
-                self._queue.put((kind, type("Result", (), {"ok": False, "message": str(exc)})()))
+                self._queue.put((kind, service.ServiceStatus(False, str(exc))))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -206,21 +232,46 @@ class Launcher:
             self._autostart.set(not enabled)
             messagebox.showerror("开机自启", result.message)
 
+    # ---- 主服务 ----
+
+    def _refresh_service_state(self) -> None:
+        """轮询子进程状态并同步按钮；只在 tkinter 主线程调用。"""
+        running = self._service.is_running()
+        if running != self._service_was_running:
+            self._service_was_running = running
+            if running:
+                self._service_status.set("主服务：已打开")
+                if self._service_label is not None:
+                    self._service_label.configure(foreground="#2a7")
+            else:
+                self._service_status.set("主服务：未启动")
+                if self._service_label is not None:
+                    self._service_label.configure(foreground="#666")
+        if self._start_button is not None:
+            self._start_button.configure(state=tk.DISABLED if running else tk.NORMAL)
+        if self._stop_button is not None:
+            self._stop_button.configure(state=tk.NORMAL if running else tk.DISABLED)
+
     def _start_main_app(self) -> None:
-        self._start_requested = True
-        self.root.quit()
+        self._status.set("正在打开主服务…")
+        self._run_in_thread(self._service.start, "service")
+
+    def _stop_main_app(self) -> None:
+        self._status.set("正在关闭主服务…")
+        self._run_in_thread(self._service.stop, "service")
 
     def _on_close(self) -> None:
-        self._start_requested = False
+        # 退出面板时一并关闭服务，避免留下无窗口可管理的后台进程。
+        if self._service.is_running():
+            self._service.stop()
         self.root.quit()
 
-    def run(self) -> bool:
-        """显示面板，返回是否需要启动主程序（浏览器 Web UI）。"""
+    def run(self) -> None:
+        """显示面板；主服务由面板自己管理，退出面板后返回。"""
         self.root.mainloop()
         self.root.destroy()
-        return self._start_requested
 
 
-def show_launcher() -> bool:
-    """启动桌面设置面板；返回 True 表示用户点了「启动主程序」。"""
-    return Launcher().run()
+def show_launcher() -> None:
+    """启动桌面设置面板。"""
+    Launcher().run()

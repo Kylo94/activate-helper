@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.desktop import browser_manager, environment, system_tasks
+from app.desktop import browser_manager, environment, service, system_tasks
 
 # ---- 环境检测 ----
 
@@ -244,3 +244,82 @@ def test_autostart_windows_registry(monkeypatch: pytest.MonkeyPatch) -> None:
     assert result.ok is True
     assert system_tasks.autostart_enabled() is True
     assert "dnf-helper.exe" in stored["DnfHelper"]
+
+
+# ---- 主服务进程管理 ----
+
+
+def test_service_command_source_and_frozen(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(service, "is_frozen", lambda: False)
+    source_cmd = service.service_command()
+    assert source_cmd[1:] == ["-m", "app.cli", "ui", "--show"]
+
+    env = service.service_environment()
+    assert str(service.SOURCE_SRC_DIR) in env["PYTHONPATH"]
+
+    monkeypatch.setattr(service, "is_frozen", lambda: True)
+    frozen_cmd = service.service_command()
+    assert frozen_cmd[-2:] == ["ui", "--show"]
+    assert str(service.SOURCE_SRC_DIR) not in service.service_environment()["PYTHONPATH"]
+
+
+def test_main_service_start_and_stop(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(service, "user_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(sys, "platform", "darwin")
+
+    class FakeProcess:
+        def __init__(self) -> None:
+            self.terminated = False
+            self.waited = False
+
+        def poll(self) -> int | None:
+            return None if not self.terminated else 0
+
+        def terminate(self) -> None:
+            self.terminated = True
+
+        def wait(self, timeout: float | None = None) -> int:
+            self.waited = True
+            return 0
+
+        @property
+        def pid(self) -> int:
+            return 12345
+
+    process = FakeProcess()
+    calls: list[list[str]] = []
+
+    def fake_popen(command: list[str], **_kwargs: object) -> FakeProcess:
+        calls.append(command)
+        return process
+
+    controller = service.MainService(fake_popen)
+    assert controller.is_running() is False
+
+    started = controller.start()
+    assert started.ok is True
+    assert "已启动" in started.message
+    assert controller.is_running() is True
+    assert controller.start().ok is False  # 不重复拉起
+    assert len(calls) == 1
+
+    stopped = controller.stop()
+    assert stopped.ok is True
+    assert "已关闭" in stopped.message
+    assert process.terminated is True
+    assert process.waited is True
+    assert controller.is_running() is False
+
+
+def test_main_service_detects_unexpected_exit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(service, "user_data_dir", lambda: tmp_path)
+
+    class ExitedProcess:
+        def poll(self) -> int:
+            return 1
+
+    controller = service.MainService(lambda *_args, **_kwargs: ExitedProcess())
+    assert controller.start().ok is True
+    assert controller.is_running() is False

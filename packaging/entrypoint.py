@@ -23,8 +23,6 @@ _SRC = Path(__file__).resolve().parents[1] / "src"
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-_DEFAULT_ARGV: tuple[str, ...] = ("ui", "--show")
-
 
 def configure_bundled_browser() -> None:
     """完整版解压后，exe 同目录的 browsers/ 即内置 Chromium，指向它。"""
@@ -73,9 +71,9 @@ def run(argv: Sequence[str] | None = None) -> int:
     if not args:
         from app.desktop.launcher import show_launcher
 
-        if not show_launcher():
-            return 0
-        args = list(_DEFAULT_ARGV)
+        # 面板自己以后台子进程管理 Web UI，退出面板后直接结束入口进程。
+        show_launcher()
+        return 0
     return main(args)
 
 
