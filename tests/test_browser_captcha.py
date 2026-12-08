@@ -67,15 +67,17 @@ class FakeFrame:
         return None
 
 
-def test_reveal_captcha_enlarges_grid_iframe() -> None:
-    """宫格验证码 iframe 必须被放大到足以显示 3 列和提交按钮。"""
-    frame = FakeFrame({"#tcaptcha_iframe": 1})
+def test_reveal_captcha_centers_without_resizing() -> None:
+    """验证码组件内部按 2x 渲染，禁止强改 iframe 尺寸（会撑爆内部画布致裁切）。"""
+    frame = FakeFrame({"#tcaptcha_iframe_dy": 1})
     assert reveal_captcha(frame) is True
     assert frame.viewports and frame.viewports[-1]["width"] >= 1440
-    script, arg = frame.locators["#tcaptcha_iframe"].calls[0]
-    assert "Math.max(box.width, minWidth)" in script
-    assert arg == [560, 440]
-    # iframe 内部也要去掉 transform/overflow 裁切
+    script, _ = frame.locators["#tcaptcha_iframe_dy"].calls[0]
+    # 居中外层容器，但绝不 set width/height
+    assert "position = 'fixed'" in script
+    assert "closest('#newVcodeIframe')" in script
+    assert "style.width" not in script and "style.height" not in script
+    # 内部也要去掉 transform/overflow 裁切
     assert frame.frame_calls and "overflow = 'visible'" in frame.frame_calls[0]
 
 
@@ -111,9 +113,9 @@ def test_wait_triggers_then_reveals_captcha() -> None:
     assert wait_and_reveal_captcha(frame, timeout=2) is True
     # 触发脚本被调用过
     assert any("showNewVC" in call for call in frame.frame_calls)
-    # iframe 被放大
-    script, arg = frame.locators["#tcaptcha_iframe_dy"].calls[0]
-    assert arg == [560, 440]
+    # iframe 被居中（不改尺寸）
+    script, _ = frame.locators["#tcaptcha_iframe_dy"].calls[0]
+    assert "position = 'fixed'" in script
 
 
 def test_wait_and_reveal_captcha_honours_cancel() -> None:

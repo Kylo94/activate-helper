@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.28.3] - 2026-12-08
+
+### 修复
+
+- 撤销 v1.28.1/v1.28.2 对验证码 iframe 的强制放大：真实账号端到端实测确认，腾讯新版点选/滑动验证码 `#tcaptcha_iframe_dy` 的 iframe 自然尺寸 300×230，内部按 2 倍（600×460）高清渲染，图片与「确定」按钮都在内部画布内、由组件自身缩放，强行把 iframe 撑到 560×440 会让内部画布暴涨到 2880×1920，导致图片被裁、按钮被挤出视口——即「图片只显示一半、看不到提交按钮」的成因。现 `reveal_captcha()` 不再修改 iframe 的 width/height，只把外层容器 fixed 居中并清除父级 transform/overflow 裁切，让组件按自然尺寸完整呈现；`trigger_captcha()` 主动触发风控验证码的逻辑保留。
+
 ## [1.28.2] - 2026-12-08
 
 ### 修复

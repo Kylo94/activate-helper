@@ -135,12 +135,15 @@ def reveal_login_frame(page: Any) -> bool:
 
 
 def reveal_captcha(page: Any) -> bool:
-    """若页面（含嵌套 iframe）出现腾讯验证码，放大窗口并把验证码完整居中。
+    """把腾讯验证码容器居中并确保完整可见。
 
-    腾讯验证码有多种形态：滑动拼图（``#tcaptcha_iframe_dy``）与点选宫格
-    （``#tcaptcha_iframe``）。宫格验证码内容宽于 iframe 默认尺寸，6 宫格会被
-    裁成 2 列、确认按钮落在可视区外。这里除了 fixed 居中，还显式放大 iframe
-    到至少 560×440，并清掉 iframe 内部的 transform/overflow 裁切。
+    关键（真实账号端到端实测）：新版验证码 ``#tcaptcha_iframe_dy``（点选/滑动）
+    的 iframe 自然尺寸是 300×230，内部按 **2 倍**（600×460）高清渲染，图片与
+    「确定」按钮都在内部画布内，由腾讯组件自己缩放显示。强行把 iframe 撑大到
+    560×440 会让内部画布暴涨到 2880×1920，图片被裁、按钮被挤出视口——这正是
+    「图片只显示一半、看不到提交按钮」的成因。因此这里 **不改 iframe 的
+    width/height**，只把外层容器 fixed 居中、清掉父级 transform/overflow 裁切，
+    让腾讯组件按自然尺寸完整呈现。
     """
     selectors = (
         "#tcaptcha_iframe_dy",
@@ -149,8 +152,6 @@ def reveal_captcha(page: Any) -> bool:
         "iframe[src*='tcaptcha']",
         ".tcaptcha-transform iframe",
     )
-    # 宫格验证码实测单列约 130px、3 列 + 间距超过 400px；留足余量。
-    min_width, min_height = 560, 440
 
     def reveal(locator: Any) -> None:
         try:
@@ -161,25 +162,23 @@ def reveal_captcha(page: Any) -> bool:
             locator.first.scroll_into_view_if_needed(timeout=5000)
         except Exception:  # noqa: BLE001  验证码 iframe 可能尚在动画中
             pass
+        # 居中外层容器（newVcodeIframe / wrapper），不动 iframe 自身的尺寸，
+        # 保持腾讯内部 2x 渲染与缩放不变。
         locator.first.evaluate(
-            """(el, size) => {
-                const [minWidth, minHeight] = size;
-                const box = el.getBoundingClientRect();
-                const width = Math.max(box.width, minWidth);
-                const height = Math.max(box.height, minHeight);
-                el.style.width = `${width}px`;
-                el.style.height = `${height}px`;
-                el.setAttribute('width', String(width));
-                el.setAttribute('height', String(height));
-                el.style.maxWidth = 'none';
-                el.style.maxHeight = 'none';
-                el.style.position = 'fixed';
-                el.style.left = `${Math.max(0, (window.innerWidth - width) / 2)}px`;
-                el.style.top = `${Math.max(0, (window.innerHeight - height) / 2)}px`;
-                el.style.transform = 'none';
-                el.style.zIndex = '2147483647';
-            }""",
-            [min_width, min_height],
+            """el => {
+                const box = el.closest('#newVcodeIframe') ||
+                            el.closest('#tcaptcha_wrapper_transform_dy') || el;
+                const r = box.getBoundingClientRect();
+                box.style.position = 'fixed';
+                box.style.left = `${Math.max(0, (window.innerWidth - r.width) / 2)}px`;
+                box.style.top = `${Math.max(0, (window.innerHeight - r.height) / 2)}px`;
+                box.style.marginLeft = '0';
+                box.style.transform = 'none';
+                box.style.zIndex = '2147483647';
+                // 只清裁切，不改尺寸
+                box.style.overflow = 'visible';
+                box.parentElement && (box.parentElement.style.overflow = 'visible');
+            }"""
         )
 
     def unclip_frame(frame: Any) -> None:
