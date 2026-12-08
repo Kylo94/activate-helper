@@ -65,7 +65,7 @@ uv run python -m app.cli ui --host 0.0.0.0 --port 9000 --show
 镜像由 GitHub Actions 在推送 `vX.Y.Z` tag 时构建并推送到 Docker Hub（`kylo94c/activate_helper:latest`，同时打版本号标签）；Compose 只负责拉取，部署端不需要源码，也不用 `docker build`。
 
 ```bash
-# 1. 准备 .env（DNF_SECRET_KEY 等，见「配置与安全」）与 ./data 目录
+# 1. 准备 .env（可选；密钥留空会自动生成）与 ./data 目录
 # 2. 拉取镜像并启动
 docker compose pull
 docker compose up -d

@@ -43,6 +43,26 @@ def default_database_url() -> str:
     return f"sqlite:///{user_data_dir() / 'dnf_helper_local.db'}"
 
 
+SECRET_KEY_FILENAME = "secret.key"
+
+
+def secret_key_path(database_url: str) -> Path:
+    """登录态加密密钥文件路径：与 SQLite 数据库同目录。
+
+    密钥必须跟随数据库一起持久化，否则容器重建/用户换目录后数据库还在、
+    密钥丢失，已保存的登录态就全部无法解密。Docker 里数据库落在挂载的
+    ``/data``，密钥也随之落在该卷内。
+    """
+    prefix = "sqlite:///"
+    if database_url.startswith(prefix):
+        raw = database_url[len(prefix) :]
+        if raw and raw != ":memory:":
+            # sqlite:////abs/path.db -> raw 为 /abs/path.db（多一个斜杠）
+            # sqlite:///./rel/path.db -> raw 为 ./rel/path.db
+            return Path(raw).expanduser().resolve().parent / SECRET_KEY_FILENAME
+    return user_data_dir() / SECRET_KEY_FILENAME
+
+
 def default_definitions_dir() -> Path:
     """内置活动定义目录（只读基线）。"""
     return resource_root() / "app" / "activities" / "definitions"

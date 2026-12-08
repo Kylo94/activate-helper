@@ -43,7 +43,7 @@ crontab -e
 适合已经用 Docker 部署的场景。仓库提供 `docker-compose.cron.yml` 作为示例；镜像由 GitHub Actions 推送到 Docker Hub（`kylo94c/activate_helper`），不本地构建：
 
 ```bash
-# 1. 确保 .env 配好（含 DNF_SECRET_KEY）
+# 1. 准备 .env（密钥可留空，程序首次运行自动生成）
 # 2. 拉取镜像
 docker compose -f docker-compose.cron.yml pull
 # 3. 首次准备：初始化数据库并扫码登录

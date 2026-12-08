@@ -2,7 +2,7 @@
 
 DNF「蚊子腿」活动领取工具，提供 **CLI** 与 **Web UI** 两种形态。把多账号、登录态、活动执行与运行记录收拢到一个界面里，普通活动用 JSON 声明即可新增，复杂接口保留 Python 适配器。
 
-- 当前版本：`1.24.2`
+- 当前版本：`1.24.3`
 - 运行形态：本地 CLI 或浏览器 Web UI（NiceGUI），SQLite 文件持久化；可 Docker 部署
 - 活动定义：`src/app/activities/definitions/*.json`，详见 [活动配置文档](docs/activity-config.md)
 
@@ -33,20 +33,19 @@ uv sync --group build   # 如需本地打包单文件，额外装 pyinstaller
 
 **Docker 镜像**：推送 `v*` tag 后，GitHub Actions 自动构建镜像并推送到 Docker Hub `kylo94c/activate_helper`（`latest` 与版本号标签）；`docker compose up -d` 直接从 Docker Hub 拉取，无需本地源码或 `docker build`。仓库需配置 `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` 两个 Actions secrets，详见 [打包与发布](docs/packaging.md)。
 
-准备 `.env`（可从 `.env.example` 复制）：
+准备 `.env`（可选，可从 `.env.example` 复制；不配也能直接运行）：
 
 ```dotenv
-DNF_SECRET_KEY=<随机长字符串，至少 16 位>
 DNF_TIMEZONE=Asia/Shanghai
 ```
 
-生成密钥：`python -c "import secrets; print(secrets.token_urlsafe(48))"`，然后初始化数据库：
+登录态加密密钥**无需手动生成**：首次启动时程序自动生成并保存到数据库同目录的 `secret.key`，之后自动复用。如果想自己指定，在 `.env` 里加 `DNF_SECRET_KEY=<至少 16 位的随机字符串>`（如 `python -c "import secrets; print(secrets.token_urlsafe(48))"`），显式配置优先于自动生成。然后初始化数据库：
 
 ```bash
 uv run python -m app.cli init
 ```
 
-> **密钥只生成一次。** 更换 `DNF_SECRET_KEY` 后已保存的登录态无法解密，必须重新导入。`.env` 已在 `.gitignore` 中。
+> **密钥只生成一次。** 更换密钥或只搬数据库不搬 `secret.key`，已保存的登录态都无法解密，必须重新导入。`.env`、`data/` 均已在 `.gitignore` 中。
 
 ## 五分钟上手
 

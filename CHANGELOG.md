@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.24.3] - 2026-12-08
+
+### 修复
+
+- 终端用户（Windows/macOS/Linux 打包版、Docker）首次运行不再要求手动生成 `DNF_SECRET_KEY`。此前启动校验把该密钥当必填项，用户没有 Python 环境也无法双击 exe 配 `.env`，一启动就被「请设置足够强的 DNF_SECRET_KEY」挡住。现在密钥留空时由程序首次运行自动生成并持久化到数据库同目录的 `secret.key`（源码 `data/`、打包版 `~/.dnf-helper/`、Docker `/data/`），后续自动复用；显式配置的密钥仍优先，老用户已有登录态不受影响。补 6 项密钥生成/复用/持久化路径测试。
+
 ## [1.24.2] - 2026-12-08
 
 ### 变更

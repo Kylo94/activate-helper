@@ -8,7 +8,7 @@
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `DNF_SECRET_KEY` | 无（必填） | 登录态加密密钥，至少 16 位，不能是占位值 |
+| `DNF_SECRET_KEY` | 空（留空自动生成） | 登录态加密密钥；留空时首次启动自动生成并保存到数据库同目录的 `secret.key`，后续复用。显式填写需至少 16 位、非占位值 |
 | `DNF_TIMEZONE` | `Asia/Shanghai` | 业务时区，用于「今天/本月」判定与时间窗口 |
 | `DNF_DATABASE_URL` | 源码：项目根 `data/dnf_helper_local.db`；打包版：`~/.dnf-helper/dnf_helper_local.db` | SQLite 路径 |
 | `DNF_USER_DATA_DIR` | 空（源码用项目 `data/`，打包版用 `~/.dnf-helper/`） | 打包版的数据根目录（数据库、自定义活动定义） |
@@ -37,7 +37,8 @@
 ## 安全说明
 
 - 工具默认只在本机运行；Web UI 默认监听 `0.0.0.0:8080`（便于 Docker / 局域网访问），**请不要直接暴露到公网**。只在本机使用时建议 `uv run python -m app.cli ui --host 127.0.0.1` 把监听限制在回环地址，或用防火墙/反代加访问控制。CLI 命令本身不开放任何端口。
-- `skey`、`openid`、`access_token` 和完整 Cookie 经 `DNF_SECRET_KEY` 派生密钥加密后入库。
+- `skey`、`openid`、`access_token` 和完整 Cookie 经加密密钥派生后入库。密钥默认由程序首次运行自动生成，存到数据库同目录的 `secret.key`（源码版 `data/secret.key`、打包版 `~/.dnf-helper/secret.key`、Docker `/data/secret.key`），权限仅当前用户可读写；也可在 `.env` 里用 `DNF_SECRET_KEY` 显式指定。
+- **密钥文件要与数据库一起备份/迁移**：只搬数据库不搬 `secret.key`，已保存的登录态会因无法解密而全部失效，需重新导入。
 - 不要把 `.env`、`data/` 或数据库文件提交到版本库（已配置 gitignore）。
 - 不要在公共电脑上保存他人账号登录态。
 - 登录态失效后重新扫码或导入，不要复用过期 Cookie。

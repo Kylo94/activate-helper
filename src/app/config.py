@@ -1,13 +1,15 @@
 """本地运行配置：Pydantic Settings，环境变量前缀 DNF_，支持 .env 覆盖。"""
 
 import logging
+import os
+import secrets
 from functools import lru_cache
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.timeutil import DEFAULT_TIMEZONE, validate_tz
-from app.paths import default_database_url
+from app.paths import default_database_url, secret_key_path
 
 logger = logging.getLogger(__name__)
 
@@ -60,19 +62,46 @@ class Settings(BaseSettings):
         return value.strip() or _MISSING_SECRET
 
 
+def _load_or_create_secret_key(settings: Settings) -> str:
+    """读取已持久化的密钥；不存在则生成并写入数据库同目录。
+
+    终端用户（打包版 exe / Docker / 源码）都不该被要求手动生成密钥。
+    文件与数据库同目录，确保随数据卷一起备份/迁移，避免"库在密钥丢"导致登录态全失效。
+    """
+    path = secret_key_path(settings.database_url)
+    if path.is_file():
+        existing = path.read_text(encoding="utf-8").strip()
+        if (
+            existing
+            and len(existing) >= _MIN_SECRET_LENGTH
+            and existing not in _PLACEHOLDER_SECRETS
+        ):
+            return existing
+        logger.warning("密钥文件 %s 内容无效，将重新生成；旧的登录态可能需要重新导入", path)
+
+    key = secrets.token_urlsafe(48)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # 0o600：仅当前用户可读写（Windows 上 mode 参数被忽略，属预期）
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(key)
+    logger.info("已自动生成登录态加密密钥：%s", path)
+    return key
+
+
 def validate_for_runtime(settings: Settings) -> None:
-    """启动时校验：时区必须合法，登录态加密密钥必须足够强。"""
+    """启动时校验：时区合法；密钥缺省时自动生成并持久化，显式弱值仍拒绝。"""
     validate_tz(settings.timezone)
 
-    if (
-        settings.secret_key == _MISSING_SECRET
-        or settings.secret_key in _PLACEHOLDER_SECRETS
-        or len(settings.secret_key) < _MIN_SECRET_LENGTH
-    ):
+    if settings.secret_key == _MISSING_SECRET:
+        # 终端用户零配置：首次运行生成，之后从同目录文件复用
+        settings.secret_key = _load_or_create_secret_key(settings)
+        return
+
+    if settings.secret_key in _PLACEHOLDER_SECRETS or len(settings.secret_key) < _MIN_SECRET_LENGTH:
         raise RuntimeError(
-            "请设置足够强的 DNF_SECRET_KEY（至少 16 位，且不能使用占位值）。"
-            "该密钥用于加密本地保存的 skey/openid/access_token；"
-            "生成示例：python -c \"import secrets; print(secrets.token_urlsafe(48))\""
+            "DNF_SECRET_KEY 过短或仍是占位值（至少 16 位）。"
+            "若想让程序自动生成并保存密钥，请直接移除该项配置。"
         )
 
 
