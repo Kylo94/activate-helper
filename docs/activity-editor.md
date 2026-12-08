@@ -113,17 +113,20 @@ uv run python -m app.cli ui
 | 字段 | 说明 |
 | --- | --- |
 | 步骤名称 | `label`，支持 `{变量}` 渲染，出现在详情和日志里 |
-| 步骤类型 | `op` 领取 / `query` 查询 / `skip` 跳过 / `repeat` 循环，切换后字段区自动变化 |
+| 步骤类型 | `op` 领取 / `query` 查询 / `skip` 跳过 / `repeat` 循环 / `foreach` 遍历 / `branch` 分支 / `set` 计算，切换后字段区自动变化 |
 | 延时（秒） | 该步执行后的等待秒数，用于限频，如 `3` |
 
 ### 按类型出现的字段
 
-- **op（领取 op）**：`flow_id`（IDE flow ID 或 HTTP 请求名）、`已领取视为跳过`（`expect_done`）、`完成提示`、`已领取提示`。
+- **op（领取 op，默认）**：`flow_id`（IDE flow ID 或 HTTP 请求名）、`已领取视为跳过`（`expect_done`）、`完成提示`（`done_detail`）、`已领取提示`（`already_detail`）。
 - **query（查询 query）**：`flow_id`、`抽取后详情`（`detail`），以及「📤 从响应抽取变量」区块（见下文）。
 - **skip（跳过 skip）**：`跳过提示`（`message`）——当 `when` 命中时，整个活动以成功状态早停，提示用这句话。
-- **repeat（循环 repeat）**：`固定次数`（`count`）、`次数变量名`（`count_var`，如从 query 抽出的 `lottery_left`）、`序号变量名`（默认 `index`，1 开始）、`提前结束提示`，以及递归的「↻ 循环体子步骤」——子步骤可以再次是任意类型，也能继续嵌套 repeat。
+- **repeat（循环 repeat）**：`固定次数`（`count`）、`次数变量名`（`count_var`，如从 query 抽出的 `lottery_left`）、`序号变量名`（默认 `index`，1 开始）、`提前结束提示`（`break_detail`）、提前结束关键词（`break_codes`，逗号分隔；响应文案命中即跳出循环），以及递归的「↻ 循环体子步骤」——子步骤可以再次是任意类型，也能继续嵌套 repeat。
+- **foreach（遍历 foreach）**：`列表变量名`（`list_var`，通常是 query 用 `type: list` 抽出的列表）、`元素变量名`（默认 `item`）、`序号变量名`（默认 `index`）、`提前结束提示`（`break_detail`），以及递归的「↻ 循环体子步骤」；用 `{item.字段}` 访问当前元素。
+- **branch（分支 branch）**：不填 `flow_id`，按「🔀 执行条件 when」把流程分成「条件成立时 then」和「条件不成立时 else」两组子步骤，各自可递归添加任意类型步骤。与步骤级 `when` 只跳过单步不同，`branch` 控制的是整组流程走哪条路。
+- **set（计算 set）**：在「🧮 变量计算 set」键值表里填「变量名 → 计算规则」，只用白名单函数（如 `hash33`、`json_encode`、`coalesce` 等）算出变量供后续步骤使用，不执行任意 Python 代码；完整函数清单见 [活动配置文档](activity-config.md) 的「七种步骤类型」。
 
-四种类型都能配「🔀 执行条件 when」「步骤级变量 vars」「请求参数 params」「🛡 错误软跳过 on_error」和「条件不满足时的说明」。循环体内的 `when` 常配合 `{index_var}` 分档领奖。
+七种类型都能配「🔀 执行条件 when」「步骤级变量 vars」「请求参数 params」「🛡 错误软跳过 on_error」和「条件不满足时的说明」。循环体（`repeat` / `foreach`）的子步骤可继续嵌套；循环体内的 `when` 常配合 `{index_var}` 分档领奖。
 
 ---
 

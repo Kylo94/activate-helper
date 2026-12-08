@@ -9,7 +9,7 @@
 | 标签 | 用途 |
 | --- | --- |
 | `kylo94c/activate_helper:latest` | Compose 默认拉取，始终指向最近一次成功构建 |
-| `kylo94c/activate_helper:X.Y.Z` | 固定版本，回滚或复现时改用此标签（如 `1.4.0`） |
+| `kylo94c/activate_helper:X.Y.Z` | 固定版本，回滚或复现时改用此标签（如 `1.26.0`） |
 
 前置条件：仓库 Settings → Secrets and variables → Actions 配置 `DOCKERHUB_USERNAME`（用户名）与 `DOCKERHUB_TOKEN`（Access Token，勿用账号密码）。tag 版本必须与 `pyproject.toml` 的 `version` 一致，否则 workflow 主动失败；手动触发（workflow_dispatch）按当前 pyproject 版本构建推送。
 
@@ -52,7 +52,7 @@ chmod +x dnf-helper-*
 .\dnf-helper-windows-x64.exe ui
 ```
 
-Windows 直接双击 `dnf-helper-windows-x64.exe` 等价于执行 `ui --show`：启动 Web UI 并自动打开浏览器。若启动失败，控制台会打印完整 traceback，并停在「按回车键关闭窗口...」提示，方便复制报错；正常退出不会停留。后台任务或 CI 里请显式传子命令，非交互终端不会暂停。
+Windows 直接双击 `dnf-helper-windows-x64.exe`（无命令行参数）先打开原生桌面设置面板，可检测环境、安装内置浏览器、配置定时领取与开机自启；点面板里的「启动主程序」后才打开浏览器 Web UI（等价于 `ui --show`）。打包版终端默认隐藏，启动失败时用错误弹窗显示原因；从终端带参数运行则打印完整 traceback，交互终端下停在「按回车键关闭窗口...」方便复制报错，正常退出或非交互终端（后台任务 / CI）不会停留——这类场景请显式传子命令。源码环境没有桌面面板，用 `uv run python -m app.cli desktop` 打开同一面板（见 [CLI 参考](cli-reference.md)）。
 
 ### 数据落在哪里
 
@@ -121,10 +121,10 @@ uv run pyinstaller --noconfirm --clean \
 3. 打 tag 并推送：
 
    ```bash
-   git tag v1.8.1
-   git push origin v1.8.1
+   git tag vX.Y.Z   # 换成实际版本号，须与 pyproject.toml 一致
+   git push origin vX.Y.Z
    ```
 
 4. 打开仓库 Actions 页面确认「发布打包版本」与「构建并推送 Docker 镜像」运行状态；构建完成后 Release 自动发布、镜像推送到 Docker Hub。
 
-发布 workflow 在 `.github/workflows/release.yml`，Docker workflow 在 `.github/workflows/docker.yml`，均仅 `v*` tag 触发（Docker 另支持手动触发），日常 push 不会发 Release 或推镜像。
+发布 workflow 在 `.github/workflows/release.yml`，Docker workflow 在 `.github/workflows/docker.yml`，两者都由 `v*` tag 触发，也都支持在 Actions 页面手动触发（按 `pyproject.toml` 当前版本构建并发布）；日常 push 不会发 Release 或推镜像。

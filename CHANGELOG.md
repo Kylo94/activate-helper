@@ -2,6 +2,13 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.26.1] - 2026-12-08
+
+### 修复
+
+- 文档对照代码补齐过期内容：`packaging.md` 修正双击行为（先显示桌面设置面板，点「启动主程序」才开 Web UI，与 `entrypoint.py` 一致）、修正两个 workflow 的触发条件（release.yml 也支持手动触发）、去掉写死的旧版本号示例；`web-ui.md`、`packaging.md` 的版本示例更新为当前版本。
+- `faq.md` 与 `activity-editor.md` 的「四种步骤类型」改为七种，并在编辑器教程里补齐 `foreach` / `branch` / `set` 三种步骤的字段说明，与代码 `form_editor.py` 及 `activity-config.md` 一致。
+
 ## [1.26.0] - 2026-12-08
 
 ### 新增
