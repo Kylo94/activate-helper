@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.24.2] - 2026-12-08
+
+### 变更
+
+- `release.yml` 新增 `workflow_dispatch`，可在 Actions 页面手动触发三平台打包；手动运行时按 `pyproject.toml` 版本发布，不再要求必须来自 tag push。Release 步骤显式指定 `tag_name` / `name`，避免手动运行时生成 `master` 版本。此版本按用户明确要求推 tag 触发构建，作为「仅 major 推 tag」规则的例外。
+
 ## [1.24.1] - 2026-12-08
 
 ### 修复

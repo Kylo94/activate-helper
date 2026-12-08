@@ -6,6 +6,7 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -48,8 +49,13 @@ jobs:
       - name: 校验 tag 与 pyproject 版本一致
         shell: bash
         run: |
-          TAG="${GITHUB_REF_NAME#v}"
           VERSION=$(grep -m1 '^version = ' pyproject.toml | cut -d'"' -f2)
+          # tag push 必须一致；workflow_dispatch 手动跑当前分支时按 pyproject 版本发布。
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME#v}"
+          else
+            TAG="$VERSION"
+          fi
           echo "tag=$TAG pyproject=$VERSION"
           test "$TAG" = "$VERSION" || { echo "tag 与 pyproject 版本不一致"; exit 1; }
 
@@ -78,6 +84,16 @@ jobs:
     needs: build
     runs-on: ubuntu-22.04
     steps:
+      - name: 拉取代码
+        uses: actions/checkout@v7.0.1
+
+      - name: 读取版本号
+        id: version
+        shell: bash
+        run: |
+          VERSION=$(grep -m1 '^version = ' pyproject.toml | cut -d'"' -f2)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
       - name: 下载全部构建产物
         uses: actions/download-artifact@v8.0.2
         with:
@@ -93,6 +109,8 @@ jobs:
       - name: 发布
         uses: softprops/action-gh-release@v3.0.5
         with:
+          tag_name: v${{ steps.version.outputs.version }}
+          name: v${{ steps.version.outputs.version }}
           files: |
             release/dnf-helper-*
             release/SHA256SUMS.txt
