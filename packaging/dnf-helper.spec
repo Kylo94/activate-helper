@@ -27,6 +27,8 @@ a = Analysis(
         ("../src/app/activities/definitions", "app/activities/definitions"),
         ("../src/app/assets/public_key.der", "app/assets"),
         ("../src/app/assets/icon.png", "app/assets"),
+        # 版本单一来源：打包版读不到 importlib.metadata，运行时从这份 pyproject 取版本。
+        ("../pyproject.toml", "app"),
     ]
     + collect_data_files("nicegui")
     + collect_data_files("segno"),

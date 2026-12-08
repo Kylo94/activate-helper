@@ -112,6 +112,11 @@ class Launcher:
         self._browser_action_button = ttk.Button(
             browser_action, text="下载浏览器", command=self._download_browser_async
         )
+        # 说明常驻显示（不随安装状态隐藏）：回答「到底要不要下载」。
+        self._browser_help_button = ttk.Button(
+            browser_action, text="浏览器内核说明", command=self._show_browser_help
+        )
+        self._browser_help_button.pack(side=tk.LEFT, padx=(12, 0))
         actions.columnconfigure(0, weight=1)
         actions.columnconfigure(1, weight=2)
 
@@ -202,7 +207,8 @@ class Launcher:
             self._browser_action_button.pack_forget()
         else:
             self._browser_action_text.set("浏览器内核：未安装")
-            self._browser_action_button.pack(side=tk.LEFT)
+            # 下载按钮放在说明按钮左侧（before），保证两者相邻且顺序稳定。
+            self._browser_action_button.pack(side=tk.LEFT, before=self._browser_help_button)
 
     def _download_browser_async(self) -> None:
         if browser_manager.chromium_installed():
@@ -233,6 +239,21 @@ class Launcher:
         window.transient(self.root)
         text = tk.Text(window, wrap=tk.WORD, height=20)
         text.insert("1.0", system_tasks.SCHEDULE_HELP)
+        text.configure(state="disabled")
+        scroll = ttk.Scrollbar(window, orient=tk.VERTICAL, command=text.yview)
+        text.configure(yscrollcommand=scroll.set)
+        scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(12, 0), pady=12)
+        ttk.Button(window, text="关闭", command=window.destroy).pack(pady=(0, 12))
+
+    def _show_browser_help(self) -> None:
+        """弹窗解释浏览器内核是否必需、何时才需要下载。"""
+        window = tk.Toplevel(self.root)
+        window.title("浏览器内核说明")
+        window.geometry("560x420")
+        window.transient(self.root)
+        text = tk.Text(window, wrap=tk.WORD, height=20)
+        text.insert("1.0", browser_manager.BROWSER_HELP)
         text.configure(state="disabled")
         scroll = ttk.Scrollbar(window, orient=tk.VERTICAL, command=text.yview)
         text.configure(yscrollcommand=scroll.set)

@@ -2,6 +2,17 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.30.2] - 2026-12-09
+
+### 新增
+
+- TK 面板「下载浏览器」旁边新增常驻的「浏览器内核说明」按钮：说清浏览器内核不是必需品、纯 HTTP 扫码/领奖不需要它，以及只有浏览器扫码降级、验证码页面、JS 渲染页等场景才需要；并说明精简版按需下载、完整版已内置。
+
+### 修复
+
+- 打包版 TK 面板版本一直显示 `0.18.0`：根因是 `core/constants.py` 的 `_detect_version()` 在 PyInstaller 冻结环境读不到 `importlib.metadata`，回退到 v0.18.0 时代硬编码的旧值。现改为把 `pyproject.toml` 作为资源打进包，冻结环境优先用 `tomllib` 读包内版本；元数据也读不到时兜底 `unknown`，不再显示看似真实实则过时的版本号。用真实构建的 `.app` 产物验证读出 `1.30.1`（构建时版本）正确。
+- Windows 上 TK 面板点「下载浏览器」会失败：`browser_manager._driver_paths()` 与之前的 `build_full.py` 同类问题，写死 Playwright 驱动文件名 `node`，Windows 实际是 `node.exe`。现按 `os.name` 选择。
+
 ## [1.30.1] - 2026-12-09
 
 ### 修复

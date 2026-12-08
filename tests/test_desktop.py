@@ -9,7 +9,7 @@ import socket
 import subprocess
 import sys
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
@@ -163,6 +163,36 @@ def test_install_chromium_falls_back_to_mirror(monkeypatch: pytest.MonkeyPatch) 
 def test_browser_ready_text(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(browser_manager, "chromium_installed", lambda: True)
     assert "已安装" in browser_manager.browser_ready_text()
+
+
+def test_browser_help_explains_when_needed() -> None:
+    """「浏览器内核说明」要说清非必需、何时才需要、完整版区别。"""
+    help_text = browser_manager.BROWSER_HELP
+    assert "不是必须" in help_text
+    assert "不下载" in help_text
+    assert "扫码登录" in help_text
+    assert "验证码" in help_text
+    assert "完整版" in help_text
+
+
+def test_driver_paths_windows_uses_node_exe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows 的 Playwright node 是 node.exe（与 build_full 同类问题）。"""
+    driver = tmp_path / "driver"
+    (driver / "package").mkdir(parents=True)
+    (driver / "package" / "cli.js").write_text("// fake")
+    (driver / "node.exe").write_bytes(b"")
+
+    fake_pw = ModuleType("playwright")
+    fake_pw.__file__ = str(tmp_path / "__init__.py")
+    monkeypatch.setitem(sys.modules, "playwright", fake_pw)
+    # 只替换模块内的 os 引用，不改全局 os.name（否则 pathlib 误判 WindowsPath）
+    monkeypatch.setattr(browser_manager, "os", SimpleNamespace(name="nt"))
+
+    paths = browser_manager._driver_paths()
+    assert paths is not None
+    assert paths[0].name == "node.exe"
 
 
 # ---- 定时任务 ----

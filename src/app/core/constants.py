@@ -6,14 +6,33 @@ APP_NAME = "dnf-helper"
 
 
 def _detect_version() -> str:
-    """从已安装包的元数据读取版本，避免与 pyproject.toml 二次维护而漂移。
+    """确定版本号，保证打包版与源码版都读到真实版本。
 
-    源码未安装（如直接跑脚本）时回退到下面的兜底值，需与 pyproject.toml 同步。
+    打包版（PyInstaller）没有 dist-info，``importlib.metadata.version`` 抛
+    PackageNotFoundError；早期兜底硬编码 "0.18.0"，导致新版客户端一直显示
+    旧版本。现在优先级：
+
+    1. 包内 pyproject.toml（spec 把它作为资源打进 ``app/``）——权威来源；
+    2. 已安装包元数据（源码版 uv sync 后可读）；
+    3. 兜底 "unknown"，绝不显示一个看似真实实则过时的版本号。
     """
+    try:
+        from app.paths import is_frozen, resource_root
+
+        if is_frozen():
+            packaged = resource_root() / "app" / "pyproject.toml"
+            if packaged.is_file():
+                import tomllib
+
+                with packaged.open("rb") as file:
+                    return str(tomllib.load(file)["project"]["version"])
+    except (ImportError, KeyError, OSError, ValueError):
+        pass  # 资源缺失/损坏时继续走元数据路径
+
     try:
         return version(APP_NAME)
     except PackageNotFoundError:
-        return "0.18.0"
+        return "unknown"
 
 
 APP_VERSION = _detect_version()
