@@ -118,11 +118,20 @@ def reveal_login_frame(page: Any) -> bool:
 
 
 def reveal_captcha(page: Any) -> bool:
-    """若页面（含嵌套 iframe）出现腾讯滑动验证码，放大窗口并滚动到可视区域。
+    """若页面（含嵌套 iframe）出现腾讯验证码，放大窗口并把验证码完整居中。
 
-    道聚城 OAuth 用小窗口，验证码出现时小窗口放不下，故先切到大 viewport。
+    腾讯验证码有多种形态：滑动拼图（``#tcaptcha_iframe_dy``）与点选宫格
+    （``#tcaptcha_iframe`` / ``.tcaptcha-transform`` 等）。宫格验证码尺寸较大，
+    仅 scrollIntoView 会被父容器裁切，出现"6 张图只显示 1 张半、看不到提交
+    按钮"。这里把验证码 iframe 提为 fixed 定位并居中，取消父级 transform 与
+    裁切，保证整块验证码与确认按钮完整可见。
     """
-    selector = "#tcaptcha_iframe_dy"
+    selectors = (
+        "#tcaptcha_iframe_dy",
+        "#tcaptcha_iframe",
+        "iframe[src*='captcha']",
+        ".tcaptcha-transform iframe",
+    )
     found = False
 
     def reveal(locator: Any) -> None:
@@ -132,26 +141,40 @@ def reveal_captcha(page: Any) -> bool:
         except Exception:  # noqa: BLE001
             pass
         locator.first.scroll_into_view_if_needed(timeout=5000)
-        locator.first.evaluate("el => el.scrollIntoView({block: 'center'})")
+        # fixed 居中，脱离父容器 overflow/transform 的裁切；验证码 iframe 自身
+        # 有固定尺寸（滑动 ~300px、宫格 ~300px），居中后整块可见。
+        locator.first.evaluate(
+            """el => {
+                const r = el.getBoundingClientRect();
+                el.style.position = 'fixed';
+                el.style.left = `${Math.max(0, (window.innerWidth - r.width) / 2)}px`;
+                el.style.top = `${Math.max(0, (window.innerHeight - r.height) / 2)}px`;
+                el.style.transform = 'none';
+                el.style.zIndex = '2147483647';
+            }"""
+        )
         found = True
 
-    try:
-        locator = page.locator(selector)
-        if locator.count() > 0:
-            reveal(locator)
-    except Exception:  # noqa: BLE001
-        pass
-    if found:
+    def find_and_reveal(root: Any) -> bool:
+        for selector in selectors:
+            try:
+                locator = root.locator(selector)
+                if locator.count() > 0:
+                    reveal(locator)
+                    return True
+            except Exception:  # noqa: BLE001
+                continue
+        return False
+
+    if find_and_reveal(page):
         return True
     # 验证码 iframe 常嵌在 ptlogin iframe 内，逐个 frame 搜索
     try:
         for frame in page.frames:
             if frame == page.main_frame:
                 continue
-            locator = frame.locator(selector)
-            if locator.count() > 0:
-                reveal(locator)
-                break
+            if find_and_reveal(frame):
+                return True
     except Exception:  # noqa: BLE001
         pass
     return found

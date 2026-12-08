@@ -106,6 +106,32 @@ def test_reveal_captcha_scrolls_nested_frame() -> None:
     assert calls == ["scroll", "center"]
 
 
+def test_reveal_captcha_supports_grid_selector_and_fixed_center() -> None:
+    """点选宫格验证码（#tcaptcha_iframe）也能用 fixed 居中完整显示。"""
+    evaluated: list[str] = []
+
+    def make_locator() -> SimpleNamespace:
+        return SimpleNamespace(
+            count=lambda: 1,
+            first=SimpleNamespace(
+                scroll_into_view_if_needed=lambda **k: None,
+                evaluate=lambda script: evaluated.append(script),
+            ),
+        )
+
+    empty = SimpleNamespace(count=lambda: 0)
+    # 只有宫格 selector 命中；滑动 selector 未出现
+    frame = SimpleNamespace(
+        locator=lambda sel: make_locator() if sel == "#tcaptcha_iframe" else empty,
+    )
+    main_frame = SimpleNamespace(locator=lambda _: empty)
+    page = SimpleNamespace(locator=lambda _: empty, frames=[frame], main_frame=main_frame)
+    assert reveal_captcha(page) is True
+    assert len(evaluated) == 1
+    assert "position = 'fixed'" in evaluated[0]
+    assert "zIndex" in evaluated[0]
+
+
 def test_reveal_login_frame_enlarges_when_clipped() -> None:
     """400×400 的二维码 iframe 超出小窗口时，放大视口并滚动居中。"""
     calls: list[str] = []

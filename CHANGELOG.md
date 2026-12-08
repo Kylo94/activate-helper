@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.27.2] - 2026-12-08
+
+### 修复
+
+- 账密自动重登的三个显示/参数问题：① 账号密码登录原复用扫码的 `style=34` 小窗，表单与登录按钮被裁切、需点空白处才出现，改用 `style=20` 整页登录框并在填表前把 ptlogin 表单 fixed 居中；② QQ 号输入框前多一个 0——cookie uin 常写成 `o0903...`，此前只去字母前缀、保留数字前导 0，现统一用 `qq_plain()` 去前导 0（手动补登与自动重登均覆盖）；③ 点击登录后点选宫格验证码只显示 1 张半、看不到提交按钮——`reveal_captcha` 原只处理滑动验证码且仅 scrollIntoView，现扩充宫格验证码 selector 并对验证码 iframe 做 fixed 居中放大，整块验证码与确认按钮完整可见。
+
 ## [1.27.1] - 2026-12-08
 
 ### 文档

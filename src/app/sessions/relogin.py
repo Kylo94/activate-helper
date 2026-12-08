@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from app.accounts import clear_credential, get_account, get_credential, set_credential
 from app.config import Settings
+from app.http.tencent import qq_plain
 
 LOGIN_MODE_KEY = "login_mode"
 LOGIN_PASSWORD_KEY = "login_password"
@@ -82,7 +83,7 @@ def auto_relogin(account_id: int, settings: Settings) -> tuple[bool, str]:
         from app.sessions.password_login import collect_by_password
 
         password = get_credential(account_id, LOGIN_PASSWORD_KEY, settings)
-        qq = (account.uin or "").lstrip("oOdD")
+        qq = qq_plain(account.uin or "")
         if not qq.isdigit():
             return False, "账号 uin 不是纯数字 QQ 号，无法账密登录"
         cookies = collect_by_password(

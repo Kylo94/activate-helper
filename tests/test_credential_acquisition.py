@@ -61,6 +61,24 @@ def test_password_login_validates_account_and_password() -> None:
         collect_by_password("123456", "", mode="normal")
 
 
+def test_normalize_account_strips_leading_zero() -> None:
+    """cookie uin 的前导 0 不能带进 ptlogin 的账号框（否则多一个 0）。"""
+    from app.sessions.password_login import normalize_account
+
+    assert normalize_account("o0903467977") == "903467977"
+    assert normalize_account("003467977") == "3467977"
+    assert normalize_account(" d903467977 ") == "903467977"
+
+
+def test_password_login_url_uses_full_page_style() -> None:
+    """账密登录用 style=20 整页登录框，避免扫码小窗裁切表单与验证码。"""
+    from app.sessions.password_login import PASSWORD_LOGIN_URL
+
+    assert "style=20" in PASSWORD_LOGIN_URL
+    assert "style=34" not in PASSWORD_LOGIN_URL
+    assert "xui.ptlogin2.qq.com" in PASSWORD_LOGIN_URL
+
+
 def test_password_login_fills_and_submits() -> None:
     from app.sessions import password_login
 

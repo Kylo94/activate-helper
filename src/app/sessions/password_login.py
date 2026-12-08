@@ -6,25 +6,44 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import quote_plus
 
+from app.http.tencent import qq_plain
 from app.sessions.browser import (
     close_login_context,
     ensure_browser,
     new_login_context,
     reveal_captcha,
+    reveal_login_frame,
 )
 from app.sessions.qc_login import MALL_URL, wait_for_qc_cookies
-from app.sessions.qr_login import LOGIN_URL, wait_for_cookies
+from app.sessions.qr_login import wait_for_cookies
 from app.sessions.xinyue_login import XINYUE_URL, wait_for_xinyue_tickets
 
 DEFAULT_TIMEOUT = 300
 MODES = ("normal", "djc", "xinyue")
-_MODE_URLS = {"normal": LOGIN_URL, "djc": MALL_URL, "xinyue": XINYUE_URL}
+# 账密登录用 appid/daid/s_url 与扫码一致，但 style=20 是整页登录框：
+# 扫码的 style=34 是限定大小小窗，账密表单与其宫格验证码在其中会被裁切，
+# 出现「登录按钮看不见、验证码 6 宫格只显示 1 张半、提交按钮缺失」。
+_APP_ID = "21000127"
+_DA_ID = "8"
+_S_URL = "https://dnf.qq.com/"
+PASSWORD_LOGIN_URL = (
+    "https://xui.ptlogin2.qq.com/cgi-bin/xlogin"
+    f"?appid={_APP_ID}&daid={_DA_ID}&s_url={quote_plus(_S_URL)}"
+    "&style=20&theme=2&target=self"
+)
+_MODE_URLS = {"normal": PASSWORD_LOGIN_URL, "djc": MALL_URL, "xinyue": XINYUE_URL}
 
 
 def normalize_account(account: str) -> str:
-    """账密登录只接受纯数字 QQ 号，兼容 cookie 里的 o/d 前缀。"""
-    qq = account.strip().lstrip("oOdD")
+    """账密登录只接受纯数字 QQ 号，兼容 cookie 里的 o/d 前缀与数字前导 0。
+
+    QQ 号本身不以 0 开头；cookie uin 常写成 ``o0903467977``，直接填进
+    ptlogin 的 ``#u`` 会多出一个 0 导致登录失败。这里统一用 qq_plain()
+    去掉前导 0。
+    """
+    qq = qq_plain(account.strip())
     if not qq.isdigit():
         raise ValueError("QQ 号应为数字（如 123456）")
     return qq
@@ -90,13 +109,16 @@ def collect_by_password(
         page = context.new_page()
         try:
             print(f"即将打开浏览器：{url}")
-            print("正在用账号密码登录；如出现滑块验证，请在浏览器窗口手动完成。")
+            print("正在用账号密码登录；如出现验证码，请在浏览器窗口手动完成。")
             page.goto(url, wait_until="domcontentloaded", timeout=60_000)
             if mode == "djc":
                 _click_if_present(page, "#unlogin a", timeout=15_000)
+            # 先确保 ptlogin 表单完整居中（style=20 全页下仍可能被缩放裁切），
+            # 否则账号密码框与登录按钮可能显示在视口外，需要点空白才出现。
+            reveal_login_frame(page)
             _fill_credentials(_login_frame(page, mode), qq, password)
             if reveal_captcha(page):
-                print("检测到滑动验证码，已滚动到可视区域，请在浏览器窗口完成验证。")
+                print("检测到验证码，已放大并居中显示，请在浏览器窗口完成验证。")
 
             if mode == "normal":
                 return wait_for_cookies(context, timeout=timeout)
