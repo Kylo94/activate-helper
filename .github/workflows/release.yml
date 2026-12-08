@@ -46,6 +46,9 @@ jobs:
       - name: 安装依赖（含打包工具）
         run: uv sync --frozen --no-dev --group build
 
+      - name: 安装 Playwright（完整版预下载浏览器用）
+        run: uv sync --frozen --no-dev --group build --group qr
+
       - name: 校验 tag 与 pyproject 版本一致
         shell: bash
         run: |
@@ -71,6 +74,10 @@ jobs:
           mkdir -p release
           cp "dist/${{ matrix.binary }}" "release/${{ matrix.asset }}"
           ls -lh release/
+
+      - name: 构建完整版（内置浏览器 zip）
+        shell: bash
+        run: uv run --no-sync python packaging/build_full.py --exe "dist/${{ matrix.binary }}" --out "release/${{ matrix.asset %.exe}-full.zip"
 
       - name: 上传构建产物
         uses: actions/upload-artifact@v7.0.2

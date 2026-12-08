@@ -1,0 +1,180 @@
+"""桌面启动器服务层测试：环境检测、浏览器管理、定时与自启。
+
+不启动真实 tkinter 窗口、不修改真实系统计划任务；通过 mock 隔离外部副作用。
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from app.desktop import browser_manager, environment, system_tasks
+
+# ---- 环境检测 ----
+
+
+def test_environment_lines_include_key_states(monkeypatch: pytest.MonkeyPatch) -> None:
+    info = environment.EnvironmentInfo(
+        python_version="3.12.0",
+        frozen=True,
+        app_version="1.25.0",
+        data_dir="/tmp/dnf",
+        database_exists=True,
+        secret_key_exists=False,
+        browser_installed=True,
+        browser_path="/tmp/chrome",
+        platform="win32",
+    )
+    lines = info.lines()
+    assert any("打包版" in line for line in lines)
+    assert any("已初始化" in line for line in lines)
+    assert any("首次启动自动生成" in line for line in lines)
+    assert any("已安装" in line for line in lines)
+
+
+def test_detect_environment_without_browser(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(environment, "_chromium_executable", lambda: None)
+    info = environment.detect_environment()
+    assert info.browser_installed is False
+    assert info.browser_path == ""
+    assert info.data_dir
+
+
+# ---- 浏览器管理 ----
+
+
+def test_driver_paths_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(browser_manager, "_driver_paths", lambda: None)
+    result = browser_manager.install_chromium()
+    assert result.ok is False
+    assert "驱动" in result.message
+
+
+def test_install_chromium_official_success(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[dict[str, object]] = []
+
+    def fake_install(
+        node: Path, cli: Path, *, mirror: bool, timeout: int
+    ) -> subprocess.CompletedProcess[str]:
+        calls.append({"mirror": mirror})
+        return subprocess.CompletedProcess([], 0, "", "")
+
+    monkeypatch.setattr(
+        browser_manager, "_driver_paths", lambda: (Path("/node"), Path("/cli.js"))
+    )
+    monkeypatch.setattr(browser_manager, "_install_once", fake_install)
+
+    result = browser_manager.install_chromium()
+    assert result.ok is True
+    assert len(calls) == 1
+    assert calls[0]["mirror"] is False
+
+
+def test_install_chromium_falls_back_to_mirror(monkeypatch: pytest.MonkeyPatch) -> None:
+    mirrors: list[bool] = []
+
+    def fake_install(
+        node: Path, cli: Path, *, mirror: bool, timeout: int
+    ) -> subprocess.CompletedProcess[str]:
+        mirrors.append(mirror)
+        return subprocess.CompletedProcess([], 0 if mirror else 1, "", "boom")
+
+    monkeypatch.setattr(
+        browser_manager, "_driver_paths", lambda: (Path("/node"), Path("/cli.js"))
+    )
+    monkeypatch.setattr(browser_manager, "_install_once", fake_install)
+
+    result = browser_manager.install_chromium()
+    assert result.ok is True
+    assert "镜像" in result.message
+    assert mirrors == [False, True]
+
+
+def test_browser_ready_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(browser_manager, "chromium_installed", lambda: True)
+    assert "已安装" in browser_manager.browser_ready_text()
+
+
+# ---- 定时任务 ----
+
+
+def test_schedule_daily_rejects_invalid_time() -> None:
+    result = system_tasks.schedule_daily(25, 0)
+    assert result.ok is False
+
+
+def test_schedule_daily_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    commands: list[list[str]] = []
+    monkeypatch.setattr(sys, "platform", "win32")
+
+    def fake_run(*args: str, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        commands.append(list(args))
+        return subprocess.CompletedProcess(list(args), 0, "", "")
+
+    monkeypatch.setattr(system_tasks, "_run", fake_run)
+    result = system_tasks.schedule_daily(8, 30)
+    assert result.ok is True
+    assert any("schtasks" in " ".join(c) for c in commands)
+    assert any("08:30" in " ".join(c) for c in commands)
+
+
+def test_schedule_daily_launchd_writes_plist(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(system_tasks, "_launchd_plist_path", lambda: tmp_path / "job.plist")
+    monkeypatch.setattr(
+        system_tasks,
+        "_run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(list(args), 0, "", ""),
+    )
+    result = system_tasks.schedule_daily(9, 15)
+    assert result.ok is True
+    content = (tmp_path / "job.plist").read_text(encoding="utf-8")
+    assert "<integer>9</integer>" in content
+    assert "<integer>15</integer>" in content
+
+
+def test_remove_schedule_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(
+        system_tasks,
+        "_run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(list(args), 0, "", ""),
+    )
+    assert system_tasks.remove_schedule().ok is True
+
+
+def test_schedule_command_contains_run_all(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(system_tasks, "_executable", lambda: Path("/exe/dnf-helper.exe"))
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    assert "run --all" in system_tasks.schedule_command()
+
+
+# ---- 开机自启 ----
+
+
+def test_autostart_windows_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "platform", "win32")
+    stored: dict[str, str] = {}
+    fake_registry = SimpleNamespace(
+        OpenKey=lambda *args, **kwargs: object(),
+        SetValueEx=lambda key, name, reserved, kind, value: stored.__setitem__(name, value),
+        CloseKey=lambda key: None,
+        QueryValueEx=lambda key, name: (stored[name], 1),
+        REG_SZ=1,
+        HKEY_CURRENT_USER=0,
+        KEY_WRITE=2,
+        KEY_READ=1,
+    )
+    monkeypatch.setitem(sys.modules, "winreg", fake_registry)
+    monkeypatch.setattr(system_tasks, "_executable", lambda: Path("/exe/dnf-helper.exe"))
+
+    result = system_tasks.enable_autostart()
+    assert result.ok is True
+    assert system_tasks.autostart_enabled() is True
+    assert "dnf-helper.exe" in stored["DnfHelper"]

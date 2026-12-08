@@ -22,15 +22,20 @@ docker compose up -d
 
 `docker-compose.yml` 设了 `pull_policy: always`；`docker-compose.cron.yml` 的 setup 与 ofelia 任务容器同样拉取远端镜像（任务容器带 `--pull=always`）。数据仍在宿主机 `./data` 或命名卷 `dnf-data`，不会写进镜像。需要本地调试镜像时也可 `docker build -t kylo94c/activate_helper:dev .`，但发布只走 CI。
 
-## 单文件打包版
+## 打包版：精简版与完整版
 
-推送 `vX.Y.Z` tag 后，GitHub Actions 自动为三个平台构建可执行文件并发布 Release：
+推送 `vX.Y.Z` tag 后，GitHub Actions 自动为三个平台各构建两种形态并发布 Release：
 
-| 平台 | Runner | 产物 |
-| --- | --- | --- |
-| Windows x64 | `windows-latest` | `dnf-helper-windows-x64.exe` |
-| Linux x64 | `ubuntu-22.04` | `dnf-helper-linux-x64` |
-| macOS arm64 | `macos-15` | `dnf-helper-macos-arm64` |
+| 平台 | Runner | 精简版 | 完整版（内置浏览器） |
+| --- | --- | --- | --- |
+| Windows x64 | `windows-latest` | `dnf-helper-windows-x64.exe` | `dnf-helper-windows-x64-full.zip` |
+| Linux x64 | `ubuntu-22.04` | `dnf-helper-linux-x64` | `dnf-helper-linux-x64-full.zip` |
+| macOS arm64 | `macos-15` | `dnf-helper-macos-arm64` | `dnf-helper-macos-arm64-full.zip` |
+
+- **精简版**：PyInstaller 单文件（`packaging/dnf-helper.spec`），不含浏览器内核；双击显示原生设置面板，首次扫码时按需下载浏览器（约 130MB）。
+- **完整版**：`packaging/build_full.py` 在 CI 预下载 Chromium，与 exe 一起打成 zip；解压后 exe 与 `browsers/` 同目录，入口 `configure_bundled_browser()` 自动设置 `PLAYWRIGHT_BROWSERS_PATH` 指向它，无需联网下载。
+
+双击 exe（无命令行参数）显示的是 tkinter 桌面设置面板（终端默认隐藏），提供环境检测、浏览器状态与下载、定时领取、开机自启，点「启动主程序」才打开浏览器 Web UI；带参数时仍走原 CLI（定时任务用 `run --all`）。入口在 `packaging/entrypoint.py`，桌面模块在 `src/app/desktop/`。图标由 `packaging/render_icon.py` 纯标准库渲染（SVG 源在 `src/app/assets/icon.svg`），spec 用 `app.ico`、Web UI 用 `icon.png`。
 
 Release 还附带 `SHA256SUMS.txt`，下载后可核对完整性。tag 版本必须与 `pyproject.toml` 的 `version` 一致，否则 workflow 会主动失败，避免发错版本。
 

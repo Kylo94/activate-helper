@@ -2,6 +2,18 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.25.0] - 2026-12-08
+
+### 新增
+
+- 桌面启动器：打包版双击 exe 不再显示终端，改为原生 tkinter/ttk 设置面板，提供环境检测、浏览器内核状态与下载、每天定时领取、开机自启、启动主程序；点「启动主程序」才打开浏览器 Web UI，带参数的 CLI 路径（定时任务用 `run --all`）保持不变。模块在 `src/app/desktop/`，入口在 `packaging/entrypoint.py`；Windows 用任务计划程序+注册表 Run 键，macOS 用 launchd，Linux 用 crontab/XDG，均做了可测试的平台降级。
+- 双版本打包：Release 为每个平台发布精简版（单文件 exe，浏览器按需下载）与完整版（`-full.zip`，内置 Chromium 解压即用）。入口自动探测同目录 `browsers/` 并设置 `PLAYWRIGHT_BROWSERS_PATH`。
+- 应用图标：新增爪印+对勾徽章（SVG 源 + 纯标准库渲染的 PNG/ICO），spec 与 Web UI favicon 已接入，README 顶部展示。
+
+### 说明
+
+- 打包版 `console=False` 后，Windows 上带参数的 CLI 输出不再显示到终端；定时任务建议把输出重定向到日志文件。GUI 路径的启动错误改用弹窗显示，避免窗口一闪而过看不到原因。
+
 ## [1.24.3] - 2026-12-08
 
 ### 修复

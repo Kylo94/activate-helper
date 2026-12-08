@@ -24,6 +24,14 @@ def _detect_container() -> bool:
     return bool(os.environ.get("DNF_IN_DOCKER"))
 
 
+def _favicon() -> str:
+    """返回图标文件路径；缺失时回退到爪印 emoji。"""
+    from app.paths import resource_root
+
+    icon = resource_root() / "app" / "assets" / "icon.png"
+    return str(icon) if icon.is_file() else "🐾"
+
+
 def _build_page(settings: Settings) -> None:
     """构建页面内容（每次客户端连接时回调）。"""
     # 同一 client 重建页面时先清掉上一轮订阅，避免旧控件回调残留
@@ -137,7 +145,7 @@ def run(host: str = "0.0.0.0", port: int = 8080, *, show: bool = False) -> None:
         host=host,
         port=port,
         title="DNF 蚊子腿助手",
-        favicon="🐾",
+        favicon=_favicon(),
         dark=None,
         show=show,
         reload=False,

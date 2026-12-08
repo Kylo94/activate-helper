@@ -12,6 +12,7 @@ a = Analysis(
     datas=[
         ("../src/app/activities/definitions", "app/activities/definitions"),
         ("../src/app/assets/public_key.der", "app/assets"),
+        ("../src/app/assets/icon.png", "app/assets"),
     ]
     + collect_data_files("nicegui")
     + collect_data_files("segno"),
@@ -24,6 +25,9 @@ a = Analysis(
         "starlette",
         "sqlalchemy.dialects.sqlite",
         "tzdata",
+        "tkinter",
+        "tkinter.ttk",
+        "tkinter.messagebox",
     ],
     hookspath=[],
     hooksconfig={},
@@ -46,7 +50,8 @@ exe = EXE(
     bootloader_ignore_signals=False,
     strip=False,
     upx=False,
-    console=True,
+    console=False,
+    icon="../src/app/assets/app.ico",
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,

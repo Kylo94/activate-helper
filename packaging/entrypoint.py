@@ -4,13 +4,15 @@ NiceGUI/uvicorn 在部分平台会派生子进程（reload / resource_tracker）
 冻结环境里子进程会重新执行入口脚本；没有 freeze_support 时 sys.argv 会被
 当成 CLI 参数解析，报「invalid choice: 'from multiprocessing...'」。
 
-双击 exe 时没有参数，这里默认启动 Web UI 并打开浏览器；启动失败则打印完整
-traceback 并在交互终端等待回车，避免控制台一闪而过看不到报错。
+双击 exe（无参数）时先显示原生桌面设置面板，点「启动主程序」才打开 Web UI；
+带参数时仍走原 CLI 路径（定时任务用 `run --all`）。启动失败打印完整 traceback
+并在交互终端等待回车，避免控制台一闪而过看不到报错。
 """
 
 from __future__ import annotations
 
 import multiprocessing
+import os
 import sys
 import traceback
 from collections.abc import Sequence
@@ -22,6 +24,17 @@ if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
 _DEFAULT_ARGV: tuple[str, ...] = ("ui", "--show")
+
+
+def configure_bundled_browser() -> None:
+    """完整版解压后，exe 同目录的 browsers/ 即内置 Chromium，指向它。"""
+    if not getattr(sys, "frozen", False):
+        return
+    if os.environ.get("PLAYWRIGHT_BROWSERS_PATH"):
+        return
+    bundled = Path(sys.executable).resolve().parent / "browsers"
+    if bundled.is_dir():
+        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(bundled)
 
 
 def _pause_on_error() -> None:
@@ -36,18 +49,39 @@ def _pause_on_error() -> None:
         pass
 
 
+def _show_error_dialog(message: str) -> None:
+    """GUI 启动路径下用弹窗展示错误，避免无终端时窗口一闪而过看不到原因。"""
+    if sys.argv[1:]:
+        return
+    try:
+        import tkinter as tk
+        from tkinter import messagebox
+
+        root = tk.Tk()
+        root.withdraw()
+        messagebox.showerror("DNF 蚊子腿助手", message)
+        root.destroy()
+    except Exception:  # noqa: BLE001  无 GUI 环境（如服务器）不能因弹窗失败掩盖原错误
+        pass
+
+
 def run(argv: Sequence[str] | None = None) -> int:
-    """执行 CLI；打包版无参数双击时默认启动 Web UI。"""
+    """无参数双击显示桌面设置面板；确认后启动 Web UI，带参数走 CLI。"""
     from app.cli import main
 
     args = list(argv) if argv is not None else list(sys.argv[1:])
     if not args:
+        from app.desktop.launcher import show_launcher
+
+        if not show_launcher():
+            return 0
         args = list(_DEFAULT_ARGV)
     return main(args)
 
 
 if __name__ == "__main__":
     multiprocessing.freeze_support()
+    configure_bundled_browser()
     try:
         code = run()
     except SystemExit as exc:
@@ -55,11 +89,12 @@ if __name__ == "__main__":
         if exc.code not in (None, 0):
             _pause_on_error()
         raise
-    except Exception:
+    except Exception as exc:
         traceback.print_exc()
+        _show_error_dialog(f"启动失败：{exc}")
         _pause_on_error()
         raise SystemExit(1) from None
     else:
         if code not in (None, 0):
-            _pause_on_error()
+            _show_error_dialog(f"运行结束，退出码 {code}")
         raise SystemExit(code)

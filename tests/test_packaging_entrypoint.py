@@ -1,4 +1,4 @@
-"""打包入口的默认启动参数测试。"""
+"""打包入口：无参数双击显示桌面启动器，带参数走 CLI。"""
 
 from __future__ import annotations
 
@@ -18,15 +18,32 @@ def _load_entrypoint():
     return module
 
 
-def test_no_args_starts_ui_with_browser(monkeypatch) -> None:
+def test_no_args_shows_launcher_and_starts_ui(monkeypatch) -> None:
     calls: list[list[str]] = []
     monkeypatch.setattr(cli, "main", lambda argv: calls.append(list(argv)) or 0)
     monkeypatch.setattr(sys, "argv", ["dnf-helper.exe"])
 
+    import app.desktop.launcher as launcher
+
+    monkeypatch.setattr(launcher, "show_launcher", lambda: True)
     entrypoint = _load_entrypoint()
 
     assert entrypoint.run() == 0
     assert calls == [["ui", "--show"]]
+
+
+def test_no_args_launcher_cancelled_skips_ui(monkeypatch) -> None:
+    calls: list[list[str]] = []
+    monkeypatch.setattr(cli, "main", lambda argv: calls.append(list(argv)) or 0)
+    monkeypatch.setattr(sys, "argv", ["dnf-helper.exe"])
+
+    import app.desktop.launcher as launcher
+
+    monkeypatch.setattr(launcher, "show_launcher", lambda: False)
+    entrypoint = _load_entrypoint()
+
+    assert entrypoint.run() == 0
+    assert calls == []
 
 
 def test_explicit_args_are_preserved(monkeypatch) -> None:
