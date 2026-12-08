@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.26.0] - 2026-12-08
+
+### 新增
+
+- 开发环境可直接启动桌面设置面板：`uv run python -m app.cli desktop`，与打包版双击看到的 tkinter 面板一致（环境检测、浏览器内核状态与下载、定时领取、开机自启）；点面板「启动主程序」才接着打开 Web UI。此前该面板只能在打包版双击触发，源码环境没有入口。
+
 ## [1.25.2] - 2026-12-08
 
 ### 修复

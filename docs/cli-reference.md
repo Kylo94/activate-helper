@@ -31,6 +31,7 @@
 | `records` | 查看运行记录 | `--limit` 默认 20 |
 | `records-clear` | 清理运行记录 | `--account` 可选，不填清全部 |
 | `ui` | 启动 Web UI | `--host` 默认 `0.0.0.0`，`--port` 默认 8080，`--show` 自动开浏览器 |
+| `desktop` | 启动桌面设置面板（tkinter，与打包版双击一致） | —；点「启动主程序」后接着打开 Web UI |
 
 ## 账号与活动开关
 

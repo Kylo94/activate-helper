@@ -183,6 +183,10 @@ def _build_parser() -> argparse.ArgumentParser:
     web.add_argument("--host", default="0.0.0.0", help="监听地址，默认 0.0.0.0")
     web.add_argument("--port", type=int, default=8080, help="监听端口，默认 8080")
     web.add_argument("--show", action="store_true", help="启动后自动打开浏览器")
+
+    sub.add_parser(
+        "desktop", help="启动桌面设置面板（tkinter，与打包版双击一致）"
+    )
     return parser
 
 
@@ -462,6 +466,15 @@ def main(argv: Sequence[str] | None = None) -> int:
 
             print(f"Web UI 已启动：http://{args.host}:{args.port}")
             run_ui(host=args.host, port=args.port, show=args.show)
+        elif args.command == "desktop":
+            from app.desktop.launcher import show_launcher
+
+            # 与打包版双击行为一致：点了「启动主程序」才继续开 Web UI。
+            if show_launcher():
+                from app.ui.app import run as run_ui
+
+                print("Web UI 已启动：http://0.0.0.0:8080")
+                run_ui(host="0.0.0.0", port=8080, show=True)
         return 0
     except KeyboardInterrupt:
         # uvicorn/uvloop 下 Ctrl+C 会以 KeyboardInterrupt 逃出 asyncio.run，
