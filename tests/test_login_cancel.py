@@ -10,6 +10,7 @@ from __future__ import annotations
 import inspect
 import threading
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -162,3 +163,40 @@ def test_accounts_page_registers_disconnect_cancel_hook() -> None:
     # 4 个投屏会话都要在断开时 stop
     assert src.count("on_disconnect(\n        lambda: ") >= 3
     assert "on_disconnect(lambda: qr_session" in src
+
+
+# ---- 取消原因与浏览器关闭检测 ----
+
+
+def test_cancel_reason_propagates_to_ui_exception() -> None:
+    cancel = LoginCancel()
+    cancel.cancel("页面已关闭，登录已取消")
+    with pytest.raises(LoginCancelled) as info:
+        cancel.raise_if_cancelled()
+    assert info.value.reason == "页面已关闭，登录已取消"
+
+
+def test_browser_close_cancels_wait_with_reason() -> None:
+    """用户直接关掉有头浏览器窗口时，也要立即中断等待。"""
+    from app.sessions.browser import cancel_on_browser_close
+
+    handlers: dict[str, Any] = {}
+    context = SimpleNamespace(on=lambda event, handler: handlers.__setitem__(event, handler))
+    cancel = LoginCancel()
+    cancel_on_browser_close(context, cancel)
+    assert "close" in handlers
+    handlers["close"]()
+    assert cancel.is_cancelled() is True
+    assert "浏览器窗口已关闭" in cancel.reason
+
+
+def test_verify_page_wires_cancel_into_io_bound() -> None:
+    """登录态验证的账密重登必须登记取消器并在结束时恢复 loading 状态。"""
+    from pathlib import Path
+
+    src = (Path(__file__).parents[1] / "src/app/ui/pages/accounts_page.py").read_text()
+    assert "cancel = LoginCancel()" in src
+    assert "active_login[\"cancel\"] = cancel" in src
+    assert "allow_relogin=allow_relogin,\n                cancel=cancel," in src
+    assert "except LoginCancelled as exc:" in src
+    assert 'verify_btn.props(remove="loading")' in src

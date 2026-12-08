@@ -10,11 +10,12 @@ from urllib.parse import quote_plus
 
 from app.http.tencent import qq_plain
 from app.sessions.browser import (
+    cancel_on_browser_close,
     close_login_context,
     ensure_browser,
     new_login_context,
-    reveal_captcha,
     reveal_login_frame,
+    wait_and_reveal_captcha,
 )
 from app.sessions.login_cancel import LoginCancel
 from app.sessions.qc_login import MALL_URL, wait_for_qc_cookies
@@ -108,6 +109,7 @@ def collect_by_password(
     with sync_playwright() as playwright:
         ensure_browser(playwright)
         browser, context = new_login_context(playwright)
+        cancel_on_browser_close(context, cancel)
         page = context.new_page()
         try:
             print(f"即将打开浏览器：{url}")
@@ -119,7 +121,9 @@ def collect_by_password(
             # 否则账号密码框与登录按钮可能显示在视口外，需要点空白才出现。
             reveal_login_frame(page)
             _fill_credentials(_login_frame(page, mode), qq, password)
-            if reveal_captcha(page):
+            # 宫格验证码是点击登录后才异步插入的；只查一次会漏掉，
+            # 轮询等待并在出现时放大，避免 6 宫格只显示 2 张。
+            if wait_and_reveal_captcha(page, cancel=cancel):
                 print("检测到验证码，已放大并居中显示，请在浏览器窗口完成验证。")
 
             if mode == "normal":

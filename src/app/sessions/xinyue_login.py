@@ -8,11 +8,12 @@ from typing import Any
 from app.sessions.browser import (
     LOGIN_VIEWPORT,
     add_cached_cookies,
+    cancel_on_browser_close,
     close_login_context,
     ensure_browser,
     new_login_context,
-    reveal_captcha,
     reveal_login_frame,
+    wait_and_reveal_captcha,
 )
 from app.sessions.login_cancel import LoginCancel
 
@@ -65,7 +66,7 @@ def wait_for_xinyue_tickets(
             cancel.raise_if_cancelled()
         if page is not None:
             reveal_login_frame(page)
-            reveal_captcha(page)
+            wait_and_reveal_captcha(page, timeout=1.0, cancel=cancel)
         cookies = {item["name"]: item["value"] for item in context.cookies()}
         tickets = _tickets(cookies)
         last_missing = [key for key, value in tickets.items() if not value]
@@ -119,6 +120,7 @@ def collect_xinyue_tickets(
     with sync_playwright() as playwright:
         ensure_browser(playwright)
         browser, context = new_login_context(playwright, viewport=LOGIN_VIEWPORT)
+        cancel_on_browser_close(context, cancel)
         add_cached_cookies(context, cached or {}, domain=".act.xinyue.qq.com")
         page = context.new_page()
         try:

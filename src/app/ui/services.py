@@ -1331,6 +1331,7 @@ def verify_session_with_relogin(
     on_progress: Callable[[str], None] | None = None,
     *,
     allow_relogin: bool = True,
+    cancel: LoginCancel | None = None,
 ) -> tuple[SessionCheckResult, str]:
     """验证登录态；hybrid/auto_login 且 skey 失效时用保存密码后台重登一次并复验。
 
@@ -1345,6 +1346,8 @@ def verify_session_with_relogin(
         has_login_password,
     )
 
+    if cancel is not None:
+        cancel.raise_if_cancelled()
     result = verify_session(account_id, settings, on_progress)
     if (
         not allow_relogin
@@ -1355,9 +1358,11 @@ def verify_session_with_relogin(
     ):
         return result, ""
 
+    if cancel is not None:
+        cancel.raise_if_cancelled()
     if on_progress:
         on_progress("skey 已失效，正在用保存的密码后台重登…")
-    ok, detail = auto_relogin(account_id, settings)
+    ok, detail = auto_relogin(account_id, settings, cancel)
     if not ok:
         if on_progress:
             on_progress(f"自动重登失败：{detail}")

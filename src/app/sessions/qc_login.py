@@ -8,6 +8,7 @@ from typing import Any
 from app.sessions.browser import (
     OAUTH_VIEWPORT,
     add_cached_cookies,
+    cancel_on_browser_close,
     close_login_context,
     ensure_browser,
     new_login_context,
@@ -155,6 +156,7 @@ def collect_qc_cookies(
     with sync_playwright() as playwright:
         ensure_browser(playwright)
         browser, context = new_login_context(playwright, viewport=OAUTH_VIEWPORT)
+        cancel_on_browser_close(context, cancel)
         add_cached_cookies(context, cached or {}, domain=".daoju.qq.com")
         page = context.new_page()
         try:

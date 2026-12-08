@@ -7,11 +7,12 @@ from typing import Any
 
 from app.sessions.browser import (
     LOGIN_VIEWPORT,
+    cancel_on_browser_close,
     close_login_context,
     ensure_browser,
     new_login_context,
-    reveal_captcha,
     reveal_login_frame,
+    wait_and_reveal_captcha,
 )
 from app.sessions.login_cancel import LoginCancel
 
@@ -77,7 +78,7 @@ def wait_for_bbs_cookies(
         if page is not None:
             # 二维码 iframe 400×400，小窗口会裁掉右半边导致扫不到；验证码出现时也要放大。
             reveal_login_frame(page)
-            reveal_captcha(page)
+            wait_and_reveal_captcha(page, timeout=1.0, cancel=cancel)
             try:
                 has_login_frame = page.locator("iframe[src*='ptlogin']").count() > 0
             except Exception:  # noqa: BLE001  页面结构未知时跳过自动刷新判断
@@ -153,6 +154,7 @@ def collect_bbs_cookies(
     with sync_playwright() as playwright:
         ensure_browser(playwright)
         browser, context = new_login_context(playwright, viewport=LOGIN_VIEWPORT)
+        cancel_on_browser_close(context, cancel)
         page = context.new_page()
         try:
             print(f"即将打开浏览器：{url}")

@@ -6,7 +6,12 @@ import time
 from typing import Any
 from urllib.parse import quote_plus
 
-from app.sessions.browser import QR_VIEWPORT, close_login_context, new_login_context
+from app.sessions.browser import (
+    QR_VIEWPORT,
+    cancel_on_browser_close,
+    close_login_context,
+    new_login_context,
+)
 from app.sessions.browser import ensure_browser as _ensure_browser
 from app.sessions.login_cancel import LoginCancel
 
@@ -113,6 +118,7 @@ def collect_cookies(
     with sync_playwright() as playwright:
         _ensure_browser(playwright)
         browser, context = new_login_context(playwright, viewport=QR_VIEWPORT)
+        cancel_on_browser_close(context, cancel)
         page = context.new_page()
         try:
             print(f"即将打开浏览器：{url}")

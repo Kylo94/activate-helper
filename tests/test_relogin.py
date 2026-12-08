@@ -95,7 +95,9 @@ def test_verify_auto_relogs_in_once_and_rechecks(
         calls.append("verify")
         return invalid if calls.count("verify") == 1 else valid
 
-    def fake_relogin(account_id: int, settings_arg: Settings) -> tuple[bool, str]:
+    def fake_relogin(
+        account_id: int, settings_arg: Settings, cancel=None
+    ) -> tuple[bool, str]:
         calls.append("relogin")
         return True, "自动重登成功"
 
@@ -131,7 +133,10 @@ def test_verify_hybrid_relogs_in_by_password(
     monkeypatch.setattr(
         relogin_mod,
         "auto_relogin",
-        lambda account_id, settings_arg: (calls.append("relogin"), (True, "账密成功"))[1],
+        lambda account_id, settings_arg, cancel=None: (
+            calls.append("relogin"),
+            (True, "账密成功"),
+        )[1],
     )
 
     result, detail = services.verify_session_with_relogin(aid, settings)
@@ -160,7 +165,7 @@ def test_verify_hybrid_password_failure_marks_qr_fallback(
     monkeypatch.setattr(
         relogin_mod,
         "auto_relogin",
-        lambda account_id, settings_arg: (False, "验证码待处理"),
+        lambda account_id, settings_arg, cancel=None: (False, "验证码待处理"),
     )
 
     result, detail = services.verify_session_with_relogin(aid, settings)
@@ -190,10 +195,70 @@ def test_verify_does_not_relogin_without_auto_mode(
     monkeypatch.setattr(
         relogin_mod,
         "auto_relogin",
-        lambda account_id, settings_arg: (calls.append("relogin"), (True, "ok"))[1],
+        lambda account_id, settings_arg, cancel=None: (calls.append("relogin"), (True, "ok"))[1],
     )
 
     result, detail = services.verify_session_with_relogin(aid, settings)
     assert result.skey_status == "invalid"
     assert detail == ""
     assert calls == ["verify"]
+
+
+def test_verify_cancellation_interrupts_auto_relogin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """关闭网页触发取消后，验证链路不得继续等待账密浏览器。"""
+    import app.sessions.relogin as relogin_mod
+    from app.session_verify import SessionCheckResult
+    from app.sessions.login_cancel import LoginCancel, LoginCancelled
+    from app.ui import services
+
+    aid = _account(tmp_path)
+    settings = _settings()
+    set_login_password(aid, "pwd", settings)  # 默认 hybrid
+    invalid = SessionCheckResult("ok", "有效", "invalid", "已失效")
+    monkeypatch.setattr(
+        services,
+        "verify_session",
+        lambda account_id, settings_arg, on_progress=None: invalid,
+    )
+
+    def must_not_relogin(*args, **kwargs):  # pragma: no cover - 取消后不应被调用
+        raise AssertionError("取消后不应启动账密重登")
+
+    monkeypatch.setattr(relogin_mod, "auto_relogin", must_not_relogin)
+    cancel = LoginCancel()
+    cancel.cancel("页面已关闭，登录已取消")
+    with pytest.raises(LoginCancelled) as info:
+        services.verify_session_with_relogin(aid, settings, cancel=cancel)
+    assert "页面已关闭" in info.value.reason
+
+
+def test_verify_passes_cancel_down_to_auto_relogin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """验证链路必须把取消器透传给 auto_relogin。"""
+    import app.sessions.relogin as relogin_mod
+    from app.session_verify import SessionCheckResult
+    from app.sessions.login_cancel import LoginCancel
+    from app.ui import services
+
+    aid = _account(tmp_path)
+    settings = _settings()
+    set_login_password(aid, "pwd", settings)
+    invalid = SessionCheckResult("ok", "有效", "invalid", "已失效")
+    monkeypatch.setattr(
+        services,
+        "verify_session",
+        lambda account_id, settings_arg, on_progress=None: invalid,
+    )
+    seen: list[object] = []
+
+    def fake_relogin(account_id: int, settings_arg: Settings, cancel=None):
+        seen.append(cancel)
+        return False, "验证码待处理"
+
+    monkeypatch.setattr(relogin_mod, "auto_relogin", fake_relogin)
+    cancel = LoginCancel()
+    services.verify_session_with_relogin(aid, settings, cancel=cancel)
+    assert seen == [cancel]

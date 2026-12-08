@@ -60,7 +60,7 @@ def render(settings: Settings) -> None:
     def cancel_active_login() -> None:
         cancel = active_login["cancel"]
         if cancel is not None:
-            cancel.cancel()
+            cancel.cancel("页面已关闭，登录已取消")
 
     # 页面/浏览器标签页关闭时取消正在进行的登录与投屏会话，避免后台线程悬挂。
     # on_disconnect 在标签页关闭时立即触发（on_delete 会延迟到会话过期），是主要钩子。
@@ -680,7 +680,8 @@ def render(settings: Settings) -> None:
                         ui.notify("登录态已更新", type="positive")
                         refresh_accounts()
                         refresh_credentials()
-                    except LoginCancelled:
+                    except LoginCancelled as exc:
+                        ui.notify(exc.reason, type="warning")
                         return
                     except Exception as exc:  # noqa: BLE001
                         ui.notify(f"登录失败：{exc}", type="negative")
@@ -1273,8 +1274,9 @@ def render(settings: Settings) -> None:
             ui.notify("登录态已更新", type="positive")
             refresh_credentials()
             state.notify_account_changed()
-        except LoginCancelled:
-            return  # 用户取消，静默结束
+        except LoginCancelled as exc:
+            ui.notify(exc.reason, type="warning")
+            return
         except Exception as exc:  # noqa: BLE001
             ui.notify(f"登录失败：{exc}", type="negative")
         finally:
@@ -1311,7 +1313,8 @@ def render(settings: Settings) -> None:
             state.set_selected_account_id(account_id)
             state.notify_account_changed()
             refresh_credentials()
-        except LoginCancelled:
+        except LoginCancelled as exc:
+            ui.notify(exc.reason, type="warning")
             return
         except Exception as exc:  # noqa: BLE001
             ui.notify(f"扫码失败：{exc}", type="negative")
@@ -1365,7 +1368,8 @@ def render(settings: Settings) -> None:
                     await do_verify(allow_relogin=False)
                     return
                 ui.notify(f"{detail}，改用扫码登录…", type="warning")
-            except LoginCancelled:
+            except LoginCancelled as exc:
+                ui.notify(exc.reason, type="warning")
                 return
             except Exception as exc:  # noqa: BLE001
                 ui.notify(f"自动重登失败：{exc}，改用扫码登录…", type="warning")
@@ -1387,6 +1391,10 @@ def render(settings: Settings) -> None:
             return
         verifying["active"] = True
         verify_queue.clear()
+        # 验证内部的账密重登同样是有头浏览器等待，必须登记取消器：
+        # 关闭网页时 on_disconnect 会取消它，按钮才能恢复 loading=false。
+        cancel = LoginCancel()
+        active_login["cancel"] = cancel
         verify_btn = holder.get("verify_btn")
         verify_result = holder.get("verify_result")
         if isinstance(verify_btn, ui.button):
@@ -1405,6 +1413,7 @@ def render(settings: Settings) -> None:
                 settings,
                 verify_queue.append,
                 allow_relogin=allow_relogin,
+                cancel=cancel,
             )
             if relogin_detail:
                 ui.notify(relogin_detail, type="positive" if result.overall_ok else "warning")
@@ -1438,11 +1447,18 @@ def render(settings: Settings) -> None:
                     )
                     hint.set_visibility(True)
             show_relogin_button(not result.overall_ok)
+        except LoginCancelled as exc:
+            # 取消后必须走 finally 恢复按钮状态，并在结果区明确告知用户。
+            ui.notify(exc.reason, type="warning")
+            if isinstance(verify_result, ui.label):
+                verify_result.text = f"⚠ {exc.reason}"
+                verify_result.classes(add="text-negative", remove="text-positive")
         except Exception as exc:  # noqa: BLE001
             if isinstance(verify_result, ui.label):
                 verify_result.text = f"⚠ 验证失败：{exc}"
                 verify_result.classes(add="text-negative", remove="text-positive")
         finally:
+            active_login["cancel"] = None
             verifying["active"] = False
             verify_queue.clear()
             if isinstance(verify_btn, ui.button):

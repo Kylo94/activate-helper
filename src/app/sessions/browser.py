@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import Any
+
+from app.sessions.login_cancel import LoginCancel
 
 # 固定 profile：扫码/账密登录成功后 QQ 把 pt_recent_uins 等写进这里，
 # 下次打开登录页即可显示头像，点一下就能登录，不必每次扫码。
@@ -77,6 +80,20 @@ def close_login_context(browser: Any | None, context: Any) -> None:
         pass
 
 
+def cancel_on_browser_close(context: Any, cancel: LoginCancel | None) -> None:
+    """用户直接关闭有头浏览器窗口时，立即中断等待循环。
+
+    浏览器关掉后 context.cookies() 仍可能返回旧值，wait_for_* 不会自然结束；
+    监听 Playwright 的 context close 事件，把它当作一次带原因的取消。
+    """
+    if cancel is None:
+        return
+    try:
+        context.on("close", lambda: cancel.cancel("浏览器窗口已关闭，登录已取消"))
+    except Exception:  # noqa: BLE001  测试桩/旧版 Playwright 无事件时退回轮询检查
+        pass
+
+
 def reveal_login_frame(page: Any) -> bool:
     """若 QQ 登录/二维码 iframe 超出视口，放大窗口并滚动居中。
 
@@ -121,63 +138,119 @@ def reveal_captcha(page: Any) -> bool:
     """若页面（含嵌套 iframe）出现腾讯验证码，放大窗口并把验证码完整居中。
 
     腾讯验证码有多种形态：滑动拼图（``#tcaptcha_iframe_dy``）与点选宫格
-    （``#tcaptcha_iframe`` / ``.tcaptcha-transform`` 等）。宫格验证码尺寸较大，
-    仅 scrollIntoView 会被父容器裁切，出现"6 张图只显示 1 张半、看不到提交
-    按钮"。这里把验证码 iframe 提为 fixed 定位并居中，取消父级 transform 与
-    裁切，保证整块验证码与确认按钮完整可见。
+    （``#tcaptcha_iframe``）。宫格验证码内容宽于 iframe 默认尺寸，6 宫格会被
+    裁成 2 列、确认按钮落在可视区外。这里除了 fixed 居中，还显式放大 iframe
+    到至少 560×440，并清掉 iframe 内部的 transform/overflow 裁切。
     """
     selectors = (
         "#tcaptcha_iframe_dy",
         "#tcaptcha_iframe",
         "iframe[src*='captcha']",
+        "iframe[src*='tcaptcha']",
         ".tcaptcha-transform iframe",
     )
-    found = False
+    # 宫格验证码实测单列约 130px、3 列 + 间距超过 400px；留足余量。
+    min_width, min_height = 560, 440
 
     def reveal(locator: Any) -> None:
-        nonlocal found
         try:
             page.set_viewport_size(LOGIN_VIEWPORT)
         except Exception:  # noqa: BLE001
             pass
-        locator.first.scroll_into_view_if_needed(timeout=5000)
-        # fixed 居中，脱离父容器 overflow/transform 的裁切；验证码 iframe 自身
-        # 有固定尺寸（滑动 ~300px、宫格 ~300px），居中后整块可见。
+        try:
+            locator.first.scroll_into_view_if_needed(timeout=5000)
+        except Exception:  # noqa: BLE001  验证码 iframe 可能尚在动画中
+            pass
         locator.first.evaluate(
-            """el => {
-                const r = el.getBoundingClientRect();
+            """(el, size) => {
+                const [minWidth, minHeight] = size;
+                const box = el.getBoundingClientRect();
+                const width = Math.max(box.width, minWidth);
+                const height = Math.max(box.height, minHeight);
+                el.style.width = `${width}px`;
+                el.style.height = `${height}px`;
+                el.setAttribute('width', String(width));
+                el.setAttribute('height', String(height));
+                el.style.maxWidth = 'none';
+                el.style.maxHeight = 'none';
                 el.style.position = 'fixed';
-                el.style.left = `${Math.max(0, (window.innerWidth - r.width) / 2)}px`;
-                el.style.top = `${Math.max(0, (window.innerHeight - r.height) / 2)}px`;
+                el.style.left = `${Math.max(0, (window.innerWidth - width) / 2)}px`;
+                el.style.top = `${Math.max(0, (window.innerHeight - height) / 2)}px`;
                 el.style.transform = 'none';
                 el.style.zIndex = '2147483647';
-            }"""
+            }""",
+            [min_width, min_height],
         )
-        found = True
 
-    def find_and_reveal(root: Any) -> bool:
+    def unclip_frame(frame: Any) -> None:
+        """清除验证码 frame 内部可能的 transform/overflow 裁切。"""
+        try:
+            frame.evaluate(
+                """() => {
+                    const nodes = [document.documentElement, document.body];
+                    for (const sel of ['#tcaptcha_transform', '.tcaptcha-transform',
+                                       '#tcaptcha_wrap', '#tcaptcha']) {
+                        nodes.push(...document.querySelectorAll(sel));
+                    }
+                    for (const el of nodes) {
+                        el.style.transform = 'none';
+                        el.style.overflow = 'visible';
+                        el.style.maxWidth = 'none';
+                        el.style.maxHeight = 'none';
+                        el.style.clipPath = 'none';
+                    }
+                }"""
+            )
+        except Exception:  # noqa: BLE001  跨域/未就绪时不阻断
+            pass
+
+    def find_and_reveal(root: Any) -> Any | None:
         for selector in selectors:
             try:
                 locator = root.locator(selector)
                 if locator.count() > 0:
                     reveal(locator)
-                    return True
+                    return root
             except Exception:  # noqa: BLE001
                 continue
-        return False
+        return None
 
-    if find_and_reveal(page):
+    found = find_and_reveal(page)
+    if found is not None:
+        unclip_frame(page.main_frame)
         return True
     # 验证码 iframe 常嵌在 ptlogin iframe 内，逐个 frame 搜索
     try:
         for frame in page.frames:
             if frame == page.main_frame:
                 continue
-            if find_and_reveal(frame):
+            found = find_and_reveal(frame)
+            if found is not None:
+                unclip_frame(frame)
                 return True
     except Exception:  # noqa: BLE001
         pass
-    return found
+    return False
+
+
+def wait_and_reveal_captcha(
+    page: Any,
+    *,
+    timeout: float = 20.0,
+    cancel: LoginCancel | None = None,
+) -> bool:
+    """点击登录后轮询等待验证码出现并放大，避免异步宫格被裁切。"""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if cancel is not None:
+            cancel.raise_if_cancelled()
+        if reveal_captcha(page):
+            return True
+        if cancel is not None:
+            cancel.wait(0.5)
+        else:
+            time.sleep(0.5)
+    return False
 
 
 def ensure_browser(playwright: Any) -> None:

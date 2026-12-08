@@ -87,7 +87,7 @@ def test_reveal_captcha_scrolls_nested_frame() -> None:
             count=lambda: 1,
             first=SimpleNamespace(
                 scroll_into_view_if_needed=lambda **k: calls.append("scroll"),
-                evaluate=lambda _: calls.append("center"),
+                evaluate=lambda *_: calls.append("center"),
             ),
         )
 
@@ -115,7 +115,7 @@ def test_reveal_captcha_supports_grid_selector_and_fixed_center() -> None:
             count=lambda: 1,
             first=SimpleNamespace(
                 scroll_into_view_if_needed=lambda **k: None,
-                evaluate=lambda script: evaluated.append(script),
+                evaluate=lambda script, *_: evaluated.append(script),
             ),
         )
 
@@ -267,7 +267,7 @@ def test_bbs_login_auto_refreshes_after_qr_frame_disappears(
     monkeypatch.setattr(bbs.time, "time", fake_time)
     monkeypatch.setattr(bbs.time, "sleep", lambda _: None)
     monkeypatch.setattr(bbs, "reveal_login_frame", lambda _: None)
-    monkeypatch.setattr(bbs, "reveal_captcha", lambda _: None)
+    monkeypatch.setattr(bbs, "wait_and_reveal_captcha", lambda *_, **__: None)
 
     state = {"auth": False, "reloads": 0}
     frame_checks = [0]

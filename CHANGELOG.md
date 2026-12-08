@@ -2,6 +2,13 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.28.1] - 2026-12-08
+
+### 修复
+
+- 登录态验证取消与状态恢复：验证触发的账密自动重登此前未接入 `LoginCancel`，用户关闭 Web UI 页面或有头浏览器窗口后后台线程仍等到 300 秒超时、验证按钮一直显示加载中；现将取消器透传到 `verify_session_with_relogin → auto_relogin`，监听浏览器 context close 事件，`do_verify` 捕获取消原因并显示提示，`finally` 恢复按钮状态。所有有头登录路径统一支持「关闭浏览器即取消」。
+- 点选宫格验证码显示不全：点击登录后异步插入的验证码此前只检查一次、iframe 默认尺寸过小，6 宫格只显示 2 张且提交按钮不可见；现轮询最多 20 秒等待验证码出现，把 iframe 放大到至少 560×440 并清除 frame 内 transform/overflow 裁切，滑动验证码与宫格验证码统一处理。
+
 ## [1.28.0] - 2026-12-08
 
 ### 新增
