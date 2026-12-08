@@ -469,23 +469,48 @@ class ConfiguredIdeActivity(Activity):
             details=details,
         )
 
-        if config.get("role_binding"):
+        # role_binding=true 是硬性前置：无 QC/未绑定直接跳过活动。
+        # optional_role=true 是软模式：尽力自动绑定（含提交绑定 flow），
+        # 失败只记详情并继续后续步骤，让活动页自己的「绑定大区」提示生效；
+        # 两者同时出现时软模式优先，避免长期活动因缺 QC 被整体跳过。
+        if config.get("role_binding") or config.get("optional_role"):
+            optional = bool(config.get("optional_role"))
             if not (ctx.openid and ctx.access_token):
-                return ActivityResult(
-                    True, "未导入 QC 登录态，无法自动绑定活动角色", details=details
-                )
-            try:
-                bound = RoleBindingService(ctx, client).ensure_bound(details)
-            except ActivityError as exc:
-                if "绑定大区" in str(exc) or "绑定角色" in str(exc):
+                if optional:
+                    details.append("未导入 QC 登录态，跳过自动绑定检查，继续活动")
+                else:
                     return ActivityResult(
-                        True, "道聚城未绑定 DNF 角色，跳过活动", details=details
+                        True, "未导入 QC 登录态，无法自动绑定活动角色", details=details
                     )
-                raise
-            if not bound:
-                return ActivityResult(
-                    True, "道聚城未绑定 DNF 角色，跳过活动", details=details
-                )
+            else:
+                try:
+                    bound = RoleBindingService(ctx, client).ensure_bound(details)
+                except ActivityError as exc:
+                    soft = any(
+                        word in str(exc)
+                        for word in (
+                            "绑定大区",
+                            "绑定角色",
+                            "未绑定 DNF 角色",
+                            "无法获取角色校验信息",
+                        )
+                    )
+                    if soft and optional:
+                        details.append(f"自动绑定活动角色未完成，继续活动（{exc}）")
+                    elif soft:
+                        return ActivityResult(
+                            True, "道聚城未绑定 DNF 角色，跳过活动", details=details
+                        )
+                    else:
+                        raise
+                else:
+                    if not bound:
+                        if optional:
+                            details.append("道聚城未绑定 DNF 角色，按活动页绑定状态继续")
+                        else:
+                            return ActivityResult(
+                                True, "道聚城未绑定 DNF 角色，跳过活动", details=details
+                            )
 
         windows = _active_windows(config, ctx.timezone)
         if not windows:

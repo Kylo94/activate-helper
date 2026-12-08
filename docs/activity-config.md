@@ -64,7 +64,7 @@
 | `activity_id` | 是 | string | IDE 活动 ID，用于拉取活动描述和 `sIdeToken` |
 | `url` | 是 | string | 活动页 URL，写入请求的 `eas_url`/`eas_refer`，同时作为看板卡片「打开原活动网页」的跳转目标 |
 | `role_binding` | 否 | bool | `true` 时执行前自动绑定道聚城角色（IDE 引擎） |
-| `optional_role` | 否 | bool | HTTP 引擎：尝试读取道聚城角色，缺失时以空角色变量继续，不跳过活动 |
+| `optional_role` | 否 | bool | 软性角色绑定：IDE 引擎会**尝试自动绑定活动角色**（含提交绑定 flow），HTTP 引擎尝试读取道聚城角色填入变量；无 QC 凭证或绑定失败只记详情、继续活动，不跳过。与 `role_binding` 同时出现时优先软模式 |
 | `time_windows` | 否 | array | 开放时间窗；不填表示一直有效；**所有窗口结束后看板自动归档**（仅 UI 展示，不改 JSON） |
 | `disabled` | 否 | bool | `true` 时活动注册为不可用：看板归入「已归档」折叠区并灰化禁用、执行前拦截 |
 | `unavailable_reason` | 否 | string | 非空时活动仍注册但标记为不可用（与 `disabled` 任一生效即可），看板显示原因、执行前拦截 |

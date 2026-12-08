@@ -5,6 +5,7 @@
   "engine": "ide",
   "activity_id": "3_Rsi2sk",
   "url": "https://dnf.qq.com/cp/a20230817info/",
+  "optional_role": true,
   "steps": [
     {
       "kind": "query",

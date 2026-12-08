@@ -48,10 +48,28 @@ def _account() -> GameAccount:
     return GameAccount(id=1, name="大号", uin="o10001", platform="qq")
 
 
-def _ctx(http: FakeHttp, *, device_id: str = "device-1") -> ActivityContext:
+def _ctx(
+    http: FakeHttp, *, device_id: str = "device-1", qc: bool = False
+) -> ActivityContext:
     return ActivityContext(
-        account=_account(), uin="o10001", skey="skey", http=http, device_id=device_id
+        account=_account(),
+        uin="o10001",
+        skey="skey",
+        http=http,
+        device_id=device_id,
+        openid="o-qc" if qc else "",
+        access_token="qc-token" if qc else "",
     )
+
+
+def _full_responses() -> list[dict]:
+    return [
+        _desc(),
+        {"iRet": 0, "jData": {"isGetReward": 0, "bindFlag": 0, "iIntegral": 5, "isMonthDo": 0}},
+        {"iRet": 0},
+        {"iRet": 0},
+        {"iRet": 0},
+    ]
 
 
 def _run(responses: list[dict]) -> FakeHttp:
@@ -173,7 +191,7 @@ def test_query_failed_raises_activity_error() -> None:
     with pytest.raises(ActivityError) as exc_info:
         get_activity("dnf_bind_phone").run(_ctx(http))
     assert "风控拦截" in str(exc_info.value)
-    assert exc_info.value.details == []
+    assert exc_info.value.details == ["未导入 QC 登录态，跳过自动绑定检查，继续活动"]
 
 
 def test_reward_failed_raises_activity_error() -> None:
@@ -187,7 +205,7 @@ def test_reward_failed_raises_activity_error() -> None:
     with pytest.raises(ActivityError) as exc_info:
         get_activity("dnf_bind_phone").run(_ctx(http))
     assert "未绑定角色" in str(exc_info.value)
-    assert exc_info.value.details == []
+    assert exc_info.value.details == ["未导入 QC 登录态，跳过自动绑定检查，继续活动"]
 
 
 def test_send_point_limit_is_done_not_failed() -> None:
@@ -249,7 +267,10 @@ def test_send_point_other_error_raises() -> None:
         get_activity("dnf_bind_phone").run(_ctx(http))
     assert "活动未开始" in str(exc_info.value)
     # 首次绑定奖励已在失败前完成，应保留细节
-    assert exc_info.value.details == ["首次绑定奖励已领取过"]
+    assert exc_info.value.details == [
+        "未导入 QC 登录态，跳过自动绑定检查，继续活动",
+        "首次绑定奖励已领取过",
+    ]
 
 
 def test_malformed_query_response_raises_activity_error() -> None:
@@ -258,3 +279,104 @@ def test_malformed_query_response_raises_activity_error() -> None:
     with pytest.raises(ActivityError) as exc_info:
         get_activity("dnf_bind_phone").run(_ctx(http))
     assert "解析失败" in str(exc_info.value)
+
+
+# ---- 软性自动绑定（optional_role） ----
+
+
+class _FakeRoleBinding:
+    """记录 ensure_bound 调用，并按用例返回/抛错。"""
+
+    result = True
+    error: Exception | None = None
+    details: list[str] = []
+
+    def __init__(self, ctx: ActivityContext, client: object) -> None:
+        pass
+
+    def ensure_bound(self, details: list[str]) -> bool:
+        details.extend(self.details)
+        if self.error is not None:
+            raise self.error
+        return self.result
+
+
+def _run_with_binding(
+    monkeypatch: pytest.MonkeyPatch, *, qc: bool, fake: type[_FakeRoleBinding]
+) -> tuple[object, FakeHttp]:
+    import app.activities.configured_ide as configured_ide
+
+    monkeypatch.setattr(configured_ide, "RoleBindingService", fake)
+    http = FakeHttp(_full_responses())
+    result = get_activity("dnf_bind_phone").run(_ctx(http, qc=qc))
+    return result, http
+
+
+def test_optional_role_auto_binds_and_continues(monkeypatch: pytest.MonkeyPatch) -> None:
+    """有 QC 凭证时自动绑定活动角色，然后照常领奖。"""
+    fake = type(
+        "Binding",
+        (_FakeRoleBinding,),
+        {"result": True, "error": None, "details": ["活动角色已绑定：东北一区-测试"]},
+    )
+    result, http = _run_with_binding(monkeypatch, qc=True, fake=fake)
+    assert result.success is True
+    assert any("活动角色已绑定" in d for d in result.details)  # type: ignore[union-attr]
+    assert _flow_ids(http) == ["414203", "415395", "415262", "415424"]
+
+
+def test_optional_role_no_djc_role_continues(monkeypatch: pytest.MonkeyPatch) -> None:
+    """道聚城确实没有 DNF 角色时不阻断，活动页自己的提示继续生效。"""
+    fake = type(
+        "Binding",
+        (_FakeRoleBinding,),
+        {"result": False, "error": None, "details": []},
+    )
+    result, http = _run_with_binding(monkeypatch, qc=True, fake=fake)
+    assert result.success is True
+    assert any("道聚城未绑定" in d for d in result.details)  # type: ignore[union-attr]
+    assert _flow_ids(http) == ["414203", "415395", "415262", "415424"]
+
+
+def test_optional_role_bind_error_continues(monkeypatch: pytest.MonkeyPatch) -> None:
+    """绑定相关服务端错误软跳过，不中断领奖。"""
+    fake = type(
+        "Binding",
+        (_FakeRoleBinding,),
+        {
+            "result": True,
+            "error": ActivityError("请先绑定大区！"),
+            "details": [],
+        },
+    )
+    result, http = _run_with_binding(monkeypatch, qc=True, fake=fake)
+    assert result.success is True
+    assert any("自动绑定活动角色未完成" in d for d in result.details)  # type: ignore[union-attr]
+    assert _flow_ids(http) == ["414203", "415395", "415262", "415424"]
+
+
+def test_optional_role_without_qc_continues(monkeypatch: pytest.MonkeyPatch) -> None:
+    """无 QC 凭证不整体跳过，已绑过角色的用户仍能领奖。"""
+    fake = type("Binding", (_FakeRoleBinding,), {"result": True, "error": None, "details": []})
+    result, http = _run_with_binding(monkeypatch, qc=False, fake=fake)
+    assert result.success is True
+    assert any("未导入 QC" in d for d in result.details)  # type: ignore[union-attr]
+    assert _flow_ids(http) == ["414203", "415395", "415262", "415424"]
+
+
+def test_optional_role_network_error_still_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    """网络/风控等非绑定类错误不能被软模式吞掉。"""
+    import app.activities.configured_ide as configured_ide
+
+    fake = type(
+        "Binding",
+        (_FakeRoleBinding,),
+        {
+            "result": True,
+            "error": ActivityError("网络异常"),
+            "details": [],
+        },
+    )
+    monkeypatch.setattr(configured_ide, "RoleBindingService", fake)
+    with pytest.raises(ActivityError, match="网络异常"):
+        get_activity("dnf_bind_phone").run(_ctx(FakeHttp(_full_responses()), qc=True))

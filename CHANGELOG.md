@@ -2,6 +2,13 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.29.5] - 2026-12-08
+
+### 修复
+
+- 绑定手机活动不再要求用户先在活动页手动绑定大区角色。IDE 引擎新增软性自动绑定（`optional_role`）：有 QC 凭证时复用 `RoleBindingService` 自动提交绑定，无凭证或绑定失败只记详情、不跳过整个活动，原有活动页提示继续生效。
+- 真实账号端到端验证：道聚城角色查询成功，活动角色已绑定，后续领奖流程全部正常。
+
 ## [1.29.4] - 2026-12-08
 
 ### 新增
