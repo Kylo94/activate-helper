@@ -28,12 +28,12 @@
 
 ```json
 {
-  "code": "dnf_jinggai_pk_gift",
-  "name": "井盖杯决斗场",
+  "code": "my_weekly_gift",
+  "name": "每周见面礼",
   "description": "活动说明",
   "engine": "ide",
   "activity_id": "17_N2NtZ9",
-  "url": "https://dnf.qq.com/cp/a20261126covers/",
+  "url": "https://dnf.qq.com/cp/celebration/",
   "role_binding": true,
   "time_windows": [
     { "start": "2026-12-07T00:00:00", "end": "2026-12-13T23:59:59", "vars": { "week_id": "3" } }
@@ -227,7 +227,7 @@
 - 循环体内任一步收到「提前跳出」类服务端提示（见下文），整组循环结束，活动继续执行后续步骤。
 - 序号变量在循环结束后从变量表移除。
 
-井盖杯 30 档奖励用循环 + `when` 实现按序号切换 flow：
+多档累计奖励常用循环 + `when` 实现按序号切换 flow，例如：
 
 ```json
 {
@@ -385,8 +385,8 @@
 
 典型用法有两种：
 
-1. **按周次切换参数**（井盖杯见面礼）：4 个互斥窗口，各注入不同的 `week_id`。
-2. **分段开放不同流程**（井盖杯排名奖）：4 个周次窗口 + 1 个后续窗口，用 `vars` 里的 `rank_open` 配合 `when` 控制某步骤只在特定段执行。
+1. **按周次切换参数**：多个互斥窗口，各注入不同的 `week_id`，步骤参数用 `{week_id}` 渲染。
+2. **分段开放不同流程**：多个周次窗口 + 1 个后续窗口，用 `vars` 里的 `rank_open` 配合 `when` 控制某步骤只在特定段执行。
 
 时间窗只有一个且不填 `vars` 时，可省略 `time_windows` 字段（表示长期有效）。当前时间不在任何窗口内时，活动以 `success=True` 返回「当前不在活动开放时间，跳过」。
 
@@ -515,9 +515,9 @@ uv run python -m app.cli credential-clear --account 1 --key bbs_cookie
 
 前两类有重叠：`8001` 既是「已达成」也是「提前跳出」。在 `op` 步骤里它表现为跳过；在 `repeat` 循环里它表现为跳出循环。
 
-「软跳过」和「已达成」的区别：前者是玩家任务条件没达成（需手动去做），后者是奖励已领取/已达上限。两者都继续后续步骤，但 detail 文案不同，前者明确写出「需手动完成什么」。井盖杯的每日/每周任务、落地页的补签任务都用了这个机制。
+「软跳过」和「已达成」的区别：前者是玩家任务条件没达成（需手动去做），后者是奖励已领取/已达上限。两者都继续后续步骤，但 detail 文案不同，前者明确写出「需手动完成什么」。落地页的补签任务等用了这个机制。
 
-井盖杯决斗场就用了这个设计：`rewardId` 遍历到某档返回 `8001 未满足领取条件` 时，后续档位都不必再试。
+多档累计奖励就用了这个设计：`rewardId` 遍历到某档返回 `8001 未满足领取条件` 时，后续档位都不必再试。
 
 **注意**：配置里的各种「跳过」最终都以 `success=True` 落到运行记录。这是有意设计——账号状态不满足不是工具故障。统计「真实领取数」时需额外解析 `message` 和 `details`。
 
@@ -598,7 +598,6 @@ uv run python -m app.cli credential-clear --account 1 --key bbs_cookie
 | 活动 | 值得看的点 |
 | --- | --- |
 | `dnf_bind_phone.json` | `query` + `extract` + `when` + `skip` 的完整组合 |
-| `dnf_jinggai_pk_gift.json` | 多时间窗 + 序号变量 + 30 档循环 + 按序号切换 flow |
 | `dnf_luodiye.json` | 查询次数驱动的 `repeat` + 8 档条件领取 + 步骤级 `vars` |
 
 ---

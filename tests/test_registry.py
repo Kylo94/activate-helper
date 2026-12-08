@@ -54,21 +54,12 @@ def test_expired_configured_activity_registered_but_unavailable() -> None:
     assert "dnf_recall_guide" not in {c.code for c in available_activities()}
 
 
-def test_jinggai_activity_registered_but_unavailable() -> None:
-    """井盖杯官方页面已下线，仍注册但标记不可用，避免每天刷失败。"""
-    cls = next(c for c in all_activities() if c.code == "dnf_jinggai_pk_gift")
-    assert cls.is_available() is False
-    assert "下线" in cls.unavailable_reason
-    assert "dnf_jinggai_pk_gift" not in {c.code for c in available_activities()}
-
-
 def test_player_prerequisite_steps_have_soft_skip() -> None:
     """玩家前置行为相关的步骤必须配 on_error，避免 2003 类错误中断整个活动。"""
     from app.activities.config_loader import load_activity_configs
 
     configs = {c["code"]: c for c in load_activity_configs()}
     expectations = {
-        "dnf_jinggai_pk_gift": ["641388", "641385"],
         "dnf_recall_guide": ["553425", "553424"],
         "dnf_lucky_coin": ["领登录任务奖励", "领分享任务奖励"],
         "dnf_luodiye": ["每日活跃好礼领取", "记录浏览指定页面"],

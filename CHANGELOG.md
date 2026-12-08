@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.29.2] - 2026-12-08
+
+### 变更
+
+- 删除已淘汰的井盖杯决斗场（`dnf_jinggai_pk_gift`）：官方页 404、活动 ID 失效且一直标记为不可用，移除活动定义 JSON 与对应测试，看板不再显示该禁用活动；仍在运营的井盖杯挑战赛（`dnf_cover_challenge`）不受影响。同步清理文档中以该活动为例的引用。
+
 ## [1.29.1] - 2026-12-08
 
 ### 修复
