@@ -422,3 +422,28 @@ def test_not_open_message_classified_soft() -> None:
     )
     assert kind is ErrorKind.NOT_ELIGIBLE
 
+
+def test_insufficient_exp_still_emits_battlepass_log() -> None:
+    """经验不足不发领取请求，但必须输出战令检查日志，不能静默无痕。"""
+    holds = _used_holds()
+    for level in range(1, 31):
+        holds[f"total_lv_{level}"] = {"iUsedNum": 0}
+    fake = FakeHttp(_bound_init(jHolds=holds, totalUexp=250, uexp=250))
+    steps: list[tuple[str, str, str]] = []
+
+    result = covers.DnfCoverChallengeActivity().run(_ctx(fake, steps))
+
+    assert result.success is True
+    flows = _flows(fake)
+    assert covers.FLOW_LV_1_10 not in flows
+    assert covers.FLOW_LV_11_20 not in flows
+    assert covers.FLOW_LV_21_30 not in flows
+    battlepass_steps = [
+        detail for label, status, detail in steps if label == "战令奖励" and status == "skipped"
+    ]
+    assert len(battlepass_steps) == 1
+    assert "累计经验 250" in battlepass_steps[0]
+    assert "距 1 级还差 750" in battlepass_steps[0]
+    assert "30 级未达标" in battlepass_steps[0]
+    assert any("战令奖励：领取 0 级" in d for d in result.details)
+

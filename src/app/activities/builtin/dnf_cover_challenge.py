@@ -259,7 +259,7 @@ class DnfCoverChallengeActivity(Activity):
                     repeat_done += 1
                     dedup_left -= 1
                 if remain:
-                    repeat_lines.append(f"{REPEAT_TASK_NAMES[index - 3]} {remain}次")
+                    repeat_lines.append(f"{REPEAT_TASK_NAMES[index - 3]} 可领{remain}次")
             repeat_suffix = f"（{'、'.join(repeat_lines)}）" if repeat_lines else ""
             details.append(f"重复任务经验：{repeat_done} 次{repeat_suffix}")
 
@@ -295,6 +295,18 @@ class DnfCoverChallengeActivity(Activity):
                 claimed += 1
                 level_claimed += 1
                 level_lines.append(f"Lv{level}")
+        if level_not_ready:
+            # 经验不足的等级不会发请求（mc.call 自然也没有步骤日志），
+            # 这里补一条汇总步骤，否则 UI 里看起来像完全没检查战令。
+            next_level = min(MAX_LEVEL, exp_now // EXP_PER_LEVEL + 1)
+            need = max(0, next_level * EXP_PER_LEVEL - exp_now)
+            _emit(
+                ctx,
+                "战令奖励",
+                "skipped",
+                f"累计经验 {exp_now}，距 {next_level} 级还差 {need} 经验，"
+                f"{level_not_ready} 级未达标（每级 {EXP_PER_LEVEL} 经验）",
+            )
         details.append(
             f"战令奖励：领取 {level_claimed} 级，已领/未解锁 {level_skipped} 级，"
             f"经验不足 {level_not_ready} 级"
