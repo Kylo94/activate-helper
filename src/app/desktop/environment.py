@@ -5,11 +5,15 @@
 
 from __future__ import annotations
 
+import socket
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 from app.paths import is_frozen, user_data_dir
+
+DEFAULT_PORT = 8080
+_PORT_SEARCH_SPAN = 100
 
 
 @dataclass(frozen=True)
@@ -25,9 +29,19 @@ class EnvironmentInfo:
     browser_installed: bool
     browser_path: str
     platform: str
+    service_port: int = DEFAULT_PORT
+    service_port_free: bool = True
+    service_port_suggested: int = DEFAULT_PORT
 
     def lines(self) -> list[str]:
         """转成逐行文本，GUI 与 CLI 都能直接用。"""
+        if self.service_port_free:
+            port_line = f"服务端口：{self.service_port}（可用）"
+        else:
+            port_line = (
+                f"服务端口：{self.service_port} 被占用，"
+                f"启动时将自动改用 {self.service_port_suggested}"
+            )
         return [
             f"运行形态：{'打包版' if self.frozen else '源码版'}",
             f"应用版本：{self.app_version}",
@@ -38,6 +52,7 @@ class EnvironmentInfo:
             f"加密密钥：{'已就绪' if self.secret_key_exists else '首次启动自动生成'}",
             f"浏览器内核：{'已安装' if self.browser_installed else '未安装（需下载）'}",
             f"浏览器路径：{self.browser_path or '—'}",
+            port_line,
         ]
 
 
@@ -62,12 +77,42 @@ def _chromium_executable() -> Path | None:
     return path if path.is_file() else None
 
 
+def port_free(port: int, host: str = "0.0.0.0") -> bool:
+    """端口能否被绑定。绑定成功即视为空闲（随后立即关闭释放）。
+
+    不设 SO_REUSEADDR：Windows 上该选项允许多个 socket 绑定同一端口，
+    会让"占用中"误判为"空闲"，导致启动仍报端口冲突。
+    """
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        try:
+            sock.bind((host, port))
+        except OSError:
+            return False
+        return True
+
+
+def find_available_port(
+    preferred: int = DEFAULT_PORT,
+    host: str = "0.0.0.0",
+    span: int = _PORT_SEARCH_SPAN,
+) -> int:
+    """从 preferred 起向上找第一个空闲端口；全占满则回退到 0（系统分配）。
+
+    Web UI 绑定 0.0.0.0，因此检测同样绑定 0.0.0.0，覆盖所有网卡。
+    """
+    for port in range(preferred, preferred + span):
+        if port_free(port, host):
+            return port
+    return 0
+
+
 def detect_environment() -> EnvironmentInfo:
     """汇总启动器需要展示的环境状态。"""
     data_dir = user_data_dir()
     from app.paths import SECRET_KEY_FILENAME
 
     executable = _chromium_executable()
+    port_free_now = port_free(DEFAULT_PORT)
     return EnvironmentInfo(
         python_version=sys.version.split()[0],
         frozen=is_frozen(),
@@ -78,4 +123,9 @@ def detect_environment() -> EnvironmentInfo:
         browser_installed=executable is not None,
         browser_path=str(executable) if executable else "",
         platform=sys.platform,
+        service_port=DEFAULT_PORT,
+        service_port_free=port_free_now,
+        service_port_suggested=(
+            DEFAULT_PORT if port_free_now else find_available_port(DEFAULT_PORT)
+        ),
     )

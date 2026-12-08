@@ -135,15 +135,23 @@ def build(settings: Settings | None = None) -> None:
     _BUILT = True
 
 
-def run(host: str = "0.0.0.0", port: int = 8080, *, show: bool = False) -> None:
-    """启动 Web 服务。"""
+def run(host: str = "0.0.0.0", port: int = 8080, *, show: bool = False) -> int:
+    """启动 Web 服务，返回实际监听端口。
+
+    端口被占用时自动向上寻找空闲端口（默认从传入端口起最多试 100 个），
+    避免桌面版双击启动时因端口冲突失败。返回实际端口供调用方打印地址。
+    """
+    from app.desktop.environment import find_available_port
+
     settings = get_settings()
     services.bootstrap(settings)
-    share_relay.configure(host, port)
+    actual_port = find_available_port(port, host)
+    share_relay.configure(host, actual_port)
     build(settings)
+    print(f"Web UI 已启动：http://{host}:{actual_port}", flush=True)
     ui.run(
         host=host,
-        port=port,
+        port=actual_port,
         title="DNF 蚊子腿助手",
         favicon=_favicon(),
         dark=None,
@@ -151,3 +159,4 @@ def run(host: str = "0.0.0.0", port: int = 8080, *, show: bool = False) -> None:
         reload=False,
         storage_secret=settings.secret_key,
     )
+    return actual_port

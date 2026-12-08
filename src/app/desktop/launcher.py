@@ -40,7 +40,9 @@ class Launcher:
         self._minute = tk.StringVar(value=str(system_tasks.DEFAULT_MINUTE))
         self._autostart = tk.BooleanVar(value=system_tasks.autostart_enabled())
         self._info = tk.StringVar(value="")
+        self._browser_action_text = tk.StringVar(value="")
         self._start_requested = False
+        self._browser_action_button: ttk.Button | None = None
 
         self._build_widgets()
         self._poll_queue()
@@ -77,15 +79,18 @@ class Launcher:
         ttk.Button(actions, text="检测环境", command=self._refresh_environment_async).grid(
             row=0, column=0, sticky=tk.EW, padx=(0, 6), pady=4
         )
-        ttk.Button(actions, text="浏览器状态", command=self._show_browser_status).grid(
-            row=0, column=1, sticky=tk.EW, padx=6, pady=4
+        # 浏览器动作区由检测结果驱动：已安装显示就绪文案，未安装才出现下载按钮。
+        # 不在检测前常驻「下载浏览器」，避免用户误点重复下载。
+        browser_action = ttk.Frame(actions)
+        browser_action.grid(row=0, column=1, columnspan=2, sticky=tk.EW, padx=(6, 0), pady=4)
+        ttk.Label(browser_action, textvariable=self._browser_action_text).pack(
+            side=tk.LEFT, padx=(0, 6)
         )
-        ttk.Button(actions, text="下载浏览器", command=self._download_browser_async).grid(
-            row=0, column=2, sticky=tk.EW, padx=(6, 0), pady=4
+        self._browser_action_button = ttk.Button(
+            browser_action, text="下载浏览器", command=self._download_browser_async
         )
         actions.columnconfigure(0, weight=1)
-        actions.columnconfigure(1, weight=1)
-        actions.columnconfigure(2, weight=1)
+        actions.columnconfigure(1, weight=2)
 
         schedule = ttk.LabelFrame(main, text="定时领取", padding=PAD)
         schedule.pack(fill=tk.X, pady=(PAD, 0))
@@ -128,10 +133,10 @@ class Launcher:
                 if kind == "env":
                     self._info.set("\n".join(payload.lines()))
                     self._status.set("环境检测完成")
-                elif kind == "browser":
-                    self._status.set(str(payload))
+                    self._render_browser_action(payload.browser_installed)
                 elif kind == "download":
                     self._status.set(payload.message)
+                    self._render_browser_action(payload.ok)
                     if payload.ok:
                         self._refresh_environment_async()
                         messagebox.showinfo("下载浏览器", payload.message)
@@ -159,13 +164,24 @@ class Launcher:
         self._status.set("正在检测环境…")
         self._run_in_thread(environment.detect_environment, "env")
 
-    def _show_browser_status(self) -> None:
-        self._status.set(browser_manager.browser_ready_text())
+    def _render_browser_action(self, installed: bool) -> None:
+        """按检测结果切换浏览器动作区：就绪文案或下载按钮。"""
+        if self._browser_action_button is None:
+            return
+        if installed:
+            self._browser_action_text.set("浏览器内核：已就绪")
+            self._browser_action_button.pack_forget()
+        else:
+            self._browser_action_text.set("浏览器内核：未安装")
+            self._browser_action_button.pack(side=tk.LEFT)
 
     def _download_browser_async(self) -> None:
         if browser_manager.chromium_installed():
             messagebox.showinfo("下载浏览器", "浏览器内核已安装，无需重复下载")
             return
+        self._browser_action_text.set("浏览器内核：下载中…")
+        if self._browser_action_button is not None:
+            self._browser_action_button.pack_forget()
         self._status.set("正在下载浏览器内核（约 130MB），请稍候…")
         self._run_in_thread(browser_manager.install_chromium, "download")
 

@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -42,6 +43,71 @@ def test_detect_environment_without_browser(monkeypatch: pytest.MonkeyPatch) -> 
     assert info.browser_installed is False
     assert info.browser_path == ""
     assert info.data_dir
+
+
+# ---- 端口检测 ----
+
+
+def test_port_free_detects_occupied_port() -> None:
+    """真实 bind 一个端口后应判为占用，释放后判为空闲。"""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        sock.listen(1)
+        occupied = sock.getsockname()[1]
+        assert environment.port_free(occupied, "127.0.0.1") is False
+
+    # 释放后（TIME_WAIT 不影响监听 bind，端口可重新绑定）
+    assert environment.port_free(occupied, "127.0.0.1") is True
+
+
+def test_find_available_port_skips_occupied(monkeypatch: pytest.MonkeyPatch) -> None:
+    occupied = {8080, 8081}
+
+    def fake_port_free(port: int, host: str = "0.0.0.0") -> bool:
+        return port not in occupied
+
+    monkeypatch.setattr(environment, "port_free", fake_port_free)
+    assert environment.find_available_port(8080) == 8082
+
+
+def test_find_available_port_returns_zero_when_exhausted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(environment, "port_free", lambda port, host="0.0.0.0": False)
+    assert environment.find_available_port(8080, span=3) == 0
+
+
+def test_environment_lines_show_port_occupied() -> None:
+    info = environment.EnvironmentInfo(
+        python_version="3.12.0",
+        frozen=True,
+        app_version="1.27.0",
+        data_dir="/tmp/dnf",
+        database_exists=True,
+        secret_key_exists=True,
+        browser_installed=True,
+        browser_path="/tmp/chrome",
+        platform="win32",
+        service_port=8080,
+        service_port_free=False,
+        service_port_suggested=8082,
+    )
+    assert any("8080 被占用" in line and "8082" in line for line in info.lines())
+
+
+def test_environment_lines_show_port_free() -> None:
+    info = environment.EnvironmentInfo(
+        python_version="3.12.0",
+        frozen=False,
+        app_version="1.27.0",
+        data_dir="/tmp/dnf",
+        database_exists=True,
+        secret_key_exists=True,
+        browser_installed=True,
+        browser_path="/tmp/chrome",
+        platform="darwin",
+    )
+    assert any("8080（可用）" in line for line in info.lines())
 
 
 # ---- 浏览器管理 ----

@@ -35,7 +35,7 @@ docker compose up -d
 - **精简版**：PyInstaller 单文件（`packaging/dnf-helper.spec`），不含浏览器内核；双击显示原生设置面板，首次扫码时按需下载浏览器（约 130MB）。
 - **完整版**：`packaging/build_full.py` 在 CI 预下载 Chromium，与 exe 一起打成 zip；解压后 exe 与 `browsers/` 同目录，入口 `configure_bundled_browser()` 自动设置 `PLAYWRIGHT_BROWSERS_PATH` 指向它，无需联网下载。
 
-双击 exe（无命令行参数）显示的是 tkinter 桌面设置面板（终端默认隐藏），提供环境检测、浏览器状态与下载、定时领取、开机自启，点「启动主程序」才打开浏览器 Web UI；带参数时仍走原 CLI（定时任务用 `run --all`）。入口在 `packaging/entrypoint.py`，桌面模块在 `src/app/desktop/`。图标由 `packaging/render_icon.py` 纯标准库渲染（SVG 源在 `src/app/assets/icon.svg`），spec 用 `app.ico`、Web UI 用 `icon.png`。
+双击 exe（无命令行参数）显示的是 tkinter 桌面设置面板（终端默认隐藏），提供环境检测、浏览器按需下载、定时领取、开机自启，点「启动主程序」才打开浏览器 Web UI。环境检测会检查服务端口（默认 8080），被占用时自动向上改用空闲端口，启动日志打印实际地址，不会因端口冲突失败；浏览器内核检测后才显示动作——已安装显示就绪，未安装才出现「下载浏览器」按钮。带参数时仍走原 CLI（定时任务用 `run --all`）。入口在 `packaging/entrypoint.py`，桌面模块在 `src/app/desktop/`。图标由 `packaging/render_icon.py` 纯标准库渲染（SVG 源在 `src/app/assets/icon.svg`），spec 用 `app.ico`、Web UI 用 `icon.png`。
 
 Release 还附带 `SHA256SUMS.txt`，下载后可核对完整性。tag 版本必须与 `pyproject.toml` 的 `version` 一致，否则 workflow 会主动失败，避免发错版本。
 
