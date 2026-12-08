@@ -50,6 +50,13 @@ _NOT_ELIGIBLE_WORDS = (
     "不符合条件",
     "活动已结束",
     "领取已结束",
+    # 分周/分期开放的奖励：未到开放时间属可预期跳过，不能当成硬失败
+    # 中断整批领取（否则后续任务与领取列表全部不执行）。
+    "暂未开放",
+    "尚未开放",
+    "未开放领取",
+    "暂不可领",
+    "未到领取时间",
 )
 _RISK_WORDS = (
     "操作频繁",
@@ -161,12 +168,19 @@ def ok(response: dict[str, Any]) -> bool:
 
 
 def jdata(response: dict[str, Any]) -> dict[str, Any]:
-    """业务数据：初始化/抽奖通常在 ``details.jData``，绑定查询在顶层 ``jData``。"""
-    for candidate in (
+    """业务数据：按各 AMS 网关的实际返回位置取 ``jData``。
+
+    已见三种形态：初始化/抽奖在 ``modRet.jData``（a20261126covers 等新网关）
+    或 ``details.jData``（旧网关），绑定查询在顶层 ``jData``。逐个非空的
+    dict 才是有效业务数据，不能取第一个空 dict 就返回。
+    """
+    candidates = (
+        (response.get("modRet") or {}).get("jData"),
         (response.get("details") or {}).get("jData"),
         response.get("jData"),
-    ):
-        if isinstance(candidate, dict):
+    )
+    for candidate in candidates:
+        if isinstance(candidate, dict) and candidate:
             return candidate
     return {}
 

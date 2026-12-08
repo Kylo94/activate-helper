@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -101,6 +103,23 @@ def _flows(fake: FakeHttp) -> list[str]:
 @pytest.fixture(autouse=True)
 def _no_random(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(covers.mc, "_serial_num", lambda *_args: "AMS-TEST")
+
+
+@pytest.fixture(autouse=True)
+def _fixed_now(monkeypatch: pytest.MonkeyPatch) -> None:
+    """固定业务时区时间：第1-3周已开放，第4周（12/14）未开放。"""
+    fixed = datetime.datetime(2026, 12, 8, 12, 0, tzinfo=ZoneInfo("Asia/Shanghai"))
+    monkeypatch.setattr(covers, "_now", lambda _ctx: fixed)
+
+
+def _realstyle_success(**jdata: Any) -> dict[str, Any]:
+    """真实网关返回形态：业务数据在 modRet.jData 下，没有 details。"""
+    return {
+        "flowRet": {"iRet": "0", "sMsg": "MODULE OK"},
+        "modRet": {"ret": 0, "sMsg": "成功", "jData": jdata},
+        "ret": 0,
+        "msg": "ok",
+    }
 
 
 def test_registered() -> None:
@@ -340,3 +359,66 @@ def test_qc_credential_fallback() -> None:
 
     assert "acctype=qc" in fake.calls[0][2]["Cookie"]
     assert "appid=101491592" in fake.calls[0][2]["Cookie"]
+
+
+def test_init_reads_modret_jdata() -> None:
+    """根因回归：真实网关把 jHolds/totalUexp 放在 modRet.jData 下。"""
+    holds = _used_holds()
+    holds["total_all_reward_1"] = {"iUsedNum": 0}
+    holds["total_lv_1"] = {"iUsedNum": 0}  # 1级可领（经验1000刚好达标）
+    fake = FakeHttp(
+        {
+            covers.FLOW_BIND_QUERY: {
+                "flowRet": {"iRet": "0"},
+                "modRet": {"ret": 0, "jData": {"areaName": "浙江一区"}},
+            },
+            covers.FLOW_INIT: _realstyle_success(
+                jHolds=holds, totalUexp=1000, teamList=[{"iRoleName": "a"}]
+            ),
+        }
+    )
+    steps: list[tuple[str, str, str]] = []
+
+    result = covers.DnfCoverChallengeActivity().run(_ctx(fake, steps))
+
+    assert result.success is True
+    # 能读到累计经验，才会按经验去领战令1级
+    assert any("战令累计经验 1000" in d for d in result.details)
+    assert covers.FLOW_ALL_REWARD in _flows(fake)
+    assert covers.FLOW_LV_1_10 in _flows(fake)
+
+
+def test_week4_not_open_is_soft_skipped_not_abort() -> None:
+    """根因回归：第4周未开放时软跳过，不能中断后续任务与领取列表。"""
+    holds = _used_holds()
+    # 前3周已领取，第4周未开放且服务端会回「暂未开放领取」（这里连请求都不应发）
+    holds["total_all_reward_4"] = {"iUsedNum": 0}
+    holds["daily_task1"] = {"iUsedNum": 0}
+    holds["week_wtask1"] = {"iUsedNum": 0}
+    fake = FakeHttp(_bound_init(jHolds=holds, totalUexp=1000))
+    steps: list[tuple[str, str, str]] = []
+
+    result = covers.DnfCoverChallengeActivity().run(_ctx(fake, steps))
+
+    assert result.success is True, result.message
+    flows = _flows(fake)
+    # 第4周见面礼未开放，不发请求；后续每日/每周任务照常执行
+    assert flows.count(covers.FLOW_ALL_REWARD) == 0
+    assert covers.FLOW_DAY_TASK[0] in flows
+    assert covers.FLOW_WEEK_TASK[0] in flows
+    assert any("第4周见面礼：尚未开放" in d for d in result.details)
+    assert any(label == "第4周见面礼" and status == "skipped" for label, status, _ in steps)
+
+
+def test_not_open_message_classified_soft() -> None:
+    """「暂未开放领取」应归为可预期跳过，而非硬失败。"""
+    from app.activities.milo_common import classify_error
+
+    kind = classify_error(
+        {
+            "flowRet": {"iRet": "0"},
+            "modRet": {"ret": 1, "sMsg": "抱歉，该奖励暂未开放领取！"},
+        }
+    )
+    assert kind is ErrorKind.NOT_ELIGIBLE
+

@@ -112,7 +112,10 @@ body:
 
 ### 3.3 初始化返回与状态语义
 
-`flow 1275385` 返回 `details.jData`，关键字段：
+`flow 1275385` 的业务数据在 **`modRet.jData`** 下（真实网关实测形态，顶层无
+`details`，早期静态逆向写成 `details.jData` 是错的，曾导致 `jHolds` 全读空、
+资格与经验判断失效；`milo_common.jdata()` 已改为按 `modRet.jData` →
+`details.jData` → 顶层 `jData` 顺序取第一个非空 dict）。关键字段：
 
 - `jHolds`：资格字典，键与页面按钮一一对应
   - `total_all_reward_1..4`：四周见面礼，`iUsedNum>0` 已领
@@ -135,7 +138,8 @@ body:
 | `modRet.ret = 101` / 文案含「请先登录」 | `LOGIN_INVALID`，整轮中止 |
 | `99998` / 绑定角色文案 | `NOT_ELIGIBLE`，整轮中止并提示先绑定角色 |
 | 文案含「已领取/已兑换/重复领取/已达上限」 | `ALREADY_DONE`，单项跳过 |
-| 文案含「未完成/未达到/次数不足/活动已结束」等 | `NOT_ELIGIBLE`，单项跳过 |
+| 文案含「未完成/未达到/次数不足/活动已结束/领取已结束」等 | `NOT_ELIGIBLE`，单项跳过 |
+| 文案含「暂未开放/尚未开放/未开放领取/未到领取时间」 | `NOT_ELIGIBLE`，单项跳过（分周奖励未到开放时间） |
 | 文案含「操作频繁/请求过快」 | `RISK_CONTROL`，整轮中止 |
 | 其他 | `SERVER`，整轮中止 |
 
@@ -153,7 +157,7 @@ body:
 - `src/app/activities/builtin/dnf_cover_challenge.py`：活动适配器
 - `src/app/activities/builtin/__init__.py`：注册活动
 - `src/app/activities/milo_common.py`：新增 `page_url` 参数；补充未达成/活动结束类错误文案
-- `tests/test_dnf_cover_challenge.py`：11 项测试
+- `tests/test_dnf_cover_challenge.py`：14 项测试（含两个根因回归）
 - `docs/activity-generation/dnf_cover_challenge.md`：本文档
 - `README.md`、`docs/architecture.md`、`docs/cli-reference.md`：索引与说明同步
 
@@ -161,9 +165,14 @@ body:
 
 - 纯只读探测：用无效 skey 请求 `iFlowId=1275385`，返回
   `flowRet.iRet=0`、`modRet.ret=101 非常抱歉，请先登录！`，说明活动/流程配置与请求格式正确。
-- 未调用任何有副作用的领取流程；按用户要求暂不做手动真实账号测试。
+- 真实账号只读初始化（2026-12-08）：`modRet.jData` 返回 `jHolds` 45 项、
+  `totalUexp=150`、`uexp=150`、`teamList` 2 人，与静态逆向字段名完全一致。
+- 真实账号端到端领取（2026-12-08）：第1/2周见面礼「领取已结束」、第3周「未满足」、
+  第4周「未开放」均软跳过不中断；成功领取每日任务2/3 经验各 +50（服务端回
+  「经验值 50个」）；每日任务4、每周任务1/2、重复任务因游戏内行为未达成软跳过。
 - 单元测试覆盖：正常领取与经验累计、未绑定角色跳过、全部已领取跳过、登录失效、缺凭证、
-  条件未达软跳过、风控中止、队伍人数限制等级、flow 选择、QC 凭证回退。
+  条件未达软跳过、风控中止、队伍人数限制等级、flow 选择、QC 凭证回退，以及本轮两个
+  根因回归（`modRet.jData` 解析、第4周未开放软跳过、「暂未开放」错误分级）。
 - 质量门：完整 pytest、ruff、mypy strict 全绿（具体数字见发布提交）。
 
 ## 7. 限制与下一步
@@ -172,8 +181,11 @@ body:
 - 绑定角色依赖 Milo 托管弹层（`ams_md5str/ams_checkparam`），纯 HTTP 无法复现；
   未绑定时脚本返回 `NOT_ELIGIBLE` 并提示先在活动页绑定。
 - 战令 11–30 级需要活动页已有 2/3 人队伍；脚本读取 `teamList` 判断解锁上限，不会建队。
-- 后续集中真实账号测试时，重点看日志里的「战令累计经验」「战令等级上限」以及每个
-  `rewardId` 的返回文案，确认真实 `jHolds` 字段名与静态逆向一致。
+- 见面礼按官网四周开放时间窗领取（第1周 11/26、第2周 11/30、第3周 12/7、第4周 12/14），
+  未到开放时间的周次只记「尚未开放」软跳过、不发请求；已过开放期的周次即便服务端返回
+  「领取已结束」也只跳过，不影响其余任务。
+- 真实账号已验证领取链路可用；经验是否到账取决于游戏内行为（在线时长、决斗场次数等），
+  这些条件未达成时服务端返回「未满足领取条件」，脚本逐项软跳过并在详情里写明。
 
 ## 8. 手写脚本要点
 
