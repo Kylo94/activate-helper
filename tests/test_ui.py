@@ -184,7 +184,7 @@ def test_create_empty_account_then_qr_login_writes_into_it(tmp_path: Path, monke
     monkeypatch.setattr(
         services,
         "collect_cookies",
-        lambda timeout: {"uin": "o10001", "skey": "scanned-skey"},
+        lambda timeout, cancel=None: {"uin": "o10001", "skey": "scanned-skey"},
     )
 
     assert services.do_qr_login("大号", 1.0, settings, account_id) == account_id

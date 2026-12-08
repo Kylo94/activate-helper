@@ -14,11 +14,12 @@ import logging
 import os
 from collections.abc import Callable
 
-from nicegui import run, ui
+from nicegui import context, run, ui
 
 from app.accounts import list_accounts
 from app.config import Settings
 from app.session_verify import relogin_hint
+from app.sessions.login_cancel import LoginCancel, LoginCancelled
 from app.ui import services, share_relay, state
 
 _LOGGER = logging.getLogger(__name__)
@@ -32,6 +33,15 @@ def _header(text: str, icon: str = "") -> None:
     ui.label(f"{icon} {text}" if icon else text).classes("ah-section-title q-mb-sm")
 
 
+def _cleanup_and_close(cleanup: Callable[[], None], dialog: ui.dialog) -> None:
+    """扫码弹窗「取消」：先停会话/定时器，再真正关闭弹窗。
+
+    ``dlg.on('close')`` 仍会调用同一个幂等的 cleanup，不会重复起会话。
+    """
+    cleanup()
+    dialog.close()
+
+
 def render(settings: Settings) -> None:
     # 账号选择跟随顶部全局选择器（四页联动）；selected 作为局部快捷引用保留
     selected: dict[str, int | None] = {"id": state.selected_account_id()}
@@ -43,6 +53,28 @@ def render(settings: Settings) -> None:
     # 验证进度：后台线程只入队，UI 线程由 timer 消费（控件更新必须在事件循环线程）
     verify_queue: list[str] = []
     verifying = {"active": False}
+    # 当前活跃登录的取消器：有头登录（账密/浏览器扫码）用它中断 wait_for_* 轮询，
+    # 避免用户关闭网页/取消后后台线程仍等到 300 秒超时、浏览器迟迟不关。
+    active_login: dict[str, LoginCancel | None] = {"cancel": None}
+
+    def cancel_active_login() -> None:
+        cancel = active_login["cancel"]
+        if cancel is not None:
+            cancel.cancel()
+
+    # 页面/浏览器标签页关闭时取消正在进行的登录与投屏会话，避免后台线程悬挂。
+    # on_disconnect 在标签页关闭时立即触发（on_delete 会延迟到会话过期），是主要钩子。
+    context.client.on_disconnect(cancel_active_login)
+    context.client.on_disconnect(lambda: qr_session["obj"].stop() if qr_session["obj"] else None)
+    context.client.on_disconnect(
+        lambda: helper_qr_session["obj"].stop() if helper_qr_session["obj"] else None
+    )
+    context.client.on_disconnect(
+        lambda: main_qr_session["obj"].stop() if main_qr_session["obj"] else None
+    )
+    context.client.on_disconnect(
+        lambda: djc_qr_session["obj"].stop() if djc_qr_session["obj"] else None
+    )
 
     def sync_selected() -> None:
         """顶部账号切换后同步本页状态并刷新各区。"""
@@ -630,6 +662,8 @@ def render(settings: Settings) -> None:
                         ui.notify("容器内不支持账密登录，请改用扫码登录", type="warning")
                         return
                     dlg.close()
+                    cancel = LoginCancel()
+                    active_login["cancel"] = cancel
                     ui.notify("即将打开浏览器，请按页面提示完成登录…")
                     try:
                         await run.io_bound(
@@ -639,12 +673,19 @@ def render(settings: Settings) -> None:
                             password.value,
                             str(target_select.value),
                             settings,
+                            cancel,
                         )
+                        if cancel.is_cancelled():
+                            return
                         ui.notify("登录态已更新", type="positive")
                         refresh_accounts()
                         refresh_credentials()
+                    except LoginCancelled:
+                        return
                     except Exception as exc:  # noqa: BLE001
                         ui.notify(f"登录失败：{exc}", type="negative")
+                    finally:
+                        active_login["cancel"] = None
 
                 ui.button("立即登录", icon="login", on_click=do_login).classes("ah-btn").props(
                     "color=primary"
@@ -819,7 +860,9 @@ def render(settings: Settings) -> None:
             ui.button("备用：网页回填", icon="link", on_click=switch_to_relay).classes(
                 "ah-btn q-mt-sm"
             ).props("flat size=sm")
-            ui.button("取消", on_click=on_close).classes("ah-btn q-mt-sm").props("flat")
+            ui.button(
+                "取消", on_click=lambda: _cleanup_and_close(on_close, dlg)
+            ).classes("ah-btn q-mt-sm").props("flat")
         dlg.on("close", lambda: on_close())
         timer_holder["obj"] = ui.timer(0.5, poll_qr)
         session = services.HelperQrSession(
@@ -908,7 +951,9 @@ def render(settings: Settings) -> None:
             ui.button(
                 "备用：浏览器扫码", icon="open_in_browser", on_click=switch_to_browser
             ).classes("ah-btn q-mt-sm").props("flat size=sm")
-            ui.button("取消", on_click=on_close).classes("ah-btn q-mt-sm").props("flat")
+            ui.button(
+                "取消", on_click=lambda: _cleanup_and_close(on_close, dlg)
+            ).classes("ah-btn q-mt-sm").props("flat")
         dlg.on("close", lambda: on_close())
         timer_holder["obj"] = ui.timer(0.5, poll_qr)
         session = services.MainQrSession(
@@ -997,7 +1042,9 @@ def render(settings: Settings) -> None:
             ui.button(
                 "备用：浏览器扫码", icon="open_in_browser", on_click=switch_to_browser
             ).classes("ah-btn q-mt-sm").props("flat size=sm")
-            ui.button("取消", on_click=on_close).classes("ah-btn q-mt-sm").props("flat")
+            ui.button(
+                "取消", on_click=lambda: _cleanup_and_close(on_close, dlg)
+            ).classes("ah-btn q-mt-sm").props("flat")
         dlg.on("close", lambda: on_close())
         timer_holder["obj"] = ui.timer(0.5, poll_qr)
         session = services.DjcQrSession(
@@ -1195,7 +1242,9 @@ def render(settings: Settings) -> None:
                 .style("border:1px solid var(--ah-border)")
             )
             status_label = ui.label("正在加载二维码…").classes("ah-muted text-caption")
-            ui.button("取消", on_click=on_close).classes("ah-btn q-mt-sm").props("flat")
+            ui.button(
+                "取消", on_click=lambda: _cleanup_and_close(on_close, dlg)
+            ).classes("ah-btn q-mt-sm").props("flat")
         dlg.on("close", lambda: on_close())
         timer_holder["obj"] = ui.timer(0.5, poll_qr)
         expected_uin = ""
@@ -1208,18 +1257,28 @@ def render(settings: Settings) -> None:
         dlg.open()
 
     # ---------- 登录动作 ----------
-    async def with_account(fn: Callable[[int, float, Settings], None]) -> None:
+    async def with_account(
+        fn: Callable[[int, float, Settings, LoginCancel | None], None],
+    ) -> None:
         if not selected["id"]:
             ui.notify("请先在左侧选择账号", type="warning")
             return
+        cancel = LoginCancel()
+        active_login["cancel"] = cancel
         ui.notify("已在后台启动，请按浏览器提示完成登录…")
         try:
-            await run.io_bound(fn, selected["id"], 300.0, settings)
+            await run.io_bound(fn, selected["id"], 300.0, settings, cancel)
+            if cancel.is_cancelled():
+                return
             ui.notify("登录态已更新", type="positive")
             refresh_credentials()
             state.notify_account_changed()
+        except LoginCancelled:
+            return  # 用户取消，静默结束
         except Exception as exc:  # noqa: BLE001
             ui.notify(f"登录失败：{exc}", type="negative")
+        finally:
+            active_login["cancel"] = None
 
     async def do_qr() -> None:
         """QQ 主态扫码：主用纯 HTTP 投屏，浏览器流程保留为备用入口。"""
@@ -1239,15 +1298,25 @@ def render(settings: Settings) -> None:
         if not label:
             label = f"账号{len(current) + 1}"
             aid = None
+        cancel = LoginCancel()
+        active_login["cancel"] = cancel
         ui.notify("即将打开浏览器，请在页面中扫码登录…")
         try:
-            account_id = await run.io_bound(services.do_qr_login, label, 300.0, settings, aid)
+            account_id = await run.io_bound(
+                services.do_qr_login, label, 300.0, settings, aid, cancel
+            )
+            if cancel.is_cancelled():
+                return
             ui.notify(f"扫码成功，登录态已写入账号「{label}」（#{account_id}）", type="positive")
             state.set_selected_account_id(account_id)
             state.notify_account_changed()
             refresh_credentials()
+        except LoginCancelled:
+            return
         except Exception as exc:  # noqa: BLE001
             ui.notify(f"扫码失败：{exc}", type="negative")
+        finally:
+            active_login["cancel"] = None
 
     def drain_verify() -> None:
         """把后台线程写入的阶段进度投递到结果标签（仅事件循环线程调用）。"""
@@ -1283,17 +1352,25 @@ def render(settings: Settings) -> None:
 
         mode = get_login_mode(aid, settings)
         if mode in PASSWORD_RELOGIN_MODES and not skip_password:
+            cancel = LoginCancel()
+            active_login["cancel"] = cancel
             ui.notify("正在用保存的密码后台重登…")
             try:
-                ok, detail = await run.io_bound(auto_relogin, aid, settings)
+                ok, detail = await run.io_bound(auto_relogin, aid, settings, cancel)
+                if cancel.is_cancelled():
+                    return
                 if ok:
                     ui.notify(f"{detail}，正在重新验证…", type="positive")
                     refresh_credentials()
                     await do_verify(allow_relogin=False)
                     return
                 ui.notify(f"{detail}，改用扫码登录…", type="warning")
+            except LoginCancelled:
+                return
             except Exception as exc:  # noqa: BLE001
                 ui.notify(f"自动重登失败：{exc}，改用扫码登录…", type="warning")
+            finally:
+                active_login["cancel"] = None
             if mode not in QR_FALLBACK_MODES:
                 return
 

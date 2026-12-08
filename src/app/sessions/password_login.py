@@ -16,6 +16,7 @@ from app.sessions.browser import (
     reveal_captcha,
     reveal_login_frame,
 )
+from app.sessions.login_cancel import LoginCancel
 from app.sessions.qc_login import MALL_URL, wait_for_qc_cookies
 from app.sessions.qr_login import wait_for_cookies
 from app.sessions.xinyue_login import XINYUE_URL, wait_for_xinyue_tickets
@@ -81,6 +82,7 @@ def collect_by_password(
     mode: str = "normal",
     timeout: float = DEFAULT_TIMEOUT,
     expected_uin: str = "",
+    cancel: LoginCancel | None = None,
 ) -> dict[str, str]:
     """用 QQ 账号密码登录，返回该场景需要的凭证。
 
@@ -121,11 +123,11 @@ def collect_by_password(
                 print("检测到验证码，已放大并居中显示，请在浏览器窗口完成验证。")
 
             if mode == "normal":
-                return wait_for_cookies(context, timeout=timeout)
+                return wait_for_cookies(context, timeout=timeout, cancel=cancel)
             if mode == "djc":
-                return wait_for_qc_cookies(context, timeout=timeout)
+                return wait_for_qc_cookies(context, timeout=timeout, cancel=cancel)
             return wait_for_xinyue_tickets(
-                context, timeout=timeout, expected_uin=expected_uin
+                context, timeout=timeout, expected_uin=expected_uin, cancel=cancel
             )
         finally:
             close_login_context(browser, context)

@@ -8,6 +8,7 @@ from urllib.parse import quote_plus
 
 from app.sessions.browser import QR_VIEWPORT, close_login_context, new_login_context
 from app.sessions.browser import ensure_browser as _ensure_browser
+from app.sessions.login_cancel import LoginCancel
 
 _APP_ID = "21000127"
 _DA_ID = "8"
@@ -53,14 +54,21 @@ def _required_cookie_names(cookies: dict[str, str]) -> list[str]:
     return missing
 
 
-def wait_for_cookies(context: Any, *, timeout: float) -> dict[str, str]:
-    """轮询浏览器上下文，直到拿到 QQ 号和真正的 skey。"""
+def wait_for_cookies(
+    context: Any, *, timeout: float, cancel: LoginCancel | None = None
+) -> dict[str, str]:
+    """轮询浏览器上下文，直到拿到 QQ 号和真正的 skey。
+
+    ``cancel`` 触发时抛出 :class:`LoginCancelled`，由 UI 层静默处理。
+    """
     deadline = time.time() + timeout
     last_tip = 0.0
     last_missing: list[str] = []
     last_names: list[str] = []
 
     while time.time() < deadline:
+        if cancel is not None:
+            cancel.raise_if_cancelled()
         raw = {item["name"]: item["value"] for item in context.cookies()}
         cookies = _normalize_cookies(raw)
         last_missing = _required_cookie_names(cookies)
@@ -77,7 +85,10 @@ def wait_for_cookies(context: Any, *, timeout: float) -> dict[str, str]:
                 f"等待扫码登录…缺少 cookie: {', '.join(last_missing)}；"
                 f"已见 cookie: {seen}"
             )
-        time.sleep(2)
+        if cancel is not None:
+            cancel.wait(2)
+        else:
+            time.sleep(2)
 
     seen = ", ".join(last_names) if last_names else "无"
     raise TimeoutError(
@@ -86,7 +97,10 @@ def wait_for_cookies(context: Any, *, timeout: float) -> dict[str, str]:
 
 
 def collect_cookies(
-    *, url: str = LOGIN_URL, timeout: float = DEFAULT_TIMEOUT
+    *,
+    url: str = LOGIN_URL,
+    timeout: float = DEFAULT_TIMEOUT,
+    cancel: LoginCancel | None = None,
 ) -> dict[str, str]:
     """打开本地浏览器并等待用户扫码，返回浏览器上下文中的全部 cookie。"""
     try:
@@ -105,7 +119,7 @@ def collect_cookies(
             print("请在页面中点击登录，并选择 QQ 扫码登录。")
             print("如果页面显示已登录，请先退出登录，再重新扫码。")
             page.goto(url, wait_until="domcontentloaded", timeout=60_000)
-            cookies = wait_for_cookies(context, timeout=timeout)
+            cookies = wait_for_cookies(context, timeout=timeout, cancel=cancel)
         finally:
             close_login_context(browser, context)
     return cookies

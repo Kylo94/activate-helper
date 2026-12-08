@@ -16,6 +16,7 @@ from __future__ import annotations
 from app.accounts import clear_credential, get_account, get_credential, set_credential
 from app.config import Settings
 from app.http.tencent import qq_plain
+from app.sessions.login_cancel import LoginCancel
 
 LOGIN_MODE_KEY = "login_mode"
 LOGIN_PASSWORD_KEY = "login_password"
@@ -64,7 +65,11 @@ def has_login_password(account_id: int, settings: Settings) -> bool:
         return False
 
 
-def auto_relogin(account_id: int, settings: Settings) -> tuple[bool, str]:
+def auto_relogin(
+    account_id: int,
+    settings: Settings,
+    cancel: LoginCancel | None = None,
+) -> tuple[bool, str]:
     """用保存的密码自动账密重登，写回 QQ 域 skey。
 
     返回 ``(是否成功, 说明)``。仅 hybrid/auto_login 模式且有密码时才尝试；
@@ -87,7 +92,7 @@ def auto_relogin(account_id: int, settings: Settings) -> tuple[bool, str]:
         if not qq.isdigit():
             return False, "账号 uin 不是纯数字 QQ 号，无法账密登录"
         cookies = collect_by_password(
-            qq, password, mode="normal", timeout=300, expected_uin=account.uin
+            qq, password, mode="normal", timeout=300, expected_uin=account.uin, cancel=cancel
         )
         uin = cookies.get("uin") or cookies.get("p_uin", "")
         if not uin:

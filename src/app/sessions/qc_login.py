@@ -12,6 +12,7 @@ from app.sessions.browser import (
     ensure_browser,
     new_login_context,
 )
+from app.sessions.login_cancel import LoginCancel
 
 MALL_URL = "https://daoju.qq.com/mall/"
 # 登录框本质是下面这个 OAuth 页；但实验发现直接在顶层打开它，登录后会卡在
@@ -31,14 +32,21 @@ def _missing_qc_cookies(cookies: dict[str, str]) -> list[str]:
     return [name for name in _REQUIRED_COOKIES if not cookies.get(name)]
 
 
-def wait_for_qc_cookies(context: Any, *, timeout: float) -> dict[str, str]:
-    """轮询浏览器上下文，直到拿到 openid 与 access_token。"""
+def wait_for_qc_cookies(
+    context: Any, *, timeout: float, cancel: LoginCancel | None = None
+) -> dict[str, str]:
+    """轮询浏览器上下文，直到拿到 openid 与 access_token。
+
+    ``cancel`` 触发时抛出 :class:`LoginCancelled`。
+    """
     deadline = time.time() + timeout
     last_tip = 0.0
     last_missing: list[str] = []
     last_names: list[str] = []
 
     while time.time() < deadline:
+        if cancel is not None:
+            cancel.raise_if_cancelled()
         cookies = {item["name"]: item["value"] for item in context.cookies()}
         last_missing = _missing_qc_cookies(cookies)
         last_names = sorted(cookies)
@@ -53,7 +61,10 @@ def wait_for_qc_cookies(context: Any, *, timeout: float) -> dict[str, str]:
                 f"等待道聚城登录…缺少 cookie: {', '.join(last_missing)}；"
                 f"已见 cookie: {seen}"
             )
-        time.sleep(2)
+        if cancel is not None:
+            cancel.wait(2)
+        else:
+            time.sleep(2)
 
     seen = ", ".join(last_names) if last_names else "无"
     raise TimeoutError(
@@ -131,6 +142,7 @@ def collect_qc_cookies(
     url: str = MALL_URL,
     timeout: float = DEFAULT_TIMEOUT,
     cached: dict[str, str] | None = None,
+    cancel: LoginCancel | None = None,
 ) -> dict[str, str]:
     """打开本机浏览器并等待用户完成道聚城登录。"""
     try:
@@ -155,7 +167,7 @@ def collect_qc_cookies(
                 print("已弹出登录框并聚焦；请在窗口中完成扫码或点击头像登录。")
             else:
                 print("未能自动弹出登录框，请在页面中手动点右上角「登录」。")
-            cookies = wait_for_qc_cookies(context, timeout=timeout)
+            cookies = wait_for_qc_cookies(context, timeout=timeout, cancel=cancel)
         finally:
             close_login_context(browser, context)
     return cookies

@@ -13,6 +13,7 @@ from app.sessions.browser import (
     reveal_captcha,
     reveal_login_frame,
 )
+from app.sessions.login_cancel import LoginCancel
 
 BBS_URL = "https://dnf.gamebbs.qq.com/plugin.php?id=k_misign:sign"
 DEFAULT_TIMEOUT = 300
@@ -48,12 +49,19 @@ def cookie_is_valid(cookie: str, *, url: str = BBS_URL, timeout: float = 15) -> 
         return False
 
 
-def wait_for_bbs_cookies(context: Any, *, timeout: float, page: Any | None = None) -> str:
+def wait_for_bbs_cookies(
+    context: Any,
+    *,
+    timeout: float,
+    page: Any | None = None,
+    cancel: LoginCancel | None = None,
+) -> str:
     """轮询浏览器上下文，直到论坛写入登录态 cookie。
 
     论坛扫码后 QQ 登录 iframe 会消失，但 ``*_auth`` cookie 常在页面跳转后才写入。
     这里自动检测「iframe 消失但还没登录态」并刷新页面（最多 3 次），
-    避免用户必须手动刷新浏览器才能完成登录。
+    避免用户必须手动刷新浏览器才能完成登录。``cancel`` 触发时抛出
+    :class:`LoginCancelled`。
     """
     deadline = time.time() + timeout
     last_tip = 0.0
@@ -63,6 +71,8 @@ def wait_for_bbs_cookies(context: Any, *, timeout: float, page: Any | None = Non
     auto_refreshes = 0
 
     while time.time() < deadline:
+        if cancel is not None:
+            cancel.raise_if_cancelled()
         has_login_frame = False
         if page is not None:
             # 二维码 iframe 400×400，小窗口会裁掉右半边导致扫不到；验证码出现时也要放大。
@@ -115,7 +125,10 @@ def wait_for_bbs_cookies(context: Any, *, timeout: float, page: Any | None = Non
             last_tip = now
             seen = ", ".join(last_names) if last_names else "无"
             print(f"等待论坛登录…尚未发现 *_auth cookie；已见 cookie: {seen}")
-        time.sleep(2)
+        if cancel is not None:
+            cancel.wait(2)
+        else:
+            time.sleep(2)
 
     seen = ", ".join(last_names) if last_names else "无"
     raise TimeoutError(
@@ -124,7 +137,10 @@ def wait_for_bbs_cookies(context: Any, *, timeout: float, page: Any | None = Non
 
 
 def collect_bbs_cookies(
-    *, url: str = BBS_URL, timeout: float = DEFAULT_TIMEOUT
+    *,
+    url: str = BBS_URL,
+    timeout: float = DEFAULT_TIMEOUT,
+    cancel: LoginCancel | None = None,
 ) -> str:
     """打开本机浏览器并等待用户完成论坛登录，返回完整 cookie 字符串。"""
     try:
@@ -142,6 +158,6 @@ def collect_bbs_cookies(
             print(f"即将打开浏览器：{url}")
             print("请在页面中完成论坛登录；如果已是登录状态，请先退出再重新登录。")
             page.goto(url, wait_until="domcontentloaded", timeout=60_000)
-            return wait_for_bbs_cookies(context, timeout=timeout, page=page)
+            return wait_for_bbs_cookies(context, timeout=timeout, page=page, cancel=cancel)
         finally:
             close_login_context(browser, context)

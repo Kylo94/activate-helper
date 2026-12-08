@@ -62,6 +62,7 @@ from app.sessions import (
 from app.sessions.bbs_silent_login import collect_bbs_cookie_via_skey
 from app.sessions.credential_reuse import xinyue_from_djc
 from app.sessions.helper_link import parse_helper_share_url
+from app.sessions.login_cancel import LoginCancel
 
 _STATUS_ICON = {
     "success": "✅",
@@ -1041,10 +1042,14 @@ def create_empty_account(name: str, settings: Settings) -> int:
 
 
 def do_qr_login(
-    name: str, timeout: float, settings: Settings, account_id: int | None = None
+    name: str,
+    timeout: float,
+    settings: Settings,
+    account_id: int | None = None,
+    cancel: LoginCancel | None = None,
 ) -> int:
     """扫码登录（宿主机有头浏览器）；指定 account_id 时写入已有账号。"""
-    cookies = collect_cookies(timeout=timeout)
+    cookies = collect_cookies(timeout=timeout, cancel=cancel)
     uin = cookies.get("uin") or cookies.get("p_uin", "")
     if not uin:
         raise RuntimeError("扫码完成但未获取到 uin，请改用手动导入")
@@ -1101,13 +1106,20 @@ def do_import_cookie(name: str, cookie: str, uin: str, settings: Settings) -> in
 
 
 def do_password_login(
-    account_id: int, qq: str, password: str, mode: str, settings: Settings
+    account_id: int,
+    qq: str,
+    password: str,
+    mode: str,
+    settings: Settings,
+    cancel: LoginCancel | None = None,
 ) -> None:
     """用 QQ 账号密码补登；密码只用于本次登录，不写入数据库。"""
     account = get_account(account_id)
     if account is None:
         raise ValueError("账号不存在")
-    cookies = collect_by_password(qq, password, mode=mode, timeout=300, expected_uin=account.uin)
+    cookies = collect_by_password(
+        qq, password, mode=mode, timeout=300, expected_uin=account.uin, cancel=cancel
+    )
     if mode == "normal":
         uin = cookies.get("uin") or cookies.get("p_uin", "")
         if not uin:
@@ -1124,7 +1136,12 @@ def do_password_login(
         raise ValueError(f"不支持的登录方式：{mode}")
 
 
-def do_bbs_login(account_id: int, timeout: float, settings: Settings) -> None:
+def do_bbs_login(
+    account_id: int,
+    timeout: float,
+    settings: Settings,
+    cancel: LoginCancel | None = None,
+) -> None:
     # 1) 已存论坛 cookie 仍有效时直接复用，无需再次扫码
     cached_cookie = list_credentials(account_id, settings).get("bbs_cookie", "")
     if cookie_is_valid(cached_cookie):
@@ -1133,14 +1150,19 @@ def do_bbs_login(account_id: int, timeout: float, settings: Settings) -> None:
     if try_bbs_silent(account_id, settings):
         return
     # 3) 静默失败才降级到浏览器扫码兜底
-    cookie = collect_bbs_cookies(timeout=timeout)
+    cookie = collect_bbs_cookies(timeout=timeout, cancel=cancel)
     set_credential(account_id, "bbs_cookie", cookie, settings)
 
 
-def do_qc_login(account_id: int, timeout: float, settings: Settings) -> None:
+def do_qc_login(
+    account_id: int,
+    timeout: float,
+    settings: Settings,
+    cancel: LoginCancel | None = None,
+) -> None:
     credentials = list_credentials(account_id, settings)
     cached = {key: credentials[key] for key in ("openid", "access_token") if credentials.get(key)}
-    cookies = collect_qc_cookies(timeout=timeout, cached=cached)
+    cookies = collect_qc_cookies(timeout=timeout, cached=cached, cancel=cancel)
     merge_qc_cookies(account_id, cookies, settings, include_skey=True)
     auto_fill_derived(account_id, settings)
 
@@ -1208,7 +1230,12 @@ def do_qc_clear(account_id: int, settings: Settings) -> None:
     clear_qc_cookies(account_id, settings)
 
 
-def do_xinyue_login(account_id: int, timeout: float, settings: Settings) -> None:
+def do_xinyue_login(
+    account_id: int,
+    timeout: float,
+    settings: Settings,
+    cancel: LoginCancel | None = None,
+) -> None:
     account = get_account(account_id)
     if account is None:
         raise ValueError("账号不存在")
@@ -1219,7 +1246,9 @@ def do_xinyue_login(account_id: int, timeout: float, settings: Settings) -> None
         "openid": credentials.get("xy_openid", ""),
         "access_token": credentials.get("xy_token", ""),
     }
-    tickets = collect_xinyue_tickets(timeout=timeout, expected_uin=account.uin, cached=cached)
+    tickets = collect_xinyue_tickets(
+        timeout=timeout, expected_uin=account.uin, cached=cached, cancel=cancel
+    )
     for key, value in tickets.items():
         set_credential(account_id, key, value, settings)
 
