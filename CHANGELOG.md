@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.29.6] - 2026-12-08
+
+### 修复
+
+- 修复 `release.yml` 语法错误导致 GitHub Actions 解析失败（`#L1 Line 80 Col 14`）：完整版打包步骤误把 bash 的 `${var%.exe}` 后缀截断写进了 GitHub Actions 表达式，导致 `${{` 未闭合、`%` 非法运算符，整个 workflow 无法加载。改为在 bash 中先把 `${{ matrix.asset }}` 赋给局部变量再做截断，GHA 表达式只负责注入 matrix 值。表达式闭合与 YAML 解析均已本地校验通过。
+
 ## [1.29.5] - 2026-12-08
 
 ### 修复

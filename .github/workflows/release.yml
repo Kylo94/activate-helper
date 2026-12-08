@@ -77,7 +77,11 @@ jobs:
 
       - name: 构建完整版（内置浏览器 zip）
         shell: bash
-        run: uv run --no-sync python packaging/build_full.py --exe "dist/${{ matrix.binary }}" --out "release/${{ matrix.asset %.exe}-full.zip"
+        # 去掉 .exe 后缀由 bash 完成；GHA 表达式只负责注入 matrix 值。
+        # 切勿把 bash 的百分号截断写法塞进 GHA 表达式（% 不是合法运算符）。
+        run: |
+          full_asset="${{ matrix.asset }}"
+          uv run --no-sync python packaging/build_full.py --exe "dist/${{ matrix.binary }}" --out "release/${full_asset%.exe}-full.zip"
 
       - name: 上传构建产物
         uses: actions/upload-artifact@v7.0.2
