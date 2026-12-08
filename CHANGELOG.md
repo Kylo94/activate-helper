@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.28.2] - 2026-12-08
+
+### 修复
+
+- QQ 风控验证码根本不弹出：用真实账号端到端复现发现，ptlogin 触发风控后只把 `pt.plogin.needShowNewVc`/`needVc` 置为 true，验证码区 `#newVcodeArea`/`#verifyArea` 仍是 `display:none`，页面只报「你还没有输入验证码！」却不显示验证码；此前 `wait_and_reveal_captcha` 只被动查找已存在的验证码 iframe，从不主动触发，导致验证码永远不出现、用户无法完成验证。现新增 `trigger_captcha()`：检测到风控标志且验证码 iframe 未出现时主动调用 `pt.plogin.showNewVC()`（新版滑动/点选）或 `showVC()`（传统字符），触发后立即查找并放大。真实账号实测：验证码自动弹出并放大到 560×440，点选题两张大图完整可见、无裁切。注意此修复需重新打包/更新版本后才生效，旧 exe 内仍是旧逻辑。
+
 ## [1.28.1] - 2026-12-08
 
 ### 修复

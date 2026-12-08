@@ -233,19 +233,63 @@ def reveal_captcha(page: Any) -> bool:
     return False
 
 
+def trigger_captcha(page: Any) -> bool:
+    """主动触发 QQ ptlogin 的风控验证码显示。
+
+    ptlogin 检测到账号风控后只把 ``pt.plogin.needShowNewVc`` / ``needVc`` 置为
+    true，并**不会自动弹出验证码**——验证码区 ``#newVcodeArea`` /
+    ``#verifyArea`` 仍是 ``display:none``，页面只报「你还没有输入验证码！」。
+    必须显式调用 ``pt.plogin.showNewVC()``（新版滑动/点选）或 ``showVC()``
+    （传统字符）才会插入验证码 iframe。
+
+    返回是否成功触发（供调用方记录；无论结果如何都不阻断登录流程）。
+    """
+    script = """() => {
+        try {
+            const plogin = window.pt && window.pt.plogin;
+            if (!plogin) return false;
+            // 已有验证码 iframe 时无需再触发，避免刷新掉用户正在做的验证
+            if (document.getElementById('tcaptcha_iframe_dy') ||
+                document.getElementById('tcaptcha_iframe')) return false;
+            if (plogin.needShowNewVc || plogin.newVCFirst) {
+                if (typeof plogin.showNewVC === 'function') { plogin.showNewVC(); return true; }
+            }
+            if (plogin.needVc || plogin.vcFlag) {
+                if (typeof plogin.showVC === 'function') { plogin.showVC(); return true; }
+            }
+            return false;
+        } catch (e) { return false; }
+    }"""
+    try:
+        return bool(page.evaluate(script))
+    except Exception:  # noqa: BLE001  非 ptlogin 页面/桩对象不支持时静默跳过
+        return False
+
+
 def wait_and_reveal_captcha(
     page: Any,
     *,
     timeout: float = 20.0,
     cancel: LoginCancel | None = None,
 ) -> bool:
-    """点击登录后轮询等待验证码出现并放大，避免异步宫格被裁切。"""
+    """主动触发并轮询放大验证码，等到它出现即返回 True。
+
+    QQ 风控验证码默认隐藏（见 :func:`trigger_captcha`），因此这里每轮先尝试
+    触发，再查找并放大；验证码 iframe 出现后 ``reveal_captcha`` 会把它放大到
+    足以显示完整宫格/拼图与提交按钮，避免「只显示 2 张图、按钮缺失」。
+    """
     deadline = time.monotonic() + timeout
+    triggered = False
     while time.monotonic() < deadline:
         if cancel is not None:
             cancel.raise_if_cancelled()
         if reveal_captcha(page):
             return True
+        # 验证码默认不自动弹出，主动触发一次即可（触发后 continue 立即放大）
+        if not triggered and trigger_captcha(page):
+            triggered = True
+            if reveal_captcha(page):
+                return True
         if cancel is not None:
             cancel.wait(0.5)
         else:

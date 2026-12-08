@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from app.sessions.browser import reveal_captcha, wait_and_reveal_captcha
+from app.sessions.browser import reveal_captcha, trigger_captcha, wait_and_reveal_captcha
 from app.sessions.login_cancel import LoginCancel, LoginCancelled
 
 
@@ -34,11 +34,16 @@ class FakeLocator:
 class FakeFrame:
     """最小的 page/frame 桩，供 iframe 搜索与居中逻辑使用。"""
 
-    def __init__(self, counts: dict[str, int] | None = None) -> None:
+    def __init__(
+        self,
+        counts: dict[str, int] | None = None,
+        eval_results: list[Any] | None = None,
+    ) -> None:
         self.counts = counts or {}
         self.locators: dict[str, FakeLocator] = {}
         self.viewports: list[dict[str, int]] = []
         self.frame_calls: list[str] = []
+        self.eval_results = list(eval_results or [])
         self.main_frame = self
         self.frames = [self]
 
@@ -50,8 +55,16 @@ class FakeFrame:
         self.locators[selector] = locator
         return locator
 
-    def evaluate(self, script: str, arg: Any = None) -> None:
+    def evaluate(self, script: str, arg: Any = None) -> Any:
         self.frame_calls.append(script)
+        # 验证码触发脚本要返回 bool；其余脚本返回 None
+        if "showNewVC" in script:
+            result = self.eval_results.pop(0) if self.eval_results else False
+            if result:
+                # 模拟触发成功后验证码 iframe 异步插入 DOM
+                self.counts["#tcaptcha_iframe_dy"] = 1
+            return result
+        return None
 
 
 def test_reveal_captcha_enlarges_grid_iframe() -> None:
@@ -79,6 +92,28 @@ def test_wait_and_reveal_captcha_times_out_when_absent() -> None:
     frame = FakeFrame()
     assert wait_and_reveal_captcha(frame, timeout=0.2) is False
     assert not any(locator.calls for locator in frame.locators.values())
+
+
+def test_trigger_captcha_calls_show_new_vc() -> None:
+    """风控验证码默认隐藏，必须主动调用 pt.plogin.showNewVC() 触发。"""
+    frame = FakeFrame(eval_results=[True])
+    assert trigger_captcha(frame) is True
+    script = frame.frame_calls[0]
+    assert "showNewVC" in script
+    assert "needShowNewVc" in script
+    assert "showVC" in script  # 传统字符验证码回退
+
+
+def test_wait_triggers_then_reveals_captcha() -> None:
+    """验证码默认不弹出：先主动触发，触发后立即找到并放大。"""
+    # 触发前无 iframe；触发脚本返回 True 后 #tcaptcha_iframe_dy 才出现并被放大。
+    frame = FakeFrame({}, eval_results=[True])
+    assert wait_and_reveal_captcha(frame, timeout=2) is True
+    # 触发脚本被调用过
+    assert any("showNewVC" in call for call in frame.frame_calls)
+    # iframe 被放大
+    script, arg = frame.locators["#tcaptcha_iframe_dy"].calls[0]
+    assert arg == [560, 440]
 
 
 def test_wait_and_reveal_captcha_honours_cancel() -> None:
