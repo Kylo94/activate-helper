@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.25.2] - 2026-12-08
+
+### 修复
+
+- README 补全开发环境启动方式：明确 `uv sync` 后 `uv run python -m app.cli ui` 启动并访问 `http://127.0.0.1:8080`，补充 `--show` 自动打开浏览器、`--host` / `--port` 改监听，以及 `run --all` 命令行一键领取入口，并指向 Web UI 与 CLI 子文档。
+
 ## [1.25.1] - 2026-12-08
 
 ### 调整

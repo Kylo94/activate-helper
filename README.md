@@ -8,7 +8,7 @@ DNF「蚊子腿」活动领取助手。把多账号、登录态、活动执行�
 
 > 图标为爪印 + 对勾徽章，寓意「一键领取」。SVG 源在 `src/app/assets/icon.svg`，由 `packaging/render_icon.py` 用纯标准库渲染出 PNG/ICO，不依赖第三方绘图库。
 
-当前版本：`1.25.1`
+当前版本：`1.25.2`
 
 ## 主要特性
 
@@ -23,14 +23,15 @@ DNF「蚊子腿」活动领取助手。把多账号、登录态、活动执行�
 
 **打包版**：从 GitHub Releases 下载对应平台的精简版或完整版。双击打开设置面板，点「启动主程序」进入 Web UI；在「账号」页配置登录态，在「工作台」页选择活动并运行。
 
-**源码版**：需要 Python 3.12+ 与 `uv`。
+**开发环境（源码）**：需要 Python 3.12+ 与 `uv`。启动 Web UI 后在「账号」页配置登录态、在「工作台」页选择活动并运行：
 
 ```bash
-uv sync
-uv run python -m app.cli ui
+uv sync                             # 安装依赖；如需扫码登录再加 uv sync --group qr
+uv run python -m app.cli ui         # 浏览器访问 http://127.0.0.1:8080
+uv run python -m app.cli ui --show  # 启动后自动打开浏览器；可加 --host / --port 改监听
 ```
 
-登录态加密密钥首次启动时自动生成并持久化，无需手动配置。详细命令、登录方式与部署说明见下方文档。
+不用 UI、直接在命令行一键领取用 `uv run python -m app.cli run --all`（定时任务场景）。登录态加密密钥首次启动时自动生成并持久化，无需手动配置。完整命令参数见 [CLI 命令参考](docs/cli-reference.md)，UI 页面与扫码登录见 [Web UI 使用指南](docs/web-ui.md)。
 
 ## 文档
 
