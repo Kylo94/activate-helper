@@ -30,10 +30,10 @@ docker compose up -d
 | --- | --- | --- | --- |
 | Windows x64 | `windows-latest` | `dnf-helper-windows-x64.exe` | `dnf-helper-windows-x64-full.zip` |
 | Linux x64 | `ubuntu-22.04` | `dnf-helper-linux-x64` | `dnf-helper-linux-x64-full.zip` |
-| macOS arm64 | `macos-15` | `dnf-helper-macos-arm64` | `dnf-helper-macos-arm64-full.zip` |
+| macOS arm64 | `macos-15` | `dnf-helper-macos-arm64.zip`（内含 `.app`） | `dnf-helper-macos-arm64-full.zip` |
 
-- **精简版**：PyInstaller 单文件（`packaging/dnf-helper.spec`），不含浏览器内核；双击显示原生设置面板，首次用到浏览器功能时按需下载浏览器（约 130MB）。
-- **完整版**：`packaging/build_full.py` 在 CI 预下载 Chromium，与 exe 一起打成 zip；解压后 exe 与 `browsers/` 同目录，入口 `configure_bundled_browser()` 自动设置 `PLAYWRIGHT_BROWSERS_PATH` 指向它，无需联网下载。
+- **精简版**：Windows / Linux 是 PyInstaller 单文件，macOS 是 `.app` 应用包（均为 `packaging/dnf-helper.spec` 产出）。不含浏览器内核；双击显示原生设置面板，首次用到浏览器功能时按需下载浏览器（约 130MB）。
+- **完整版**：CI 预下载 Chromium 一起打进包——Windows / Linux 用 `packaging/build_full.py` 把 exe 与 `browsers/` 平铺成 zip；macOS 用 `packaging/build_app.py` 把浏览器放进 `.app/Contents/MacOS/browsers/` 再压缩。入口 `configure_bundled_browser()` 自动设置 `PLAYWRIGHT_BROWSERS_PATH` 指向它，无需联网下载。
 
 **怎么选**：日常只用手机 QQ 扫码登录（QQ 主态 / 道聚城 / 助手凭证均为纯 HTTP）+ 论坛心悦自动补齐的话，**精简版**足够，体积最小；若要用账密自动登录、浏览器扫码，或网络不便下载 130MB 浏览器，选**完整版**开箱即用。两版本的活动领取逻辑、数据库格式与登录态加密完全一致，差别仅在浏览器内核是否随包附带。
 
@@ -56,15 +56,35 @@ Release 还附带 `SHA256SUMS.txt`，下载后可核对完整性。tag 版本必
 打包版无需 Python 或 uv，下载后直接运行：
 
 ```bash
-# Linux / macOS
-chmod +x dnf-helper-*
-./dnf-helper-* --help
-./dnf-helper-* ui
+# Linux（裸可执行文件）
+chmod +x dnf-helper-linux-x64
+./dnf-helper-linux-x64 --help
+./dnf-helper-linux-x64 ui
 
 # Windows（PowerShell）
 .\dnf-helper-windows-x64.exe --help
 .\dnf-helper-windows-x64.exe ui
+
+# macOS（zip 解压得到 dnf-helper.app，双击即可；命令行走包内可执行文件）
+./dnf-helper.app/Contents/MacOS/dnf-helper --help
+./dnf-helper.app/Contents/MacOS/dnf-helper ui
 ```
+
+### macOS .app 安装包
+
+macOS 产物是真正的 `.app` 应用包（PyInstaller onedir + BUNDLE），可以像普通 Mac 软件一样双击打开、拖进 Dock 或 `/Applications`。**不需要安装**：程序数据统一写在 `~/.dnf-helper/`，与 `.app` 所在目录无关，放下载文件夹直接双击即可，拖进 `Applications` 纯属个人习惯。
+
+从 GitHub 下载的 zip 解压后，`.app` 带 `com.apple.quarantine` 隔离属性，首次双击可能被 Gatekeeper 拦下（"无法验证开发者"）。二选一处理：
+
+```bash
+# 方式一：终端去掉隔离属性（推荐，一劳永逸）
+xattr -dr com.apple.quarantine dnf-helper.app
+open dnf-helper.app
+
+# 方式二：系统设置 → 隐私与安全性 → 找到被拦截的提示 → 「仍要打开」
+```
+
+去掉隔离后双击 `dnf-helper.app` 会弹出与 Windows 相同的 TK 设置面板；点「打开主服务」后浏览器访问 `http://127.0.0.1:8080`（端口被占用会自动上移）。未签名/未公证的 `.app` 每次换机器首次打开都要做一次上述放行，这是 macOS 的常态，不是程序故障。
 
 Windows 直接双击 `dnf-helper-windows-x64.exe`（无命令行参数）先打开原生桌面设置面板，可检测环境、安装内置浏览器、配置定时领取与开机自启；点面板里的「打开主服务」后，Web UI 在后台启动并显示「主服务：已打开」，再点「关闭服务」即可停止。打包版终端默认隐藏，启动失败时用错误弹窗显示原因；从终端带参数运行则打印完整 traceback，交互终端下停在「按回车键关闭窗口...」方便复制报错，正常退出或非交互终端（后台任务 / CI）不会停留——这类场景请显式传子命令。源码环境没有桌面面板，用 `uv run python -m app.cli desktop` 打开同一面板（见 [CLI 参考](cli-reference.md)）。
 

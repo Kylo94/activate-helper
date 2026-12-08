@@ -2,6 +2,17 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.30.0] - 2026-12-09
+
+### 新增
+
+- macOS 产物改为真正的 `.app` 应用包（PyInstaller onedir + BUNDLE），可像普通 Mac 软件一样双击打开、拖进 Dock 或 Applications；版本号从 `pyproject.toml` 读取写入 `Info.plist`，图标用纯标准库渲染的 `app.icns`。精简版发布为 `dnf-helper-macos-arm64.zip`（内含 `.app`），完整版把 Chromium 预下载到 `.app/Contents/MacOS/browsers/` 后压缩；入口 `configure_bundled_browser()` 查 `sys.executable` 同目录，天然适配 .app 布局。Windows / Linux 的单文件形态不变。
+- 文档补齐 macOS 运行说明：`.app` 首次打开的 `com.apple.quarantine` 放行两种方式、无需拖进 Applications、命令行入口路径。
+
+### 修复
+
+- Release workflow 的「上传构建产物」此前只上传精简版，完整版 zip 从未进入 Release。改为上传 `release/*`，两种形态都会发布（校验和与发布步骤本就是 `dnf-helper-*` 通配，同步生效）。
+
 ## [1.29.7] - 2026-12-09
 
 ### 修复

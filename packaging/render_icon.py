@@ -141,12 +141,22 @@ def render_ico(png_path: Path, ico_path: Path) -> None:
     ico_path.write_bytes(header + entry + data)
 
 
+def render_icns(png_path: Path, icns_path: Path) -> None:
+    """把 256×256 PNG 封装成 ICNS（ic08 类型内嵌 PNG，macOS .app 图标）。"""
+    data = png_path.read_bytes()
+    # ICNS: 'icns' + 文件总长度 + 若干 (4 字节类型 + 4 字节长度含头 + 数据)
+    # ic08 对应 256×256 PNG；应用 Dock 图标够用。
+    item = b"ic08" + struct.pack(">I", len(data) + 8) + data
+    icns_path.write_bytes(b"icns" + struct.pack(">I", len(item) + 8) + item)
+
+
 def main() -> None:
     assets = Path(__file__).resolve().parents[1] / "src" / "app" / "assets"
     png = assets / "icon.png"
     render_png(png)
     render_ico(png, assets / "app.ico")
-    print(f"图标已生成：{png} / {assets / 'app.ico'}")
+    render_icns(png, assets / "app.icns")
+    print(f"图标已生成：{png} / {assets / 'app.ico'} / {assets / 'app.icns'}")
 
 
 if __name__ == "__main__":

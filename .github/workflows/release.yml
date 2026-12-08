@@ -23,14 +23,18 @@ jobs:
             label: Windows x64
             asset: dnf-helper-windows-x64.exe
             binary: dnf-helper.exe
+            app: false
           - os: ubuntu-22.04
             label: Linux x64
             asset: dnf-helper-linux-x64
             binary: dnf-helper
+            app: false
           - os: macos-15
             label: macOS arm64
-            asset: dnf-helper-macos-arm64
+            # PyInstaller 产出 .app 目录，必须打成 zip 才能作为 Release asset。
+            asset: dnf-helper-macos-arm64.zip
             binary: dnf-helper
+            app: true
     steps:
       - name: 拉取代码
         uses: actions/checkout@v7.0.1
@@ -68,26 +72,34 @@ jobs:
         # 必须写单行：YAML 折叠换行会把行尾 \ 变成转义空格，导致 spec 被当成多余参数。
         run: uv run --no-sync pyinstaller --noconfirm --clean --distpath dist --workpath build packaging/dnf-helper.spec
 
-      - name: 整理产物
+      - name: 整理精简版产物
         shell: bash
+        # GHA 表达式只注入 matrix 值；分支与后缀截断都在 bash 内完成。
         run: |
           mkdir -p release
-          cp "dist/${{ matrix.binary }}" "release/${{ matrix.asset }}"
+          if [ "${{ matrix.app }}" = "true" ]; then
+            uv run --no-sync python packaging/build_app.py --app "dist/${{ matrix.binary }}.app" --out "release/${{ matrix.asset }}"
+          else
+            cp "dist/${{ matrix.binary }}" "release/${{ matrix.asset }}"
+          fi
           ls -lh release/
 
       - name: 构建完整版（内置浏览器 zip）
         shell: bash
-        # 去掉 .exe 后缀由 bash 完成；GHA 表达式只负责注入 matrix 值。
-        # 切勿把 bash 的百分号截断写法塞进 GHA 表达式（% 不是合法运算符）。
         run: |
-          full_asset="${{ matrix.asset }}"
-          uv run --no-sync python packaging/build_full.py --exe "dist/${{ matrix.binary }}" --out "release/${full_asset%.exe}-full.zip"
+          asset="${{ matrix.asset }}"
+          base="${asset%.*}"
+          if [ "${{ matrix.app }}" = "true" ]; then
+            uv run --no-sync python packaging/build_app.py --app "dist/${{ matrix.binary }}.app" --out "release/${base}-full.zip" --with-browser
+          else
+            uv run --no-sync python packaging/build_full.py --exe "dist/${{ matrix.binary }}" --out "release/${base}-full.zip"
+          fi
 
       - name: 上传构建产物
         uses: actions/upload-artifact@v7.0.2
         with:
           name: ${{ matrix.asset }}
-          path: release/${{ matrix.asset }}
+          path: release/*
           if-no-files-found: error
 
   release:
