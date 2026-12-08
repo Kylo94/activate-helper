@@ -361,6 +361,13 @@ def render(settings: Settings) -> None:
                     ui.button(
                         icon="settings", on_click=lambda _, c=card.code: open_settings(c),
                     ).classes("ah-btn").props("flat dense round").tooltip("活动设置")
+                    # 真实 <a target="_blank">：浏览器原生跳转，不受弹窗拦截影响；
+                    # 没有独立活动页的常驻活动/homepage 为空时不显示该按钮。
+                    if card.homepage:
+                        with ui.link(
+                            target=card.homepage, new_tab=True
+                        ).classes("ah-home-link").tooltip("打开原活动网页（查看规则与奖励详情）"):
+                            ui.icon("open_in_new")
                 with ui.row().classes("w-full items-center gap-2 q-mt-sm flex-wrap"):
                     ui.label(card.engine.upper()).classes("ah-badge ah-badge-info")
                     ui.label(card.window_status).classes("ah-badge")

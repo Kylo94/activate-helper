@@ -55,6 +55,7 @@ class StartDnfCloudWelfareActivity(Activity):
     """START 云游戏会员夏日福利：自动领取 DNF 云游戏任务与抽奖券奖励。"""
 
     code = "start_dnf_cloud_welfare"
+    homepage = "https://my.start.qq.com/act/my_activity_v2/?group_id=7&act_id=320"
     name = "START DNF云游戏福利"
     description = (
         "START 云游戏 DNF 夏日福利（act_id=320）：按活动配置领取每日/每周/每月任务"

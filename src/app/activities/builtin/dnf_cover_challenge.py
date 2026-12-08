@@ -118,6 +118,7 @@ class DnfCoverChallengeActivity(Activity):
     start_time = "2026-11-26 10:00:00"
     end_time = "2026-12-27 23:59:59"
     code = "dnf_cover_challenge"
+    homepage = ACT_URL
     name = "DNF井盖杯挑战赛"
     description = (
         "井盖杯挑战赛（a20261126covers）：领取四周见面礼、每日/每周与重复任务战令经验、"

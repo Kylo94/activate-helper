@@ -324,6 +324,15 @@ body {
 
 /* 按钮微调 */
 .ah-btn { border-radius: 10px !important; font-weight: 600; text-transform: none !important; letter-spacing: .2px; }
+/* 活动卡片「打开原活动网页」外链：与旁边 dense round 按钮对齐 */
+.ah-home-link {
+  display: inline-flex !important; align-items: center; justify-content: center;
+  width: 30px; height: 30px; border-radius: 50% !important;
+  color: var(--ah-text-dim) !important; text-decoration: none !important;
+}
+.ah-home-link:hover {
+  background: var(--ah-primary-soft) !important; color: var(--ah-primary) !important;
+}
 /* 图标名若不存在于字体，ligature 会退化成超长文本并溢出覆盖相邻按钮；限制其宽度 */
 .q-btn__content > span[class=""] { max-width: 24px; overflow: hidden; white-space: nowrap; }
 

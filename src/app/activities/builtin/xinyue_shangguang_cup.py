@@ -263,6 +263,7 @@ class XinyueShangguangCupActivity(Activity):
     """按 WPE 资格列表领取心悦赏光杯的全部可领礼包。"""
 
     code = "xinyue_shangguang_cup"
+    homepage = ACT_URL
     name = "心悦赏光杯"
     description = (
         "心悦 tgclub「DNF赏光杯」：从资格 flow 动态领取 holdList 中的可领礼包；"

@@ -120,6 +120,7 @@ class DnfWegameCarnivalActivity(Activity):
     start_time = "2026-11-27 00:00:00"
     end_time = "2026-12-23 23:59:59"
     code = "dnf_wegame_carnival"
+    homepage = ACT_URL
     name = "DNF WeGame嘉年华"
     description = (
         "WeGame 专属嘉年华（a20261102wegame）：领取见面礼、游园会任务硬币、"

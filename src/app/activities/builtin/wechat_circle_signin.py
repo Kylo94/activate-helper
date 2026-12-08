@@ -157,6 +157,8 @@ class WechatCircleSigninActivity(Activity):
     """微信游戏圈 DNF「签到有礼」：每日签到并领取已达成档位奖励。"""
 
     code = "wechat_circle_signin"
+    # 签到入口在 PC DNF 活动页；票据需在微信客户端内获取，见 docs/activity-generation/
+    homepage = "https://dnf.qq.com/act/a20250116index/"
     name = "微信游戏圈签到有礼"
     description = (
         "微信游戏圈 DNF 频道每日签到+领取签到档位奖励；"

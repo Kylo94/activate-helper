@@ -148,6 +148,9 @@ class DnfMiracleGiftActivity(Activity):
     """按资格列表领取 gbot 神迹冒险家活动的四个礼包。"""
 
     code = "dnf_miracle_gift"
+    homepage = (
+        "https://act.gbot.qq.com/gbot/act/a28ce67a73a8847e6ac715be7ae1b1a74/index.html"
+    )
     name = "神迹冒险家见面礼"
     description = "gbot「DNF神迹冒险家专属见面礼」自动领取四个礼包；需心悦/道聚城票据或 QQ 登录态"
 

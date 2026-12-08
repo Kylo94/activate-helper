@@ -350,6 +350,7 @@ class ActivityCard:
     available: bool
     unavailable_reason: str
     description: str
+    homepage: str  # 原活动官网页面 URL，空表示无独立活动页
     window_status: str
     enabled: bool
     last_status: str
@@ -451,6 +452,8 @@ def activity_cards(account_id: int | None, settings: Settings) -> list[ActivityC
                 available=cls.is_available(),
                 unavailable_reason=cls.unavailable_reason,
                 description=cls.description,
+                # Python 活动读 homepage 类属性；JSON 活动回退配置顶层 url（活动主页）
+                homepage=cls.homepage or str(config.get("url") or ""),
                 window_status=_window_status(code, settings),
                 enabled=code in enabled,
                 last_status=last.status if last else "",

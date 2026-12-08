@@ -62,7 +62,7 @@
 | `description` | 否 | string | 活动说明 |
 | `engine` | 是 | string | `"ide"`（腾讯 AMS IDE 网关）或 `"http"`（任意 HTTP 接口，见后文「HTTP 引擎」） |
 | `activity_id` | 是 | string | IDE 活动 ID，用于拉取活动描述和 `sIdeToken` |
-| `url` | 是 | string | 活动页 URL，写入请求的 `eas_url`/`eas_refer` |
+| `url` | 是 | string | 活动页 URL，写入请求的 `eas_url`/`eas_refer`，同时作为看板卡片「打开原活动网页」的跳转目标 |
 | `role_binding` | 否 | bool | `true` 时执行前自动绑定道聚城角色（IDE 引擎） |
 | `optional_role` | 否 | bool | HTTP 引擎：尝试读取道聚城角色，缺失时以空角色变量继续，不跳过活动 |
 | `time_windows` | 否 | array | 开放时间窗；不填表示一直有效；**所有窗口结束后看板自动归档**（仅 UI 展示，不改 JSON） |
@@ -71,6 +71,8 @@
 | `steps` | 是 | array | 步骤列表，至少一步 |
 
 **URL 注意事项**：必须填去掉 `index.html` 后缀的形式（如 `https://dnf.qq.com/cp/celebration/`）。引擎不做预处理，直接原样发送。填错会导致服务端 token 校验失败。
+
+**看板外链**：工作台活动卡片右上角的「打开原活动网页」按钮优先取 Python 活动类的 `homepage` 属性，为空时回退到本配置的顶层 `url`（注意这里显示的是完整页面地址，与请求签名用的去后缀形式可有差异）。没有独立活动页的常驻入口（签到、余额、编年史等）两类都留空，按钮自动隐藏。
 
 ---
 
@@ -421,7 +423,7 @@ IDE 引擎只适用于走 `comm.ams.game.qq.com/ide/` 统一网关的活动（�
 | --- | --- |
 | `engine` | 固定 `"http"` |
 | `activity_id` | **不需要**（HTTP 活动没有 IDE activity id） |
-| `url` | 活动主页，仅作说明 |
+| `url` | 活动主页，作为看板卡片「打开原活动网页」的跳转目标 |
 | `requests` | 请求定义表：`flow_id -> {url, method, ...}` |
 | `require_role` | `true` 时先读道聚城角色并注入 `{role_id}` 等变量 |
 | `required_credentials` | 必需的扩展凭证 key 列表，缺失则以成功跳过 |

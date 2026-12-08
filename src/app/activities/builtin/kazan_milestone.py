@@ -47,6 +47,7 @@ class KazanMilestoneActivity(Activity):
     """领取卡赞预约里程碑中「可领取且未领取」的端游/手游礼包。"""
 
     code = "kazan_milestone"
+    homepage = "https://kazan.qq.com/act/a20251210milestone/"
     name = "卡赞预约里程碑"
     description = (
         "自动领取卡赞预约里程碑礼包（端游6档+手游6档）；"

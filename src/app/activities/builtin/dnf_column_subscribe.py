@@ -83,6 +83,10 @@ class DnfColumnSubscribeActivity(Activity):
     # 字段 endTime 后接口仍返回 status=0 与可领任务。以服务端资格为准，不设窗口。
 
     code = "dnf_column_subscribe"
+    homepage = (
+        "https://dzhu.qq.com/fe/dnf/column-subscribtion/dz_share/dz_5gjp1z9o5igv/"
+        "?share=1&subGameId=10014&fromSource=3&gameId=1006"
+    )
     name = "专栏订阅有礼"
     description = "订阅 DNF 助手专栏并领取里程碑奖励；需助手三件套与道聚城绑定角色"
 
