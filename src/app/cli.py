@@ -184,6 +184,15 @@ def _build_parser() -> argparse.ArgumentParser:
     web.add_argument("--port", type=int, default=8080, help="监听端口，默认 8080")
     web.add_argument("--show", action="store_true", help="启动后自动打开浏览器")
 
+    lic = sub.add_parser("license-activate", help="用激活码为指定账号激活授权")
+    lic.add_argument("--account", type=int, required=True, help="账号 ID（见 accounts）")
+    lic.add_argument("--code", required=True, help="激活码 DH-XXXX-XXXX-XXXX")
+
+    lic_status = sub.add_parser("license-status", help="查看账号授权状态")
+    lic_status.add_argument("--account", type=int, help="账号 ID；不填则列出全部")
+
+    sub.add_parser("activities-sync", help="从授权服务器同步收费活动（P2 实现前仅占位）")
+
     sub.add_parser(
         "desktop", help="启动桌面设置面板（tkinter，与打包版双击一致）"
     )
@@ -197,6 +206,59 @@ def _cmd_accounts() -> int:
         return 0
     for account in rows:
         print(f"#{account.id}\t{account.name}\t{account.uin}\t{account.platform}")
+    return 0
+
+
+def _account_qq(account_id: int) -> str:
+    """从账号 ID 取归一化 QQ（license 与服务端统一用 qq_plain）。"""
+    from app.http.tencent import qq_plain
+
+    account = get_account(account_id)
+    if account is None:
+        raise ValueError(f"账号 #{account_id} 不存在")
+    qq = qq_plain(account.uin)
+    if not qq:
+        raise ValueError(f"账号 #{account_id} 的 QQ 为空")
+    return qq
+
+
+def _cmd_license_activate(args: argparse.Namespace, settings: Settings) -> int:
+    from app import license as license_mod
+    from app.machine_id import get_machine_id
+
+    qq = _account_qq(args.account)
+    result = license_mod.activate(args.code, qq, settings, machine_id=get_machine_id())
+    if not result.valid:
+        print(f"激活失败：{result.reason}")
+        return 1
+    print(f"激活成功：QQ={qq}  到期={result.expires_at}  等级={result.tier}")
+    return 0
+
+
+def _cmd_license_status(args: argparse.Namespace, settings: Settings) -> int:
+    from app import license as license_mod
+    from app.machine_id import get_machine_id
+
+    rows = list_accounts()
+    if args.account is not None:
+        rows = [a for a in rows if a.id == args.account]
+    if not rows:
+        print("暂无账号。")
+        return 0
+
+    from app.http.tencent import qq_plain
+
+    mid = get_machine_id()
+    for account in rows:
+        qq = qq_plain(account.uin)
+        status = license_mod.license_status(qq, settings, machine_id=mid)
+        if status.valid:
+            print(
+                f"#{account.id} {account.name} QQ={qq}  有效  到期={status.expires_at}"
+                f"  剩余={status.days_left}天"
+            )
+        else:
+            print(f"#{account.id} {account.name} QQ={qq}  无效：{status.reason}")
     return 0
 
 
@@ -429,6 +491,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             for key, value in tickets.items():
                 set_credential(args.account, key, value, settings)
             print(f"账号 #{args.account} 的心悦票据已保存")
+        elif args.command == "license-activate":
+            return _cmd_license_activate(args, settings)
+        elif args.command == "license-status":
+            return _cmd_license_status(args, settings)
+        elif args.command == "activities-sync":
+            print("活动同步将在 P2（热更新）阶段实现")
+            return 0
         elif args.command == "activities":
             return _cmd_activities()
         elif args.command == "activity-enable":

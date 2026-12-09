@@ -12,7 +12,13 @@ from nicegui import app, ui
 
 from app.config import Settings, get_settings
 from app.ui import navigation, services, share_relay, state, theme
-from app.ui.pages import accounts_page, activities_page, dashboard_page, records_page
+from app.ui.pages import (
+    accounts_page,
+    activities_page,
+    dashboard_page,
+    license_page,
+    records_page,
+)
 
 _BUILT = False
 
@@ -90,6 +96,7 @@ def _build_page(settings: Settings) -> None:
         workbench = ui.tab("工作台", icon="space_dashboard")
         accounts = ui.tab("账号", icon="manage_accounts")
         activities = ui.tab("活动设置", icon="tune")
+        license_tab = ui.tab("授权与更新", icon="verified_user")
         records = ui.tab("运行记录", icon="history")
 
     navigation.register(
@@ -100,6 +107,7 @@ def _build_page(settings: Settings) -> None:
             "runner": workbench,
             "accounts": accounts,
             "activities": activities,
+            "license": license_tab,
             "records": records,
         },
     )
@@ -111,6 +119,8 @@ def _build_page(settings: Settings) -> None:
             accounts_page.render(settings)
         with ui.tab_panel(activities):
             activities_page.render(settings)
+        with ui.tab_panel(license_tab):
+            license_page.render(settings)
         with ui.tab_panel(records):
             records_page.render(settings)
 

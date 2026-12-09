@@ -2,6 +2,16 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.35.0] - 2026-12-09
+
+### 新增
+
+- 收费机制 P1（授权地基）：新增 `license.py`（license Fernet 加密存储、Ed25519 离线验签、QQ/机器码双重绑定、按 QQ 独立保存）、`machine_id.py`（多平台硬件码采集与本地缓存）、`licenses` 表。
+- CLI 新增 `license-activate` / `license-status`，Web UI 新增「授权与更新」页（账号选择、激活码输入、到期显示）；服务端地址未配置时整页显示未启用，不影响免费用户。
+- 配置新增 `DNF_LICENSE_SERVER_URL` / `DNF_LICENSE_SYNC_ON_START`（留空则收费功能关闭）。
+
+> 说明：本版本仍在 1.x 免费阶段，授权功能默认关闭；活动热更新（P2）与首个收费版本 v2.0 待后续实现。
+
 ## [1.34.1] - 2026-12-09
 
 ### 修复

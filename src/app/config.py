@@ -43,6 +43,10 @@ class Settings(BaseSettings):
     # 纯 HTTP 扫码（QQ 主态 + 助手凭证）：默认不走系统代理，代理环境才需开启
     helper_qr_trust_env: bool = False
 
+    # 收费授权与活动热更新（v2.0 启用；URL 留空则整块功能关闭，免费用户无感）
+    license_server_url: str = ""  # 如 https://license.example.com，DDNS 域名
+    license_sync_on_start: bool = True  # 启动自动同步；UI 另有手动同步按钮
+
     # 重试与退避（P1-4）：HTTP 请求级由 HttpClient 使用；活动级由 runner 使用
     http_timeout: float = Field(default=15.0, gt=0)
     http_retries: int = Field(default=3, ge=1)
