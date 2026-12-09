@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.42.1] - 2026-12-09
+
+### 修复
+
+- 打包版（Windows 单文件 / macOS `.app`）加载授权服务端下发的 `.py` 插件时静默失败：插件运行时才 `import app.activities.plugin_api / milo_common / kazan_common`，PyInstaller 静态分析看不到这些 import，未把模块打进包，导致收费 Python 活动在打包版全部缺失（JSON 活动正常）。spec 改为 `collect_submodules("app")` 整包收集，冻结环境实测 5 个 .py 插件与 3 个 JSON 活动全部注册成功。
+
 ## [1.42.0] - 2026-12-09
 
 ### 新增

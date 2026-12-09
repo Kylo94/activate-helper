@@ -144,8 +144,10 @@ uv run pyinstaller --noconfirm --clean \
 
 打包配置在 `packaging/`：
 
-- `dnf-helper.spec`：声明入口、活动定义 JSON、RSA 公钥与 NiceGUI / segno 资源；
+- `dnf-helper.spec`：声明入口、活动定义 JSON、RSA 公钥与 NiceGUI / segno 资源；`hiddenimports` 用 `collect_submodules("app")` 收进全部业务模块——授权服务端下发的 `.py` 插件在运行时才 import `plugin_api` / `milo_common` / `kazan_common` 等公共层，静态分析看不到，漏收会让收费插件在打包版静默缺失（JSON 活动不受影响，因此不易察觉）；
 - `entrypoint.py`：最先调用 `multiprocessing.freeze_support()`，避免冻结环境里 NiceGUI 派生子进程时重新解析 CLI 参数。
+
+打包版收费插件加载可用一个临时入口验证：冻结程序里 `import app.activities.remote` 后调 `register_cached_activities()`，打印 `registry.paid_codes()`，确认服务端下发的 `.py` 插件 code 都在（不 Insert 源码目录到 `sys.path`，否则会从源码加载而掩盖打包缺模块的问题）。
 
 本地构建产物只能在本平台运行（Windows 需在 Windows 上构建，macOS arm64 需在 arm64 上构建），这也是 CI 用三平台矩阵的原因。
 

@@ -32,7 +32,10 @@ a = Analysis(
     ]
     + collect_data_files("nicegui")
     + collect_data_files("segno"),
-    hiddenimports=collect_submodules("nicegui") + [
+    # 授权服务端下发的 .py 插件在运行时才 import app.activities.plugin_api /
+    # milo_common / kazan_common 等公共层，静态分析看不到这些 import；
+    # 收集整个 app 包，避免打包版加载插件时静默失败（源码版不受影响）。
+    hiddenimports=collect_submodules("nicegui") + collect_submodules("app") + [
         "uvicorn",
         "uvicorn.logging",
         "uvicorn.loops.auto",

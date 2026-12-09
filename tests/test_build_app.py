@@ -92,3 +92,11 @@ def test_pack_rejects_non_app(tmp_path: Path) -> None:
     plain.write_bytes(b"not a dir")
     with pytest.raises(ValueError, match="不是有效的 .app"):
         mod.build(plain, tmp_path / "out.zip", with_browser=False)
+
+
+def test_spec_collects_app_submodules_for_paid_plugins() -> None:
+    """服务端下发的 .py 插件运行时才 import 公共层，spec 必须整包收集 app。"""
+    spec_path = Path(__file__).resolve().parents[1] / "packaging" / "dnf-helper.spec"
+    source = spec_path.read_text(encoding="utf-8")
+    assert 'collect_submodules("app")' in source
+    assert "plugin_api" in source  # 注释里说明为何整包收集
