@@ -15,7 +15,7 @@ from typing import Any
 from nicegui import run, ui
 
 from app.config import Settings
-from app.ui import navigation, services, state
+from app.ui import navigation, services, session_check_card, state
 
 _STATUS_TAG = {
     "success": ("✅ 成功", "ah-badge-positive"),
@@ -495,6 +495,9 @@ def render(settings: Settings) -> None:
         ui.button(icon="refresh", on_click=refresh).classes("ah-btn").props(
             "flat dense"
         ).tooltip("刷新")
+
+    # 登录态检测置顶：常用入口，复用账号页同一套三路只读探测
+    session_check_card.render(settings)
 
     # 操作栏置顶：全选 / 全不选 / 中止 / 开始执行，卡片区不再重复按钮
     with ui.card().classes("ah-card q-pa-sm w-full q-mb-md"):
