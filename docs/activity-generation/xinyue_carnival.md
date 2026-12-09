@@ -249,3 +249,22 @@ body（`role` 传空对象；领奖/抽奖组件 `carryRoleFlag` 前端补角色
 7. 鉴权：`xy_openid`/`xy_token` → `T-ACCOUNT-TYPE=qc`、`T-APPID=1101958653`；否则 QQ uin/skey → `T-ACCOUNT-TYPE=qq`、`T-APPID=""`。`appid校验不通过` 才换旧 appid `101478665`。
 8. **必须判内层 `data.ret`**：外层 `ret=0` 不代表业务成功；`data.ret!=0` 且文案含「已领取」按跳过处理。
 9. 主窗口 2026-11-26 10:00 ~ 2026-12-23 23:59；积分名次 12/18 10:00 起，窗口外不发请求。
+10. **领奖必须带角色**：`role.game_open_id` 用 `qq_plain()`（去字母前缀和前导 0，如 `o0903467977` → `903467977`）；其余字段 `area_id/plat_id/partition_id` 为 2/搭区 service_id，`partition_name`/`role_name` 用 base64，`device=pc`、`flag=0`。角色由道聚城 `RoleBindingService.resolve_role()` 解析（JSON 顶层设 `optional_role: true`）。
+
+## 真实领取失败排查（40006）
+
+用户实测 `领取专属礼-flow:535013失败: 礼包领取失败，请稍后重试 [data.ret=40006]`，两名排查方向都被实调排除/确认：
+
+| 假设 | 实调结果 | 结论 |
+| --- | --- | --- |
+| 心悦票据不对 | 脚本实际用的 `xy_openid/xy_token` 与手调一致，查询/领奖行为相同 | 排除 |
+| 未绑定角色 | 道聚城有角色（东北一区 Kylo一LS / 48100914 / service_id 13） | 账号有角色，但请求未携带 |
+| `role={}` 缺角色 | 空 role →「礼包领取失败，请稍后重试」；带 role 但 `game_open_id` 用 `o0903467977.lstrip("oOdD")`=`0903467977`（前导 0）→ 仍 40006 | 前导 0 导致角色匹配失败 |
+| `role.game_open_id` 用 `qq_plain()`=`903467977` | 535013 领取成功：`package_id=9089013`「心悦福利小助手专属礼包」，AMS serial 正常 | **根因确认** |
+
+最终修复（v1.32.1）：
+
+1. JSON 顶层 `optional_role: true`，通过 `set` 步骤构造 `xy_area_id`/`xy_partition_id`/`xy_partition_name`(base64)/`xy_role_id`/`xy_role_name`(base64)，4 个 WPE 请求的 `body.role` 改为结构化对象；`game_open_id` 用引擎已有的 `{qq_plain}` 变量。
+2. 所有领奖/抽奖 op 加 `on_error` 软跳规则（`40006`/`请稍后重试`/`请绑定角色`），单项失败不再中断整批，后续每日幸运币、余额查询、抽奖继续执行；WPE 写操作 `delay` 从 0.3s 提到 2.0s（对齐赏光杯节流经验）。
+3. 引擎改进：`foreach`/`repeat` 的子步骤原本 `on_step=None`，跳过/失败完全不发 UI 事件，父步骤以 success 收尾覆盖细节。新增 `_child_step_forwarder()`，只把子步骤的 `skipped`/`failed` 冒泡成独立行，`success` 仍聚合到父步骤避免刷屏。现在步骤列表能直接看到「领取专属礼-flow:535013 / skipped / 40006 业务条件不满足」。
+4. 字段渲染为字符串（`area_id:"13"`）实测服务端接受，`plat_id`/`flag` 写 `"2"`/`"0"` 即可，无需额外表达式。

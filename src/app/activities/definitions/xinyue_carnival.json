@@ -32,7 +32,18 @@
         "act_id": 31548,
         "flow_id": 534981,
         "gid": "1",
-        "role": {},
+        "role": {
+          "game_open_id": "{qq_plain}",
+          "game_app_id": "",
+          "area_id": "{xy_area_id}",
+          "plat_id": "2",
+          "partition_id": "{xy_partition_id}",
+          "partition_name": "{xy_partition_name}",
+          "role_id": "{xy_role_id}",
+          "role_name": "{xy_role_name}",
+          "device": "pc",
+          "flag": "0"
+        },
         "data": "{\"ceiba_plat_id\":\"pc\",\"gid\":\"1\",\"c_bind_club_id\":\"\",\"user_attach\":\"{\\\"nickName\\\":\\\"\\\",\\\"avatar\\\":\\\"\\\",\\\"avatarUrl\\\":\\\"\\\"}\",\"c_frontend_context\":\"{\\\"via\\\":\\\"\\\",\\\"via_source\\\":\\\"\\\"}\",\"cExtData\":{}}"
       },
       "ok_field": "data.ret",
@@ -62,7 +73,18 @@
         "act_id": 31548,
         "flow_id": "{flow_id}",
         "gid": "1",
-        "role": {},
+        "role": {
+          "game_open_id": "{qq_plain}",
+          "game_app_id": "",
+          "area_id": "{xy_area_id}",
+          "plat_id": "2",
+          "partition_id": "{xy_partition_id}",
+          "partition_name": "{xy_partition_name}",
+          "role_id": "{xy_role_id}",
+          "role_name": "{xy_role_name}",
+          "device": "pc",
+          "flag": "0"
+        },
         "data": "{\"ceiba_plat_id\":\"pc\",\"gid\":\"1\",\"c_bind_club_id\":\"\",\"user_attach\":\"{\\\"nickName\\\":\\\"\\\",\\\"avatar\\\":\\\"\\\",\\\"avatarUrl\\\":\\\"\\\"}\",\"c_frontend_context\":\"{\\\"via\\\":\\\"\\\",\\\"via_source\\\":\\\"\\\"}\",\"cExtData\":{}}"
       },
       "ok_field": "data.ret",
@@ -92,7 +114,18 @@
         "act_id": 31548,
         "flow_id": 535086,
         "gid": "1",
-        "role": {},
+        "role": {
+          "game_open_id": "{qq_plain}",
+          "game_app_id": "",
+          "area_id": "{xy_area_id}",
+          "plat_id": "2",
+          "partition_id": "{xy_partition_id}",
+          "partition_name": "{xy_partition_name}",
+          "role_id": "{xy_role_id}",
+          "role_name": "{xy_role_name}",
+          "device": "pc",
+          "flag": "0"
+        },
         "data": "{\"ceiba_plat_id\":\"pc\",\"gid\":\"1\",\"c_bind_club_id\":\"\",\"user_attach\":\"{\\\"nickName\\\":\\\"\\\",\\\"avatar\\\":\\\"\\\",\\\"avatarUrl\\\":\\\"\\\"}\",\"c_frontend_context\":\"{\\\"via\\\":\\\"\\\",\\\"via_source\\\":\\\"\\\"}\",\"cExtData\":{}}"
       },
       "ok_field": "data.ret",
@@ -122,7 +155,18 @@
         "act_id": 31548,
         "flow_id": 535083,
         "gid": "1",
-        "role": {},
+        "role": {
+          "game_open_id": "{qq_plain}",
+          "game_app_id": "",
+          "area_id": "{xy_area_id}",
+          "plat_id": "2",
+          "partition_id": "{xy_partition_id}",
+          "partition_name": "{xy_partition_name}",
+          "role_id": "{xy_role_id}",
+          "role_name": "{xy_role_name}",
+          "device": "pc",
+          "flag": "0"
+        },
         "data": "{\"ceiba_plat_id\":\"pc\",\"gid\":\"1\",\"c_bind_club_id\":\"\",\"user_attach\":\"{\\\"nickName\\\":\\\"\\\",\\\"avatar\\\":\\\"\\\",\\\"avatarUrl\\\":\\\"\\\"}\",\"c_frontend_context\":\"{\\\"via\\\":\\\"\\\",\\\"via_source\\\":\\\"\\\"}\",\"cExtData\":{}}"
       },
       "ok_field": "data.ret",
@@ -149,6 +193,37 @@
         },
         "now_ts": {
           "func": "ts"
+        }
+      }
+    },
+    {
+      "kind": "set",
+      "label": "构造心悦领奖角色参数",
+      "set": {
+        "xy_area_id": {
+          "func": "safe_int",
+          "args": [
+            "{service_id}"
+          ]
+        },
+        "xy_partition_id": {
+          "func": "safe_int",
+          "args": [
+            "{service_id}"
+          ]
+        },
+        "xy_partition_name": {
+          "func": "base64",
+          "args": [
+            "{service_name}"
+          ]
+        },
+        "xy_role_id": "{role_id}",
+        "xy_role_name": {
+          "func": "base64",
+          "args": [
+            "{role_name}"
+          ]
         }
       }
     },
@@ -356,7 +431,12 @@
                       "expect_done": true,
                       "done_detail": "flow {flow_id} 领取成功",
                       "already_detail": "flow {flow_id} 已领取或当前不可领取，跳过",
-                      "delay": 0.3
+                      "delay": 2.0,
+                      "on_error": {
+                        "40006": "flow {flow_id}：业务条件不满足（40006：礼包领取失败/限频/角色不匹配），已跳过该项",
+                        "请稍后重试": "flow {flow_id}：服务端暂拒（请稍后重试），已跳过该项",
+                        "请绑定角色": "flow {flow_id}：未绑定活动角色，已跳过该项"
+                      }
                     }
                   ]
                 }
@@ -516,7 +596,12 @@
                   "expect_done": true,
                   "done_detail": "535081 每日幸运币领取成功（+10币=1次抽奖）",
                   "already_detail": "535081 今日已领，跳过",
-                  "delay": 0.3
+                  "delay": 2.0,
+                  "on_error": {
+                    "40006": "flow {flow_id}：业务条件不满足（40006：礼包领取失败/限频/角色不匹配），已跳过该项",
+                    "请稍后重试": "flow {flow_id}：服务端暂拒（请稍后重试），已跳过该项",
+                    "请绑定角色": "flow {flow_id}：未绑定活动角色，已跳过该项"
+                  }
                 }
               ]
             },
@@ -545,7 +630,12 @@
                   "expect_done": true,
                   "done_detail": "535082 每日幸运币领取成功（+10币=1次抽奖）",
                   "already_detail": "535082 今日已领，跳过",
-                  "delay": 0.3
+                  "delay": 2.0,
+                  "on_error": {
+                    "40006": "flow {flow_id}：业务条件不满足（40006：礼包领取失败/限频/角色不匹配），已跳过该项",
+                    "请稍后重试": "flow {flow_id}：服务端暂拒（请稍后重试），已跳过该项",
+                    "请绑定角色": "flow {flow_id}：未绑定活动角色，已跳过该项"
+                  }
                 }
               ]
             },
@@ -579,7 +669,12 @@
                   "expect_done": true,
                   "done_detail": "积分名次奖励领取成功",
                   "already_detail": "积分名次奖励已领取或当前不满足领取条件，跳过",
-                  "delay": 0.3
+                  "delay": 2.0,
+                  "on_error": {
+                    "40006": "flow {flow_id}：业务条件不满足（40006：礼包领取失败/限频/角色不匹配），已跳过该项",
+                    "请稍后重试": "flow {flow_id}：服务端暂拒（请稍后重试），已跳过该项",
+                    "请绑定角色": "flow {flow_id}：未绑定活动角色，已跳过该项"
+                  }
                 }
               ],
               "detail": "积分名次奖励需 2026-12-18 10:00 后开放且 holdList 有资格，未满足则跳过",
@@ -649,6 +744,8 @@
                   "flow_id": "lottery",
                   "label": "幸运转盘抽奖-{index}",
                   "on_error": {
+                    "40006": "flow {flow_id}：业务条件不满足（40006：礼包领取失败/限频/角色不匹配），已跳过该项",
+                    "请稍后重试": "flow {flow_id}：服务端暂拒（请稍后重试），已跳过该项",
                     "请绑定角色": "未绑定活动角色，结束抽奖",
                     "未绑定角色": "未绑定活动角色，结束抽奖",
                     "幸运币不足": "幸运币不足，结束抽奖",
@@ -656,7 +753,7 @@
                   },
                   "done_detail": "第 {index} 次抽奖成功",
                   "already_detail": "第 {index} 次抽奖未完成",
-                  "delay": 0.5
+                  "delay": 2.0
                 }
               ]
             }
@@ -678,5 +775,6 @@
         }
       ]
     }
-  ]
+  ],
+  "optional_role": true
 }

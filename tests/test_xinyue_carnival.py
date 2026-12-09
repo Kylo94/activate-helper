@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import datetime as dt
 import json
 from typing import Any
@@ -14,6 +15,7 @@ import app.activities.expressions as expressions
 from app.activities.base import ActivityContext
 from app.activities.registry import get_activity
 from app.models import GameAccount
+from app.services.role_binding import DnfRole
 
 QUALIFICATION_FLOW = 534981
 BALANCE_FLOW = 535086
@@ -57,6 +59,9 @@ class FakeHttp:
                 else {"ret": 0, "data": json_dumps({"ret": 0})}
             )
         return response
+
+    def get_json(self, url: str, **_kwargs: Any) -> dict[str, Any]:
+        return {"ret": 0, "data": []}
 
     def close(self) -> None:
         pass
@@ -117,10 +122,38 @@ def _ctx(
         account=GameAccount(id=1, name="大号", uin="o0903467977", platform="qq"),
         uin="o0903467977",
         skey=skey,
+        openid="test-openid",  # type: ignore[arg-type]
+        access_token="test-token",  # type: ignore[arg-type]
         credentials=credentials,
         http=fake,  # type: ignore[arg-type]
         on_step=lambda label, status, detail: steps.append((label, status, detail)),
     )
+
+
+@pytest.fixture(autouse=True)
+def _fake_role(monkeypatch: pytest.MonkeyPatch) -> None:
+    """角色解析固定为假数据，测试不依赖真实账号/道聚城。"""
+    from app.services import role_binding
+
+    fake_role = DnfRole(
+        role_id="48100914",
+        role_name="Kylo一LS",
+        service_id="13",
+        service_name="东北一区",
+        area_id="32",
+        area_name="东北",
+    )
+    monkeypatch.setattr(
+        role_binding.RoleBindingService,
+        "resolve_role",
+        lambda *_a, **_k: fake_role,
+    )
+
+
+@pytest.fixture(autouse=True)
+def _no_delay(monkeypatch: pytest.MonkeyPatch) -> None:
+    """配置里的 2s 节流不在测试中真实等待。"""
+    monkeypatch.setattr(configured_ide, "sleeper", lambda *_args: None)
 
 
 @pytest.fixture(autouse=True)
@@ -161,6 +194,43 @@ def test_claims_gifts_and_daily_coins_but_not_rank_before_open() -> None:
     assert fake.calls[0][2]["T-ACT-ENV"] == "production"
     assert fake.calls[0][2]["X-Request-Source"] == "ceiba"
     assert fake.calls[0][1]["act_id"] == 31548
+
+
+def test_claim_requests_carry_resolved_role() -> None:
+    """领奖请求必须带解析出的角色，game_open_id 用去前导 0 的 qq_plain。"""
+    fake = FakeHttp(_responses(balance=0))
+    steps: list[tuple[str, str, str]] = []
+    get_activity("xinyue_carnival").run(_ctx(fake, steps))
+
+    claim = next(
+        call for call in fake.calls if call[3].get("flowId") == str(GIFT_FLOWS[0])
+    )
+    role = claim[1]["role"]
+    assert role["game_open_id"] == "903467977"
+    assert role["role_id"] == "48100914"
+    assert role["partition_id"] == "13"
+    assert base64.b64decode(role["partition_name"]).decode() == "东北一区"
+    assert base64.b64decode(role["role_name"]).decode() == "Kylo一LS"
+
+
+def test_claim_40006_soft_skips_and_continues() -> None:
+    """单个礼包 40006 失败只跳过该项，后续幸运币/余额仍执行。"""
+    resp = _responses(balance=0)
+    resp[GIFT_FLOWS[0]] = _response({"ret": 40006, "msg": "礼包领取失败，请稍后重试"})
+    fake = FakeHttp(resp)
+    steps: list[tuple[str, str, str]] = []
+    result = get_activity("xinyue_carnival").run(_ctx(fake, steps))
+
+    assert result.success is True
+    claimed = [call[3]["flowId"] for call in fake.calls if "flowId" in call[3]]
+    assert str(QUALIFICATION_FLOW) in claimed
+    assert str(GIFT_FLOWS[0]) in claimed
+    assert all(str(flow) in claimed for flow in COIN_FLOWS)
+    assert str(BALANCE_FLOW) in claimed
+    assert any("40006" in detail for _, _, detail in steps)
+    assert any(
+        status == "skipped" and "40006" in detail for _, status, detail in steps
+    )
 
 
 def test_skips_pools_and_signup_even_if_qualified() -> None:
@@ -253,7 +323,11 @@ def test_lottery_role_error_soft_skips() -> None:
     result = get_activity("xinyue_carnival").run(_ctx(fake, steps))
 
     assert result.success is True
-    assert any("未绑定" in detail or "结束抽奖" in detail for _, _, detail in steps)
+    assert any("40006" in detail for _, _, detail in steps)
+    # 循环子步骤的跳过必须作为独立事件冒泡到 UI，否则用户看不出失败在哪一步
+    assert any(
+        status == "skipped" and "40006" in detail for _, status, detail in steps
+    )
 
 
 def test_rank_reward_at_open(monkeypatch: pytest.MonkeyPatch) -> None:

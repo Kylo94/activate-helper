@@ -214,6 +214,24 @@ def _emit_step(
         on_step(label, status, detail)
 
 
+def _child_step_forwarder(
+    on_step: Callable[[str, str, str], None] | None,
+) -> Callable[[str, str, str], None]:
+    """循环子步骤只把 skipped/failed 冒泡到 UI，success 留给父步骤聚合。
+
+    foreach/repeat 里逐项 success 会产生几十行噪音；但跳过与失败必须可见，
+    否则用户完全看不出是哪一个 flow 出了问题（见 xinyue_carnival 40006）。
+    """
+    if not on_step:
+        return lambda *_args: None
+
+    def forward(label: str, status: str, detail: str) -> None:
+        if status in ("skipped", "failed"):
+            on_step(label, status, detail)
+
+    return forward
+
+
 def _execute_steps(
     steps: list[dict[str, Any]],
     variables: dict[str, Any],
@@ -384,12 +402,18 @@ def _execute_one_step(
         index_name = str(step.get("index_var", "index"))
         nested = step.get("steps") or []
         broke = False
+        child_on_step = _child_step_forwarder(on_step)
         for index, item in enumerate(items[:_MAX_REPEAT], 1):
             variables[item_name] = item
             variables[index_name] = index
             try:
                 _execute_steps(
-                    nested, variables, client, details, in_loop=True, on_step=None
+                    nested,
+                    variables,
+                    client,
+                    details,
+                    in_loop=True,
+                    on_step=child_on_step,
                 )
             except _BreakLoop:
                 broke = True
@@ -412,11 +436,19 @@ def _execute_one_step(
         index_var = str(step.get("index_var", "index"))
         nested = step.get("steps") or []
         broke = False
+        # 循环子步骤的 success 不单独刷列表（几十行噪音）；skipped/failed 冒泡可见
+        child_on_step = _child_step_forwarder(on_step)
         for index in range(1, count + 1):
             variables[index_var] = index
             try:
-                # 循环子步骤不单独刷列表，整组循环作为一行展示，避免几十行噪音
-                _execute_steps(nested, variables, client, details, in_loop=True, on_step=None)
+                _execute_steps(
+                    nested,
+                    variables,
+                    client,
+                    details,
+                    in_loop=True,
+                    on_step=child_on_step,
+                )
             except _BreakLoop:
                 broke = True
                 details.append(
