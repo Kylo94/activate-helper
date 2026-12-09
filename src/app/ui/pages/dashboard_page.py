@@ -319,6 +319,8 @@ def render(settings: Settings) -> None:
                     ui.label("已归档").classes("ah-badge ah-badge-warning")
                 if card.window_status == "窗口外":
                     ui.label("窗口外").classes("ah-badge ah-badge-warning")
+                if card.window_status == "已结束":
+                    ui.label("已过期").classes("ah-badge ah-badge-negative")
                 ui.space()
                 ui.label(_STATUS_TAG.get(card.last_status, ("— 未运行", "ah-badge"))[0]).classes(
                     f"ah-badge {_STATUS_TAG.get(card.last_status, ('— 未运行', 'ah-badge'))[1]}"
@@ -461,6 +463,8 @@ def render(settings: Settings) -> None:
                                     ui.label("已归档").classes("ah-badge ah-badge-warning")
                                 if card.window_status == "窗口外":
                                     ui.label("窗口外").classes("ah-badge ah-badge-warning")
+                                if card.window_status == "已结束":
+                                    ui.label("已过期").classes("ah-badge ah-badge-negative")
                     ui.label(tag_text).classes(
                         f"ah-badge {tag_cls} ah-activity-status"
                     ).tooltip("点击查看上次领取详情")
@@ -468,7 +472,8 @@ def render(settings: Settings) -> None:
                 with ui.row().classes("ah-activity-meta"):
                     ui.icon("event", size="14px")
                     ui.label(card.window_status).classes(
-                        "text-warning" if card.window_status == "窗口外" else ""
+                        "text-warning"
+                        if card.window_status in ("窗口外", "已结束") else ""
                     )
                     ui.space()
                     ui.button(
@@ -498,7 +503,7 @@ def render(settings: Settings) -> None:
         with archive_area:
             if archived:
                 with ui.expansion(
-                    f"📦 已归档 / 不可用活动（{len(archived)}）", icon="archive"
+                    f"📦 已归档 / 已过期 / 不可用活动（{len(archived)}）", icon="archive"
                 ).classes("ah-form-section w-full q-mt-md"):
                     with ui.element("div").classes("ah-activity-grid w-full"):
                         for card in archived:

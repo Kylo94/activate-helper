@@ -16,6 +16,7 @@ import importlib.util
 import json
 import re
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -49,6 +50,7 @@ class SyncResult:
     version: int = 0
     files: int = 0
     reason: str = ""
+    removed: int = 0  # 新包中已不存在、从本地缓存清理掉的过期活动
 
 
 def cache_dir(settings: Settings | None = None) -> Path:
@@ -208,12 +210,19 @@ def sync_on_start(settings: Settings, *, timeout: float | None = None) -> SyncRe
 
 def sync(settings: Settings, qq: str, *, machine_id: str | None = None,
          timeout: float | None = None,
-         public_key_b64: str | None = None) -> SyncResult:
+         public_key_b64: str | None = None,
+         on_progress: Callable[[str], None] | None = None) -> SyncResult:
     """从授权服务器拉取活动包并写入本地缓存。
 
     失败（无 license / 过期 / 网络错 / 验签失败）只返回 reason，不改本地文件；
-    已缓存活动继续可用。
+    已缓存活动继续可用。``on_progress`` 用于把各阶段反馈给 CLI/UI。
     """
+
+    def progress(text: str) -> None:
+        if on_progress is not None:
+            on_progress(text)
+
+    progress("校验本机授权…")
     try:
         url = license_mod._server_url(settings)
     except ValueError as exc:
@@ -226,6 +235,7 @@ def sync(settings: Settings, qq: str, *, machine_id: str | None = None,
     if not status.valid:
         return SyncResult(ok=False, reason=f"未获得拉取授权：{status.reason}")
 
+    progress("读取授权凭证…")
     from app.security import decrypt_secret
 
     row = license_mod.load_license(qq, settings)
@@ -237,6 +247,7 @@ def sync(settings: Settings, qq: str, *, machine_id: str | None = None,
         return SyncResult(ok=False, reason=f"license 读取失败：{exc}")
 
     version = local_version(settings)
+    progress(f"连接授权服务器（本地版本 v{version}）…")
     try:
         resp = requests.get(
             f"{url}/api/v1/bundle",
@@ -262,8 +273,10 @@ def sync(settings: Settings, qq: str, *, machine_id: str | None = None,
         return SyncResult(ok=False, reason="服务端响应不是合法 JSON")
 
     if not payload.get("updated"):
+        progress("已是最新版本，无需更新")
         return SyncResult(ok=True, updated=False, version=version, reason="已是最新版本")
 
+    progress("校验活动包签名…")
     manifest = payload.get("manifest")
     signature = payload.get("signature", "")
     files = payload.get("files")
@@ -280,6 +293,7 @@ def sync(settings: Settings, qq: str, *, machine_id: str | None = None,
         return SyncResult(ok=False, reason="活动包版本号异常，已拒绝更新")
 
     # 全部文件先校验通过再落盘，避免半更新。
+    progress(f"校验 {len(files)} 个活动文件完整性…")
     verified: dict[str, bytes] = {}
     for name, meta in manifest.get("files", {}).items():
         if not isinstance(name, str) or not _FILENAME_RE.fullmatch(name):
@@ -296,8 +310,18 @@ def sync(settings: Settings, qq: str, *, machine_id: str | None = None,
 
     directory = cache_dir(settings)
     directory.mkdir(parents=True, exist_ok=True)
+    progress(f"写入 {len(verified)} 个活动文件…")
     for name, raw in verified.items():
         _atomic_write(directory / name, raw)
+
+    # 服务端发布时已排除过期活动；本地旧包里不再下发的文件必须同步清掉，
+    # 否则用户端仍会注册并展示这些活动。
+    progress("清理已过期活动缓存…")
+    removed = 0
+    for path in sorted(directory.iterdir()):
+        if path.is_file() and _FILENAME_RE.fullmatch(path.name) and path.name not in verified:
+            path.unlink(missing_ok=True)
+            removed += 1
 
     meta_payload = {
         "version": new_version,
@@ -315,5 +339,8 @@ def sync(settings: Settings, qq: str, *, machine_id: str | None = None,
         _meta_path(settings),
         json.dumps(meta_payload, ensure_ascii=False, indent=2).encode("utf-8"),
     )
+    progress("注册已同步活动…")
     register_cached_activities()
-    return SyncResult(ok=True, updated=True, version=new_version, files=len(verified))
+    return SyncResult(
+        ok=True, updated=True, version=new_version, files=len(verified), removed=removed
+    )

@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from nicegui import ui
+from nicegui import run, ui
 
 from app.accounts import get_account
 from app.config import Settings
@@ -82,27 +82,58 @@ def render(settings: Settings) -> None:
 
         ui.separator()
         sync_hint = ui.label("").classes("text-caption text-grey")
+        sync_queue: list[str] = []
+        syncing = {"active": False}
 
-        def do_sync() -> None:
+        def drain_sync_progress() -> None:
+            if not sync_queue:
+                return
+            # 工作线程只入队，控件更新留在 UI 线程；展示最近阶段避免刷屏。
+            sync_hint.text = " → ".join(sync_queue[-3:])
+            sync_queue.clear()
+
+        async def do_sync() -> None:
             from app.activities import remote
 
             _, qq = current_qq()
             if not qq:
                 ui.notify("请先选择账号", type="warning")
                 return
-            result = remote.sync(settings, qq)
-            sync_hint.text = (
-                f"已同步至版本 {result.version}（{result.files} 个活动）"
-                if result.updated else result.reason
-            )
-            ui.notify(
-                "收费活动已更新" if result.updated else result.reason,
-                type="positive" if result.ok else "warning",
-            )
+            if syncing["active"]:
+                return
+            syncing["active"] = True
+            sync_button.disable()
+            sync_queue.clear()
+            sync_hint.text = "准备同步…"
+
+            def on_progress(message: str) -> None:
+                sync_queue.append(message)
+
+            try:
+                result = await run.io_bound(
+                    remote.sync, settings, qq, on_progress=on_progress
+                )
+                if result.updated:
+                    detail = f"已同步至版本 {result.version}（{result.files} 个活动）"
+                    if result.removed:
+                        detail += f"，清理 {result.removed} 个过期活动"
+                else:
+                    detail = result.reason
+                sync_hint.text = detail
+                ui.notify(
+                    "收费活动已更新" if result.updated else result.reason,
+                    type="positive" if result.ok else "warning",
+                )
+            finally:
+                syncing["active"] = False
+                sync_button.enable()
 
         with ui.row().classes("items-center gap-2"):
             ui.label("活动同步：").classes("text-body2")
-            ui.button("立即同步", icon="sync", on_click=do_sync).props("outline")
+            sync_button = ui.button("立即同步", icon="sync", on_click=do_sync).props(
+                "outline"
+            )
 
+        ui.timer(0.1, drain_sync_progress)
         ui_state.subscribe(refresh)
         refresh()

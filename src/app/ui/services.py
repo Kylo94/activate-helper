@@ -400,14 +400,20 @@ def _config_by_code() -> dict[str, dict[str, Any]]:
     return {c["code"]: c for c in load_activity_configs()}
 
 
-def _is_archived(config: dict[str, Any], available: bool, settings: Settings) -> bool:
-    """活动是否应归入看板折叠区：手动禁用 / 标记不可用 / 时间窗已全部结束。"""
+def _is_archived(
+    config: dict[str, Any], available: bool, settings: Settings, code: str = ""
+) -> bool:
+    """活动是否应归入看板折叠区：手动禁用 / 标记不可用 / 时间窗已全部结束。
+
+    ``code`` 必须显式传入：收费活动不在 definitions/*.json 里，config 可能为空，
+    之前从 config 取 code 导致已过期的收费活动永远不归档。
+    """
     if not available or config.get("disabled") is True or config.get("unavailable_reason"):
         return True
     from app.activities.registry import get_activity
 
     try:
-        cls = type(get_activity(config.get("code", "")))
+        cls = type(get_activity(code or str(config.get("code", ""))))
     except (ValueError, KeyError):
         cls = None
     if cls is not None and (cls.start_time or cls.end_time):
@@ -462,7 +468,7 @@ def activity_cards(account_id: int | None, settings: Settings) -> list[ActivityC
                 last_status=last.status if last else "",
                 last_message=(last.message or "") if last else "",
                 last_time=format_local(last.finished_at, settings.timezone) if last else "",
-                archived=_is_archived(config, cls.is_available(), settings),
+                archived=_is_archived(config, cls.is_available(), settings, code=code),
                 one_time=bool(getattr(cls, "one_time", False)),
                 manual_notes=str(getattr(cls, "manual_notes", "") or ""),
                 tier=str(getattr(cls, "tier", "free")),

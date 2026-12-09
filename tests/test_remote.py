@@ -225,6 +225,59 @@ def test_sync_full_flow(settings: Settings, keypair, monkeypatch) -> None:
         registry.unregister_paid()
 
 
+def test_sync_reports_progress_and_prunes_stale(
+    settings: Settings, keypair, monkeypatch
+) -> None:
+    """同步阶段有回调反馈；新包不再下发的过期活动从本地缓存清除。"""
+    pub, private = keypair
+    _grant(settings, private)
+    cache = _cache(settings)
+    cache.mkdir(parents=True, exist_ok=True)
+    (cache / "expired.json").write_text(_activity_json("expired"), encoding="utf-8")
+
+    content = _activity_json("fresh")
+    manifest = {
+        "version": 1,
+        "files": {"fresh.json": {
+            "sha256": hashlib.sha256(content.encode()).hexdigest(),
+            "size": len(content.encode()), "code": "fresh",
+            "name": "新活动", "tier": "paid",
+        }},
+        "excluded": {"expired.json": "已结束（截止 2026-01-05 23:59:59）"},
+        "changed": True,
+    }
+    body = {
+        "updated": True, "manifest": manifest, "signature": _sign(manifest, private),
+        "files": {"fresh.json": content}, "qq": "123456",
+    }
+
+    class Resp:
+        status_code = 200
+        text = ""
+
+        def json(self) -> dict[str, Any]:
+            return body
+
+    monkeypatch.setattr(remote.requests, "get", lambda *a, **k: Resp())
+    stages: list[str] = []
+    try:
+        result = remote.sync(
+            settings, "123456", machine_id="machine-abc", public_key_b64=pub,
+            on_progress=stages.append,
+        )
+        assert result.ok and result.updated
+        assert result.removed == 1
+        assert not (cache / "expired.json").exists()
+        assert (cache / "fresh.json").is_file()
+        assert "expired" not in registry.paid_codes()
+        assert any("授权" in stage for stage in stages)
+        assert any("校验" in stage for stage in stages)
+        assert any("清理" in stage for stage in stages)
+        assert any("注册" in stage for stage in stages)
+    finally:
+        registry.unregister_paid()
+
+
 def test_sync_bad_signature_does_not_write(settings: Settings, keypair, monkeypatch) -> None:
     pub, private = keypair
     _grant(settings, private)

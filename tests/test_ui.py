@@ -388,6 +388,32 @@ def test_is_archived_disabled_and_expired(monkeypatch) -> None:
     assert services._is_archived({}, True, settings) is False
 
 
+def test_is_archived_paid_activity_without_local_config(monkeypatch) -> None:
+    """收费活动不在 definitions/*.json，过期判定必须按显式 code 读类属性。"""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    settings = Settings(_env_file=None, secret_key="k", timezone="Asia/Shanghai")
+    monkeypatch.setattr(
+        services,
+        "now_in_tz",
+        lambda _: datetime(2026, 12, 3, 12, 0, tzinfo=ZoneInfo("Asia/Shanghai")),
+    )
+
+    class ExpiredPaid:
+        start_time = "2026-01-01 00:00:00"
+        end_time = "2026-11-01 00:00:00"
+
+        @classmethod
+        def window_status(cls, timezone: str = "Asia/Shanghai") -> str:
+            return "已结束"
+
+    monkeypatch.setattr(
+        "app.activities.registry.get_activity", lambda code: ExpiredPaid()
+    )
+    assert services._is_archived({}, True, settings, code="paid_expired") is True
+
+
 def test_activity_setting_items_include_builtin_activities() -> None:
     """活动设置页列表必须同时含 JSON 脚本活动与 Python 固定活动。"""
     items = services.activity_setting_items()

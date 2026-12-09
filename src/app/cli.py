@@ -285,11 +285,13 @@ def _cmd_activities_sync(args: argparse.Namespace, settings: Settings) -> int:
         qq = qq_plain(account.uin)
         if license_mod.load_license(qq, settings) is None:
             continue
-        result = remote.sync(settings, qq, machine_id=mid)
+        result = remote.sync(settings, qq, machine_id=mid, on_progress=print)
         if result.ok:
             if result.updated:
+                cleaned = f"，清理 {result.removed} 个过期活动" if result.removed else ""
                 print(
                     f"同步成功：版本 {result.version}，{result.files} 个收费活动已写入本地缓存"
+                    f"{cleaned}"
                 )
             else:
                 print(f"无需同步：{result.reason}")
