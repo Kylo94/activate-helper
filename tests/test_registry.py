@@ -46,12 +46,17 @@ def test_available_activities_excludes_unavailable() -> None:
     assert "__test_unavailable__" in {cls.code for cls in all_activities()}
 
 
-def test_expired_configured_activity_registered_but_unavailable() -> None:
-    """窗口已结束的活动仍注册（看板可显示原因），但不在可运行列表中。"""
+def test_recall_guide_is_available_without_time_window() -> None:
+    """回流引导秘籍右侧挂件为常驻奖励，无官方截止日期，恢复可用。"""
+    from app.activities.config_loader import load_activity_configs
+
     cls = next(c for c in all_activities() if c.code == "dnf_recall_guide")
-    assert cls.is_available() is False
-    assert "窗口已结束" in cls.unavailable_reason
-    assert "dnf_recall_guide" not in {c.code for c in available_activities()}
+    assert cls.is_available() is True
+    assert cls.unavailable_reason == ""
+    assert cls.window_status() == "长期有效"
+    assert "dnf_recall_guide" in {c.code for c in available_activities()}
+    config = next(c for c in load_activity_configs() if c["code"] == "dnf_recall_guide")
+    assert "time_windows" not in config
 
 
 def test_player_prerequisite_steps_have_soft_skip() -> None:

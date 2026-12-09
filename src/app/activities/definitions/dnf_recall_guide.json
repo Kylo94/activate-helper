@@ -1,40 +1,32 @@
 {
   "code": "dnf_recall_guide",
   "name": "回流引导秘籍",
-  "description": "记录浏览并领取回归玩家礼包；官方窗口已结束，返场时更新时间窗并清空 unavailable_reason 即可启用",
+  "description": "浏览本页内容后通过右侧「全民礼」挂件领取装备提升礼盒、黑钻3天或抗疲劳秘药；脚本直接调用记录浏览和领取流程完成",
   "one_time": true,
-  "unavailable_reason": "官方活动窗口已结束（2026-06-11 ~ 11-26），待返场",
   "engine": "ide",
   "activity_id": "80_yv5rVZ",
   "url": "https://dnf.qq.com/cp/a20260107guide/",
   "role_binding": true,
-  "time_windows": [
-    {
-      "start": "2026-06-11T00:00:00",
-      "end": "2026-11-26T23:59:59",
-      "vars": {}
-    }
-  ],
   "steps": [
     {
       "flow_id": "553425",
-      "label": "记录浏览",
+      "label": "记录浏览（全民礼前置）",
       "expect_done": true,
       "delay": 3,
-      "done_detail": "浏览记录已完成",
-      "already_detail": "浏览记录已存在，跳过",
+      "done_detail": "本页浏览记录已完成",
+      "already_detail": "本页浏览记录已存在，跳过",
       "on_error": {
-        "参与条件尚未达成": "记录浏览：需先在活动页浏览指定页面，本次跳过"
+        "参与条件尚未达成": "记录浏览：今日浏览记录已存在，本次跳过"
       }
     },
     {
       "flow_id": "553424",
-      "label": "领取奖励",
+      "label": "领取全民礼",
       "expect_done": true,
-      "done_detail": "回流礼包已领取",
-      "already_detail": "回流礼包已领取过，跳过",
+      "done_detail": "全民礼已领取",
+      "already_detail": "全民礼已领取过，跳过",
       "on_error": {
-        "参与条件尚未达成": "回流礼包：玩家不满足回流资格，本次跳过"
+        "参与条件尚未达成": "全民礼：不满足领取条件或已领完，本次跳过"
       }
     }
   ]
