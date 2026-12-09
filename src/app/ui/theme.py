@@ -165,6 +165,20 @@ body {
 .ah-badge-warning { background: rgba(245,158,11,.15); color: var(--ah-warning); border-color: transparent; }
 .ah-badge-info { background: rgba(59,130,246,.13); color: var(--ah-info); border-color: transparent; }
 
+/* 工作台活动抽屉：卡片默认收起，标题给出概况，展开才占页面高度 */
+.ah-activity-drawer {
+  background: var(--ah-surface) !important;
+  border: 1px solid var(--ah-border);
+  border-radius: var(--ah-radius) !important;
+  box-shadow: var(--ah-shadow) !important;
+}
+.ah-activity-drawer > .q-expansion-item__container > .q-item {
+  min-height: 48px; font-weight: 700;
+}
+.ah-activity-drawer > .q-expansion-item__container > .q-item .q-item__label {
+  font-size: .92rem;
+}
+
 /* 工作台活动卡片：所有卡片同尺寸，卡面只放结论，详情按需弹窗 */
 .ah-activity-grid {
   display: grid; gap: 12px;

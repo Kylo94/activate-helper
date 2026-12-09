@@ -191,3 +191,12 @@ def test_selectable_checked_excludes_archived() -> None:
     }
     assert selectable_checked(selectable, all_values) == selectable
     assert selectable_checked(selectable, {"dnf_recall_guide": True}) == []
+
+
+def test_activity_drawer_text_shows_counts_only() -> None:
+    """活动抽屉折叠时只显示数量结论，不泄漏卡片细节。"""
+    from app.ui.pages.dashboard_page import activity_drawer_text
+
+    text = activity_drawer_text(18, 3, 2)
+    assert text == "🎴 活动列表（可运行 18 · 已勾选 3 · 已归档 2）"
+    assert "详情" not in text and "设置" not in text

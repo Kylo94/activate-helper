@@ -3,6 +3,8 @@
 账号取自全局 state（顶部选择器），切换账号时恢复该账号上次的活动勾选。
 活动勾选变化会按账号持久化；卡片上的执行按钮直接跑单个活动，
 底部「开始执行」批量跑所有勾选活动。日志区沿用终端风彩色渲染。
+卡片收进默认折叠的活动抽屉，标题给出可运行/已勾选/已归档数量，
+避免活动多时工作台被撑得过长；抽屉展开状态在自动刷新时保留。
 """
 
 from __future__ import annotations
@@ -55,6 +57,14 @@ def brief_task_message(message: str, has_steps: bool) -> str:
 def selectable_checked(selectable: list[str], values: dict[str, bool]) -> list[str]:
     """只返回可运行且被勾选的活动 code；归档活动即使被置真也不得执行。"""
     return [code for code in selectable if values.get(code, False)]
+
+
+def activity_drawer_text(active_n: int, checked_n: int, archived_n: int) -> str:
+    """折叠状态下的抽屉标题：只给数量结论，展开才看卡片细节。"""
+    return (
+        f"🎴 活动列表（可运行 {active_n} · "
+        f"已勾选 {checked_n} · 已归档 {archived_n}）"
+    )
 
 
 def render(settings: Settings) -> None:
@@ -216,6 +226,21 @@ def render(settings: Settings) -> None:
 
     restoring = {"active": False}
 
+    def update_activity_drawer_label() -> None:
+        """抽屉标题只放结论：折叠时也能看清可运行/已勾选/已归档数量。"""
+        drawer = holder.get("activity_drawer")
+        if not isinstance(drawer, ui.expansion):
+            return
+        if state.selected_account_id() is None:
+            drawer.set_text("🎴 活动列表（请先在顶部选择账号）")
+            return
+        archived_n = sum(1 for c in cards if c.archived)
+        drawer.set_text(
+            activity_drawer_text(
+                len(selectable_codes), len(checked_codes()), archived_n
+            )
+        )
+
     def persist_selection() -> None:
         if restoring["active"]:
             return
@@ -223,6 +248,7 @@ def render(settings: Settings) -> None:
         if aid is None:
             return
         state.remember_activities(aid, checked_codes(), settings)
+        update_activity_drawer_label()
 
     def checked_codes() -> list[str]:
         # 归档 / 不可用活动即使被脚本置为勾选，也不得进入批量执行
@@ -396,6 +422,7 @@ def render(settings: Settings) -> None:
         if aid is None:
             with area:
                 ui.label("请先在顶部选择账号，或到「账号」页添加").classes("ah-muted q-pa-md")
+            update_activity_drawer_label()
             return
         cards_all = services.activity_cards(aid, settings)
         active = [c for c in cards_all if not c.archived]
@@ -509,6 +536,7 @@ def render(settings: Settings) -> None:
                         for card in archived:
                             render_card(card)
         restoring["active"] = False
+        update_activity_drawer_label()
 
     def refresh() -> None:
         render_grid()
@@ -543,9 +571,16 @@ def render(settings: Settings) -> None:
                 "开始", icon="play_arrow", on_click=lambda: start()
             ).classes("ah-btn").props("color=primary")
 
-    holder["stats"] = ui.row().classes("w-full gap-3 q-mb-md flex-wrap")
-    holder["area"] = ui.element("div").classes("ah-activity-grid w-full")
-    holder["archive_area"] = ui.element("div").classes("w-full")
+    # 活动抽屉：卡片统一收进一个折叠面板，避免工作台被大量卡片撑长。
+    # 面板本体在 refresh() 时不会重建，只清空内部区域，展开/收起状态可保留。
+    with ui.expansion("🎴 活动列表（点击展开）", icon="unfold_more").classes(
+        "ah-activity-drawer w-full"
+    ) as activity_drawer:
+        holder["activity_drawer"] = activity_drawer
+        with ui.column().classes("w-full q-pa-sm gap-3"):
+            holder["stats"] = ui.row().classes("w-full gap-3 flex-wrap")
+            holder["area"] = ui.element("div").classes("ah-activity-grid w-full")
+            holder["archive_area"] = ui.element("div").classes("w-full")
 
     # 一个全局详情弹窗：所有活动共用，避免每张卡片都挂一个隐藏弹窗。
     with ui.dialog() as detail_dialog, ui.card().classes("ah-card ah-detail-card q-pa-lg"):
