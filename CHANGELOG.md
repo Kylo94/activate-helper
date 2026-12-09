@@ -2,6 +2,13 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.38.0] - 2026-12-09
+
+### 新增
+
+- 登录态检测新增助手一路（`helper_userId` / `helper_token`）：用 `/game/chatroles` 只读探测，既看 `returnCode` 也看 `returnMsg`，能识别「`returnCode=0` 但提示登录态失效」的真实过期样本；未导入凭证只标未知，不误判。
+- CLI `verify` 与 Web UI「验证」同时显示 skey / 道聚城 QC / 助手三套结论；重登引导按失效一侧区分，助手失效时不再误导用户重扫 QQ。
+
 ## [1.37.0] - 2026-12-09
 
 ### 新增

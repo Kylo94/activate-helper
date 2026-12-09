@@ -10,7 +10,7 @@ src/app/
 ├── config.py                  # 配置加载与启动校验（密钥、时区）
 ├── accounts.py                # 账号、登录态、活动开关的增删查
 ├── runner.py                  # 执行引擎：装配上下文、捕获异常、落库
-├── session_verify.py          # 登录态只读探测
+├── session_verify.py          # 登录态只读探测（skey / 道聚城 QC / 助手）
 ├── crypto.py / security.py    # 签名算法与 Fernet 加解密
 ├── models/                    # SQLAlchemy ORM（账号/会话/开关/扩展凭证/记录）
 ├── db.py                      # engine / session / schema

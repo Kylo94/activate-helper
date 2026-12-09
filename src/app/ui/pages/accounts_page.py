@@ -1415,7 +1415,8 @@ def render(settings: Settings) -> None:
                 else:
                     hint.text = f"⚠ 自动账密重登暂不可用，失效请扫码。{relogin_hint(result)}"
                     hint.set_visibility(True)
-            show_relogin_button(not result.overall_ok)
+            # 一键扫码按钮只修 skey；助手失效的引导写在 hint 里，避免误导用户重扫 QQ。
+            show_relogin_button(result.skey_status == STATUS_INVALID)
         except LoginCancelled as exc:
             # 取消后必须走 finally 恢复按钮状态，并在结果区明确告知用户。
             ui.notify(exc.reason, type="warning")

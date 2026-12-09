@@ -164,6 +164,7 @@ def check_account_session(
             skey = decrypt_secret(login_session.skey_enc, settings.secret_key)
         except Exception as exc:  # noqa: BLE001
             raise RunnerError("登录态解密失败，请重新导入登录态") from exc
+        creds = load_credentials_for_run(account_id, settings)
         result = verify_login_session(
             login_session=login_session,
             uin=account.uin,
@@ -175,6 +176,8 @@ def check_account_session(
             access_token=_decrypt_optional(
                 login_session.access_token_enc, settings.secret_key
             ),
+            helper_user_id=creds.get("helper_userId", ""),
+            helper_token=creds.get("helper_token", ""),
             on_progress=on_progress,
         )
         db.commit()

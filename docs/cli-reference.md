@@ -22,7 +22,7 @@
 | `xinyue-login` | 浏览器扫码心悦页面并写入票据 | `--account` 必填，`--timeout` 默认 300 秒 |
 | `accounts` | 列出全部账号 | — |
 | `account-remove` | 删除账号及其登录态、凭证、开关、记录 | 位置参数 `account_id` |
-| `verify` | 探测两套登录态是否有效 | `--account` 必填 |
+| `verify` | 探测 skey / 道聚城 QC / 助手三套登录态是否有效 | `--account` 必填 |
 | `activities` | 列出所有活动（含不可用及原因） | — |
 | `activity-enable` | 为账号启用活动 | `--account`、`--activity` 必填 |
 | `activity-disable` | 为账号关闭活动 | `--account`、`--activity` 必填 |
