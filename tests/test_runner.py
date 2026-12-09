@@ -352,6 +352,25 @@ def test_preflight_passes_when_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
     assert preflight_session(account_id=1, settings=_settings()) == ""
 
 
+def test_preflight_does_not_block_on_helper_invalid(monkeypatch: pytest.MonkeyPatch) -> None:
+    """助手失效只进检测报告，不连带拦掉不依赖助手的活动。"""
+    from app.runner import preflight_session
+    from app.session_verify import STATUS_INVALID, STATUS_OK, SessionCheckResult
+
+    def _fake_check(*, account_id: int, settings: Settings) -> SessionCheckResult:
+        return SessionCheckResult(
+            qc_status=STATUS_OK,
+            qc_detail="有效",
+            skey_status=STATUS_OK,
+            skey_detail="有效",
+            helper_status=STATUS_INVALID,
+            helper_detail="登录态失效，请重新登录",
+        )
+
+    monkeypatch.setattr("app.runner.check_account_session", _fake_check)
+    assert preflight_session(account_id=1, settings=_settings()) == ""
+
+
 def test_preflight_reports_check_error(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.runner import preflight_session
     from app.session_verify import SessionCheckResult

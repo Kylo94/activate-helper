@@ -116,14 +116,17 @@ def preflight_session(*, account_id: int, settings: Settings) -> str:
     """执行前的登录态预检，返回空串表示通过，否则返回跳过原因。
 
     只读探测：复用 :func:`check_account_session` 的结果并写回 ``login_sessions``。
-    仅当服务端**明确判定失效**（invalid）时拦截；未导入凭证或网络异常导致的
-    unknown 不拦截，让活动自行处理，避免误杀纯凭证类活动。
+    仅当 skey / 道聚城 QC **明确判定失效**（invalid）时拦截；未导入凭证、网络
+    异常导致的 unknown，以及助手票据失效，都不拦截——助手属纯凭证类登录态，
+    不能让不依赖助手的活动被连带跳过（其失效结论仍进检测报告）。
     """
     try:
         result = check_account_session(account_id=account_id, settings=settings)
     except RunnerError as exc:
         return f"登录态检查失败：{exc}"
-    if not result.overall_ok:
+    # 助手失效只进检测报告，不拦截执行：它是纯凭证类登录态，
+    # 不依赖助手的活动（如道聚城签到）不应被连带跳过。
+    if STATUS_INVALID in (result.qc_status, result.skey_status):
         # hybrid/auto_login 模式：失效时后台账密重登一次再验证（无密码则跳过）
         if result.skey_status == STATUS_INVALID:
             try:
@@ -132,7 +135,7 @@ def preflight_session(*, account_id: int, settings: Settings) -> str:
                 ok, detail = auto_relogin(account_id, settings)
                 if ok:
                     result = check_account_session(account_id=account_id, settings=settings)
-                    if result.overall_ok:
+                    if STATUS_INVALID not in (result.qc_status, result.skey_status):
                         return ""
             except Exception:  # noqa: BLE001  自动重登失败按原提示处理
                 detail = "自动重登异常"
