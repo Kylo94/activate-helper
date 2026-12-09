@@ -58,6 +58,7 @@ FUNCTIONS: dict[str, Callable[..., Any]] = {
     "safe_int": lambda value, default=0: (
         int(value) if str(value).strip().lstrip("-").isdigit() else int(default)
     ),
+    "floor_div": lambda value, divisor: int(value) // int(divisor),
     "min": min,
     "max": max,
     "uuid": lambda: uuid.uuid4().hex,

@@ -1,7 +1,7 @@
 {
   "code": "xinyue_carnival",
   "name": "心悦嘉年华",
-  "description": "心悦 tgclub「DNF·心悦嘉年华」：从 WPE 资格 flow 动态领取 holdList 中 total=1 的专属礼礼包（跳过幸运转盘/积分池/报名任务）；需 xy_openid/xy_token 或 QQ 登录态",
+  "description": "心悦 tgclub「DNF·心悦嘉年华」：从 WPE 资格 flow 领取专属礼与每日幸运币（抽奖次数），按幸运币余额逐次抽奖，并在 12/18 开放后领取积分排名奖励；需 xy_openid/xy_token 或 QQ 登录态",
   "engine": "http",
   "url": "https://act.xinyue.qq.com/tgclub/act/a01d1896845154643962c2bb880595548/index.html?gameId=10014&via=dnfzs&fromSource=1",
   "time_windows": [
@@ -70,12 +70,72 @@
         0
       ],
       "code_field": "data.ret"
+    },
+    "query_balance": {
+      "url": "https://bgw.xinyue.qq.com/amp2.WPESrv/WPEIndex",
+      "method": "POST_JSON",
+      "auth": "wpe",
+      "headers": {
+        "Content-Type": "application/json",
+        "T-MODE": "true",
+        "T-ACT-ENV": "production",
+        "T-DEVICE-TYPE": "pc",
+        "X-Request-Source": "ceiba",
+        "x-request-id": "{request_id}"
+      },
+      "params": {
+        "flowId": "535086",
+        "actId": "31548"
+      },
+      "body": {
+        "biz_id": "tgclub",
+        "act_id": 31548,
+        "flow_id": 535086,
+        "gid": "1",
+        "role": {},
+        "data": "{\"ceiba_plat_id\":\"pc\",\"gid\":\"1\",\"c_bind_club_id\":\"\",\"user_attach\":\"{\\\"nickName\\\":\\\"\\\",\\\"avatar\\\":\\\"\\\",\\\"avatarUrl\\\":\\\"\\\"}\",\"c_frontend_context\":\"{\\\"via\\\":\\\"\\\",\\\"via_source\\\":\\\"\\\"}\",\"cExtData\":{}}"
+      },
+      "ok_field": "data.ret",
+      "ok_values": [
+        0
+      ],
+      "code_field": "data.ret"
+    },
+    "lottery": {
+      "url": "https://bgw.xinyue.qq.com/amp2.WPESrv/WPEIndex",
+      "method": "POST_JSON",
+      "auth": "wpe",
+      "headers": {
+        "Content-Type": "application/json",
+        "T-MODE": "true",
+        "T-ACT-ENV": "production",
+        "T-DEVICE-TYPE": "pc",
+        "X-Request-Source": "ceiba",
+        "x-request-id": "{request_id}"
+      },
+      "params": {
+        "flowId": "535083",
+        "actId": "31548"
+      },
+      "body": {
+        "biz_id": "tgclub",
+        "act_id": 31548,
+        "flow_id": 535083,
+        "gid": "1",
+        "role": {},
+        "data": "{\"ceiba_plat_id\":\"pc\",\"gid\":\"1\",\"c_bind_club_id\":\"\",\"user_attach\":\"{\\\"nickName\\\":\\\"\\\",\\\"avatar\\\":\\\"\\\",\\\"avatarUrl\\\":\\\"\\\"}\",\"c_frontend_context\":\"{\\\"via\\\":\\\"\\\",\\\"via_source\\\":\\\"\\\"}\",\"cExtData\":{}}"
+      },
+      "ok_field": "data.ret",
+      "ok_values": [
+        0
+      ],
+      "code_field": "data.ret"
     }
   },
   "steps": [
     {
       "kind": "set",
-      "label": "生成请求 ID 并检查登录态",
+      "label": "生成请求 ID、检查登录态与当前时间",
       "set": {
         "request_id": {
           "func": "uuid"
@@ -86,6 +146,9 @@
             "{xy_token}",
             "{skey}"
           ]
+        },
+        "now_ts": {
+          "func": "ts"
         }
       }
     },
@@ -154,8 +217,17 @@
           ],
           "then": [
             {
+              "kind": "set",
+              "label": "初始化幸运币与排行榜领取标记",
+              "set": {
+                "coin_535081_ready": 0,
+                "coin_535082_ready": 0,
+                "rank_reward_ready": 0
+              }
+            },
+            {
               "kind": "foreach",
-              "label": "遍历礼包资格",
+              "label": "遍历专属礼资格",
               "list_var": "hold_rows",
               "item_var": "hold",
               "steps": [
@@ -198,7 +270,7 @@
                 },
                 {
                   "kind": "branch",
-                  "label": "判断为可领取专属礼包",
+                  "label": "判断为可领取专属礼",
                   "when": [
                     {
                       "var": "is_digit",
@@ -253,25 +325,338 @@
                     {
                       "var": "flow_id_num",
                       "op": "ne",
+                      "value": 535086
+                    },
+                    {
+                      "var": "flow_id_num",
+                      "op": "ne",
                       "value": 535165
                     },
                     {
                       "var": "flow_id_num",
                       "op": "ne",
-                      "value": 535086
+                      "value": 535081
+                    },
+                    {
+                      "var": "flow_id_num",
+                      "op": "ne",
+                      "value": 535082
+                    },
+                    {
+                      "var": "flow_id_num",
+                      "op": "ne",
+                      "value": 535678
                     }
                   ],
                   "then": [
                     {
                       "kind": "op",
                       "flow_id": "claim",
-                      "label": "领取-flow:{flow_id}",
+                      "label": "领取专属礼-flow:{flow_id}",
                       "expect_done": true,
                       "done_detail": "flow {flow_id} 领取成功",
                       "already_detail": "flow {flow_id} 已领取或当前不可领取，跳过",
                       "delay": 0.3
                     }
                   ]
+                }
+              ]
+            },
+            {
+              "kind": "foreach",
+              "label": "识别每日幸运币与排行榜奖励资格（+10幸运币=1次抽奖）",
+              "list_var": "hold_rows",
+              "item_var": "coin_hold",
+              "steps": [
+                {
+                  "kind": "set",
+                  "label": "解析幸运币资格项",
+                  "set": {
+                    "coin_flow": "{coin_hold.key}",
+                    "coin_flow_num": {
+                      "func": "safe_int",
+                      "args": [
+                        "{coin_hold.key}"
+                      ]
+                    },
+                    "coin_total": {
+                      "func": "safe_int",
+                      "args": [
+                        "{coin_hold.value.total}"
+                      ]
+                    },
+                    "coin_remain": {
+                      "func": "safe_int",
+                      "args": [
+                        "{coin_hold.value.remain}"
+                      ]
+                    },
+                    "coin_qualified": {
+                      "func": "safe_int",
+                      "args": [
+                        "{coin_hold.value.giftQualified}"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "kind": "branch",
+                  "label": "535081 每日幸运币可领",
+                  "when": [
+                    {
+                      "var": "coin_flow_num",
+                      "op": "eq",
+                      "value": 535081
+                    },
+                    {
+                      "var": "coin_remain",
+                      "op": "gte",
+                      "value": 1
+                    },
+                    {
+                      "var": "coin_qualified",
+                      "op": "eq",
+                      "value": 1
+                    }
+                  ],
+                  "then": [
+                    {
+                      "kind": "set",
+                      "label": "标记 535081 可领",
+                      "set": {
+                        "coin_535081_ready": 1
+                      }
+                    }
+                  ]
+                },
+                {
+                  "kind": "branch",
+                  "label": "535082 每日幸运币可领",
+                  "when": [
+                    {
+                      "var": "coin_flow_num",
+                      "op": "eq",
+                      "value": 535082
+                    },
+                    {
+                      "var": "coin_remain",
+                      "op": "gte",
+                      "value": 1
+                    },
+                    {
+                      "var": "coin_qualified",
+                      "op": "eq",
+                      "value": 1
+                    }
+                  ],
+                  "then": [
+                    {
+                      "kind": "set",
+                      "label": "标记 535082 可领",
+                      "set": {
+                        "coin_535082_ready": 1
+                      }
+                    }
+                  ]
+                },
+                {
+                  "kind": "branch",
+                  "label": "535678 积分名次奖励可领",
+                  "when": [
+                    {
+                      "var": "coin_flow_num",
+                      "op": "eq",
+                      "value": 535678
+                    },
+                    {
+                      "var": "coin_remain",
+                      "op": "gte",
+                      "value": 1
+                    },
+                    {
+                      "var": "coin_qualified",
+                      "op": "eq",
+                      "value": 1
+                    }
+                  ],
+                  "then": [
+                    {
+                      "kind": "set",
+                      "label": "标记 535678 可领",
+                      "set": {
+                        "rank_reward_ready": 1
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "branch",
+              "label": "领取 535081 每日幸运币（+10）",
+              "when": [
+                {
+                  "var": "coin_535081_ready",
+                  "op": "eq",
+                  "value": 1
+                }
+              ],
+              "then": [
+                {
+                  "kind": "set",
+                  "label": "设置 535081 请求 flow",
+                  "set": {
+                    "flow_id": "535081"
+                  }
+                },
+                {
+                  "kind": "op",
+                  "flow_id": "claim",
+                  "label": "领取每日抽奖次数（+10幸运币）535081",
+                  "expect_done": true,
+                  "done_detail": "535081 每日幸运币领取成功（+10币=1次抽奖）",
+                  "already_detail": "535081 今日已领，跳过",
+                  "delay": 0.3
+                }
+              ]
+            },
+            {
+              "kind": "branch",
+              "label": "领取 535082 每日幸运币（+10）",
+              "when": [
+                {
+                  "var": "coin_535082_ready",
+                  "op": "eq",
+                  "value": 1
+                }
+              ],
+              "then": [
+                {
+                  "kind": "set",
+                  "label": "设置 535082 请求 flow",
+                  "set": {
+                    "flow_id": "535082"
+                  }
+                },
+                {
+                  "kind": "op",
+                  "flow_id": "claim",
+                  "label": "领取每日抽奖次数（+10幸运币）535082",
+                  "expect_done": true,
+                  "done_detail": "535082 每日幸运币领取成功（+10币=1次抽奖）",
+                  "already_detail": "535082 今日已领，跳过",
+                  "delay": 0.3
+                }
+              ]
+            },
+            {
+              "kind": "branch",
+              "label": "领取积分名次奖励（12/18 10:00 起且已开放）",
+              "when": [
+                {
+                  "var": "rank_reward_ready",
+                  "op": "eq",
+                  "value": 1
+                },
+                {
+                  "var": "now_ts",
+                  "op": "gte",
+                  "value": 1797559200
+                }
+              ],
+              "then": [
+                {
+                  "kind": "set",
+                  "label": "设置 535678 请求 flow",
+                  "set": {
+                    "flow_id": "535678"
+                  }
+                },
+                {
+                  "kind": "op",
+                  "flow_id": "claim",
+                  "label": "领取积分名次奖励",
+                  "expect_done": true,
+                  "done_detail": "积分名次奖励领取成功",
+                  "already_detail": "积分名次奖励已领取或当前不满足领取条件，跳过",
+                  "delay": 0.3
+                }
+              ],
+              "detail": "积分名次奖励需 2026-12-18 10:00 后开放且 holdList 有资格，未满足则跳过",
+              "else": [
+                {
+                  "kind": "set",
+                  "label": "跳过积分名次奖励（未开放或无资格）",
+                  "set": {
+                    "rank_skip_note": "积分名次奖励未开放（12/18 10:00 起）或无资格，本次不领取"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "query",
+              "flow_id": "query_balance",
+              "label": "查询幸运币余额",
+              "extract": {
+                "balance_data": {
+                  "path": "data",
+                  "type": "any"
+                }
+              }
+            },
+            {
+              "kind": "set",
+              "label": "解析幸运币余额与可抽奖次数",
+              "set": {
+                "balance": {
+                  "func": "json_get_default",
+                  "args": [
+                    {
+                      "func": "json_decode",
+                      "args": [
+                        "{balance_data}"
+                      ]
+                    },
+                    "balance",
+                    0
+                  ]
+                },
+                "draw_times": {
+                  "func": "floor_div",
+                  "args": [
+                    "{balance}",
+                    10
+                  ]
+                }
+              }
+            },
+            {
+              "kind": "repeat",
+              "label": "按幸运币余额逐次抽奖（每次10币）",
+              "count_var": "draw_times",
+              "break_codes": [
+                "请绑定角色",
+                "未绑定角色",
+                "绑定角色",
+                "抽奖次数不足",
+                "幸运币不足",
+                "次数不足"
+              ],
+              "break_detail": "抽奖提前结束（第 {index} 次）：余额不足或未绑定角色",
+              "steps": [
+                {
+                  "kind": "op",
+                  "flow_id": "lottery",
+                  "label": "幸运转盘抽奖-{index}",
+                  "on_error": {
+                    "请绑定角色": "未绑定活动角色，结束抽奖",
+                    "未绑定角色": "未绑定活动角色，结束抽奖",
+                    "幸运币不足": "幸运币不足，结束抽奖",
+                    "抽奖次数不足": "抽奖次数不足，结束抽奖"
+                  },
+                  "done_detail": "第 {index} 次抽奖成功",
+                  "already_detail": "第 {index} 次抽奖未完成",
+                  "delay": 0.5
                 }
               ]
             }

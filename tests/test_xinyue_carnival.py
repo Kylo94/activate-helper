@@ -1,4 +1,4 @@
-"""心悦嘉年华：资格列表过滤、动态领取、跳过与登录态失败测试。"""
+"""心悦嘉年华：专属礼、每日幸运币、抽奖、积分名次奖励与跳过逻辑测试。"""
 
 from __future__ import annotations
 
@@ -10,15 +10,25 @@ from zoneinfo import ZoneInfo
 import pytest
 
 import app.activities.configured_ide as configured_ide
+import app.activities.expressions as expressions
 from app.activities.base import ActivityContext
 from app.activities.registry import get_activity
 from app.models import GameAccount
 
 QUALIFICATION_FLOW = 534981
-# 真实 holdList 里出现的 5 个 c-button-reward 礼包 flow（total=1/remain=1）
-GIFT_FLOWS = (535013, 535081, 535082, 535678)
+BALANCE_FLOW = 535086
+LOTTERY_FLOW = 535083
+# 专属礼（单列每日幸运币/排行榜奖励之外的 total=1 礼包）
+GIFT_FLOWS = (535013,)
+COIN_FLOWS = (535081, 535082)
+RANK_FLOW = 535678
 # 非礼包 flow：报名/更新任务、幸运转盘池、积分池/排行榜
 NON_GIFT_FLOWS = (535364, 535172, 535083, 535748, 535366, 535165)
+
+# 时间窗边界（Asia/Shanghai）
+RANK_OPEN_TS = 1797559200  # 2026-12-18 10:00:00
+BEFORE_RANK_TS = 1797559100  # 2026-12-18 09:58:20
+IN_WINDOW_TS = 1796788800  # 2026-12-09 12:00:00
 
 
 class FakeHttp:
@@ -37,17 +47,27 @@ class FakeHttp:
     ) -> dict[str, Any]:
         flow = int((params or {}).get("flowId", 0))
         self.calls.append((url, dict(json or {}), dict(headers or {}), dict(params or {})))
-        response = self._responses.get(flow, {"ret": 0, "data": {"ret": 0}})
+        response = self._responses.get(
+            flow, {"ret": 0, "data": json_dumps({"ret": 0, "balance": 0})}
+        )
         if isinstance(response, list):
-            return response.pop(0) if response else {"ret": 0, "data": {"ret": 0}}
+            return (
+                response.pop(0)
+                if response
+                else {"ret": 0, "data": json_dumps({"ret": 0})}
+            )
         return response
 
     def close(self) -> None:
         pass
 
 
+def json_dumps(data: dict[str, Any]) -> str:
+    return json.dumps(data, ensure_ascii=False)
+
+
 def _response(data: dict[str, Any], *, ret: int = 0, msg: str = "") -> dict[str, Any]:
-    return {"ret": ret, "msg": msg, "data": json.dumps(data, ensure_ascii=False)}
+    return {"ret": ret, "msg": msg, "data": json_dumps(data)}
 
 
 def _realistic_holds() -> dict[str, Any]:
@@ -55,13 +75,32 @@ def _realistic_holds() -> dict[str, Any]:
     holds: dict[str, Any] = {
         "534982": {"remain": 0, "total": 1, "giftQualified": 1},  # 已领完
     }
-    for flow in GIFT_FLOWS:
+    for flow in (*GIFT_FLOWS, *COIN_FLOWS, RANK_FLOW):
         holds[str(flow)] = {"remain": 1, "total": 1, "giftQualified": 1}
     for flow in NON_GIFT_FLOWS:
         total = 9999 if flow in (535083, 535748) else 1 if flow == 535364 else 10000000
         holds[str(flow)] = {"remain": total, "total": total, "giftQualified": 1}
     holds["not-a-flow"] = {"remain": 1, "total": 1, "giftQualified": 1}
     return holds
+
+
+def _responses(
+    *,
+    holds: dict[str, Any] | None = None,
+    balance: int = 0,
+    rank_open: bool = False,
+) -> dict[int, Any]:
+    resp: dict[int, Any] = {
+        QUALIFICATION_FLOW: _response(
+            {"ret": 0, "holdList": holds if holds is not None else _realistic_holds()}
+        ),
+        BALANCE_FLOW: _response({"ret": 0, "balance": balance}),
+    }
+    rank_flows = (RANK_FLOW,) if rank_open else ()
+    for flow in (*GIFT_FLOWS, *COIN_FLOWS, *rank_flows):
+        resp[flow] = _response({"ret": 0, "msg": "领取成功"})
+    resp[LOTTERY_FLOW] = _response({"ret": 0, "msg": "恭喜您获得了礼包：测试奖励"})
+    return resp
 
 
 def _ctx(
@@ -94,6 +133,7 @@ def _in_window(monkeypatch: pytest.MonkeyPatch) -> None:
             2026, 12, 9, 12, 0, tzinfo=ZoneInfo("Asia/Shanghai")
         ),
     )
+    monkeypatch.setitem(expressions.FUNCTIONS, "ts", lambda: IN_WINDOW_TS)
 
 
 def test_registered() -> None:
@@ -102,23 +142,21 @@ def test_registered() -> None:
     assert activity.name == "心悦嘉年华"
 
 
-def test_claims_only_real_gift_flows() -> None:
-    """真实 holdList 下只领 4 个 total=1 礼包，跳过已领完/抽奖池/积分池/报名。"""
-    responses: dict[int, Any] = {
-        QUALIFICATION_FLOW: _response({"ret": 0, "holdList": _realistic_holds()})
-    }
-    for flow in GIFT_FLOWS:
-        responses[flow] = _response({"ret": 0, "msg": "领取成功"})
-    fake = FakeHttp(responses)
+def test_claims_gifts_and_daily_coins_but_not_rank_before_open() -> None:
+    """12/9：领专属礼+每日幸运币，查余额，跳过排行榜奖励。"""
+    fake = FakeHttp(_responses(balance=0, rank_open=False))
     steps: list[tuple[str, str, str]] = []
     result = get_activity("xinyue_carnival").run(_ctx(fake, steps))
 
     assert result.success is True
-    claimed_flows = [call[3]["flowId"] for call in fake.calls if "flowId" in call[3]]
-    # 首调是资格查询，之后只有 4 个真礼包
-    assert claimed_flows == [str(QUALIFICATION_FLOW)] + [str(f) for f in GIFT_FLOWS]
-    assert all(str(flow) not in claimed_flows for flow in NON_GIFT_FLOWS)
-    assert "not-a-flow" not in claimed_flows
+    claimed = [call[3]["flowId"] for call in fake.calls if "flowId" in call[3]]
+    assert claimed == (
+        [str(QUALIFICATION_FLOW)]
+        + [str(f) for f in GIFT_FLOWS]
+        + [str(f) for f in COIN_FLOWS]
+        + [str(BALANCE_FLOW)]
+    )
+    assert str(RANK_FLOW) not in claimed
     assert fake.calls[0][2]["t-appid"] == "1101958653"
     assert fake.calls[0][2]["T-ACT-ENV"] == "production"
     assert fake.calls[0][2]["X-Request-Source"] == "ceiba"
@@ -131,46 +169,29 @@ def test_skips_pools_and_signup_even_if_qualified() -> None:
         str(flow): {"remain": 1, "total": 1, "giftQualified": 1}
         for flow in NON_GIFT_FLOWS
     }
-    # 把这些 flow 的 total 也伪装成 1，验证黑名单兜底
-    fake = FakeHttp(
-        {
-            QUALIFICATION_FLOW: _response({"ret": 0, "holdList": holds}),
-        }
-    )
+    fake = FakeHttp(_responses(holds=holds, balance=0))
     steps: list[tuple[str, str, str]] = []
     result = get_activity("xinyue_carnival").run(_ctx(fake, steps))
 
     assert result.success is True
-    # 除资格查询外没有任何领取请求
-    assert len(fake.calls) == 1
-    assert [call[3]["flowId"] for call in fake.calls] == [str(QUALIFICATION_FLOW)]
+    claimed = [call[3]["flowId"] for call in fake.calls if "flowId" in call[3]]
+    assert claimed == [str(QUALIFICATION_FLOW), str(BALANCE_FLOW)]
 
 
 def test_done_word_on_claim_is_skip() -> None:
-    fake = FakeHttp(
-        {
-            QUALIFICATION_FLOW: _response(
-                {"ret": 0, "holdList": {"535013": {"remain": 1, "total": 1, "giftQualified": 1}}}
-            ),
-            535013: _response({"ret": 1, "msg": "已领取过"}),
-        }
-    )
+    resp = _responses(holds={"535013": {"remain": 1, "total": 1, "giftQualified": 1}})
+    resp[535013] = _response({"ret": 1, "msg": "已领取过"})
+    fake = FakeHttp(resp)
     steps: list[tuple[str, str, str]] = []
     result = get_activity("xinyue_carnival").run(_ctx(fake, steps))
 
     assert result.success is True
-    assert any("跳过" in detail or "已领取" in detail for _, _, detail in steps)
+    assert any("已领取" in detail for _, _, detail in steps)
 
 
 def test_query_login_invalid_raises() -> None:
     fake = FakeHttp(
-        {
-            QUALIFICATION_FLOW: {
-                "ret": 7006,
-                "msg": "tourist mode",
-                "data": {},
-            }
-        }
+        {QUALIFICATION_FLOW: {"ret": 7006, "msg": "tourist mode", "data": {}}}
     )
     steps: list[tuple[str, str, str]] = []
     with pytest.raises(Exception) as exc:
@@ -191,11 +212,7 @@ def test_missing_credentials_skips() -> None:
 
 
 def test_qq_skey_fallback_header() -> None:
-    fake = FakeHttp(
-        {
-            QUALIFICATION_FLOW: _response({"ret": 0, "holdList": {}}),
-        }
-    )
+    fake = FakeHttp(_responses(balance=0))
     steps: list[tuple[str, str, str]] = []
     get_activity("xinyue_carnival").run(_ctx(fake, steps, xy=False))
 
@@ -203,6 +220,65 @@ def test_qq_skey_fallback_header() -> None:
     assert headers["T-ACCOUNT-TYPE"] == "qq"
     assert headers["T-OPENID"] == "903467977"
     assert headers["T-ACCESS-TOKEN"] == "test-skey"
+
+
+def test_draws_by_balance() -> None:
+    """25 币 → 抽 2 次（每次10币，剩余5币保留）。"""
+    fake = FakeHttp(_responses(balance=25))
+    steps: list[tuple[str, str, str]] = []
+    result = get_activity("xinyue_carnival").run(_ctx(fake, steps))
+
+    assert result.success is True
+    lottery_calls = [
+        call for call in fake.calls if call[3].get("flowId") == str(LOTTERY_FLOW)
+    ]
+    assert len(lottery_calls) == 2
+
+
+def test_no_draw_without_balance() -> None:
+    """不足 10 币不抽奖。"""
+    fake = FakeHttp(_responses(balance=9))
+    steps: list[tuple[str, str, str]] = []
+    result = get_activity("xinyue_carnival").run(_ctx(fake, steps))
+    assert result.success is True
+    assert not any(call[3].get("flowId") == str(LOTTERY_FLOW) for call in fake.calls)
+
+
+def test_lottery_role_error_soft_skips() -> None:
+    """未绑定角色时抽奖错误软跳，不影响活动整体成功。"""
+    resp = _responses(balance=30)
+    resp[LOTTERY_FLOW] = _response({"ret": 40006, "msg": "请绑定角色后再来"})
+    fake = FakeHttp(resp)
+    steps: list[tuple[str, str, str]] = []
+    result = get_activity("xinyue_carnival").run(_ctx(fake, steps))
+
+    assert result.success is True
+    assert any("未绑定" in detail or "结束抽奖" in detail for _, _, detail in steps)
+
+
+def test_rank_reward_at_open(monkeypatch: pytest.MonkeyPatch) -> None:
+    """12/18 10:00 起领取积分名次奖励。"""
+    monkeypatch.setitem(expressions.FUNCTIONS, "ts", lambda: RANK_OPEN_TS)
+    fake = FakeHttp(_responses(balance=0, rank_open=True))
+    steps: list[tuple[str, str, str]] = []
+    result = get_activity("xinyue_carnival").run(_ctx(fake, steps))
+
+    assert result.success is True
+    claimed = [call[3]["flowId"] for call in fake.calls if "flowId" in call[3]]
+    assert str(RANK_FLOW) in claimed
+    assert any("积分名次奖励领取成功" in detail for _, _, detail in steps)
+
+
+def test_rank_reward_not_ready_before_open(monkeypatch: pytest.MonkeyPatch) -> None:
+    """未到 12/18 10:00 时即使有资格也不请求。"""
+    monkeypatch.setitem(expressions.FUNCTIONS, "ts", lambda: BEFORE_RANK_TS)
+    fake = FakeHttp(_responses(balance=0, rank_open=True))
+    steps: list[tuple[str, str, str]] = []
+    result = get_activity("xinyue_carnival").run(_ctx(fake, steps))
+
+    assert result.success is True
+    assert not any(call[3].get("flowId") == str(RANK_FLOW) for call in fake.calls)
+    assert any("跳过积分名次奖励" in label for label, _, _ in steps)
 
 
 @pytest.mark.parametrize(
