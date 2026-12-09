@@ -233,6 +233,28 @@ def test_claim_40006_soft_skips_and_continues() -> None:
     )
 
 
+def test_ui_steps_only_show_results() -> None:
+    """UI 日志结果导向：内部计算/判断静默，失败独立成行且不与父步骤重复。"""
+    resp = _responses(balance=0)
+    resp[GIFT_FLOWS[0]] = _response({"ret": 40006, "msg": "礼包领取失败，请稍后重试"})
+    fake = FakeHttp(resp)
+    steps: list[tuple[str, str, str]] = []
+    result = get_activity("xinyue_carnival").run(_ctx(fake, steps))
+
+    assert result.success is True
+    # 纯内部步骤（set / 判断分支）不刷 UI
+    assert not any("变量已更新" in detail for _, _, detail in steps)
+    assert not any("条件成立" in detail or "条件不成立" in detail for _, _, detail in steps)
+    # 失败是独立一行，且不错位挂到「检查登录态」等父步骤上
+    assert any(
+        status == "skipped" and "40006" in detail for _, status, detail in steps
+    )
+    assert not any("登录态" in label and "40006" in detail for label, _, detail in steps)
+    # 同一条结果只显示一次（冒泡行已从父聚合中剔除）
+    details = [detail for _, _, detail in steps if detail]
+    assert len(details) == len(set(details))
+
+
 def test_skips_pools_and_signup_even_if_qualified() -> None:
     """即便所有 flow 都 giftQualified=1，池和报名任务也不能被领取。"""
     holds = {
@@ -352,7 +374,10 @@ def test_rank_reward_not_ready_before_open(monkeypatch: pytest.MonkeyPatch) -> N
 
     assert result.success is True
     assert not any(call[3].get("flowId") == str(RANK_FLOW) for call in fake.calls)
-    assert any("跳过积分名次奖励" in label for label, _, _ in steps)
+    assert any(
+        "积分名次奖励" in label and "未到时间或无资格" in detail
+        for label, _, detail in steps
+    )
 
 
 @pytest.mark.parametrize(

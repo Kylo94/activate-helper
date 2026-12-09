@@ -214,19 +214,56 @@ def _emit_step(
         on_step(label, status, detail)
 
 
+# 纯内部步骤不占 UI 行：用户只关心「领到了什么 / 为什么没领到」。
+# 这些文案仍写进 details 摘要（RunRecord 用），只是不刷执行日志。
+_UI_NOISE_WORDS = ("条件成立", "条件不成立", "变量已更新")
+
+
+def _user_visible(step: dict[str, Any]) -> bool:
+    """是否给 UI 发步骤行：计算/判断/循环容器静默，动作与显式说明可见。"""
+    kind = step.get("kind", "op")
+    if kind == "set":
+        return False
+    if kind == "branch":
+        return bool(step.get("detail"))
+    if kind in ("foreach", "repeat"):
+        # 容器在子步骤跑完后按聚合结果决定是否发一行，开头不预发 running
+        return False
+    return True
+
+
+def _condense_ui_detail(items: list[str], exclude: set[str] | None = None) -> str:
+    """聚合循环子步骤文案：过滤内部判断与已冒泡行、去重，避免刷屏。"""
+    seen: set[str] = set(exclude or ())
+    kept: list[str] = []
+    for item in items:
+        text = str(item).strip()
+        if not text or any(word in text for word in _UI_NOISE_WORDS):
+            continue
+        if text in seen:
+            continue
+        seen.add(text)
+        kept.append(text)
+    return "；".join(kept)
+
+
 def _child_step_forwarder(
     on_step: Callable[[str, str, str], None] | None,
+    forwarded: set[str] | None = None,
 ) -> Callable[[str, str, str], None]:
     """循环子步骤只把 skipped/failed 冒泡到 UI，success 留给父步骤聚合。
 
     foreach/repeat 里逐项 success 会产生几十行噪音；但跳过与失败必须可见，
     否则用户完全看不出是哪一个 flow 出了问题（见 xinyue_carnival 40006）。
+    冒泡过的文案记入 ``forwarded``，供父步骤聚合时剔除，避免同一失败显示两遍。
     """
     if not on_step:
         return lambda *_args: None
 
     def forward(label: str, status: str, detail: str) -> None:
         if status in ("skipped", "failed"):
+            if forwarded is not None and detail:
+                forwarded.add(detail)
             on_step(label, status, detail)
 
     return forward
@@ -279,30 +316,36 @@ def _execute_one_step(
     label = _render(step["label"], variables)
     kind = step.get("kind", "op")
     detail_start = len(details)
-    _emit_step(on_step, label, "running")
+    if _user_visible(step):
+        _emit_step(on_step, label, "running")
 
     if kind != "branch" and not _eval_when(step.get("when"), variables):
         else_detail = _render(step.get("else_detail") or "条件不满足，跳过", variables)
         if step.get("else_detail"):
             details.append(else_detail)
-        _emit_step(on_step, label, "skipped", else_detail)
+        if _user_visible(step):
+            _emit_step(on_step, label, "skipped", else_detail)
         return
 
     if kind == "set":
         _execute_set(step, variables)
-        _emit_step(on_step, label, "success", "变量已更新")
         return
 
     if kind == "branch":
         matched = _eval_when(step.get("when"), variables)
         branch = step.get("then") if matched else step.get("else")
+        explicit = _render(step.get("detail", ""), variables)
         fallback = f"{label}：{'条件成立' if matched else '条件不成立'}"
-        details.append(_render(step.get("detail", ""), variables) or fallback)
+        details.append(explicit or fallback)
         if branch:
             _execute_steps(
                 branch, variables, client, details, in_loop=in_loop, on_step=on_step
             )
-        _emit_step(on_step, label, "success", details[-1])
+        # 分支结果用「自己的 detail」而非 details[-1]：后者是子步骤最后一条，
+        # 会把子步骤的失败文案错位挂到父分支上（40006 曾挂在「检查登录态」下）。
+        # 纯判断分支（无显式 detail）不占 UI 行，避免 foreach 里刷屏。
+        if explicit:
+            _emit_step(on_step, label, "success", explicit)
         return
 
     params = {
@@ -402,7 +445,8 @@ def _execute_one_step(
         index_name = str(step.get("index_var", "index"))
         nested = step.get("steps") or []
         broke = False
-        child_on_step = _child_step_forwarder(on_step)
+        forwarded: set[str] = set()
+        child_on_step = _child_step_forwarder(on_step, forwarded)
         for index, item in enumerate(items[:_MAX_REPEAT], 1):
             variables[item_name] = item
             variables[index_name] = index
@@ -426,9 +470,11 @@ def _execute_one_step(
                 break
         variables.pop(item_name, None)
         variables.pop(index_name, None)
-        added = details[detail_start:]
-        text = "；".join(added) if added else f"共处理 {min(len(items), _MAX_REPEAT)} 项"
-        _emit_step(on_step, label, "skipped" if broke else "success", text)
+        # 循环父步骤只聚合「实质结果」：判断噪音由 _condense_ui_detail 过滤，
+        # skipped/failed 已由 _child_step_forwarder 冒成独立行，这里不重复。
+        text = _condense_ui_detail(details[detail_start:], forwarded)
+        if text or broke:
+            _emit_step(on_step, label, "skipped" if broke else "success", text)
         return
 
     if kind == "repeat":
@@ -437,7 +483,8 @@ def _execute_one_step(
         nested = step.get("steps") or []
         broke = False
         # 循环子步骤的 success 不单独刷列表（几十行噪音）；skipped/failed 冒泡可见
-        child_on_step = _child_step_forwarder(on_step)
+        forwarded_repeat: set[str] = set()
+        child_on_step = _child_step_forwarder(on_step, forwarded_repeat)
         for index in range(1, count + 1):
             variables[index_var] = index
             try:
@@ -460,9 +507,9 @@ def _execute_one_step(
                 break
             _apply_delay(step)
         variables.pop(index_var, None)
-        added = details[detail_start:]
-        text = "；".join(added) if added else f"共执行 {count} 次"
-        _emit_step(on_step, label, "skipped" if broke else "success", text)
+        text = _condense_ui_detail(details[detail_start:], forwarded_repeat)
+        if text or broke:
+            _emit_step(on_step, label, "skipped" if broke else "success", text)
         return
 
     raise ValueError(f"不支持的步骤类型 {kind}")
