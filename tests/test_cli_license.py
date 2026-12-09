@@ -26,7 +26,8 @@ def test_license_activate_without_url(tmp_path, monkeypatch, capsys) -> None:
     init_db(url)
     ensure_schema()
     monkeypatch.setenv("DNF_DATABASE_URL", url)
-    monkeypatch.delenv("DNF_LICENSE_SERVER_URL", raising=False)
+    # 默认值已写死为本机开发地址；显式设空模拟"未配置"降级场景
+    monkeypatch.setenv("DNF_LICENSE_SERVER_URL", "")
     get_settings.cache_clear()
     upsert_account_with_cookies(
         name="测试号", uin="o123456", cookies={"skey": "x"}, settings=Settings(database_url=url)

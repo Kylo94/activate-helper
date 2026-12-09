@@ -44,7 +44,9 @@ class Settings(BaseSettings):
     helper_qr_trust_env: bool = False
 
     # 收费授权与活动热更新（v2.0 启用；URL 留空则整块功能关闭，免费用户无感）
-    license_server_url: str = ""  # 如 https://license.example.com，DDNS 域名
+    # 开发期临时写死本机服务端地址，方便在 UI 上调试授权流程；
+    # 正式发布前须改回正式域名（或通过 .env 的 DNF_LICENSE_SERVER_URL 覆盖）。
+    license_server_url: str = "http://127.0.0.1:18090"
     license_sync_on_start: bool = True  # 启动自动同步；UI 另有手动同步按钮
 
     # 重试与退避（P1-4）：HTTP 请求级由 HttpClient 使用；活动级由 runner 使用

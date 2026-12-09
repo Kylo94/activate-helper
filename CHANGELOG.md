@@ -2,6 +2,13 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.35.1] - 2026-12-09
+
+### 修复
+
+- `DNF_LICENSE_SERVER_URL` 默认值临时写死为 `http://127.0.0.1:18090`（开发期本机服务端），Web UI「授权与更新」页可直接调试，不再显示「收费功能未启用」。正式发布前须改回正式域名或用 `.env` 覆盖。
+- 调整两处测试：`license_server_url` 为空的降级用例改为显式传空，不再依赖默认值。
+
 ## [1.35.0] - 2026-12-09
 
 ### 新增

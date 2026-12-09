@@ -131,6 +131,8 @@ def test_license_is_per_qq(settings, keypair) -> None:
 
 
 def test_activate_without_server_url(settings) -> None:
-    result = activate("DH-XXXX", "123456", settings, machine_id="m1")
+    # 默认值已写死为本机开发地址；显式留空仍应关闭功能（降级逻辑保留）
+    no_url = settings.model_copy(update={"license_server_url": ""})
+    result = activate("DH-XXXX", "123456", no_url, machine_id="m1")
     assert result.valid is False
     assert "未配置授权服务器" in result.reason
