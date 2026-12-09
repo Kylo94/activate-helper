@@ -250,9 +250,38 @@ def test_ui_steps_only_show_results() -> None:
         status == "skipped" and "40006" in detail for _, status, detail in steps
     )
     assert not any("登录态" in label and "40006" in detail for label, _, detail in steps)
-    # 同一条结果只显示一次（冒泡行已从父聚合中剔除）
-    details = [detail for _, _, detail in steps if detail]
-    assert len(details) == len(set(details))
+    # 同一任务的结果只显示一次（冒泡行已从父聚合中剔除）
+    rows = [(label, detail) for label, _, detail in steps if detail]
+    assert len(rows) == len(set(rows))
+
+
+def test_ui_shows_every_claim_task_when_nothing_claimable() -> None:
+    """回归：礼包全已领完时，每个领取任务仍要有一行结论（v1.32.2 曾整行吞掉）。"""
+    holds = {
+        str(flow): {"remain": 0, "total": 1, "giftQualified": 1}
+        for flow in (*GIFT_FLOWS, *COIN_FLOWS, RANK_FLOW)
+    }
+    fake = FakeHttp(_responses(holds=holds, balance=0))
+    steps: list[tuple[str, str, str]] = []
+    result = get_activity("xinyue_carnival").run(_ctx(fake, steps))
+
+    assert result.success is True
+    labels = [label for label, _, _ in steps]
+    # 领取型任务都在，纯判断步骤（识别资格/设置 flow/标记）仍静默
+    assert any("遍历专属礼资格" in label for label in labels)
+    assert any("领取 535081" in label for label in labels)
+    assert any("领取 535082" in label for label in labels)
+    assert any("逐次抽奖" in label for label in labels)
+    assert not any("识别每日幸运币" in label for label in labels)
+    # 每个跳过任务都带结论，用户能看懂为何没领
+    skip_details = [detail for _, status, detail in steps if status == "skipped"]
+    assert skip_details
+    assert all(
+        any(word in detail for word in ("已领取", "无可领取", "条件不满足", "未抽奖"))
+        for detail in skip_details
+    )
+    assert not any("变量已更新" in detail or "条件不成立" in detail
+                   for _, _, detail in steps)
 
 
 def test_skips_pools_and_signup_even_if_qualified() -> None:

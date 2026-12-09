@@ -232,6 +232,22 @@ def _user_visible(step: dict[str, Any]) -> bool:
     return True
 
 
+def _has_action(steps: list[dict[str, Any]] | None) -> bool:
+    """子树里是否含真正发请求的 op/query，用于区分「领取任务」与「内部判断」。
+
+    v1.32.2 去噪时把无 detail 的分支/空结果循环一律静默，导致「礼包已领完」
+    时用户只看到查询行、看不到领取任务的跳过结论。含动作的步骤必须留一行结果。
+    """
+    for step in steps or []:
+        if step.get("kind", "op") in ("op", "query"):
+            return True
+        for key in ("then", "else", "steps"):
+            nested = step.get(key)
+            if isinstance(nested, list) and _has_action(nested):
+                return True
+    return False
+
+
 def _condense_ui_detail(items: list[str], exclude: set[str] | None = None) -> str:
     """聚合循环子步骤文案：过滤内部判断与已冒泡行、去重，避免刷屏。"""
     seen: set[str] = set(exclude or ())
@@ -343,9 +359,15 @@ def _execute_one_step(
             )
         # 分支结果用「自己的 detail」而非 details[-1]：后者是子步骤最后一条，
         # 会把子步骤的失败文案错位挂到父分支上（40006 曾挂在「检查登录态」下）。
-        # 纯判断分支（无显式 detail）不占 UI 行，避免 foreach 里刷屏。
         if explicit:
             _emit_step(on_step, label, "success", explicit)
+        elif not in_loop and not matched and _has_action(branch or step.get("then")):
+            # 领取型分支未命中且不在循环内：给用户一行「跳过」结论。
+            # 纯判断分支（子树无 op）仍静默；循环内的分支由父 foreach 聚合，
+            # 避免每个资格项都冒一行「条件不成立」。
+            text = _render(step.get("else_detail") or "已领取或条件不满足，跳过", variables)
+            details.append(text)
+            _emit_step(on_step, label, "skipped", text)
         return
 
     params = {
@@ -473,7 +495,15 @@ def _execute_one_step(
         # 循环父步骤只聚合「实质结果」：判断噪音由 _condense_ui_detail 过滤，
         # skipped/failed 已由 _child_step_forwarder 冒成独立行，这里不重复。
         text = _condense_ui_detail(details[detail_start:], forwarded)
-        if text or broke:
+        if not text and not broke and _has_action(nested):
+            # 领取型循环本次没有任何动作（礼包全已领/无资格）：仍给用户一行结论，
+            # 否则「遍历专属礼资格」整行消失，用户以为活动没跑（v1.32.2 回归）。
+            text = _render(
+                step.get("empty_detail") or "无可领取项（已领取或条件不满足）", variables
+            )
+            details.append(text)
+            _emit_step(on_step, label, "skipped", text)
+        elif text or broke:
             _emit_step(on_step, label, "skipped" if broke else "success", text)
         return
 
@@ -508,7 +538,13 @@ def _execute_one_step(
             _apply_delay(step)
         variables.pop(index_var, None)
         text = _condense_ui_detail(details[detail_start:], forwarded_repeat)
-        if text or broke:
+        if not text and not broke and _has_action(nested):
+            text = _render(
+                step.get("empty_detail") or "无可领取项（已领取或条件不满足）", variables
+            )
+            details.append(text)
+            _emit_step(on_step, label, "skipped", text)
+        elif text or broke:
             _emit_step(on_step, label, "skipped" if broke else "success", text)
         return
 

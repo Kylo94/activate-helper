@@ -728,6 +728,7 @@
             {
               "kind": "repeat",
               "label": "按幸运币余额逐次抽奖（每次10币）",
+              "empty_detail": "幸运币不足 10，本次未抽奖",
               "count_var": "draw_times",
               "break_codes": [
                 "请绑定角色",
