@@ -3,6 +3,9 @@
 复用账号页背后的同一套只读探测（skey / 道聚城 QC / 助手），不复制检测逻辑；
 工作台只负责展示三路结论与失效引导。需要重登时跳到账号页，避免在两处
 重复维护二维码投屏与取消逻辑。
+
+三路各自一行、独立着色：有效绿、失效红、未检测灰。详细原因和重登引导
+放在悬停提示里，卡片本身只保留短文案。
 """
 
 from __future__ import annotations
@@ -10,20 +13,55 @@ from __future__ import annotations
 from nicegui import run, ui
 
 from app.config import Settings
-from app.session_verify import SessionCheckResult, relogin_hint
+from app.session_verify import (
+    STATUS_INVALID,
+    STATUS_OK,
+    STATUS_UNKNOWN,
+    SessionCheckResult,
+    relogin_hint,
+)
 from app.ui import navigation, services, state
 
-_IDLE_HINT = "点「检测」检查当前账号的 skey / 道聚城 / 助手登录态（只读探测，不改会话）"
+_IDLE_HINT = "点「检测」查看三路状态（只读探测，不改会话）"
+_CHANNELS = (
+    ("skey", "QQ skey", "skey_status", "skey_detail"),
+    ("qc", "道聚城", "qc_status", "qc_detail"),
+    ("helper", "助手", "helper_status", "helper_detail"),
+)
+_STATUS_TEXT = {
+    STATUS_OK: "✅ 有效",
+    STATUS_INVALID: "❌ 失效",
+    STATUS_UNKNOWN: "⚪ 未检测",
+}
+_STATUS_CLASS = {
+    STATUS_OK: "text-positive",
+    STATUS_INVALID: "text-negative",
+    STATUS_UNKNOWN: "ah-muted",
+}
+_TITLES = {key: title for key, title, *_ in _CHANNELS}
 
 
-def result_text(result: SessionCheckResult) -> str:
-    """把三路结论合成一行文案。"""
-    return f"🛡 {result.summary()}"
+def channel_rows(result: SessionCheckResult) -> list[tuple[str, str, str, str]]:
+    """返回三行展示数据：(简称, 状态文案, 颜色类, 详情)。"""
+    rows: list[tuple[str, str, str, str]] = []
+    for key, _title, status_attr, detail_attr in _CHANNELS:
+        status = str(getattr(result, status_attr))
+        rows.append(
+            (
+                key,
+                _STATUS_TEXT.get(status, _STATUS_TEXT[STATUS_UNKNOWN]),
+                _STATUS_CLASS.get(status, _STATUS_CLASS[STATUS_UNKNOWN]),
+                str(getattr(result, detail_attr) or ""),
+            )
+        )
+    return rows
 
 
-def hint_text(result: SessionCheckResult) -> str:
-    """失效时给出针对对应渠道的引导，避免误导用户重扫不相关的渠道。"""
-    return f"⚠ {relogin_hint(result)}"
+def summary_text(result: SessionCheckResult) -> str:
+    """一句话总结，失效时不重复各路详情。"""
+    if result.overall_ok:
+        return "✅ 三路均有效"
+    return "⚠ 有渠道失效，去账号页处理"
 
 
 def render(settings: Settings) -> None:
@@ -33,24 +71,38 @@ def render(settings: Settings) -> None:
     checking = {"active": False}
     generation = {"value": 0}  # 账号切换后丢弃旧账号的在途结果
 
-    def drain_progress() -> None:
-        label = holder.get("result")
-        if not progress or not isinstance(label, ui.label):
+    def set_status(key: str, text: str, css_class: str, detail: str) -> None:
+        labels = holder.get("statuses")
+        if not isinstance(labels, dict):
             return
-        label.text = f"⏳ {progress[-1]}"
-        label.classes(remove="text-positive text-negative")
+        label = labels.get(key)
+        if not isinstance(label, ui.label):
+            return
+        label.text = f"{_TITLES[key]}：{text}"
+        others = " ".join(c for c in _STATUS_CLASS.values() if c != css_class)
+        label.classes(add=css_class, remove=others)
+        label.tooltip(detail)
+
+    def reset_statuses() -> None:
+        for key, *_ in _CHANNELS:
+            set_status(key, "⚪ 未检测", _STATUS_CLASS[STATUS_UNKNOWN], "")
+
+    def drain_progress() -> None:
+        summary = holder.get("summary")
+        if not progress or not isinstance(summary, ui.label):
+            return
+        summary.text = f"⏳ {progress[-1]}"
+        summary.classes(add="ah-muted", remove="text-positive text-negative")
         progress.clear()
 
     def reset(*_: object) -> None:
         generation["value"] += 1
         progress.clear()
-        label = holder.get("result")
-        if isinstance(label, ui.label):
-            label.text = _IDLE_HINT
-            label.classes(remove="text-positive text-negative")
-        hint = holder.get("hint")
-        if isinstance(hint, ui.label):
-            hint.set_visibility(False)
+        reset_statuses()
+        summary = holder.get("summary")
+        if isinstance(summary, ui.label):
+            summary.text = _IDLE_HINT
+            summary.classes(add="ah-muted", remove="text-positive text-negative")
         fix_btn = holder.get("fix_btn")
         if isinstance(fix_btn, ui.button):
             fix_btn.set_visibility(False)
@@ -70,13 +122,11 @@ def render(settings: Settings) -> None:
         btn = holder.get("check_btn")
         if isinstance(btn, ui.button):
             btn.props("loading")
-        label = holder.get("result")
-        if isinstance(label, ui.label):
-            label.text = "⏳ 正在准备检测…"
-            label.classes(remove="text-positive text-negative")
-        hint = holder.get("hint")
-        if isinstance(hint, ui.label):
-            hint.set_visibility(False)
+        reset_statuses()
+        summary = holder.get("summary")
+        if isinstance(summary, ui.label):
+            summary.text = "⏳ 正在准备检测…"
+            summary.classes(add="ah-muted", remove="text-positive text-negative")
         fix_btn = holder.get("fix_btn")
         if isinstance(fix_btn, ui.button):
             fix_btn.set_visibility(False)
@@ -87,27 +137,27 @@ def render(settings: Settings) -> None:
             )
             if current_generation != generation["value"]:
                 return  # 检测期间切换了账号，旧结果不再展示
-            if isinstance(label, ui.label):
-                label.text = result_text(result)
-                label.classes(
-                    add="text-positive" if result.overall_ok else "text-negative",
-                    remove="text-negative" if result.overall_ok else "text-positive",
+            hint = relogin_hint(result) if not result.overall_ok else ""
+            invalid_cls = _STATUS_CLASS[STATUS_INVALID]
+            for key, text, css_class, detail in channel_rows(result):
+                with_hint = hint and css_class == invalid_cls
+                set_status(key, text, css_class, f"{detail}\n{hint}" if with_hint else detail)
+            if isinstance(summary, ui.label):
+                good = result.overall_ok
+                summary.text = summary_text(result)
+                summary.classes(
+                    add="text-positive" if good else "text-negative",
+                    remove="ah-muted text-negative" if good else "ah-muted text-positive",
                 )
-            if not result.overall_ok:
-                # 只提示需要重登的渠道；助手失效不等于 QQ skey 失效。
-                # overall_ok 为假说明三路中至少有一路明确 invalid，
-                # unknown（未导入/网络异常）不显示重登引导。
-                if isinstance(hint, ui.label):
-                    hint.text = hint_text(result)
-                    hint.set_visibility(True)
-                if isinstance(fix_btn, ui.button):
-                    fix_btn.set_visibility(True)
+            if not result.overall_ok and isinstance(fix_btn, ui.button):
+                fix_btn.set_visibility(True)
         except Exception as exc:  # noqa: BLE001 - 检测失败只影响这张卡片
             if current_generation != generation["value"]:
                 return
-            if isinstance(label, ui.label):
-                label.text = f"⚠ 检测失败：{exc}"
-                label.classes(add="text-negative", remove="text-positive")
+            if isinstance(summary, ui.label):
+                summary.text = "⚠ 检测失败"
+                summary.tooltip(str(exc))
+                summary.classes(add="text-negative", remove="ah-muted text-positive")
         finally:
             checking["active"] = False
             progress.clear()
@@ -129,10 +179,14 @@ def render(settings: Settings) -> None:
             )
             fix_btn.set_visibility(False)
             holder["fix_btn"] = fix_btn
-        holder["result"] = ui.label(_IDLE_HINT).classes("text-caption ah-muted q-mt-sm")
-        hint = ui.label("").classes("text-caption q-mt-sm ah-relogin-hint")
-        hint.set_visibility(False)
-        holder["hint"] = hint
+
+        statuses: dict[str, ui.label] = {}
+        with ui.column().classes("w-full gap-0 q-mt-sm"):
+            for key, title, *_ in _CHANNELS:
+                label = ui.label(f"{title}：⚪ 未检测").classes("text-caption ah-muted")
+                statuses[key] = label
+        holder["statuses"] = statuses
+        holder["summary"] = ui.label(_IDLE_HINT).classes("text-caption ah-muted q-mt-sm")
 
     ui.timer(0.15, drain_progress)
     state.subscribe(reset)

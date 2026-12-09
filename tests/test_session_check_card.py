@@ -4,38 +4,40 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from app.session_verify import STATUS_INVALID, STATUS_OK, SessionCheckResult
+from app.session_verify import STATUS_INVALID, STATUS_OK, STATUS_UNKNOWN, SessionCheckResult
 from app.ui import session_check_card
 from app.ui.pages import dashboard_page
 
 
-def test_result_text_contains_all_three_channels() -> None:
-    result = SessionCheckResult(
-        qc_status=STATUS_OK,
-        qc_detail="有效",
-        skey_status=STATUS_INVALID,
-        skey_detail="失效",
-        helper_status=STATUS_OK,
-        helper_detail="有效",
+def _result(
+    qc: str = STATUS_OK, skey: str = STATUS_OK, helper: str = STATUS_OK
+) -> SessionCheckResult:
+    return SessionCheckResult(
+        qc_status=qc,
+        qc_detail="道聚城详情",
+        skey_status=skey,
+        skey_detail="skey 详情",
+        helper_status=helper,
+        helper_detail="助手详情",
     )
-    text = session_check_card.result_text(result)
-    assert "道聚城：有效" in text
-    assert "skey：失效" in text
-    assert "助手：有效" in text
 
 
-def test_hint_text_points_at_helper_when_only_helper_invalid() -> None:
-    result = SessionCheckResult(
-        qc_status=STATUS_OK,
-        qc_detail="有效",
-        skey_status=STATUS_OK,
-        skey_detail="有效",
-        helper_status=STATUS_INVALID,
-        helper_detail="失效",
+def test_channel_rows_are_short_and_independently_colored() -> None:
+    rows = session_check_card.channel_rows(
+        _result(qc=STATUS_INVALID, skey=STATUS_OK, helper=STATUS_UNKNOWN)
     )
-    hint = session_check_card.hint_text(result)
-    assert "助手" in hint
-    assert "二维码" in hint or "扫码" in hint
+    assert [row[0] for row in rows] == ["skey", "qc", "helper"]
+    assert [row[1] for row in rows] == ["✅ 有效", "❌ 失效", "⚪ 未检测"]
+    assert [row[2] for row in rows] == ["text-positive", "text-negative", "ah-muted"]
+    assert [row[3] for row in rows] == ["skey 详情", "道聚城详情", "助手详情"]
+
+
+def test_summary_text_does_not_repeat_channel_details() -> None:
+    assert session_check_card.summary_text(_result()) == "✅ 三路均有效"
+    failed = session_check_card.summary_text(_result(helper=STATUS_INVALID))
+    assert "失效" in failed
+    assert "助手详情" not in failed
+    assert len(failed) < 30
 
 
 def test_workbench_renders_check_card_above_action_bar() -> None:
