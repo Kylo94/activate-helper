@@ -100,6 +100,11 @@ body {
 .ah-tabs .q-tab:hover { background: var(--ah-primary-soft); }
 .ah-tabs .q-tab--active { color: var(--ah-primary) !important; }
 .ah-tabs .q-tab__indicator { height: 3px; border-radius: 3px 3px 0 0; background: var(--ah-primary) !important; }
+/* 页签收进蓝色固定导航后，压低行高并改用白色强调 */
+.ah-header .ah-tabs .q-tab { min-height: 38px; padding: 0 14px; }
+.ah-header .ah-tabs .q-tab:hover { background: rgba(255,255,255,.14) !important; }
+.ah-header .ah-tabs .q-tab--active { color: #fff !important; }
+.ah-header .ah-tabs .q-tab__indicator { background: #fff !important; }
 
 /* 通用卡片 */
 .ah-card {

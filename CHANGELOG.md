@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.40.1] - 2026-12-09
+
+### 修复
+
+- 5 个页签移入顶部蓝色固定导航栏，页面上下滚动时不再跟着内容一起隐藏；页签在蓝底上改为白色高亮并压缩行高。
+
 ## [1.40.0] - 2026-12-09
 
 ### 新增

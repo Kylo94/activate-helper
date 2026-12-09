@@ -50,26 +50,35 @@ def _build_page(settings: Settings) -> None:
     account_select: ui.select | None = None
     readiness_label: ui.label | None = None
 
-    with ui.header().classes("ah-header items-center justify-between px-6"):
-        with ui.row().classes("items-center gap-3"):
-            ui.icon("auto_awesome", size="28px").classes("text-white")
-            with ui.column().classes("gap-0"):
-                ui.label("DNF 蚊子腿助手").classes("ah-brand-title text-white")
-                ui.label("每日奖励 · 一键领取 · 状态可视").classes("ah-brand-sub")
-        with ui.row().classes("items-center gap-2"):
-            account_select = ui.select(
-                state.account_options(),
-                value=state.selected_account_id(),
-                label="当前账号",
-                on_change=lambda e: state.set_selected_account_id(e.value),
-            ).classes("ah-header-account")
-            readiness_label = ui.label("").classes("ah-header-chip")
-            ui.label(f"🌏 {settings.timezone}").classes("ah-header-chip")
-            if _detect_container():
-                ui.label("🐳 容器模式").classes("ah-header-chip")
-            ui.button(
-                icon="dark_mode", on_click=lambda: dark.toggle()
-            ).props("flat dense round").tooltip("切换亮/暗主题")
+    with ui.header().classes("ah-header px-6 py-2"):
+        with ui.column().classes("w-full gap-1"):
+            with ui.row().classes("w-full items-center justify-between"):
+                with ui.row().classes("items-center gap-3"):
+                    ui.icon("auto_awesome", size="28px").classes("text-white")
+                    with ui.column().classes("gap-0"):
+                        ui.label("DNF 蚊子腿助手").classes("ah-brand-title text-white")
+                        ui.label("每日奖励 · 一键领取 · 状态可视").classes("ah-brand-sub")
+                with ui.row().classes("items-center gap-2"):
+                    account_select = ui.select(
+                        state.account_options(),
+                        value=state.selected_account_id(),
+                        label="当前账号",
+                        on_change=lambda e: state.set_selected_account_id(e.value),
+                    ).classes("ah-header-account")
+                    readiness_label = ui.label("").classes("ah-header-chip")
+                    ui.label(f"🌏 {settings.timezone}").classes("ah-header-chip")
+                    if _detect_container():
+                        ui.label("🐳 容器模式").classes("ah-header-chip")
+                    ui.button(
+                        icon="dark_mode", on_click=lambda: dark.toggle()
+                    ).props("flat dense round").tooltip("切换亮/暗主题")
+            # 页签放进固定 header：页面上下滚动时导航始终可见
+            with ui.tabs().classes("ah-tabs w-full bg-transparent") as tabs:
+                workbench = ui.tab("工作台", icon="space_dashboard")
+                accounts = ui.tab("账号", icon="manage_accounts")
+                activities = ui.tab("活动设置", icon="tune")
+                license_tab = ui.tab("授权与更新", icon="verified_user")
+                records = ui.tab("运行记录", icon="history")
 
     def refresh_readiness() -> None:
         if readiness_label is None:
@@ -94,13 +103,6 @@ def _build_page(settings: Settings) -> None:
 
     state.subscribe(on_account_change)
     refresh_readiness()
-
-    with ui.tabs().classes("ah-tabs w-full bg-transparent") as tabs:
-        workbench = ui.tab("工作台", icon="space_dashboard")
-        accounts = ui.tab("账号", icon="manage_accounts")
-        activities = ui.tab("活动设置", icon="tune")
-        license_tab = ui.tab("授权与更新", icon="verified_user")
-        records = ui.tab("运行记录", icon="history")
 
     navigation.register(
         tabs,
