@@ -191,7 +191,10 @@ def _build_parser() -> argparse.ArgumentParser:
     lic_status = sub.add_parser("license-status", help="查看账号授权状态")
     lic_status.add_argument("--account", type=int, help="账号 ID；不填则列出全部")
 
-    sub.add_parser("activities-sync", help="从授权服务器同步收费活动（P2 实现前仅占位）")
+    sync_parser = sub.add_parser("activities-sync", help="从授权服务器同步收费活动")
+    sync_parser.add_argument(
+        "--account", type=int, help="账号 ID；不填则取第一个有有效授权、且已缓存 license 的账号"
+    )
 
     sub.add_parser(
         "desktop", help="启动桌面设置面板（tkinter，与打包版双击一致）"
@@ -260,6 +263,42 @@ def _cmd_license_status(args: argparse.Namespace, settings: Settings) -> int:
         else:
             print(f"#{account.id} {account.name} QQ={qq}  无效：{status.reason}")
     return 0
+
+
+def _cmd_activities_sync(args: argparse.Namespace, settings: Settings) -> int:
+    """从授权服务器同步收费活动到本地缓存。"""
+    from app import license as license_mod
+    from app.activities import remote
+    from app.http.tencent import qq_plain
+    from app.machine_id import get_machine_id
+
+    mid = get_machine_id()
+    accounts = list_accounts()
+    if args.account is not None:
+        accounts = [a for a in accounts if a.id == args.account]
+        if not accounts:
+            print(f"账号 #{args.account} 不存在")
+            return 1
+
+    last_reason = "无已激活账号"
+    for account in accounts:
+        qq = qq_plain(account.uin)
+        if license_mod.load_license(qq, settings) is None:
+            continue
+        result = remote.sync(settings, qq, machine_id=mid)
+        if result.ok:
+            if result.updated:
+                print(
+                    f"同步成功：版本 {result.version}，{result.files} 个收费活动已写入本地缓存"
+                )
+            else:
+                print(f"无需同步：{result.reason}")
+            return 0
+        # 该账号授权不可用，尝试下一个账号
+        last_reason = result.reason
+
+    print(f"未找到可同步的有效授权：{last_reason}")
+    return 1
 
 
 def _cmd_activities() -> int:
@@ -496,8 +535,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == "license-status":
             return _cmd_license_status(args, settings)
         elif args.command == "activities-sync":
-            print("活动同步将在 P2（热更新）阶段实现")
-            return 0
+            return _cmd_activities_sync(args, settings)
         elif args.command == "activities":
             return _cmd_activities()
         elif args.command == "activity-enable":

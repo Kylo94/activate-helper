@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 
 from nicegui import app, ui
@@ -19,6 +20,8 @@ from app.ui.pages import (
     license_page,
     records_page,
 )
+
+logger = logging.getLogger(__name__)
 
 _BUILT = False
 
@@ -131,6 +134,20 @@ def build(settings: Settings | None = None) -> None:
     if _BUILT:
         return
     settings = settings or services.bootstrap()
+
+    # 启动时恢复已缓存的收费活动（不依赖 license——使用权与拉取权分离）。
+    from app.activities import remote
+
+    remote.register_cached_activities()
+    if settings.license_sync_on_start:
+        try:
+            result = remote.sync_on_start(settings, timeout=3.0)
+            if result.updated:
+                logger.info(
+                    "启动自动同步收费活动：版本 %s，%s 个文件", result.version, result.files
+                )
+        except Exception as exc:  # noqa: BLE001 - 同步失败不影响 UI 启动
+            logger.warning("启动自动同步收费活动失败：%s", exc)
 
     @ui.page("/")
     def _index() -> None:

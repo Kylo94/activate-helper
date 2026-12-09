@@ -201,6 +201,10 @@ body {
 .ah-badge-onetime {
   background: var(--ah-primary-soft); color: var(--ah-primary); border-color: transparent;
 }
+.ah-badge-paid {
+  background: rgba(168,85,247,.16); color: #c084fc; border-color: transparent;
+  font-weight: 700; letter-spacing: .04em;
+}
 .ah-activity-meta {
   display: flex; align-items: center; gap: 5px; width: 100%;
   flex-wrap: nowrap !important;

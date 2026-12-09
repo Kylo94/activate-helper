@@ -285,6 +285,10 @@ def render(settings: Settings) -> None:
         with body:
             with ui.row().classes("w-full items-center gap-2 flex-wrap"):
                 ui.label(card.name).classes("ah-detail-title")
+                if card.tier == "paid":
+                    ui.label("PRO").classes("ah-badge ah-badge-paid").tooltip(
+                        "收费活动：授权后可拉取，已下载可用到活动结束"
+                    )
                 if card.one_time:
                     ui.label("一次完成").classes("ah-badge ah-badge-onetime")
                 if not card.available:
@@ -417,6 +421,10 @@ def render(settings: Settings) -> None:
                         with ui.column().classes("ah-activity-heading"):
                             with ui.row().classes("ah-activity-tags"):
                                 ui.label(card.name).classes("ah-activity-name")
+                                if card.tier == "paid":
+                                    ui.label("PRO").classes(
+                                        "ah-badge ah-badge-paid"
+                                    ).tooltip("收费活动：授权后可拉取，已下载可用到活动结束")
                                 if card.one_time:
                                     ui.label("一次完成").classes(
                                         "ah-badge ah-badge-onetime"

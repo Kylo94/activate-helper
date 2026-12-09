@@ -6,11 +6,15 @@ __all__ = [
     "all_activities",
     "available_activities",
     "get_activity",
+    "paid_codes",
     "register",
+    "register_paid",
+    "unregister_paid",
 ]
 
 _REGISTRY: dict[str, type[Activity]] = {}
 _CONFIGURED_CODES: set[str] = set()  # 由 definitions/*.json 动态注册的活动
+_PAID_CODES: set[str] = set()  # 由服务端下发、缓存到 paid_activities/ 的收费活动
 _builtin_loaded = False
 
 
@@ -41,7 +45,10 @@ def register(activity_cls: type[Activity], *, configured: bool = False) -> type[
 
 
 def unregister_configured() -> None:
-    """移除所有配置驱动的活动（热重载第一步）。"""
+    """移除所有配置驱动的活动（热重载第一步）。
+
+    不触碰 ``_PAID_CODES``：收费活动缓存在独立目录，与内置副本的编辑热重载隔离。
+    """
     for code in _CONFIGURED_CODES:
         _REGISTRY.pop(code, None)
     _CONFIGURED_CODES.clear()
@@ -50,6 +57,35 @@ def unregister_configured() -> None:
 def configured_codes() -> set[str]:
     """当前由 JSON 配置注册的 code 集合。"""
     return set(_CONFIGURED_CODES)
+
+
+def register_paid(activity_cls: type[Activity]) -> type[Activity]:
+    """注册服务端下发的收费活动，打独立标记。
+
+    与 ``configured=True`` 的区别：不会被 ``unregister_configured()`` 清掉；
+    重新同步时由 ``unregister_paid()`` 精确卸载旧版本。重复 code 同样拒绝，
+    避免覆盖内置活动（内置先加载，code 冲突说明服务端定义有问题）。
+    """
+    code = activity_cls.code
+    if not code:
+        raise ValueError(f"收费活动 {activity_cls.__name__} 缺少 code")
+    if code in _REGISTRY:
+        raise ValueError(f"活动 code 重复: {code}")
+    _REGISTRY[code] = activity_cls
+    _PAID_CODES.add(code)
+    return activity_cls
+
+
+def unregister_paid() -> None:
+    """移除所有收费活动（重新同步前的第一步）。"""
+    for code in _PAID_CODES:
+        _REGISTRY.pop(code, None)
+    _PAID_CODES.clear()
+
+
+def paid_codes() -> set[str]:
+    """当前由服务端下发的收费活动 code 集合。"""
+    return set(_PAID_CODES)
 
 
 def get_activity(code: str) -> Activity:

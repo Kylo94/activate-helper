@@ -2,6 +2,17 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.36.0] - 2026-12-09
+
+### 新增
+
+- 收费机制 P2（活动热更新）：新增 `activities/remote.py`，带 license 三头拉取服务端活动包，内置 Ed25519 公钥验 manifest 签名 + 逐文件 sha256 校验，原子写入独立缓存目录 `paid_activities/`（与可编辑 definitions 隔离）。
+- 活动基类新增 `tier` 字段；registry 新增 paid 独立注册/卸载通道，与 JSON 热重载隔离。收费活动时间窗映射到类属性，到期自动归档、runner 拒绝执行。
+- CLI `activities-sync` 从占位改为真实同步；Web UI「授权与更新」页「立即同步」可用，启动自动同步（可用 `license_sync_on_start` 关闭）；看板对收费活动显示「PRO」角标。
+- 使用权与拉取权分离：license 过期/删除只阻止再拉取，已缓存且未结束的活动照常可用。
+
+> 说明：本版本仍在 1.x 免费开发阶段；首批收费活动注入服务端后再随 v2.0 正式启用。
+
 ## [1.35.1] - 2026-12-09
 
 ### 修复

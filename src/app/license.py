@@ -77,7 +77,7 @@ def _load_public_key(b64: str) -> Ed25519PublicKey:
 
 
 def verify_token_local(token: str, *, qq: str, machine_id: str,
-                       public_key_b64: str = DEFAULT_PUBLIC_KEY_B64) -> dict[str, Any]:
+                       public_key_b64: str | None = None) -> dict[str, Any]:
     """离线验签：签名有效 + 未过期 + qq/mid 匹配。失败抛 ValueError。"""
     parts = token.split(".")
     if len(parts) != 2:
@@ -87,7 +87,7 @@ def verify_token_local(token: str, *, qq: str, machine_id: str,
         signature = _b64url_decode(parts[1])
     except Exception as exc:  # noqa: BLE001
         raise ValueError("license 编码错误") from exc
-    key = _load_public_key(public_key_b64)
+    key = _load_public_key(public_key_b64 or DEFAULT_PUBLIC_KEY_B64)
     try:
         key.verify(signature, body)
     except InvalidSignature as exc:
@@ -108,6 +108,29 @@ def verify_token_local(token: str, *, qq: str, machine_id: str,
     if not isinstance(exp, int) or exp < int(dt.datetime.now(dt.UTC).timestamp()):
         raise ValueError("license 已过期")
     return payload
+
+
+def verify_manifest_signature(
+    manifest: dict[str, Any],
+    signature: str,
+    *,
+    public_key_b64: str | None = None,
+) -> None:
+    """校验活动包 manifest 的 Ed25519 签名（与服务端 crypto.sign_dict 对应）。
+
+    签名对 manifest 的 canonical bytes（排序键 + 紧凑分隔符）生成，签名串为
+    base64url。验签失败抛 ValueError；调用方据此拒绝更新、不动本地缓存。
+    """
+    key = _load_public_key(public_key_b64 or DEFAULT_PUBLIC_KEY_B64)
+    try:
+        sig = _b64url_decode(signature)
+        body = _canonical_bytes(manifest)
+    except Exception as exc:  # noqa: BLE001 - 解码失败统一转 ValueError
+        raise ValueError("活动包签名或内容编码错误") from exc
+    try:
+        key.verify(sig, body)
+    except InvalidSignature as exc:
+        raise ValueError("活动包签名校验失败，已拒绝更新") from exc
 
 
 def _exp_datetime(ts: int) -> dt.datetime:
@@ -151,17 +174,16 @@ def delete_license(qq: str) -> None:
 
 
 def license_status(qq: str, settings: Settings, *, machine_id: str | None = None,
-                   public_key_b64: str = DEFAULT_PUBLIC_KEY_B64) -> LicenseStatus:
+                   public_key_b64: str | None = None) -> LicenseStatus:
     """检查某 QQ 是否有有效拉取权（离线验签 + 本地过期判断）。"""
+    key = public_key_b64 or DEFAULT_PUBLIC_KEY_B64
     row = load_license(qq, settings)
     if row is None:
         return LicenseStatus(valid=False, qq=qq, reason="未激活")
     try:
         token = decrypt_secret(row.token_enc, settings.secret_key)
         mid = machine_id or row.machine_id
-        payload = verify_token_local(
-            token, qq=qq, machine_id=mid, public_key_b64=public_key_b64
-        )
+        payload = verify_token_local(token, qq=qq, machine_id=mid, public_key_b64=key)
     except ValueError as exc:
         return LicenseStatus(valid=False, qq=qq, reason=str(exc))
     exp = payload["exp"]

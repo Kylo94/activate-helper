@@ -81,11 +81,28 @@ def render(settings: Settings) -> None:
         ui.button("激活", icon="check", on_click=do_activate).props("color=primary")
 
         ui.separator()
+        sync_hint = ui.label("").classes("text-caption text-grey")
+
+        def do_sync() -> None:
+            from app.activities import remote
+
+            _, qq = current_qq()
+            if not qq:
+                ui.notify("请先选择账号", type="warning")
+                return
+            result = remote.sync(settings, qq)
+            sync_hint.text = (
+                f"已同步至版本 {result.version}（{result.files} 个活动）"
+                if result.updated else result.reason
+            )
+            ui.notify(
+                "收费活动已更新" if result.updated else result.reason,
+                type="positive" if result.ok else "warning",
+            )
+
         with ui.row().classes("items-center gap-2"):
             ui.label("活动同步：").classes("text-body2")
-            ui.button(
-                "立即同步", icon="sync", on_click=lambda: ui.notify("活动同步将在下一阶段实现")
-            ).props("outline")
+            ui.button("立即同步", icon="sync", on_click=do_sync).props("outline")
 
         ui_state.subscribe(refresh)
         refresh()
