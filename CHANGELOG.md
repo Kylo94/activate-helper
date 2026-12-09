@@ -2,6 +2,13 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.31.0] - 2026-12-09
+
+### 新增
+
+- 心悦嘉年华（`xinyue_carnival`）：心悦 tgclub「DNF·心悦嘉年华」活动，从 WPE 资格 flow 534981 的 `holdList` 动态领取 `total=1` 的嘉年华专属礼/小助手专属礼礼包；按 flow 黑名单排除幸运转盘（消耗幸运币）、积分池、报名/更新积分任务，避免误领。时间窗 2026-11-26 10:00 ~ 2026-12-23 23:59。需 `xy_openid`/`xy_token` 或 QQ 主态登录态，复用 WPE 公共鉴权与 appid 回退。
+- 通用 HTTP 引擎支持双层响应成功码判定：`ok_field`/`code_field`/`bad_field` 支持点号路径且途经的 JSON 字符串自动解析（`data.ret`），错误文案从内层 `data` 兜底取；无点号字段行为不变，既有活动不受影响。
+
 ## [1.30.3] - 2026-12-09
 
 ### 修复

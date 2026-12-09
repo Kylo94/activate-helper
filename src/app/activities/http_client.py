@@ -94,6 +94,33 @@ def _render_tree(value: Any, variables: dict[str, Any]) -> Any:
     return templating.render_tree(value, variables)
 
 
+def _maybe_json(value: Any) -> Any:
+    """WPE 等接口的 data 常是 JSON 字符串，能解析则解析，否则原样返回。"""
+    if isinstance(value, str):
+        try:
+            return json.loads(value)
+        except (ValueError, TypeError):
+            return value
+    return value
+
+
+def _field_value(response: dict[str, Any], path: str) -> Any:
+    """按点号路径取字段，途经的 JSON 字符串自动解析。
+
+    无点号的简单字段行为与 ``response.get(path)`` 完全一致，保证既有配置
+    不受影响。支持 ``data.ret`` 这类双层 WPE 成功码判定。
+    """
+    if "." not in path:
+        return response.get(path)
+    current: Any = response
+    for part in path.split("."):
+        current = _maybe_json(current)
+        if not isinstance(current, dict):
+            return None
+        current = current.get(part)
+    return current
+
+
 def context_variables(ctx: ActivityContext, device_id: str) -> dict[str, str]:
     """把账号信息与扩展凭证整理成可渲染变量。"""
     variables: dict[str, str] = {
@@ -160,6 +187,14 @@ class ConfiguredHttpClient:
             for key in ("sMsg", "msg", "message", "sErrorMsg", "errmsg", "error"):
                 if response.get(key):
                     return str(response[key])
+            # WPE 等双层响应：外层 ret=0 只是网关成功，业务失败码与文案在
+            # data（常为 JSON 字符串）里。顶层无文案时从内层兜底取，避免
+            # 「已领取」被误判成成功。
+            inner = _maybe_json(response.get("data"))
+            if isinstance(inner, dict):
+                for key in ("sMsg", "msg", "message", "sErrorMsg"):
+                    if inner.get(key):
+                        return str(inner[key])
         return str(response)[:200]
 
     def _check_ok(self, response: Any, spec: dict[str, Any]) -> bool:
@@ -173,7 +208,7 @@ class ConfiguredHttpClient:
             bad_values = spec.get("bad_values", [])
             if not isinstance(bad_values, list):
                 bad_values = [bad_values]
-            actual = response.get(bad_field)
+            actual = _field_value(response, str(bad_field))
             if actual is not None and any(
                 str(v) in str(actual) for v in bad_values
             ):
@@ -183,7 +218,7 @@ class ConfiguredHttpClient:
             ok_values = spec.get("ok_values", [0])
             if not isinstance(ok_values, list):
                 ok_values = [ok_values]
-            actual = response.get(ok_field)
+            actual = _field_value(response, str(ok_field))
             if "__nonempty__" in ok_values:
                 return actual is not None and actual != ""
             return any(str(actual) == str(v) for v in ok_values)
@@ -305,8 +340,10 @@ class ConfiguredHttpClient:
             entry["response"] = response
         if not self._check_ok(response, spec):
             code_field = spec.get("code_field", "iRet")
-            code = response.get(code_field, "") if isinstance(response, dict) else ""
-            suffix = f" [{code_field}={code}]" if code != "" else ""
+            code = (
+                _field_value(response, str(code_field)) if isinstance(response, dict) else ""
+            )
+            suffix = f" [{code_field}={code}]" if code not in (None, "") else ""
             error_text = self._error_message(response)
             message = (
                 signature_message(label, f"{error_text}{suffix}")

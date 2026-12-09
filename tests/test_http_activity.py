@@ -10,7 +10,13 @@ import pytest
 from app.activities.base import ActivityContext
 from app.activities.configured_http import ConfiguredHttpActivity
 from app.activities.errors import ActivityError
-from app.activities.http_client import ConfiguredHttpClient, context_variables
+from app.activities.http_client import (
+    ConfiguredHttpClient,
+    _field_value,
+    _maybe_json,
+    context_variables,
+)
+from app.models import GameAccount
 
 
 class FakeHttpClient:
@@ -286,3 +292,62 @@ def test_http_client_xinyue_auth_does_not_retry_other_errors() -> None:
     with pytest.raises(ActivityError, match="业务失败"):
         client.op("claim", "领取")
     assert len(fake.calls) == 1
+
+
+def test_field_value_supports_nested_json_string() -> None:
+    """WPE 双层响应：data 是 JSON 字符串，点号路径应能取到内层业务码。"""
+    response = {"ret": 0, "data": '{"ret": 1, "msg": "已领取过"}'}
+    assert _field_value(response, "ret") == 0  # 无点号行为不变
+    assert _field_value(response, "data.ret") == 1
+    assert _field_value(response, "data.msg") == "已领取过"
+
+
+def test_field_value_nested_plain_dict() -> None:
+    """data 是 dict 时同样支持点号路径。"""
+    response = {"ret": 0, "data": {"ret": 0, "holdList": {}}}
+    assert _field_value(response, "data.ret") == 0
+    assert _field_value(response, "data.holdList") == {}
+    assert _field_value(response, "data.missing") is None
+
+
+def test_maybe_json_leaves_invalid_string_untouched() -> None:
+    assert _maybe_json("not-json") == "not-json"
+    assert _maybe_json('{"a": 1}') == {"a": 1}
+    assert _maybe_json({"a": 1}) == {"a": 1}
+
+
+def test_check_ok_uses_nested_inner_ret() -> None:
+    """ok_field=data.ret 时，外层 ret=0 但内层 ret=1 应判失败。"""
+    ctx = ActivityContext(
+        account=GameAccount(id=1, name="x", uin="o123", platform="qq"),
+        uin="o123",
+        skey="s",
+    )
+    client = ConfiguredHttpClient(
+        ctx=ctx,
+        requests={
+            "claim": {
+                "url": "https://example.test/wpe",
+                "method": "POST_JSON",
+                "ok_field": "data.ret",
+                "ok_values": [0],
+                "code_field": "data.ret",
+            }
+        },
+        variables={},
+        details=[],
+    )
+    # 内层 ret=1 失败 → check_ok 为 False
+    assert client._check_ok(
+        {"ret": 0, "data": '{"ret": 1, "msg": "已领取过"}'},
+        client.requests["claim"],
+    ) is False
+    # 内层 ret=0 成功
+    assert client._check_ok(
+        {"ret": 0, "data": '{"ret": 0}'},
+        client.requests["claim"],
+    ) is True
+    # 错误文案从内层兜底取
+    assert "已领取过" in client._error_message(
+        {"ret": 0, "data": '{"ret": 1, "msg": "已领取过"}'}
+    )

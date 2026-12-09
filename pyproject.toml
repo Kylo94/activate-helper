@@ -1,6 +1,6 @@
 [project]
 name = "dnf-helper"
-version = "1.30.3"
+version = "1.31.0"
 description = "DNF 活动领取本地 CLI 工具"
 requires-python = ">=3.12"
 dependencies = [
