@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import logging
 import os
@@ -18,7 +19,13 @@ from nicegui import context, run, ui
 
 from app.accounts import list_accounts
 from app.config import Settings
-from app.session_verify import STATUS_INVALID, relogin_hint
+from app.session_verify import (
+    STATUS_INVALID,
+    STATUS_OK,
+    STATUS_UNKNOWN,
+    SessionCheckResult,
+    relogin_hint,
+)
 from app.sessions.login_cancel import LoginCancel, LoginCancelled
 from app.ui import services, share_relay, state
 
@@ -31,6 +38,56 @@ def _in_container() -> bool:
 
 def _header(text: str, icon: str = "") -> None:
     ui.label(f"{icon} {text}" if icon else text).classes("ah-section-title q-mb-sm")
+
+
+def verification_marks(
+    result: SessionCheckResult | None,
+) -> dict[str, tuple[str, str, str, str, str]]:
+    """把三路探测结果映射到渠道行：图标、颜色、短文案、文字类、悬停详情。
+
+    「已就绪」只表示凭证填全；有效性必须看这里的结果，不能混为一谈。
+    """
+    if result is None:
+        return {}
+    probes = {
+        "qq": (result.skey_status, result.skey_detail),
+        "djc": (result.qc_status, result.qc_detail),
+        "helper": (result.helper_status, result.helper_detail),
+    }
+    marks: dict[str, tuple[str, str, str, str, str]] = {}
+    for key, (status, detail) in probes.items():
+        if status == STATUS_INVALID:
+            marks[key] = (
+                "error", "negative", "已配置 · 登录态失效", "text-caption text-negative", detail,
+            )
+        elif status == STATUS_OK:
+            marks[key] = (
+                "check_circle", "positive", "已就绪 · 已验证", "text-caption text-positive", detail,
+            )
+        elif status == STATUS_UNKNOWN:
+            marks[key] = (
+                "help_outline", "warning", "已就绪 · 未验证", "text-caption ah-muted", detail,
+            )
+    return marks
+
+
+def verification_summary(result: SessionCheckResult | None, ready: int, total: int) -> str:
+    """顶部摘要：配置就绪数与登录态验证结论分开写。"""
+    base = f"配置 {ready}/{total} 就绪"
+    if result is None:
+        return f"{base} · 登录态未检测"
+    if result.overall_ok:
+        return f"{base} · 登录态已验证"
+    invalid = [
+        label
+        for label, status in (
+            ("QQ", result.skey_status),
+            ("道聚城", result.qc_status),
+            ("助手", result.helper_status),
+        )
+        if status == STATUS_INVALID
+    ]
+    return f"{base} · 登录态失效：{'、'.join(invalid) if invalid else '未知渠道'}"
 
 
 def _cleanup_and_close(cleanup: Callable[[], None], dialog: ui.dialog) -> None:
@@ -53,6 +110,8 @@ def render(settings: Settings) -> None:
     # 验证进度：后台线程只入队，UI 线程由 timer 消费（控件更新必须在事件循环线程）
     verify_queue: list[str] = []
     verifying = {"active": False}
+    # 最近一次三路探测结果：与「凭证填全」分开显示，切换账号即清空
+    verify_state: dict[str, SessionCheckResult | None] = {"result": None}
     # 当前活跃登录的取消器：有头登录（账密/浏览器扫码）用它中断 wait_for_* 轮询，
     # 避免用户关闭网页/取消后后台线程仍等到 300 秒超时、浏览器迟迟不关。
     active_login: dict[str, LoginCancel | None] = {"cancel": None}
@@ -81,6 +140,7 @@ def render(settings: Settings) -> None:
         selected["id"] = state.selected_account_id()
         verify_queue.clear()
         verifying["active"] = False
+        verify_state["result"] = None
         verify_result = holder.get("verify_result")
         if isinstance(verify_result, ui.label):
             verify_result.text = ""
@@ -91,6 +151,7 @@ def render(settings: Settings) -> None:
         refresh_credentials()
         refresh_role_area()
         refresh_accounts_meta()
+        asyncio.create_task(auto_verify())
 
     def sync_meta_only() -> None:
         """凭证变更后只刷新顶部就绪度提示（通过订阅者通知）。"""
@@ -109,7 +170,14 @@ def render(settings: Settings) -> None:
         statuses = services.channel_statuses(aid, settings)
         ready = sum(1 for s in statuses if s.ready)
         name = account.name if account else f"#{aid}"
-        area.text = f"{name} · 登录态 {ready}/{len(statuses)} 就绪"
+        result = verify_state["result"]
+        area.text = f"{name} · {verification_summary(result, ready, len(statuses))}"
+        if result is None:
+            area.classes(add="ah-muted", remove="text-positive text-negative")
+        elif result.overall_ok:
+            area.classes(add="text-positive", remove="ah-muted text-negative")
+        else:
+            area.classes(add="text-negative", remove="ah-muted text-positive")
 
     # ---------- 渠道卡片 + 高级凭证 ----------
     def refresh_credentials() -> None:
@@ -125,23 +193,25 @@ def render(settings: Settings) -> None:
             refresh_extra_credentials()
             return
         statuses = services.channel_statuses(aid, settings)
+        marks = verification_marks(verify_state["result"])
         with area:
             for st in statuses:
                 if not services.is_primary_channel(st.key):
                     continue
+                mark = marks.get(st.key) if st.ready else None
+                if mark is not None:
+                    icon_name, icon_color, sub_text, sub_cls, detail = mark
+                else:
+                    icon_name = "check_circle" if st.ready else "radio_button_unchecked"
+                    icon_color = "positive" if st.ready else "grey"
+                    sub_text = "已就绪" if st.ready else "待配置：" + "、".join(st.missing)
+                    sub_cls = "text-caption text-positive" if st.ready else "text-caption ah-muted"
+                    detail = ""
                 with ui.row().classes("w-full items-center gap-3 q-px-sm q-py-sm ah-channel-row"):
-                    ui.icon(
-                        "check_circle" if st.ready else "radio_button_unchecked",
-                        color="positive" if st.ready else "grey",
-                        size="20px",
-                    )
+                    ui.icon(icon_name, color=icon_color, size="20px").tooltip(detail)
                     with ui.column().classes("gap-0 flex-1"):
                         ui.label(st.label).classes("text-sm font-bold")
-                        ui.label(
-                            "已就绪" if st.ready else "待配置：" + "、".join(st.missing)
-                        ).classes(
-                            "text-caption text-positive" if st.ready else "text-caption ah-muted"
-                        )
+                        ui.label(sub_text).classes(sub_cls)
                     action_label, action_icon = services.channel_action(st.key)
                     ui.button(
                         action_label,
@@ -1401,6 +1471,10 @@ def render(settings: Settings) -> None:
             if not result.overall_ok and result.skey_status == STATUS_INVALID:
                 ui.notify("登录态失效，正在打开扫码登录…", type="warning")
                 await do_relogin(skip_password=True)
+            # 手动验证结果同样回写到顶部摘要与渠道行，避免两处结论不一致
+            verify_state["result"] = result
+            refresh_accounts_meta()
+            refresh_credentials()
             if isinstance(verify_result, ui.label):
                 verify_result.text = f"🛡 {result.summary()}"
                 verify_result.classes(
@@ -1433,6 +1507,24 @@ def render(settings: Settings) -> None:
             verify_queue.clear()
             if isinstance(verify_btn, ui.button):
                 verify_btn.props(remove="loading")
+
+    async def auto_verify() -> None:
+        """进页 / 切账号后自动做一次只读探测，让「就绪」区分于「有效」。
+
+        不弹二维码、不改凭证；探测失败静默保留「未检测」，用户仍可手动验证。
+        """
+        aid = selected["id"]
+        if aid is None or verifying["active"]:
+            return
+        try:
+            result = await run.io_bound(services.verify_session, aid, settings)
+        except Exception:  # noqa: BLE001 - 自动探测是非关键路径
+            return
+        if selected["id"] != aid:
+            return
+        verify_state["result"] = result
+        refresh_accounts_meta()
+        refresh_credentials()
 
     # ---------- 道聚城绑定角色 ----------
     def refresh_role_area(view: services.BoundRoleView | None = None) -> None:
@@ -1591,3 +1683,5 @@ def render(settings: Settings) -> None:
     refresh_accounts()
     refresh_credentials()
     refresh_accounts_meta()
+    # 进页即自动探测一次（只读），顶部「就绪」同步反映真实有效性
+    ui.timer(0.3, lambda: asyncio.create_task(auto_verify()), once=True)

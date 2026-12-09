@@ -38,6 +38,13 @@ _SCROLL_LOG_JS = (
     "() => document.querySelector('.ah-log-card')"
     "?.scrollIntoView({behavior: 'smooth', block: 'start'})"
 )
+# 日志内容更新后跟随末尾；用户手动上翻超过一屏则暂停跟随，避免打断回看
+_SCROLL_LOG_BOTTOM_JS = (
+    "(() => { const el = document.querySelector('.ah-log-card .ah-terminal');"
+    " if (!el) return;"
+    " if (el.scrollHeight - el.scrollTop - el.clientHeight < 120)"
+    " el.scrollTop = el.scrollHeight; })()"
+)
 
 
 def brief_task_message(message: str, has_steps: bool) -> str:
@@ -98,12 +105,27 @@ def render(settings: Settings) -> None:
             return head
         return head + '<div class="ah-step-list">' + "".join(rows) + "</div>"
 
+    async def scroll_log_tail() -> None:
+        try:
+            await ui.run_javascript(_SCROLL_LOG_BOTTOM_JS)
+        except RuntimeError:
+            pass  # 后台任务可能没有客户端上下文
+
+    def follow_log_tail() -> None:
+        # render_log 由 UI 线程的 timer / async 任务调用；无事件循环时（测试）
+        # 跳过滚动，不能影响日志渲染本身。
+        try:
+            asyncio.create_task(scroll_log_tail())
+        except RuntimeError:
+            pass
+
     def render_log() -> None:
         log_el = holder.get("log")
         if isinstance(log_el, ui.html):
             log_el.content = "".join(
                 item if isinstance(item, str) else task_html(item) for item in log_items
             )
+            follow_log_tail()
 
     def log(text: str, cls: str = "") -> None:
         safe = html.escape(text)
