@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import importlib.util
 import json
 import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -34,7 +36,7 @@ __all__ = [
     "sync",
 ]
 
-_FILENAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*\.json")
+_FILENAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*\.(?:json|py)")
 _META_NAME = "paid_meta.json"
 
 
@@ -91,20 +93,20 @@ def _load_cached_configs() -> list[dict[str, Any]]:
 
 
 def register_cached_activities() -> int:
-    """把已缓存的收费活动注册进 registry；返回新注册的数量。
+    """把已缓存的收费/修复活动注册进 registry；返回新注册的数量。
 
     用于启动时恢复缓存（license 未激活也要注册——使用权与拉取权分离）。
-    先卸载旧 paid，再按时间窗映射注册；内置活动 code 冲突时跳过，避免覆盖免费活动。
+    先卸载旧 paid，再按时间窗映射注册，最后动态导入 Python 插件。
+    同 code 一律覆盖内置：这是「原有活动 bug 通过拉取修复」的实现路径，
+    JSON 包与 .py 插件冲突时插件后加载、优先生效。
     """
     registry._ensure_builtin_loaded()
-    builtin_codes = {cls.code for cls in registry.all_activities()}
     registry.unregister_paid()
 
-    configs = _load_cached_configs()
     count = 0
-    for config in configs:
+    for config in _load_cached_configs():
         code = str(config.get("code", ""))
-        if not code or code in builtin_codes:
+        if not code:
             continue
         # 时间窗边界写到类属性，让 runner 的窗口判定与卡片状态识别"活动结束"。
         start, end = _window_bounds(config)
@@ -126,12 +128,42 @@ def register_cached_activities() -> int:
 
         parent = ConfiguredHttpActivity if config.get("engine") == "http" else ConfiguredIdeActivity
         try:
-            registry.register_paid(type(f"Paid{code}", (parent,), attrs))
+            registry.register_paid(type(f"Paid{code}", (parent,), attrs), replace=True)
             count += 1
         except ValueError:
-            # code 与内置/其他来源冲突：跳过收费副本，保留免费活动
             continue
+    count += _load_cached_plugins()
     return count
+
+
+def _load_cached_plugins() -> int:
+    """动态导入缓存目录里的 .py 插件；插件通过 plugin_api 自行注册。
+
+    单个插件失败（语法错、缺依赖）只跳过它，不影响其他活动与启动流程。
+    模块名带内容 hash，重复同步时重新执行并覆盖同 code 的旧版本。
+    """
+    directory = cache_dir()
+    if not directory.exists():
+        return 0
+    before = registry.paid_codes()
+    for path in sorted(directory.glob("*.py")):
+        if not _FILENAME_RE.fullmatch(path.name):
+            continue
+        module_name = ""
+        try:
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()[:8]
+            module_name = f"dnf_paid_{path.stem}_{digest}"
+            spec = importlib.util.spec_from_file_location(module_name, path)
+            if spec is None or spec.loader is None:
+                continue
+            module = importlib.util.module_from_spec(spec)
+            sys.modules[module_name] = module
+            spec.loader.exec_module(module)
+        except Exception:  # noqa: BLE001 - 插件故障不能拖垮客户端
+            if module_name:
+                sys.modules.pop(module_name, None)
+            continue
+    return len(registry.paid_codes() - before)
 
 
 def _window_bounds(config: dict[str, Any]) -> tuple[str, str]:

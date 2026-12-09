@@ -133,16 +133,46 @@ def test_register_cached_isolated_and_window_bounds(settings: Settings) -> None:
     registry.unregister_paid()
 
 
-def test_register_cached_skips_duplicate_builtin(settings: Settings) -> None:
+def test_register_cached_overrides_builtin_for_fix(settings: Settings) -> None:
+    """同 code 的修复包覆盖内置实现；卸载 paid 后还原原活动。"""
     cache = _cache(settings)
     cache.mkdir(parents=True, exist_ok=True)
     builtin = next(cls.code for cls in registry.all_activities() if cls.tier == "free")
-    (cache / "dup.json").write_text(_activity_json(builtin, name="伪造内置"), encoding="utf-8")
+    original = type(registry.get_activity(builtin))
+    (cache / "fix.json").write_text(_activity_json(builtin, name="修复版"), encoding="utf-8")
     try:
         count = remote.register_cached_activities()
-        assert count == 0
-        assert builtin not in registry.paid_codes()
-        assert type(registry.get_activity(builtin)).tier == "free"
+        assert count == 1
+        assert builtin in registry.paid_codes()
+        assert registry.get_activity(builtin).name == "修复版"
+        assert type(registry.get_activity(builtin)).tier == "paid"
+        registry.unregister_paid()
+        assert type(registry.get_activity(builtin)) is original
+    finally:
+        registry.unregister_paid()
+
+
+def test_register_cached_loads_python_plugin(settings: Settings) -> None:
+    """缓存的 .py 插件动态导入并自行注册；坏插件不影响其他活动。"""
+    cache = _cache(settings)
+    cache.mkdir(parents=True, exist_ok=True)
+    plugin = (
+        "from app.activities.base import Activity, ActivityResult\n"
+        "from app.activities.plugin_api import register_activity\n"
+        "@register_activity\n"
+        "class TestPlugin(Activity):\n"
+        "    code = 'test_plugin'\n"
+        "    name = '测试插件'\n"
+        "    def run(self, ctx):\n"
+        "        return ActivityResult(True, 'ok')\n"
+    )
+    (cache / "test_plugin.py").write_text(plugin, encoding="utf-8")
+    (cache / "broken.py").write_text("this is not python", encoding="utf-8")
+    try:
+        count = remote.register_cached_activities()
+        assert count == 1
+        assert "test_plugin" in registry.paid_codes()
+        assert registry.get_activity("test_plugin").name == "测试插件"
     finally:
         registry.unregister_paid()
 

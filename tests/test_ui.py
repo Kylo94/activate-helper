@@ -392,9 +392,9 @@ def test_activity_setting_items_include_builtin_activities() -> None:
     """活动设置页列表必须同时含 JSON 脚本活动与 Python 固定活动。"""
     items = services.activity_setting_items()
     by_code = {item.code: item for item in items}
-    assert "dnf_luodiye" in by_code  # definitions/*.json
-    assert by_code["dnf_luodiye"].source == "script"
-    assert by_code["dnf_luodiye"].filename == "dnf_luodiye.json"
+    assert "dnf_bind_phone" in by_code  # definitions/*.json
+    assert by_code["dnf_bind_phone"].source == "script"
+    assert by_code["dnf_bind_phone"].filename == "dnf_bind_phone.json"
     assert "dnf_chronicle" in by_code  # builtin Python 适配器
     assert by_code["dnf_chronicle"].source == "builtin"
     assert by_code["dnf_chronicle"].filename == ""

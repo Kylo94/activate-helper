@@ -18,12 +18,8 @@ def test_base_activity_homepage_defaults_empty() -> None:
 def test_python_activities_have_expected_homepage() -> None:
     """有官方活动页的 Python 活动填写真实 URL；常驻入口留空。"""
     by_code = {cls.code: cls.homepage for cls in all_activities()}
-    assert by_code["dnf_cover_challenge"] == "https://dnf.qq.com/cp/a20261126covers/index.html"
-    assert by_code["dnf_wegame_carnival"] == "https://dnf.qq.com/cp/a20261102wegame/index.html"
-    assert by_code["kazan_milestone"] == "https://kazan.qq.com/act/a20251210milestone/"
-    assert by_code["dnf_miracle_gift"].startswith("https://act.gbot.qq.com/")
     assert by_code["dnf_column_subscribe"].startswith("https://dzhu.qq.com/")
-    assert by_code["wechat_circle_signin"] == "https://dnf.qq.com/act/a20250116index/"
+    assert by_code["start_dnf_cloud_welfare"].startswith("https://my.start.qq.com/")
     assert by_code["djc_balance"] == ""
     assert by_code["djc_daily_sign"] == ""
 
@@ -34,12 +30,10 @@ def test_activity_cards_homepage_from_python_and_json() -> None:
     cards = {c.code: c for c in services.activity_cards(None, settings)}  # type: ignore[arg-type]
 
     # Python 活动：类属性 homepage
-    assert cards["dnf_cover_challenge"].homepage == (
-        "https://dnf.qq.com/cp/a20261126covers/index.html"
-    )
+    assert cards["dnf_column_subscribe"].homepage.startswith("https://dzhu.qq.com/")
     # JSON 活动：类 homepage 为空，回退 config['url']
     assert cards["dnf_bind_phone"].homepage == "https://dnf.qq.com/cp/a20230817info/"
-    assert cards["dnf_lucky_coin"].homepage.startswith("https://dzhu.qq.com/")
+    assert cards["dnf_recall_guide"].homepage.startswith("https://dnf.qq.com/")
     # 常驻活动：无 homepage 也无 config url
     assert cards["djc_balance"].homepage == ""
 
@@ -65,23 +59,19 @@ def test_activity_card_metadata_values() -> None:
     by_code = {cls.code: cls for cls in all_activities()}
     assert {code for code, cls in by_code.items() if cls.one_time} == {
         "dnf_column_subscribe",
-        "dnf_miracle_gift",
         "dnf_recall_guide",
-        "kazan_milestone",
     }
-    assert "短信验证码" in by_code["kazan_milestone"].manual_notes
-    assert "队伍" in by_code["dnf_cover_challenge"].manual_notes
-    assert "QQ 互联授权" in by_code["wechat_circle_signin"].manual_notes
+    assert "编年史设置" in by_code["dnf_chronicle"].manual_notes
+    assert "队伍 ID" in by_code["xinyue_escort"].manual_notes
     assert "START Token" in by_code["start_dnf_cloud_welfare"].manual_notes
-    assert "幸运币" in by_code["xinyue_carnival"].manual_notes
     assert "手机绑定" in by_code["dnf_bind_phone"].manual_notes
 
 
 def test_activity_cards_expose_metadata() -> None:
     settings = SimpleNamespace(timezone="Asia/Shanghai", secret_key="x")  # type: ignore[arg-type]
     cards = {c.code: c for c in services.activity_cards(None, settings)}  # type: ignore[arg-type]
-    assert cards["kazan_milestone"].one_time is True
-    assert "手游角色" in cards["kazan_milestone"].manual_notes
+    assert cards["dnf_column_subscribe"].one_time is True
+    assert "编年史设置" in cards["dnf_chronicle"].manual_notes
     assert cards["djc_daily_sign"].one_time is False
     assert cards["djc_daily_sign"].manual_notes == ""
 

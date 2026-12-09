@@ -183,11 +183,11 @@ def test_selectable_checked_excludes_archived() -> None:
     """全选 / 勾选记忆不得把归档活动带入批量执行。"""
     from app.ui.pages.dashboard_page import selectable_checked
 
-    selectable = ["dnf_luodiye", "dnf_bbs_signin"]
+    selectable = ["dnf_bind_phone", "dnf_bbs_signin"]
     all_values = {
-        "dnf_luodiye": True,
+        "dnf_bind_phone": True,
         "dnf_bbs_signin": True,
-        "dnf_lucky_coin": True,  # 归档活动被全选置真
+        "dnf_recall_guide": True,  # 归档活动被全选置真
     }
     assert selectable_checked(selectable, all_values) == selectable
-    assert selectable_checked(selectable, {"dnf_lucky_coin": True}) == []
+    assert selectable_checked(selectable, {"dnf_recall_guide": True}) == []
