@@ -68,6 +68,7 @@
 | `role_binding` | 否 | bool | `true` 时执行前自动绑定道聚城角色（IDE 引擎） |
 | `optional_role` | 否 | bool | 软性角色绑定：IDE 引擎会**尝试自动绑定活动角色**（含提交绑定 flow），HTTP 引擎尝试读取道聚城角色填入变量；无 QC 凭证或绑定失败只记详情、继续活动，不跳过。与 `role_binding` 同时出现时优先软模式 |
 | `time_windows` | 否 | array | 开放时间窗；不填表示一直有效；**所有窗口结束后看板自动归档**（仅 UI 展示，不改 JSON） |
+| `activity_extra.*` | 否 | credential | 通过 CLI `activity-extra` 或活动专属设置写入的按账号参数，运行时注入变量表；步骤可用 `{activity_extra.key}` 读取。缺失键会保留字面量，务必用 `safe_int` / `json_get_default` 等函数兜底 |
 | `disabled` | 否 | bool | `true` 时活动注册为不可用：看板归入「已归档」折叠区并灰化禁用、执行前拦截 |
 | `unavailable_reason` | 否 | string | 非空时活动仍注册但标记为不可用（与 `disabled` 任一生效即可），看板显示原因、执行前拦截 |
 | `steps` | 是 | array | 步骤列表，至少一步 |

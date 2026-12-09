@@ -74,6 +74,27 @@
         "已参与",
         "重复"
       ]
+    },
+    "mall": {
+      "url": "https://dnf.gamebbs.qq.com/plugin.php",
+      "method": "GET_TEXT",
+      "params": {
+        "id": "auction"
+      },
+      "headers": {
+        "Cookie": "{bbs_cookie}",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        "Referer": "https://dnf.gamebbs.qq.com/plugin.php?id=k_misign:sign"
+      },
+      "text_mode": "regex",
+      "regex": {
+        "mall_status": "<a href=\"thread-[^\"]+\"[^>]*class=\"subm\">([^<]+)</a>",
+        "mall_item": "<div class=\"at_tp\"><a[^>]*>(.*?)</a>"
+      },
+      "ok_field": "raw",
+      "ok_values": [
+        "__nonempty__"
+      ]
     }
   },
   "steps": [
@@ -95,6 +116,49 @@
       "expect_done": true,
       "done_detail": "论坛签到已完成",
       "already_detail": "论坛今日已签到，跳过"
+    },
+    {
+      "kind": "query",
+      "flow_id": "mall",
+      "label": "检测积分商城",
+      "extract": {
+        "mall_status": { "path": "mall_status", "type": "str", "default": "" },
+        "mall_item": { "path": "mall_item", "type": "str", "default": "" }
+      },
+      "detail": "已检测论坛积分商城"
+    },
+    {
+      "kind": "branch",
+      "label": "积分商城状态",
+      "when": [{ "var": "mall_status", "op": "eq", "value": "已结束" }],
+      "then": [
+        {
+          "kind": "branch",
+          "label": "积分商城全部到期",
+          "detail": "积分商城商品已全部到期，签到积分暂无法兑换",
+          "then": [
+            {
+              "kind": "set",
+              "label": "记录商城到期",
+              "set": { "mall_state": "expired" }
+            }
+          ]
+        }
+      ],
+      "else": [
+        {
+          "kind": "branch",
+          "label": "积分商城可兑换提醒",
+          "detail": "积分商城有可兑换商品（如 {mall_item}），请到网页自行兑换",
+          "then": [
+            {
+              "kind": "set",
+              "label": "记录商城可兑换",
+              "set": { "mall_state": "active" }
+            }
+          ]
+        }
+      ]
     }
   ]
 }

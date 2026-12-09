@@ -75,11 +75,11 @@ cli.run
 
 | code | 名称 | 引擎 | 内容 | 有效期 / 前置 |
 | --- | --- | --- | --- | --- |
-| `dnf_bind_phone` | 绑定手机活动 | IDE | 首次绑定奖励、每月积分、代币券兑换 | 长期 |
+| `dnf_bind_phone` | 绑定手机活动 | IDE | 首次绑定奖励、每月积分、百宝库自动兑换（按账号设置道具与次数，2025/7/1–2029/3/31 23:59） | 本期兑换窗口内 |
 | `dnf_luodiye` | DNF 落地页活动 | IDE | 见面礼、每日活跃礼、补签任务、循环抽奖、8 档累计奖励 | 至 2027-01-06 |
 | `dnf_recall_guide` | 回流引导秘籍 | IDE | 记录浏览、领回归礼包 | 窗口已结束（待返场） |
 | `dnf_lucky_coin` | 土罐的幸运金币 | HTTP | 每日任务、快速抽奖、挑战奖、积分兑换 | 至 2026-12-06；需助手三件套；当前 `disabled=true`（窗口已结束） |
-| `dnf_bbs_signin` | DNF 论坛签到 | HTTP | 论坛每日签到 | 需 `bbs_cookie` |
+| `dnf_bbs_signin` | DNF 论坛签到 | HTTP | 论坛每日签到，并检测积分商城是否仍有可兑换商品（当前全部到期时给出提示） | 需 `bbs_cookie` |
 | `xiaojiangyou` | 小酱油周礼包 | Python | 每周礼包、生日礼包 | 需 QC + 道聚城角色 |
 | `xinyue_battle_ground` | 心悦特权专区 | Python | 按等级领周/月礼包、返利勇士币 | 需 `xy_openid`/`xy_token` |
 | `xinyue_escort` | 荣耀镖局 | Python | 三档运镖、队伍幸运加成、抽奖券抽奖、可选组队 | 需 `xy_openid`/`xy_token` + 道聚城角色；**无需抓包密文** |

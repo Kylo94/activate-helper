@@ -52,8 +52,10 @@ def _lottery_flows(dnf_config: dict[str, Any]) -> list[tuple[str, int, int, int]
 class StartDnfCloudWelfareActivity(Activity):
     manual_notes = "需在账号页导入 START Token；云游戏登录态不能用 QQ skey 代替"
 
+    # 用户确认该活动截止时间为长期有效：官方未公布下线日期，
+    # 任务/抽奖流程又从活动配置动态读取，因此不设结束时间（窗口外跳过逻辑不生效）。
     start_time = ""
-    end_time = "2032-07-31 00:00:00"
+    end_time = ""
     """START 云游戏会员夏日福利：自动领取 DNF 云游戏任务与抽奖券奖励。"""
 
     code = "start_dnf_cloud_welfare"

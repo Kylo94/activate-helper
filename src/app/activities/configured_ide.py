@@ -633,6 +633,12 @@ class ConfiguredIdeActivity(Activity):
 
         for window_vars in windows:
             variables: dict[str, Any] = dict(window_vars)
+            # 活动专属参数（activity-extra 写入）以 activity_extra.<key> 存凭证，
+            # 注入变量表后 JSON 步骤可用 {activity_extra.xxx} 读取；缺省键保留字面量，
+            # 由 safe_int/json_get_default 等函数按默认值兜底，避免误启用功能。
+            for key, value in ctx.credentials.items():
+                if key.startswith("activity_extra."):
+                    variables.setdefault(key, value)
             try:
                 _execute_steps(
                     config["steps"],

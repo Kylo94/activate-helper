@@ -13,6 +13,12 @@ from app.activities.errors import ActivityError, ErrorKind
 from app.models import GameAccount
 
 
+def test_miracle_gift_window_matches_official_dates() -> None:
+    cls = gift_activity.DnfMiracleGiftActivity
+    assert cls.start_time == "2026-09-30 00:00:00"
+    assert cls.end_time == "2026-12-29 23:59:59"
+
+
 class FakeHttp:
     def __init__(self, responses: dict[int, dict[str, Any]]) -> None:
         self._responses = responses

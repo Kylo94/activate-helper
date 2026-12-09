@@ -15,7 +15,13 @@ from app.activities.debugger import ActivityDebugger, StepTrace, public_variable
 from app.config import Settings
 from app.db import create_session
 from app.runner import RunnerError, build_activity_context
-from app.ui import chronicle_settings, escort_settings, form_editor, services
+from app.ui import (
+    bind_phone_settings,
+    chronicle_settings,
+    escort_settings,
+    form_editor,
+    services,
+)
 from app.ui import state as ui_state
 
 _STATUS_BADGE = {
@@ -530,7 +536,17 @@ def render(settings: Settings) -> None:
             ui.label(f"当前账号：#{aid} · 活动：{code or '未选择'}").classes(
                 "ah-muted text-caption q-mb-sm"
             )
-            if code == "dnf_chronicle":
+            if code == "dnf_bind_phone":
+                ui.label(
+                    "百宝库兑换道具与次数按账号保存；不自动兑换时可在活动页自行兑换。"
+                ).classes("ah-muted text-caption")
+                ui.button(
+                    "百宝库设置", icon="tune",
+                    on_click=lambda: bind_phone_settings.open_bind_phone_dialog(
+                        aid, settings, refresh_activity_settings
+                    ),
+                ).classes("ah-btn").props("outline size=sm")
+            elif code == "dnf_chronicle":
                 ui.label(
                     "固定搭档、兑换清单与抽奖开关按账号保存，执行编年史时读取。"
                 ).classes("ah-muted text-caption")

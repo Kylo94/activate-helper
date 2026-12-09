@@ -119,6 +119,7 @@ uv run python -m app.cli qc-clear --account 1     # 填错了清掉重来
 | `helper_userId` / `helper_token` / `helper_roleId` | 土罐幸运金币、编年史 | 「助手凭证 → 扫码登录」（主用，纯 HTTP）；`helper-link-import` 备用 |
 | `helper_partner_userId` / `helper_partner_name` | 编年史固定搭档 | 手动填入搭档 userId（可选，昵称仅用于日志） |
 | `helper_exchange_items` | 编年史兑换清单 | 在「编年史设置」里勾选道具并设次数；CLI 可写 JSON 数组如 `[{"sLbcode":"ex_0001","count":2}]` |
+| `activity_extra.bind_phone_exchange_index` / `activity_extra.bind_phone_exchange_count` | 绑定手机百宝库自动兑换 | 活动设置页「百宝库设置」选择道具（0–6）与次数；不自动兑换时留空，默认仅自动兑换装备提升礼盒 1 次 |
 | `helper_lottery` | 编年史碎片抽奖 | `1` / `true` 开启，默认关闭 |
 | `bbs_cookie` | 论坛签到 | QQ 主态登录后用 skey 静默写入；`bbs-login` 浏览器扫码兜底 |
 | `xy_openid` / `xy_token` | 心悦特权专区、荣耀镖局 | 道聚城登录后自动复用；`xinyue-login` 浏览器扫码兜底 |

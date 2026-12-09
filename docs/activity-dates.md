@@ -1,6 +1,6 @@
 # 活动日期清单
 
-状态基于 **2026-12-08** 的项目内定义。COLG 活动汇总帖本次返回 `LOGIN_REQUIRED`，没有拿到正文，因此这里不是 COLG 帖子的最新列表，而是当前脚本已实现活动的日期整理。
+状态基于 **2026-12-09** 的项目内定义。COLG 活动汇总帖本次返回 `LOGIN_REQUIRED`，没有拿到正文，因此这里不是 COLG 帖子的最新列表，而是当前脚本已实现活动的日期整理。
 
 ## 有明确时间窗的活动
 
@@ -12,9 +12,10 @@
 | 微信游戏圈签到有礼 | `wechat_circle_signin` | 2026-11-26 00:00:00 | 2026-12-23 23:59:59 | 开放中 | Python |
 | 心悦赏光杯 | `xinyue_shangguang_cup` | 2026-12-04 00:00:00 | 2026-12-25 23:59:59 | 开放中 | JSON |
 | 心悦嘉年华 | `xinyue_carnival` | 2026-11-26 10:00:00 | 2026-12-23 23:59:59 | 开放中 | JSON |
-| START DNF云游戏福利 | `start_dnf_cloud_welfare` | 未设置 | 2032-07-31 00:00:00 | 开放中 | Python |
 | DNF通关太初之路 | `dnf_luodiye` | 2026-11-26 00:00:00 | 2027-01-06 23:59:59 | 开放中 | JSON |
 | DNF论坛签到 | `dnf_bbs_signin` | 2000-01-01 00:00:00 | 2099-12-31 23:59:59 | 长期有效（宽窗口） | JSON |
+| 绑定手机活动 | `dnf_bind_phone` | 2025-07-01 00:00:00 | 2029-03-31 23:59:59 | 开放中（本期百宝库兑换窗口） | JSON |
+| 神迹冒险家见面礼 | `dnf_miracle_gift` | 2026-09-30 00:00:00 | 2026-12-29 23:59:59 | 开放中 | Python |
 
 ## 已结束或不可用但仍保留定义
 
@@ -29,10 +30,9 @@
 
 - `djc_balance`：道聚城聚豆余额
 - `djc_daily_sign`：道聚城每日签到
-- `dnf_bind_phone`：绑定手机活动
 - `dnf_chronicle`：DNF助手编年史
 - `dnf_column_subscribe`：专栏订阅有礼
-- `dnf_miracle_gift`：神迹冒险家见面礼
+- `start_dnf_cloud_welfare`：START DNF云游戏福利（用户确认长期有效，原 2032 截止时间已移除）
 - `xiaojiangyou`：小酱油周礼包
 - `xinyue_battle_ground`：心悦特权专区
 - `xinyue_escort`：荣耀镖局

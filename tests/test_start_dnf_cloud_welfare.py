@@ -16,6 +16,12 @@ from app.models import GameAccount
 TOKEN = "start-token-test"
 
 
+def test_cloud_welfare_has_no_end_date() -> None:
+    """用户确认长期有效：起止时间均为空，不再使用 2032 占位截止。"""
+    assert start_activity.StartDnfCloudWelfareActivity.start_time == ""
+    assert start_activity.StartDnfCloudWelfareActivity.end_time == ""
+
+
 def _act_data() -> dict[str, Any]:
     dnf = {
         "ams_flow_id1": {"lottery": 617, "query_ticket": 616},

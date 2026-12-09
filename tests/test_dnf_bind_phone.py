@@ -49,7 +49,11 @@ def _account() -> GameAccount:
 
 
 def _ctx(
-    http: FakeHttp, *, device_id: str = "device-1", qc: bool = False
+    http: FakeHttp,
+    *,
+    device_id: str = "device-1",
+    qc: bool = False,
+    credentials: dict[str, str] | None = None,
 ) -> ActivityContext:
     return ActivityContext(
         account=_account(),
@@ -59,6 +63,7 @@ def _ctx(
         device_id=device_id,
         openid="o-qc" if qc else "",
         access_token="qc-token" if qc else "",
+        credentials=credentials or {},
     )
 
 
@@ -380,3 +385,91 @@ def test_optional_role_network_error_still_raises(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(configured_ide, "RoleBindingService", fake)
     with pytest.raises(ActivityError, match="网络异常"):
         get_activity("dnf_bind_phone").run(_ctx(FakeHttp(_full_responses()), qc=True))
+
+
+def _exchange_responses(count: int) -> list[dict]:
+    """查询 + 两个领取动作 + N 次兑换。"""
+    return [_desc(), _full_responses()[1], {"iRet": 0}, {"iRet": 0}] + [
+        {"iRet": 0} for _ in range(count)
+    ]
+
+
+def test_baibao_exchange_window_is_configured() -> None:
+    """百宝库兑换窗口按用户提供的本期日期写入。"""
+    config = get_activity("dnf_bind_phone").config  # type: ignore[attr-defined]
+    assert config["time_windows"] == [
+        {
+            "start": "2025-07-01T00:00:00",
+            "end": "2029-03-31T23:59:59",
+            "vars": {},
+        }
+    ]
+
+
+def test_exchange_uses_selected_item_index() -> None:
+    """设置选择纯净的增幅书（index=0）时，兑换请求带 iIndex=0。"""
+    http = FakeHttp(_exchange_responses(1))
+    result = get_activity("dnf_bind_phone").run(
+        _ctx(
+            http,
+            credentials={
+                "activity_extra.bind_phone_exchange_index": "0",
+                "activity_extra.bind_phone_exchange_count": "1",
+            },
+        )
+    )
+    assert result.success, result.message
+    exchange = [d for _, d in http.posts if d["iChartId"] == "415424"]
+    assert len(exchange) == 1
+    assert exchange[0]["iIndex"] == "0"
+
+
+def test_exchange_count_is_capped_by_points() -> None:
+    """积分 5、兑换装备提升礼盒（2 分）设 3 次，实际只兑换 2 次。"""
+    http = FakeHttp(_exchange_responses(2))
+    result = get_activity("dnf_bind_phone").run(
+        _ctx(
+            http,
+            credentials={
+                "activity_extra.bind_phone_exchange_index": "2",
+                "activity_extra.bind_phone_exchange_count": "3",
+            },
+        )
+    )
+    assert result.success, result.message
+    exchange = [d for _, d in http.posts if d["iChartId"] == "415424"]
+    assert len(exchange) == 2
+    assert all(d["iIndex"] == "2" for d in exchange)
+
+
+def test_exchange_disabled_when_index_negative() -> None:
+    """设置为「不自动兑换」时只领取积分，不发兑换请求。"""
+    http = FakeHttp(_exchange_responses(0))
+    result = get_activity("dnf_bind_phone").run(
+        _ctx(
+            http,
+            credentials={
+                "activity_extra.bind_phone_exchange_index": "-1",
+                "activity_extra.bind_phone_exchange_count": "0",
+            },
+        )
+    )
+    assert result.success, result.message
+    assert "415424" not in _flow_ids(http)
+    assert any("未配置自动兑换" in d for d in result.details)  # type: ignore[union-attr]
+
+
+def test_bind_phone_settings_module_exposes_items() -> None:
+    """设置弹窗列出七个百宝库道具，并写入 activity-extra 凭证键。"""
+    from pathlib import Path
+
+    src = Path("src/app/ui/bind_phone_settings.py").read_text(encoding="utf-8")
+    assert "EXCHANGE_ITEMS" in src
+    for name in ("纯净的增幅书", "+7装备增幅券", "抗疲劳秘药(1点)"):
+        assert name in src
+    assert "activity_extra.bind_phone_exchange_index" in src
+    assert "activity_extra.bind_phone_exchange_count" in src
+    page = Path("src/app/ui/pages/activities_page.py").read_text(encoding="utf-8")
+    assert 'code == "dnf_bind_phone"' in page
+    assert "百宝库设置" in page
+

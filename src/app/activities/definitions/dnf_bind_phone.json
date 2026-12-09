@@ -1,12 +1,19 @@
 {
   "code": "dnf_bind_phone",
   "name": "绑定手机活动",
-  "description": "已绑定手机账号：领首次绑定奖励、每月积分，并用代币券兑换增肥器",
-  "manual_notes": "手机绑定需在游戏内完成短信验证；脚本只领取已绑定账号的奖励",
+  "description": "已绑定手机账号：领首次绑定奖励、每月积分，并按设置在百宝库自动兑换道具（2025/7/1–2029/3/31 23:59）",
+  "manual_notes": "手机绑定需在游戏内完成短信验证；脚本只领取已绑定账号的奖励；百宝库兑换道具可在活动设置里选择，或自行到网页兑换",
   "engine": "ide",
   "activity_id": "3_Rsi2sk",
   "url": "https://dnf.qq.com/cp/a20230817info/",
   "optional_role": true,
+  "time_windows": [
+    {
+      "start": "2025-07-01T00:00:00",
+      "end": "2029-03-31T23:59:59",
+      "vars": {}
+    }
+  ],
   "steps": [
     {
       "kind": "query",
@@ -47,14 +54,244 @@
       "else_detail": "本月积分已领取过"
     },
     {
-      "flow_id": "415424",
-      "label": "兑换增肥器",
-      "expect_done": true,
-      "when": [{ "var": "tickets", "op": "gte", "value": 2 }],
-      "params": { "iIndex": "2" },
-      "done_detail": "已用 {tickets} 代币券兑换增肥器",
-      "already_detail": "增肥器兑换已达上限，跳过",
-      "else_detail": "代币券不足 2（当前 {tickets}），跳过兑换"
+      "kind": "set",
+      "label": "读取百宝库兑换设置",
+      "set": {
+        "exchange_index": {
+          "func": "safe_int",
+          "args": ["{activity_extra.bind_phone_exchange_index}", 2]
+        },
+        "exchange_count": {
+          "func": "safe_int",
+          "args": ["{activity_extra.bind_phone_exchange_count}", 1]
+        },
+        "exchange_req": 1
+      }
+    },
+    {
+      "kind": "branch",
+      "label": "设置百宝库兑换积分门槛",
+      "when": [{ "var": "exchange_index", "op": "eq", "value": 0 }],
+      "then": [{ "kind": "set", "label": "设置积分门槛", "set": { "exchange_req": 4 } }]
+    },
+    {
+      "kind": "branch",
+      "label": "设置百宝库兑换积分门槛",
+      "when": [{ "var": "exchange_index", "op": "eq", "value": 1 }],
+      "then": [{ "kind": "set", "label": "设置积分门槛", "set": { "exchange_req": 4 } }]
+    },
+    {
+      "kind": "branch",
+      "label": "设置百宝库兑换积分门槛",
+      "when": [{ "var": "exchange_index", "op": "eq", "value": 2 }],
+      "then": [{ "kind": "set", "label": "设置积分门槛", "set": { "exchange_req": 2 } }]
+    },
+    {
+      "kind": "branch",
+      "label": "设置百宝库兑换积分门槛",
+      "when": [{ "var": "exchange_index", "op": "eq", "value": 3 }],
+      "then": [{ "kind": "set", "label": "设置积分门槛", "set": { "exchange_req": 2 } }]
+    },
+    {
+      "kind": "branch",
+      "label": "设置百宝库兑换积分门槛",
+      "when": [{ "var": "exchange_index", "op": "eq", "value": 4 }],
+      "then": [{ "kind": "set", "label": "设置积分门槛", "set": { "exchange_req": 1 } }]
+    },
+    {
+      "kind": "branch",
+      "label": "设置百宝库兑换积分门槛",
+      "when": [{ "var": "exchange_index", "op": "eq", "value": 5 }],
+      "then": [{ "kind": "set", "label": "设置积分门槛", "set": { "exchange_req": 1 } }]
+    },
+    {
+      "kind": "branch",
+      "label": "设置百宝库兑换积分门槛",
+      "when": [{ "var": "exchange_index", "op": "eq", "value": 6 }],
+      "then": [{ "kind": "set", "label": "设置积分门槛", "set": { "exchange_req": 1 } }]
+    },
+    {
+      "kind": "branch",
+      "label": "计算百宝库兑换次数",
+      "when": [{ "var": "exchange_index", "op": "lt", "value": 0 }],
+      "then": [{ "kind": "set", "label": "关闭自动兑换", "set": { "exchange_times": 0 } }],
+      "else": [
+        {
+          "kind": "set",
+          "label": "计算可兑换次数",
+          "set": {
+            "exchange_times": {
+              "func": "min",
+              "args": [
+                { "func": "floor_div", "args": ["{tickets}", "{exchange_req}"] },
+                { "func": "safe_int", "args": ["{exchange_count}", 1] }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "kind": "repeat",
+      "count_var": "exchange_times",
+      "label": "百宝库积分兑换",
+      "empty_detail": "未配置自动兑换或积分不足，跳过百宝库兑换",
+      "steps": [
+        {
+          "kind": "branch",
+          "label": "按设置选择百宝库道具",
+          "when": [{ "var": "exchange_index", "op": "eq", "value": 0 }],
+          "then": [
+            {
+              "flow_id": "415424",
+              "label": "兑换纯净的增幅书",
+              "when": [{ "var": "tickets", "op": "gte", "value": 4 }],
+              "params": { "iIndex": "0" },
+              "expect_done": true,
+              "delay": 1.0,
+              "done_detail": "已兑换纯净的增幅书（消耗 4 积分）",
+              "already_detail": "纯净的增幅书已达兑换上限，跳过",
+              "else_detail": "积分不足 4，未兑换纯净的增幅书",
+              "on_error": {
+                "积分不足": "积分不足，跳过纯净的增幅书",
+                "上限": "纯净的增幅书已达兑换上限，跳过"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "branch",
+          "label": "按设置选择百宝库道具",
+          "when": [{ "var": "exchange_index", "op": "eq", "value": 1 }],
+          "then": [
+            {
+              "flow_id": "415424",
+              "label": "兑换+7装备增幅券",
+              "when": [{ "var": "tickets", "op": "gte", "value": 4 }],
+              "params": { "iIndex": "1" },
+              "expect_done": true,
+              "delay": 1.0,
+              "done_detail": "已兑换 +7装备增幅券（消耗 4 积分）",
+              "already_detail": "+7装备增幅券已达兑换上限，跳过",
+              "else_detail": "积分不足 4，未兑换 +7装备增幅券",
+              "on_error": {
+                "积分不足": "积分不足，跳过 +7装备增幅券",
+                "上限": "+7装备增幅券已达兑换上限，跳过"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "branch",
+          "label": "按设置选择百宝库道具",
+          "when": [{ "var": "exchange_index", "op": "eq", "value": 2 }],
+          "then": [
+            {
+              "flow_id": "415424",
+              "label": "兑换装备提升礼盒",
+              "when": [{ "var": "tickets", "op": "gte", "value": 2 }],
+              "params": { "iIndex": "2" },
+              "expect_done": true,
+              "delay": 1.0,
+              "done_detail": "已兑换装备提升礼盒（消耗 2 积分）",
+              "already_detail": "装备提升礼盒已达兑换上限，跳过",
+              "else_detail": "积分不足 2，未兑换装备提升礼盒",
+              "on_error": {
+                "积分不足": "积分不足，跳过装备提升礼盒",
+                "上限": "装备提升礼盒已达兑换上限，跳过"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "branch",
+          "label": "按设置选择百宝库道具",
+          "when": [{ "var": "exchange_index", "op": "eq", "value": 3 }],
+          "then": [
+            {
+              "flow_id": "415424",
+              "label": "兑换灵魂武器自选礼盒",
+              "when": [{ "var": "tickets", "op": "gte", "value": 2 }],
+              "params": { "iIndex": "3" },
+              "expect_done": true,
+              "delay": 1.0,
+              "done_detail": "已兑换灵魂武器自选礼盒（消耗 2 积分）",
+              "already_detail": "灵魂武器自选礼盒已达兑换上限，跳过",
+              "else_detail": "积分不足 2，未兑换灵魂武器自选礼盒",
+              "on_error": {
+                "积分不足": "积分不足，跳过灵魂武器自选礼盒",
+                "上限": "灵魂武器自选礼盒已达兑换上限，跳过"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "branch",
+          "label": "按设置选择百宝库道具",
+          "when": [{ "var": "exchange_index", "op": "eq", "value": 4 }],
+          "then": [
+            {
+              "flow_id": "415424",
+              "label": "兑换华丽的徽章神秘礼盒",
+              "when": [{ "var": "tickets", "op": "gte", "value": 1 }],
+              "params": { "iIndex": "4" },
+              "expect_done": true,
+              "delay": 1.0,
+              "done_detail": "已兑换华丽的徽章神秘礼盒（消耗 1 积分）",
+              "already_detail": "华丽的徽章神秘礼盒已达兑换上限，跳过",
+              "else_detail": "积分不足 1，未兑换华丽的徽章神秘礼盒",
+              "on_error": {
+                "积分不足": "积分不足，跳过华丽的徽章神秘礼盒",
+                "上限": "华丽的徽章神秘礼盒已达兑换上限，跳过"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "branch",
+          "label": "按设置选择百宝库道具",
+          "when": [{ "var": "exchange_index", "op": "eq", "value": 5 }],
+          "then": [
+            {
+              "flow_id": "415424",
+              "label": "兑换王者契约礼包",
+              "when": [{ "var": "tickets", "op": "gte", "value": 1 }],
+              "params": { "iIndex": "5" },
+              "expect_done": true,
+              "delay": 1.0,
+              "done_detail": "已兑换王者契约礼包（1天）*3（消耗 1 积分）",
+              "already_detail": "王者契约礼包已达兑换上限，跳过",
+              "else_detail": "积分不足 1，未兑换王者契约礼包",
+              "on_error": {
+                "积分不足": "积分不足，跳过王者契约礼包",
+                "上限": "王者契约礼包已达兑换上限，跳过"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "branch",
+          "label": "按设置选择百宝库道具",
+          "when": [{ "var": "exchange_index", "op": "eq", "value": 6 }],
+          "then": [
+            {
+              "flow_id": "415424",
+              "label": "兑换抗疲劳秘药",
+              "when": [{ "var": "tickets", "op": "gte", "value": 1 }],
+              "params": { "iIndex": "6" },
+              "expect_done": true,
+              "delay": 1.0,
+              "done_detail": "已兑换抗疲劳秘药(1点)（消耗 1 积分）",
+              "already_detail": "抗疲劳秘药已达兑换上限，跳过",
+              "else_detail": "积分不足 1，未兑换抗疲劳秘药",
+              "on_error": {
+                "积分不足": "积分不足，跳过抗疲劳秘药",
+                "上限": "抗疲劳秘药已达兑换上限，跳过"
+              }
+            }
+          ]
+        }
+      ]
     }
   ]
 }
