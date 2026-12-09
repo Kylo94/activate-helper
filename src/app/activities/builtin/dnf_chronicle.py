@@ -251,6 +251,8 @@ def fetch_exchange_items(account_id: int, settings: Settings) -> list[ChronicleE
 
 @register
 class DnfChronicleActivity(Activity):
+    manual_notes = "固定搭档自动匹配已下线，需到「编年史设置」手动指定搭档 userId"
+
     # 助手编年史，年度长期活动，官方按年度重置（常驻/无官方时间窗，不设起止日期）。
     """助手编年史签到与奖励。"""
 

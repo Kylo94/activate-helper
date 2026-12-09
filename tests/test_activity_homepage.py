@@ -45,12 +45,79 @@ def test_activity_cards_homepage_from_python_and_json() -> None:
 
 
 def test_dashboard_renders_external_link() -> None:
-    """看板卡片用真实 <a target=_blank> 外链，homepage 为空时不渲染。"""
+    """看板卡片用带文字的 <a target=_blank> 外链，homepage 为空时不渲染。"""
     src = Path("src/app/ui/pages/dashboard_page.py").read_text(encoding="utf-8")
     assert "if card.homepage:" in src
     assert "target=card.homepage" in src
     assert "new_tab=True" in src
-    assert 'ui.icon("open_in_new")' in src
+    assert '"活动原址 ↗"' in src
+    assert 'ui.icon("open_in_new")' not in src
+
+
+def test_activity_card_metadata_defaults() -> None:
+    """没有一次性/手动条件的活动保持静默，不往卡片上塞噪音。"""
+    assert Activity.one_time is False
+    assert Activity.manual_notes == ""
+
+
+def test_activity_card_metadata_values() -> None:
+    """一次性奖励与无法自动化的条件必须有明确标注，JSON 活动也要透传。"""
+    by_code = {cls.code: cls for cls in all_activities()}
+    assert {code for code, cls in by_code.items() if cls.one_time} == {
+        "dnf_column_subscribe",
+        "dnf_miracle_gift",
+        "dnf_recall_guide",
+        "kazan_milestone",
+    }
+    assert "短信验证码" in by_code["kazan_milestone"].manual_notes
+    assert "队伍" in by_code["dnf_cover_challenge"].manual_notes
+    assert "QQ 互联授权" in by_code["wechat_circle_signin"].manual_notes
+    assert "START Token" in by_code["start_dnf_cloud_welfare"].manual_notes
+    assert "幸运币" in by_code["xinyue_carnival"].manual_notes
+    assert "手机绑定" in by_code["dnf_bind_phone"].manual_notes
+
+
+def test_activity_cards_expose_metadata() -> None:
+    settings = SimpleNamespace(timezone="Asia/Shanghai", secret_key="x")  # type: ignore[arg-type]
+    cards = {c.code: c for c in services.activity_cards(None, settings)}  # type: ignore[arg-type]
+    assert cards["kazan_milestone"].one_time is True
+    assert "手游角色" in cards["kazan_milestone"].manual_notes
+    assert cards["djc_daily_sign"].one_time is False
+    assert cards["djc_daily_sign"].manual_notes == ""
+
+
+def test_dashboard_card_hides_engine_code_and_log() -> None:
+    """卡片不再显示类型/code 与截断日志；说明、一次性与人工条件取而代之。"""
+    src = Path("src/app/ui/pages/dashboard_page.py").read_text(encoding="utf-8")
+    assert "card.engine.upper()" not in src
+    assert "ui.label(card.code)" not in src
+    assert "card.last_message[:150]" not in src
+    assert "card.description" in src
+    assert "card.one_time" in src
+    assert "card.manual_notes" in src
+    assert "ah-activity-card" in src
+
+
+def test_form_editor_exposes_card_metadata() -> None:
+    """工作台标注的元数据也能在活动设置表单里编辑并随 JSON 一起保存。"""
+    src = Path("src/app/ui/form_editor.py").read_text(encoding="utf-8")
+    assert '"one_time"' in src
+    assert '"manual_notes"' in src
+    assert "一次完成" in src
+    assert "需手动条件" in src
+
+
+def test_theme_has_activity_card_styles() -> None:
+    theme = Path("src/app/ui/theme.py").read_text(encoding="utf-8")
+    for cls in (
+        ".ah-activity-card",
+        ".ah-activity-summary",
+        ".ah-activity-manual",
+        ".ah-activity-meta",
+        ".ah-activity-actions",
+        ".ah-badge-onetime",
+    ):
+        assert cls in theme
 
 
 def test_theme_has_home_link_style() -> None:

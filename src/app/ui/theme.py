@@ -160,29 +160,58 @@ body {
 .ah-badge-warning { background: rgba(245,158,11,.15); color: var(--ah-warning); border-color: transparent; }
 .ah-badge-info { background: rgba(59,130,246,.13); color: var(--ah-info); border-color: transparent; }
 
-/* 活动卡片网格（紧凑：一屏尽量多放几个活动） */
+/* 工作台活动卡片：名称与说明为主，状态、有效期与操作为辅 */
 .ah-activity-grid {
-  display: grid; gap: 10px;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  display: grid; gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
 }
-.ah-activity {
-  border-left: 3px solid var(--ah-border);
-  padding: 9px 12px; min-height: 0;
+.ah-activity-card {
+  border-left: 4px solid var(--ah-border);
+  padding: 14px 16px 12px; min-width: 0;
   display: flex; flex-direction: column; justify-content: space-between;
 }
-.ah-activity.is-success { border-left-color: var(--ah-positive); }
-.ah-activity.is-failed  { border-left-color: var(--ah-negative); }
-.ah-activity.is-off     { border-left-color: var(--ah-text-dim); opacity: .82; }
-.ah-activity.ah-archived {
+.ah-activity-card.is-success { border-left-color: var(--ah-positive); }
+.ah-activity-card.is-failed  { border-left-color: var(--ah-negative); }
+.ah-activity-card.is-off     { border-left-color: var(--ah-text-dim); }
+.ah-activity-card.ah-archived {
   border-left-color: var(--ah-text-dim);
-  opacity: .55;
-  filter: grayscale(1);
+  opacity: .58;
+  filter: grayscale(.9);
 }
-.ah-activity-name { font-weight: 700; font-size: .88rem; }
-.ah-activity-code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .65rem; color: var(--ah-text-dim); }
-.ah-activity-detail {
-  font-size: .7rem; color: var(--ah-text-dim); line-height: 1.4;
-  display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden;
+.ah-activity-head { display: flex; align-items: flex-start; gap: 10px; width: 100%; }
+.ah-activity-heading { flex: 1 1 auto; min-width: 0; }
+.ah-activity-tags {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0;
+}
+.ah-activity-name { font-size: .95rem; font-weight: 700; color: var(--ah-text); }
+.ah-activity-summary {
+  font-size: .74rem; color: var(--ah-text-dim); line-height: 1.5; margin-top: 4px;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.ah-activity-status { flex: 0 0 auto; }
+.ah-badge-onetime {
+  background: var(--ah-primary-soft); color: var(--ah-primary); border-color: transparent;
+}
+.ah-activity-manual {
+  display: flex; align-items: flex-start; gap: 6px; width: 100%;
+  padding: 6px 8px; border-radius: 8px;
+  background: color-mix(in srgb, var(--ah-warning) 9%, transparent);
+  border-left: 3px solid var(--ah-warning);
+}
+.ah-activity-manual-text {
+  flex: 1; min-width: 0; font-size: .72rem; line-height: 1.45; color: var(--ah-text);
+}
+.ah-activity-meta {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; width: 100%;
+  padding-top: 8px; border-top: 1px solid var(--ah-border);
+  font-size: .72rem; color: var(--ah-text-dim);
+}
+.ah-activity-actions { display: flex; align-items: center; gap: 8px; width: 100%; }
+.ah-activity-run { background: var(--ah-primary-soft) !important; }
+/* 活动设置页列表仍用 code 小字，工作台卡片不再显示 */
+.ah-activity-code {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: .65rem; color: var(--ah-text-dim);
 }
 
 /* 登录方式分组卡片 */
@@ -324,15 +353,14 @@ body {
 
 /* 按钮微调 */
 .ah-btn { border-radius: 10px !important; font-weight: 600; text-transform: none !important; letter-spacing: .2px; }
-/* 活动卡片「打开原活动网页」外链：与旁边 dense round 按钮对齐 */
+/* 活动卡片「活动原址」外链：文字超链接，一眼能看出会打开官方页面 */
 .ah-home-link {
-  display: inline-flex !important; align-items: center; justify-content: center;
-  width: 30px; height: 30px; border-radius: 50% !important;
-  color: var(--ah-text-dim) !important; text-decoration: none !important;
+  display: inline-flex; align-items: center; gap: 2px;
+  color: var(--ah-primary) !important; text-decoration: underline;
+  text-underline-offset: 3px; font-size: .75rem; font-weight: 600;
+  white-space: nowrap;
 }
-.ah-home-link:hover {
-  background: var(--ah-primary-soft) !important; color: var(--ah-primary) !important;
-}
+.ah-home-link:hover { color: var(--ah-secondary) !important; }
 /* 图标名若不存在于字体，ligature 会退化成超长文本并溢出覆盖相邻按钮；限制其宽度 */
 .q-btn__content > span[class=""] { max-width: 24px; overflow: hidden; white-space: nowrap; }
 

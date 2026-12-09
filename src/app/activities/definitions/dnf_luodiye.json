@@ -2,6 +2,7 @@
   "code": "dnf_luodiye",
   "name": "DNF通关太初之路",
   "description": "4 次太初之路，累计签到",
+  "manual_notes": "浏览文章、在线时长等任务需自行完成后再运行",
   "engine": "ide",
   "activity_id": "59_25Jkod",
   "url": "https://dnf.qq.com/cp/celebration/",

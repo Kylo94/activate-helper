@@ -357,6 +357,8 @@ class ActivityCard:
     last_message: str
     last_time: str
     archived: bool = False  # 到期/不可用/手动禁用 → 归入看板下方折叠区
+    one_time: bool = False  # 一次性奖励：卡片标注「一次完成」
+    manual_notes: str = ""  # 脚本无法代替用户完成的前置条件
 
 
 def _window_status(code: str, settings: Settings) -> str:
@@ -460,6 +462,8 @@ def activity_cards(account_id: int | None, settings: Settings) -> list[ActivityC
                 last_message=(last.message or "") if last else "",
                 last_time=format_local(last.finished_at, settings.timezone) if last else "",
                 archived=_is_archived(config, cls.is_available(), settings),
+                one_time=bool(getattr(cls, "one_time", False)),
+                manual_notes=str(getattr(cls, "manual_notes", "") or ""),
             )
         )
     return cards

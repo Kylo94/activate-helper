@@ -146,6 +146,11 @@ def _level_flow(level: int) -> str:
 
 @register
 class DnfCoverChallengeActivity(Activity):
+    manual_notes = (
+        "决斗场、在线时长等游戏内行为需自己完成；"
+        "11–30 级战令奖励需先在活动页组满 2/3 人队伍"
+    )
+
     start_time = "2026-11-26 10:00:00"
     end_time = "2026-12-27 23:59:59"
     code = "dnf_cover_challenge"

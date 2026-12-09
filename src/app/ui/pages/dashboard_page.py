@@ -328,10 +328,10 @@ def render(settings: Settings) -> None:
             )
             grey = " ah-archived" if card.archived else ""
             default_checked = (card.code in remembered) if remembered else card.enabled
-            with ui.card().classes(
-                f"ah-card ah-card-hover ah-activity {state_cls}{grey}"
-            ):
-                with ui.row().classes("w-full items-start gap-2"):
+            with ui.card().classes(f"ah-card ah-activity-card {state_cls}{grey}"):
+                # 顶部：勾选 + 名称/说明 + 上次领取状态。卡片不展示 code 与引擎类型，
+                # 也不复述截断的日志正文；完整结论保留在状态徽章的悬浮提示里。
+                with ui.row().classes("ah-activity-head"):
                     chk = ui.checkbox(
                         "", value=default_checked and not card.archived,
                         on_change=lambda e: persist_selection(),
@@ -339,19 +339,54 @@ def render(settings: Settings) -> None:
                     if card.archived:
                         chk.disable()
                     checks[card.code] = chk
-                    with ui.column().classes("gap-0 flex-1"):
-                        with ui.row().classes("items-center gap-2 flex-wrap"):
+                    with ui.column().classes("ah-activity-heading"):
+                        with ui.row().classes("ah-activity-tags"):
                             ui.label(card.name).classes("ah-activity-name")
+                            if card.one_time:
+                                ui.label("一次完成").classes(
+                                    "ah-badge ah-badge-onetime"
+                                ).tooltip("奖励只需领取一次，重复运行只会跳过已领项")
                             if not card.available:
                                 ui.label("不可用").classes("ah-badge ah-badge-negative")
                             if card.archived and card.available:
                                 ui.label("已归档").classes("ah-badge ah-badge-warning")
                             if card.window_status == "窗口外":
                                 ui.label("窗口外").classes("ah-badge ah-badge-warning")
-                        ui.label(card.code).classes("ah-activity-code")
+                        summary = card.description or "暂无说明"
+                        ui.label(summary).classes("ah-activity-summary").tooltip(summary)
+                    status_tip = f"上次结果：{card.last_message or '无详情'}"
+                    if card.last_time:
+                        status_tip += f"\n时间：{card.last_time}"
+                    ui.label(tag_text).classes(
+                        f"ah-badge {tag_cls} ah-activity-status"
+                    ).tooltip(status_tip)
+
+                # 人工条件 / 不可用原因：只写用户真正必须动手的事，醒目但不占主视觉。
+                if card.unavailable_reason or card.manual_notes:
+                    with ui.row().classes("ah-activity-manual"):
+                        ui.icon(
+                            "report_problem", size="16px"
+                        ).classes("text-negative" if card.unavailable_reason else "text-warning")
+                        manual = (
+                            f"不可用：{card.unavailable_reason}"
+                            if card.unavailable_reason
+                            else f"需手动：{card.manual_notes}"
+                        )
+                        ui.label(manual).classes("ah-activity-manual-text").tooltip(manual)
+
+                with ui.row().classes("ah-activity-meta"):
+                    ui.icon("event", size="14px")
+                    ui.label(card.window_status).classes(
+                        "text-warning" if card.window_status == "窗口外" else ""
+                    )
+                    ui.label(f"上次 {card.last_time}" if card.last_time else "尚未运行")
+                    ui.space()
+
+                with ui.row().classes("ah-activity-actions"):
                     run_btn = ui.button(
-                        icon="play_arrow", on_click=lambda _, c=card.code: run_one(c),
-                    ).classes("ah-btn").props("flat dense round color=primary").tooltip(
+                        "运行", icon="play_arrow",
+                        on_click=lambda _, c=card.code: run_one(c),
+                    ).classes("ah-btn ah-activity-run").props("flat dense color=primary").tooltip(
                         "立即执行此活动"
                     )
                     # 浏览器端滚动日志，不依赖后台任务的客户端上下文
@@ -359,24 +394,16 @@ def render(settings: Settings) -> None:
                     if card.archived or not card.available:
                         run_btn.disable()
                     ui.button(
-                        icon="settings", on_click=lambda _, c=card.code: open_settings(c),
-                    ).classes("ah-btn").props("flat dense round").tooltip("活动设置")
-                    # 真实 <a target="_blank">：浏览器原生跳转，不受弹窗拦截影响；
-                    # 没有独立活动页的常驻活动/homepage 为空时不显示该按钮。
-                    if card.homepage:
-                        with ui.link(
-                            target=card.homepage, new_tab=True
-                        ).classes("ah-home-link").tooltip("打开原活动网页（查看规则与奖励详情）"):
-                            ui.icon("open_in_new")
-                with ui.row().classes("w-full items-center gap-2 q-mt-sm flex-wrap"):
-                    ui.label(card.engine.upper()).classes("ah-badge ah-badge-info")
-                    ui.label(card.window_status).classes("ah-badge")
+                        "设置", icon="settings",
+                        on_click=lambda _, c=card.code: open_settings(c),
+                    ).classes("ah-btn").props("flat dense").tooltip("调整活动配置与专属参数")
                     ui.space()
-                    ui.label(tag_text).classes(f"ah-badge {tag_cls}")
-                detail = card.last_message or card.description or "—"
-                if card.unavailable_reason:
-                    detail = f"不可用：{card.unavailable_reason}"
-                ui.label(detail[:150]).classes("ah-activity-detail q-mt-sm")
+                    # 真实 <a target="_blank">：文字链接比单独的小图标更容易看出用途。
+                    # 常驻活动没有独立活动页时 homepage 为空，直接不渲染。
+                    if card.homepage:
+                        ui.link(
+                            "活动原址 ↗", target=card.homepage, new_tab=True
+                        ).classes("ah-home-link").tooltip("查看官方规则与奖励详情")
 
         with area:
             for card in active:

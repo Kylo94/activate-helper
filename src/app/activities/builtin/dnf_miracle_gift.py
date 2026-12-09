@@ -144,6 +144,8 @@ def _request(
 
 @register
 class DnfMiracleGiftActivity(Activity):
+    one_time = True  # 四个见面礼只领一次，重复执行只会对已领项跳过
+
     # gbot 专属见面礼，页面未公开时间窗，以资格列表为准（常驻/无官方时间窗，不设起止日期）。
     """按资格列表领取 gbot 神迹冒险家活动的四个礼包。"""
 

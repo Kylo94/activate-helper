@@ -152,6 +152,11 @@ def _bind_wechat_role(
 
 @register
 class WechatCircleSigninActivity(Activity):
+    manual_notes = (
+        "需在微信内完成一次 QQ 互联授权；"
+        "票据链接须从微信客户端打开活动页取得"
+    )
+
     start_time = "2026-11-26 00:00:00"
     end_time = "2026-12-23 23:59:59"
     """微信游戏圈 DNF「签到有礼」：每日签到并领取已达成档位奖励。"""

@@ -791,6 +791,14 @@ def render_form(host: ui.element, config: dict[str, Any], changed: Change) -> No
             ui.input("活动说明", value=as_text(config.get("description", ""))).on_value_change(
                 lambda e: put(config, "description", e.value, changed)
             )
+            ui.switch(
+                "一次完成（奖励只需领一次，工作台卡片标注）",
+                value=config.get("one_time") is True,
+            ).on_value_change(lambda e: put(config, "one_time", bool(e.value), changed))
+            ui.input(
+                "需手动条件（脚本无法代替的前置条件，显示在工作台卡片上）",
+                value=as_text(config.get("manual_notes", "")),
+            ).on_value_change(lambda e: put(config, "manual_notes", e.value, changed))
             holder["engine"] = ui.element("div").classes("w-full")
 
             def on_disabled_change(e: Any) -> None:

@@ -2,6 +2,7 @@
   "code": "xinyue_carnival",
   "name": "心悦嘉年华",
   "description": "心悦 tgclub「DNF·心悦嘉年华」：从 WPE 资格 flow 领取专属礼与每日幸运币（抽奖次数），按幸运币余额逐次抽奖，并在 12/18 开放后领取积分排名奖励；需 xy_openid/xy_token 或 QQ 登录态",
+  "manual_notes": "幸运币需通过活动页/游戏内任务积累；积分名次奖励 12/18 10:00 后开放",
   "engine": "http",
   "url": "https://act.xinyue.qq.com/tgclub/act/a01d1896845154643962c2bb880595548/index.html?gameId=10014&via=dnfzs&fromSource=1",
   "time_windows": [

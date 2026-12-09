@@ -42,6 +42,11 @@ def _gift_name(milestone: dict[str, Any]) -> str:
 
 @register
 class KazanMilestoneActivity(Activity):
+    one_time = True
+    manual_notes = (
+        "预约需手机号+短信验证码，脚本只负责领取；"
+        "手游角色需在活动页手动绑定（端游自动）"
+    )
     start_time = "2026-11-20 10:00:00"
     end_time = "2026-12-31 23:59:59"
     """领取卡赞预约里程碑中「可领取且未领取」的端游/手游礼包。"""

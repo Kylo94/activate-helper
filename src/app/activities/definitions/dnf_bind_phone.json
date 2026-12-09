@@ -2,6 +2,7 @@
   "code": "dnf_bind_phone",
   "name": "绑定手机活动",
   "description": "已绑定手机账号：领首次绑定奖励、每月积分，并用代币券兑换增肥器",
+  "manual_notes": "手机绑定需在游戏内完成短信验证；脚本只领取已绑定账号的奖励",
   "engine": "ide",
   "activity_id": "3_Rsi2sk",
   "url": "https://dnf.qq.com/cp/a20230817info/",

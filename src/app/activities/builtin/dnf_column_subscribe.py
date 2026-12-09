@@ -76,6 +76,8 @@ def _app_params(ctx: ActivityContext, role: Any) -> dict[str, str]:
 
 @register
 class DnfColumnSubscribeActivity(Activity):
+    one_time = True  # 订阅与里程碑奖励均为一次性，活动页日期只存不用
+
     """按订阅数与全站订阅里程碑领取奖励。"""
 
     # 长期入口：分享页 query 的 activityInfo 虽带 startTime/endTime（对应

@@ -145,6 +145,8 @@ def register_configured_http_activities() -> None:
                 "code": config["code"],
                 "name": config["name"],
                 "description": config.get("description", ""),
+                "one_time": bool(config.get("one_time")),
+                "manual_notes": str(config.get("manual_notes") or ""),
                 # 注册但标记不可用，让看板能显示原因，执行前由 runner 拦截
                 "unavailable_reason": reason,
                 "config": config,

@@ -117,6 +117,11 @@ def _soft_call(
 
 @register
 class DnfWegameCarnivalActivity(Activity):
+    manual_notes = (
+        "深渊、太初之路等游戏内任务需自己完成；"
+        "未绑定活动角色时需先在活动页手动绑定一次"
+    )
+
     start_time = "2026-11-27 00:00:00"
     end_time = "2026-12-23 23:59:59"
     code = "dnf_wegame_carnival"

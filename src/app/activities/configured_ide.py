@@ -664,6 +664,8 @@ def register_configured_activities() -> None:
                 "code": config["code"],
                 "name": config["name"],
                 "description": config.get("description", ""),
+                "one_time": bool(config.get("one_time")),
+                "manual_notes": str(config.get("manual_notes") or ""),
                 # 仍然注册但标记为不可用：看板能显示「不可用：原因」，
                 # runner 的 is_available() 检查会在执行前拦截。
                 "unavailable_reason": reason,
