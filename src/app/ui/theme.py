@@ -160,15 +160,17 @@ body {
 .ah-badge-warning { background: rgba(245,158,11,.15); color: var(--ah-warning); border-color: transparent; }
 .ah-badge-info { background: rgba(59,130,246,.13); color: var(--ah-info); border-color: transparent; }
 
-/* 工作台活动卡片：名称与说明为主，状态、有效期与操作为辅 */
+/* 工作台活动卡片：所有卡片同尺寸，卡面只放结论，详情按需弹窗 */
 .ah-activity-grid {
-  display: grid; gap: 14px;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  display: grid; gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-auto-rows: 132px;
 }
 .ah-activity-card {
+  height: 100%; box-sizing: border-box; min-width: 0; overflow: hidden;
   border-left: 4px solid var(--ah-border);
-  padding: 14px 16px 12px; min-width: 0;
-  display: flex; flex-direction: column; justify-content: space-between;
+  padding: 10px 12px;
+  display: flex; flex-direction: column; gap: 6px;
 }
 .ah-activity-card.is-success { border-left-color: var(--ah-positive); }
 .ah-activity-card.is-failed  { border-left-color: var(--ah-negative); }
@@ -178,36 +180,57 @@ body {
   opacity: .58;
   filter: grayscale(.9);
 }
-.ah-activity-head { display: flex; align-items: flex-start; gap: 10px; width: 100%; }
-.ah-activity-heading { flex: 1 1 auto; min-width: 0; }
+.ah-activity-head {
+  display: flex; align-items: flex-start; gap: 8px; width: 100%;
+  flex: 1 1 auto; min-height: 0; flex-wrap: nowrap !important;
+}
+.ah-activity-open {
+  flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; cursor: pointer;
+}
+.ah-activity-heading { min-width: 0; }
 .ah-activity-tags {
-  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0;
+  display: flex; align-items: center; gap: 5px; min-width: 0;
+  flex-wrap: nowrap !important; white-space: nowrap; overflow: hidden;
 }
-.ah-activity-name { font-size: .95rem; font-weight: 700; color: var(--ah-text); }
-.ah-activity-summary {
-  font-size: .74rem; color: var(--ah-text-dim); line-height: 1.5; margin-top: 4px;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+.ah-activity-name {
+  font-size: .9rem; font-weight: 700; color: var(--ah-text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.ah-activity-status { flex: 0 0 auto; }
+.ah-activity-tags .ah-badge { flex: 0 0 auto; font-size: .64rem; }
+.ah-activity-status { flex: 0 0 auto; margin-left: auto; }
 .ah-badge-onetime {
   background: var(--ah-primary-soft); color: var(--ah-primary); border-color: transparent;
 }
-.ah-activity-manual {
-  display: flex; align-items: flex-start; gap: 6px; width: 100%;
-  padding: 6px 8px; border-radius: 8px;
-  background: color-mix(in srgb, var(--ah-warning) 9%, transparent);
-  border-left: 3px solid var(--ah-warning);
-}
-.ah-activity-manual-text {
-  flex: 1; min-width: 0; font-size: .72rem; line-height: 1.45; color: var(--ah-text);
-}
 .ah-activity-meta {
-  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; width: 100%;
-  padding-top: 8px; border-top: 1px solid var(--ah-border);
-  font-size: .72rem; color: var(--ah-text-dim);
+  display: flex; align-items: center; gap: 5px; width: 100%;
+  flex-wrap: nowrap !important;
+  padding-top: 5px; border-top: 1px solid var(--ah-border);
+  font-size: .7rem; color: var(--ah-text-dim);
+  white-space: nowrap; overflow: hidden;
 }
-.ah-activity-actions { display: flex; align-items: center; gap: 8px; width: 100%; }
+.ah-activity-actions {
+  display: flex; align-items: center; gap: 6px; width: 100%;
+  flex-wrap: nowrap !important;
+}
+.ah-activity-actions .ah-btn { min-height: 28px; }
 .ah-activity-run { background: var(--ah-primary-soft) !important; }
+.ah-activity-detail-btn { color: var(--ah-primary) !important; }
+
+/* 活动详情弹窗：卡面省略的内容在这里完整展示 */
+.ah-detail-card { min-width: min(560px, 90vw); max-width: min(720px, 92vw); }
+.ah-detail-title { font-size: 1.05rem; font-weight: 700; }
+.ah-detail-section {
+  width: 100%; gap: 4px; padding: 8px 10px; border-radius: 10px;
+  background: var(--ah-surface-2); border: 1px solid var(--ah-border);
+}
+.ah-detail-label { font-size: .72rem; font-weight: 700; color: var(--ah-text-dim); }
+.ah-detail-text { font-size: .84rem; line-height: 1.55; color: var(--ah-text); }
+.ah-detail-warning { border-left: 3px solid var(--ah-warning); }
+.ah-detail-negative { border-left: 3px solid var(--ah-negative); }
+.ah-detail-message {
+  max-height: 120px; overflow-y: auto; white-space: pre-wrap; word-break: break-all;
+  font-size: .78rem; line-height: 1.5; color: var(--ah-text-dim);
+}
 /* 活动设置页列表仍用 code 小字，工作台卡片不再显示 */
 .ah-activity-code {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;

@@ -87,15 +87,30 @@ def test_activity_cards_expose_metadata() -> None:
 
 
 def test_dashboard_card_hides_engine_code_and_log() -> None:
-    """卡片不再显示类型/code 与截断日志；说明、一次性与人工条件取而代之。"""
+    """卡片只留结论：不显示类型/code/截断日志，人工条件收进详情弹窗。"""
     src = Path("src/app/ui/pages/dashboard_page.py").read_text(encoding="utf-8")
     assert "card.engine.upper()" not in src
     assert "ui.label(card.code)" not in src
     assert "card.last_message[:150]" not in src
+    assert "ah-activity-manual" not in src
     assert "card.description" in src
     assert "card.one_time" in src
     assert "card.manual_notes" in src
     assert "ah-activity-card" in src
+
+
+def test_dashboard_card_details_open_on_click() -> None:
+    """点卡片标题/详情按钮打开共用的详情弹窗，完整信息只在弹窗里渲染。"""
+    src = Path("src/app/ui/pages/dashboard_page.py").read_text(encoding="utf-8")
+    assert "def open_detail(card: services.ActivityCard)" in src
+    assert 'with ui.dialog() as detail_dialog' in src
+    assert 'holder["detail_body"]' in src
+    assert 'holder["detail_dialog"]' in src
+    assert 'ui.element("div").classes("ah-activity-open")' in src
+    assert 'on_click=lambda _, c=card: open_detail(c)' in src
+    assert "dialog.open()" in src
+    for text in ("需手动完成的前置条件", "不可用原因", "有效期与上次结果", "ah-detail-message"):
+        assert text in src
 
 
 def test_form_editor_exposes_card_metadata() -> None:
@@ -111,13 +126,15 @@ def test_theme_has_activity_card_styles() -> None:
     theme = Path("src/app/ui/theme.py").read_text(encoding="utf-8")
     for cls in (
         ".ah-activity-card",
-        ".ah-activity-summary",
-        ".ah-activity-manual",
+        ".ah-activity-open",
         ".ah-activity-meta",
         ".ah-activity-actions",
         ".ah-badge-onetime",
+        ".ah-detail-card",
+        ".ah-detail-message",
     ):
         assert cls in theme
+    assert "grid-auto-rows: 132px" in theme
 
 
 def test_theme_has_home_link_style() -> None:

@@ -275,6 +275,78 @@ def render(settings: Settings) -> None:
         activities_page.request_focus(code)
         navigation.go("activities")
 
+    def open_detail(card: services.ActivityCard) -> None:
+        """卡片只留结论，完整说明与限制在弹窗里按需展示。"""
+        body = holder.get("detail_body")
+        dialog = holder.get("detail_dialog")
+        if not isinstance(body, ui.element) or not isinstance(dialog, ui.dialog):
+            return
+        body.clear()
+        with body:
+            with ui.row().classes("w-full items-center gap-2 flex-wrap"):
+                ui.label(card.name).classes("ah-detail-title")
+                if card.one_time:
+                    ui.label("一次完成").classes("ah-badge ah-badge-onetime")
+                if not card.available:
+                    ui.label("不可用").classes("ah-badge ah-badge-negative")
+                if card.archived and card.available:
+                    ui.label("已归档").classes("ah-badge ah-badge-warning")
+                if card.window_status == "窗口外":
+                    ui.label("窗口外").classes("ah-badge ah-badge-warning")
+                ui.space()
+                ui.label(_STATUS_TAG.get(card.last_status, ("— 未运行", "ah-badge"))[0]).classes(
+                    f"ah-badge {_STATUS_TAG.get(card.last_status, ('— 未运行', 'ah-badge'))[1]}"
+                )
+
+            with ui.column().classes("ah-detail-section"):
+                ui.label("活动说明").classes("ah-detail-label")
+                ui.label(card.description or "暂无说明").classes("ah-detail-text")
+
+            if card.manual_notes:
+                with ui.column().classes("ah-detail-section ah-detail-warning"):
+                    ui.label("需手动完成的前置条件").classes("ah-detail-label")
+                    ui.label(card.manual_notes).classes("ah-detail-text")
+
+            if card.unavailable_reason:
+                with ui.column().classes("ah-detail-section ah-detail-negative"):
+                    ui.label("不可用原因").classes("ah-detail-label")
+                    ui.label(card.unavailable_reason).classes("ah-detail-text")
+
+            with ui.column().classes("ah-detail-section"):
+                ui.label("有效期与上次结果").classes("ah-detail-label")
+                with ui.row().classes("w-full items-center gap-4 flex-wrap"):
+                    ui.label(f"有效期：{card.window_status}").classes("ah-detail-text")
+                    ui.label(
+                        f"上次运行：{card.last_time}" if card.last_time else "尚未运行"
+                    ).classes("ah-detail-text")
+                if card.last_message:
+                    ui.label(card.last_message).classes("ah-detail-message").tooltip(
+                        card.last_message
+                    )
+
+            if card.homepage:
+                with ui.column().classes("ah-detail-section"):
+                    ui.label("活动原址").classes("ah-detail-label")
+                    ui.link(
+                        "活动原址 ↗", target=card.homepage, new_tab=True
+                    ).classes("ah-home-link").tooltip("查看官方规则与奖励详情")
+
+            with ui.row().classes("w-full items-center gap-2 q-mt-sm"):
+                run_btn = ui.button(
+                    "运行", icon="play_arrow",
+                    on_click=lambda _, c=card.code: run_one(c),
+                ).classes("ah-btn ah-activity-run").props("flat dense color=primary")
+                run_btn.on("click", js_handler=_SCROLL_LOG_JS)
+                if card.archived or not card.available:
+                    run_btn.disable()
+                ui.button(
+                    "设置", icon="settings",
+                    on_click=lambda _, c=card.code: open_settings(c),
+                ).classes("ah-btn").props("flat dense")
+                ui.space()
+                ui.button("关闭", on_click=dialog.close).classes("ah-btn").props("flat dense")
+        dialog.open()
+
     def render_grid() -> None:
         area = holder.get("area")
         stats_row = holder.get("stats")
@@ -329,8 +401,8 @@ def render(settings: Settings) -> None:
             grey = " ah-archived" if card.archived else ""
             default_checked = (card.code in remembered) if remembered else card.enabled
             with ui.card().classes(f"ah-card ah-activity-card {state_cls}{grey}"):
-                # 顶部：勾选 + 名称/说明 + 上次领取状态。卡片不展示 code 与引擎类型，
-                # 也不复述截断的日志正文；完整结论保留在状态徽章的悬浮提示里。
+                # 统一紧凑卡片：勾选 + 名称/状态 + 说明一行；说明全文、人工条件、
+                # 上次结果与原址都收进「详情」弹窗，避免不同活动的卡片高度不一致。
                 with ui.row().classes("ah-activity-head"):
                     chk = ui.checkbox(
                         "", value=default_checked and not card.archived,
@@ -339,56 +411,46 @@ def render(settings: Settings) -> None:
                     if card.archived:
                         chk.disable()
                     checks[card.code] = chk
-                    with ui.column().classes("ah-activity-heading"):
-                        with ui.row().classes("ah-activity-tags"):
-                            ui.label(card.name).classes("ah-activity-name")
-                            if card.one_time:
-                                ui.label("一次完成").classes(
-                                    "ah-badge ah-badge-onetime"
-                                ).tooltip("奖励只需领取一次，重复运行只会跳过已领项")
-                            if not card.available:
-                                ui.label("不可用").classes("ah-badge ah-badge-negative")
-                            if card.archived and card.available:
-                                ui.label("已归档").classes("ah-badge ah-badge-warning")
-                            if card.window_status == "窗口外":
-                                ui.label("窗口外").classes("ah-badge ah-badge-warning")
-                        summary = card.description or "暂无说明"
-                        ui.label(summary).classes("ah-activity-summary").tooltip(summary)
-                    status_tip = f"上次结果：{card.last_message or '无详情'}"
-                    if card.last_time:
-                        status_tip += f"\n时间：{card.last_time}"
+                    with ui.element("div").classes("ah-activity-open").on(
+                        "click", lambda _, c=card: open_detail(c)
+                    ):
+                        with ui.column().classes("ah-activity-heading"):
+                            with ui.row().classes("ah-activity-tags"):
+                                ui.label(card.name).classes("ah-activity-name")
+                                if card.one_time:
+                                    ui.label("一次完成").classes(
+                                        "ah-badge ah-badge-onetime"
+                                    ).tooltip("奖励只需领取一次，重复运行只会跳过已领项")
+                                if card.manual_notes:
+                                    ui.label("需手动").classes(
+                                        "ah-badge ah-badge-warning"
+                                    ).tooltip(card.manual_notes)
+                                if not card.available:
+                                    ui.label("不可用").classes("ah-badge ah-badge-negative")
+                                if card.archived and card.available:
+                                    ui.label("已归档").classes("ah-badge ah-badge-warning")
+                                if card.window_status == "窗口外":
+                                    ui.label("窗口外").classes("ah-badge ah-badge-warning")
                     ui.label(tag_text).classes(
                         f"ah-badge {tag_cls} ah-activity-status"
-                    ).tooltip(status_tip)
-
-                # 人工条件 / 不可用原因：只写用户真正必须动手的事，醒目但不占主视觉。
-                if card.unavailable_reason or card.manual_notes:
-                    with ui.row().classes("ah-activity-manual"):
-                        ui.icon(
-                            "report_problem", size="16px"
-                        ).classes("text-negative" if card.unavailable_reason else "text-warning")
-                        manual = (
-                            f"不可用：{card.unavailable_reason}"
-                            if card.unavailable_reason
-                            else f"需手动：{card.manual_notes}"
-                        )
-                        ui.label(manual).classes("ah-activity-manual-text").tooltip(manual)
+                    ).tooltip("点击查看上次领取详情")
 
                 with ui.row().classes("ah-activity-meta"):
                     ui.icon("event", size="14px")
                     ui.label(card.window_status).classes(
                         "text-warning" if card.window_status == "窗口外" else ""
                     )
-                    ui.label(f"上次 {card.last_time}" if card.last_time else "尚未运行")
                     ui.space()
+                    ui.button(
+                        "详情", icon="visibility",
+                        on_click=lambda _, c=card: open_detail(c),
+                    ).classes("ah-btn ah-activity-detail-btn").props("flat dense size=sm")
 
                 with ui.row().classes("ah-activity-actions"):
                     run_btn = ui.button(
                         "运行", icon="play_arrow",
                         on_click=lambda _, c=card.code: run_one(c),
-                    ).classes("ah-btn ah-activity-run").props("flat dense color=primary").tooltip(
-                        "立即执行此活动"
-                    )
+                    ).classes("ah-btn ah-activity-run").props("flat dense color=primary")
                     # 浏览器端滚动日志，不依赖后台任务的客户端上下文
                     run_btn.on("click", js_handler=_SCROLL_LOG_JS)
                     if card.archived or not card.available:
@@ -396,14 +458,7 @@ def render(settings: Settings) -> None:
                     ui.button(
                         "设置", icon="settings",
                         on_click=lambda _, c=card.code: open_settings(c),
-                    ).classes("ah-btn").props("flat dense").tooltip("调整活动配置与专属参数")
-                    ui.space()
-                    # 真实 <a target="_blank">：文字链接比单独的小图标更容易看出用途。
-                    # 常驻活动没有独立活动页时 homepage 为空，直接不渲染。
-                    if card.homepage:
-                        ui.link(
-                            "活动原址 ↗", target=card.homepage, new_tab=True
-                        ).classes("ah-home-link").tooltip("查看官方规则与奖励详情")
+                    ).classes("ah-btn").props("flat dense")
 
         with area:
             for card in active:
@@ -453,6 +508,11 @@ def render(settings: Settings) -> None:
     holder["stats"] = ui.row().classes("w-full gap-3 q-mb-md flex-wrap")
     holder["area"] = ui.element("div").classes("ah-activity-grid w-full")
     holder["archive_area"] = ui.element("div").classes("w-full")
+
+    # 一个全局详情弹窗：所有活动共用，避免每张卡片都挂一个隐藏弹窗。
+    with ui.dialog() as detail_dialog, ui.card().classes("ah-card ah-detail-card q-pa-lg"):
+        holder["detail_body"] = ui.column().classes("w-full gap-3")
+    holder["detail_dialog"] = detail_dialog
 
     with ui.card().classes("ah-card ah-log-card q-pa-md w-full q-mt-md"):
         with ui.row().classes("w-full items-center"):
