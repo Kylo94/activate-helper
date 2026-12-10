@@ -53,6 +53,27 @@ class LicenseStatus:
         now = dt.datetime.now(dt.UTC)
         return max(0, (exp - now).days)
 
+    @property
+    def remaining_text(self) -> str:
+        """人类可读剩余时长；不足 1 天时按小时/分钟显示，避免 1 天码显示「0 天」。"""
+        if not self.expires_at:
+            return "已到期"
+        try:
+            exp = dt.datetime.fromisoformat(self.expires_at.replace("Z", "+00:00"))
+        except ValueError:
+            return "已到期"
+        delta = exp - dt.datetime.now(dt.UTC)
+        if delta <= dt.timedelta(0):
+            return "已到期"
+        total_minutes = int(delta.total_seconds() // 60)
+        days, rem = divmod(total_minutes, 1440)
+        hours, minutes = divmod(rem, 60)
+        if days:
+            return f"{days} 天 {hours} 小时"
+        if hours:
+            return f"{hours} 小时 {minutes} 分"
+        return f"{max(1, minutes)} 分钟"
+
 
 def _b64url_decode(text: str) -> bytes:
     padding = "=" * (-len(text) % 4)

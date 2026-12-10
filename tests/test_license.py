@@ -13,6 +13,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from app.config import Settings
 from app.db import create_session, ensure_schema, init_db
 from app.license import (
+    LicenseStatus,
     activate,
     delete_license,
     license_status,
@@ -102,6 +103,22 @@ def test_save_and_load_encrypted(settings, keypair) -> None:
     status = license_status("123456", settings, public_key_b64=pub)
     assert status.valid is True
     assert status.days_left >= 29
+
+
+def test_remaining_text_short_durations() -> None:
+    """1 天激活码不应显示「0 天」，按小时/分钟自适应展示。"""
+    now = dt.datetime.now(dt.UTC)
+
+    def status(hours: float) -> LicenseStatus:
+        exp = (now + dt.timedelta(hours=hours)).isoformat()
+        return LicenseStatus(valid=True, expires_at=exp)
+
+    assert "小时" in status(23.5).remaining_text
+    assert "天" in status(26).remaining_text
+    assert "分" in status(0.5).remaining_text
+    assert "天" not in status(23.5).remaining_text
+    assert status(-1).remaining_text == "已到期"
+    assert LicenseStatus(valid=True).remaining_text == "已到期"
 
 
 def test_license_status_reasons(settings, keypair) -> None:

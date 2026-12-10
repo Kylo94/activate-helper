@@ -51,7 +51,7 @@ def render(settings: Settings) -> None:
             status = license_status(qq, settings, machine_id=get_machine_id())
             if status.valid:
                 status_label.text = (
-                    f"✅ 已授权 · 到期 {status.expires_at}（剩余 {status.days_left} 天）"
+                    f"✅ 已授权 · 到期 {status.expires_at}（剩余 {status.remaining_text}）"
                 )
                 hint_label.text = "可拉取新活动；到期后已下载活动仍可用到活动结束。"
             else:
@@ -121,9 +121,13 @@ def render(settings: Settings) -> None:
                     detail = result.reason
                 sync_hint.text = detail
                 ui.notify(
-                    "收费活动已更新" if result.updated else result.reason,
+                    "活动已更新到最新" if result.updated else result.reason,
                     type="positive" if result.ok else "warning",
                 )
+                if result.updated:
+                    # sync 里已重新注册缓存活动；通知工作台等页面立即重读活动列表，
+                    # 否则要等工作台 30 秒定时刷新才会出现新同步的活动。
+                    ui_state.notify_account_changed()
             finally:
                 syncing["active"] = False
                 sync_button.enable()

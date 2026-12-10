@@ -264,7 +264,7 @@ def _cmd_license_status(args: argparse.Namespace, settings: Settings) -> int:
         if status.valid:
             print(
                 f"#{account.id} {account.name} QQ={qq}  有效  到期={status.expires_at}"
-                f"  剩余={status.days_left}天"
+                f"  剩余={status.remaining_text}"
             )
         else:
             print(f"#{account.id} {account.name} QQ={qq}  无效：{status.reason}")
