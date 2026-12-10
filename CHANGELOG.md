@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.42.2] - 2026-12-10
+
+### 变更
+
+- 收费授权服务正式上线：客户端默认 `license_server_url` 由开发期写死的 `http://127.0.0.1:18090` 改为正式地址 `https://kylols.top`（Caddy 反代 + Let's Encrypt 自动 HTTPS）。授权服务部署于阿里云，密钥与数据完整迁移，签名链与客户端内置公钥一致。本地调试仍可用 `DNF_LICENSE_SERVER_URL` 环境变量覆盖。公网 HTTPS 端到端验证通过：激活 → 验签 → 8 文件完整性校验 → 写入 → 注册全链路成功。
+
 ## [1.42.1] - 2026-12-09
 
 ### 修复
