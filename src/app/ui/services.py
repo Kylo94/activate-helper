@@ -269,25 +269,28 @@ class ActivitySettingItem:
     name: str
     description: str
     engine: str
-    source: str  # "script" = definitions/*.json；"builtin" = Python 适配器
-    filename: str  # 脚本活动对应定义文件名；固定活动为空
+    # script = definitions/*.json；remote = 服务端下发的 JSON；builtin = Python 适配器
+    source: str
+    filename: str  # 脚本活动对应定义文件名；服务端下发与固定活动为空
     available: bool
     unavailable_reason: str
     archived: bool
     error: str = ""
+    # 服务端下发 JSON 的只读配置，供单步调试使用（不可在本地编辑保存）
+    debug_config: dict[str, Any] = field(default_factory=dict)
 
     @property
     def group(self) -> str:
-        """互斥分组：归档优先，其次固定活动，最后脚本活动。"""
+        """互斥分组：归档优先，其次不可修改（固定 + 服务端下发），最后脚本活动。"""
         if self.archived:
             return "disabled"
-        if self.source == "builtin":
+        if self.source in ("builtin", "remote"):
             return "builtin"
         return "script"
 
 
 def activity_setting_items() -> list[ActivitySettingItem]:
-    """全部活动（含 Python 固定活动），供活动设置页列表与齿轮跳转定位。"""
+    """全部活动（含服务端下发与 Python 固定活动），供设置页列表与齿轮跳转定位。"""
     from app.activities import definition_store as store
 
     configs = {c["code"]: c for c in load_activity_configs()}
@@ -314,21 +317,33 @@ def activity_setting_items() -> list[ActivitySettingItem]:
                     error=definition.error,
                 )
             )
-        else:
-            reason = str(config.get("unavailable_reason") or "") or cls.unavailable_reason
-            items.append(
-                ActivitySettingItem(
-                    code=code,
-                    name=cls.name,
-                    description=cls.description,
-                    engine=config.get("engine", "python"),
-                    source="builtin",
-                    filename="",
-                    available=available,
-                    unavailable_reason=reason,
-                    archived=config.get("disabled") is True or bool(reason) or not available,
-                )
+            continue
+
+        # 服务端下发的配置驱动活动：能走到这里说明不在 definitions/ 目录，
+        # 而 cls.config 带 steps 即配置驱动（内置 Python 适配器没有 config）。
+        # 这类活动只读（本地保存会破坏缓存 hash），但可单步调试，故单列 remote。
+        cls_config = getattr(cls, "config", None)
+        remote_config = (
+            dict(cls_config)
+            if isinstance(cls_config, dict) and cls_config.get("steps")
+            else {}
+        )
+        cfg = remote_config or config
+        reason = str(cfg.get("unavailable_reason") or "") or cls.unavailable_reason
+        items.append(
+            ActivitySettingItem(
+                code=code,
+                name=str(cfg.get("name") or cls.name),
+                description=str(cfg.get("description") or cls.description),
+                engine=str(cfg.get("engine") or "python"),
+                source="remote" if remote_config else "builtin",
+                filename="",
+                available=available,
+                unavailable_reason=reason,
+                archived=cfg.get("disabled") is True or bool(reason) or not available,
+                debug_config=dict(remote_config) if remote_config else {},
             )
+        )
     return items
 
 

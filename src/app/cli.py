@@ -61,6 +61,12 @@ def _bootstrap(settings: Settings) -> None:
     init_db(settings.database_url, debug=settings.debug)
     ensure_schema()
     ensure_definitions_dir()
+    # 恢复已缓存的服务端下发活动（含同 code 修复包）：使用权与拉取权分离，
+    # 不依赖 license。CLI 的 activities/run/activity-enable 因此能看到这些活动，
+    # 与 Web UI 启动时 remote.register_cached_activities() 行为一致。
+    from app.activities import remote
+
+    remote.register_cached_activities()
 
 
 def _build_parser() -> argparse.ArgumentParser:

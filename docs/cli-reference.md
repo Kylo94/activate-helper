@@ -23,7 +23,7 @@
 | `accounts` | 列出全部账号 | — |
 | `account-remove` | 删除账号及其登录态、凭证、开关、记录 | 位置参数 `account_id` |
 | `verify` | 探测 skey / 道聚城 QC / 助手三套登录态是否有效 | `--account` 必填 |
-| `activities` | 列出所有活动（含不可用及原因） | — |
+| `activities` | 列出所有活动（含不可用及原因，以及从服务端同步缓存到本地的活动） | — |
 | `activity-enable` | 为账号启用活动 | `--account`、`--activity` 必填 |
 | `activity-disable` | 为账号关闭活动 | `--account`、`--activity` 必填 |
 | `activity-extra` | 设置/查看账号某活动的额外参数 | `--account`、`--activity` 必填；`--json` 传 JSON 对象则写入，不传则查看 |
