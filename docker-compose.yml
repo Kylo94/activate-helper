@@ -6,8 +6,9 @@ services:
     pull_policy: always
     container_name: dnf-helper
     restart: unless-stopped
+    platform: linux/amd64
     ports:
-      - "8080:8080"
+      - "8083:8080"
     volumes:
       # 数据库与登录态持久化；密钥单独存 .env，勿写进镜像
       - ./data:/data

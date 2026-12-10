@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.43.1] - 2026-12-10
+
+### 修复
+
+- `docker-compose.yml` 显式声明 `platform: linux/amd64`，避免在 Apple Silicon（arm64）机器上拉取到架构不匹配的镜像；宿主机端口由 `8080` 调整为 `8083`，规避与本机其他服务占用 8080 时的冲突。
+
 ## [1.43.0] - 2026-12-10
 
 ### 新增
