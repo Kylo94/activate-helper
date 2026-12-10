@@ -51,11 +51,18 @@ def test_accounts_page_automatically_probes_on_entry() -> None:
     assert "ui.timer(0.3, lambda: asyncio.create_task(auto_verify()), once=True)" in source
 
 
-def test_dashboard_log_follows_tail() -> None:
-    source = Path(dashboard_page.__file__).read_text(encoding="utf-8")
-    start = source.index("def render_log()")
-    end = source.index("def log(", start)
-    assert "follow_log_tail()" in source[start:end]
-    tail_start = source.index("async def scroll_log_tail")
-    tail_end = source.index("def render_log(", tail_start)
-    assert "ui.run_javascript(_SCROLL_LOG_BOTTOM_JS)" in source[tail_start:tail_end]
+def test_log_follows_tail_via_frontend_observer() -> None:
+    """日志跟随末尾走前端 MutationObserver，不依赖服务端的 client 上下文。"""
+    from app.ui import theme
+
+    theme_src = Path(theme.__file__).read_text(encoding="utf-8")
+    assert "_LOG_FOLLOW_JS" in theme_src
+    assert "MutationObserver" in theme._LOG_FOLLOW_JS
+    assert ".ah-terminal" in theme._LOG_FOLLOW_JS
+    assert "el.scrollTop = el.scrollHeight" in theme._LOG_FOLLOW_JS
+    assert "ui.add_head_html(_LOG_FOLLOW_JS)" in theme_src
+
+    # dashboard 不应再保留失效的服务端滚动兜底（后台任务里 run_javascript 会静默失败）
+    dash_src = Path(dashboard_page.__file__).read_text(encoding="utf-8")
+    assert "_SCROLL_LOG_BOTTOM_JS" not in dash_src
+    assert "follow_log_tail" not in dash_src

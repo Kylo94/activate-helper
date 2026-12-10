@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.43.4] - 2026-12-10
+
+### 修复
+
+- 执行日志改为始终自动滚动到最后一行：原实现靠 `asyncio.create_task` + `ui.run_javascript` 在 timer 回调里触发滚动，脱离客户端上下文后静默失败，表现为日志不跟随；且旧 JS 带「距底部 120px 内才滚动」条件，无法始终显示末行。现改由 `theme` 注入的前端 `MutationObserver` 监听 `.ah-terminal` 内容变化直接把滚动条拉到底，工作台与执行页通用，不再依赖服务端上下文。
+
 ## [1.43.3] - 2026-12-10
 
 ### 修复

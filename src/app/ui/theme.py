@@ -418,6 +418,35 @@ body {
 </style>
 """
 
+# 执行日志自动跟随末尾：内容由服务端整体替换 innerHTML，用 MutationObserver
+# 在浏览器端监听变化后把滚动条拉到底，始终显示最后一行。纯前端实现，不依赖
+# ui.run_javascript 的客户端上下文（后台任务/timer 里调用会静默失败）。
+# watchdog 定时巡检并补绑新出现的日志容器（Tab 切换会重建 DOM）。
+_LOG_FOLLOW_JS = """
+<script>
+(function () {
+  function bind() {
+    document.querySelectorAll('.ah-terminal').forEach(function (el) {
+      if (el.__ahLogTailBound) return;
+      el.__ahLogTailBound = true;
+      function tail() { el.scrollTop = el.scrollHeight; }
+      if (window.MutationObserver) {
+        var obs = new MutationObserver(tail);
+        obs.observe(el, { childList: true, subtree: true, characterData: true });
+      }
+      tail();
+    });
+  }
+  bind();
+  if (window.MutationObserver) {
+    var watcher = new MutationObserver(bind);
+    watcher.observe(document.documentElement, { childList: true, subtree: true });
+  }
+  setInterval(bind, 1000);
+})();
+</script>
+"""
+
 
 def inject() -> None:
     """注入主题 CSS 与语义色（每个页面连接调用一次，样式幂等）。"""
@@ -431,3 +460,4 @@ def inject() -> None:
         info=INFO,
     )
     ui.add_head_html(_CSS)
+    ui.add_head_html(_LOG_FOLLOW_JS)
