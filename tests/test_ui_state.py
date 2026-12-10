@@ -183,11 +183,20 @@ def test_selectable_checked_excludes_archived() -> None:
     """全选 / 勾选记忆不得把归档活动带入批量执行。"""
     from app.ui.pages.dashboard_page import selectable_checked
 
-    selectable = ["dnf_luodiye", "dnf_bbs_signin"]
+    selectable = ["dnf_bind_phone", "dnf_bbs_signin"]
     all_values = {
-        "dnf_luodiye": True,
+        "dnf_bind_phone": True,
         "dnf_bbs_signin": True,
-        "dnf_lucky_coin": True,  # 归档活动被全选置真
+        "dnf_recall_guide": True,  # 归档活动被全选置真
     }
     assert selectable_checked(selectable, all_values) == selectable
-    assert selectable_checked(selectable, {"dnf_lucky_coin": True}) == []
+    assert selectable_checked(selectable, {"dnf_recall_guide": True}) == []
+
+
+def test_activity_drawer_text_shows_counts_only() -> None:
+    """活动抽屉折叠时只显示数量结论，不泄漏卡片细节。"""
+    from app.ui.pages.dashboard_page import activity_drawer_text
+
+    text = activity_drawer_text(18, 3, 2)
+    assert text == "🎴 活动列表（可运行 18 · 已勾选 3 · 已归档 2）"
+    assert "详情" not in text and "设置" not in text

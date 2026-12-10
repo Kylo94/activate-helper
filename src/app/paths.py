@@ -68,6 +68,16 @@ def default_definitions_dir() -> Path:
     return resource_root() / "app" / "activities" / "definitions"
 
 
+def default_paid_dir() -> Path:
+    """收费活动缓存目录：服务端下发、验签后写入，与可编辑 definitions 隔离。
+
+    独立目录保证 ``reload_activities()`` 不会把收费活动当内置副本清掉，
+    用户也不能直接改这里的 JSON 绕过 tier。license 过期只阻止再拉取，
+    已缓存文件保留到活动结束（决策 4：license 管拉取权不管使用权）。
+    """
+    return user_data_dir() / "paid_activities"
+
+
 def browser_profile_dir() -> Path:
     """持久化浏览器 profile：打包版也放用户目录。"""
     return Path.home() / APP_DIR_NAME / "browser-profile"

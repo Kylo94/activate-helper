@@ -31,6 +31,15 @@ _STATUS_BADGE = {
     "info": ("ℹ 提示", "ah-badge-info"),
 }
 
+
+def use_cached_debug_config(source: str, debug_config: dict[str, Any]) -> bool:
+    """只有服务端下发的只读活动才直接用缓存配置调试。
+
+    本地脚本活动即使有 ``debug_config`` 残留，也必须走编辑器当前文本，
+    保证「未保存的改动也能调试」这一既有行为不被破坏。
+    """
+    return source == "remote" and bool(debug_config)
+
 # 工作台齿轮跳转：预填要选中的活动 code，render 侧 timer 消费
 _FOCUS_REQUEST: dict[str, str] = {}
 
@@ -56,6 +65,7 @@ def render(settings: Settings) -> None:
         "busy": False,
         "mode": "form",
         "config": {},
+        "debug_config": {},
         "form_text": "",
     }
     holder: dict[str, object] = {}
@@ -139,19 +149,35 @@ def render(settings: Settings) -> None:
         state["code"] = code
         state["source"] = item.source
         state["confirm_delete"] = ""
-        fixed = item.source == "builtin"
+        # script：可编辑可调试；remote：服务端下发的 JSON，只读但可单步调试；
+        # builtin：Python 适配器，无 JSON 步骤，两者都不适用。
+        editable = item.source == "script"
+        debuggable = item.source in ("script", "remote")
+        state["debug_config"] = item.debug_config
         editor_card = holder.get("editor_card")
         debug_card = holder.get("debug_card")
         if isinstance(editor_card, ui.card):
-            editor_card.set_visibility(not fixed)
+            editor_card.set_visibility(editable)
         if isinstance(debug_card, ui.card):
-            # 固定活动没有 JSON 步骤定义，单步调试不适用
-            debug_card.set_visibility(not fixed)
-            if fixed:
+            debug_card.set_visibility(debuggable)
+            if not debuggable:
                 _reset_debug(quiet=True)
         title = holder.get("title")
         meta = holder.get("meta")
-        if fixed:
+        if item.source == "remote":
+            if isinstance(title, ui.label):
+                title.text = f"{item.name} · 服务端下发（只读）"
+            if isinstance(meta, ui.label):
+                meta.text = (
+                    f"{item.code} · 由服务端下发，可单步调试；修改请在服务端活动包发布后同步"
+                    + (f" · ⚠ {item.unavailable_reason}" if item.unavailable_reason else "")
+                )
+                meta.classes(
+                    "text-caption text-negative"
+                    if item.unavailable_reason else "text-caption ah-muted"
+                )
+            select_cached_config(item.debug_config)
+        elif item.source == "builtin":
             if isinstance(title, ui.label):
                 title.text = f"{item.name} · 固定活动"
             if isinstance(meta, ui.label):
@@ -201,6 +227,15 @@ def render(settings: Settings) -> None:
             meta.classes(
                 "text-caption text-negative" if info.error else "text-caption ah-muted"
             )
+
+    def select_cached_config(config: dict[str, Any]) -> None:
+        """服务端下发的配置活动：把只读配置放进调试数据源，不写回本地定义目录。
+
+        编辑器卡片整体隐藏，但调试面板要用同一份配置；用 ``debug_config``
+        作为调试输入，避免把服务端下发的配置误存进 definitions/ 破坏缓存 hash。
+        """
+        state["config"] = config
+        state["debug_config"] = config
 
     def _render_def_row(item: Any) -> None:
         selected = item.code == state["code"]
@@ -433,12 +468,17 @@ def render(settings: Settings) -> None:
     async def debug_start() -> None:
         state["busy"] = True
         try:
-            text = current_text()
-            try:
-                config = parse_config_text(text, state["filename"] or "当前配置")
-            except ValueError as exc:
-                ui.notify(f"配置无效，无法调试：{exc}", type="negative")
-                return
+            # 服务端下发的活动只读：直接用已校验的缓存配置，不经过编辑器文本。
+            # 本地脚本活动仍用当前编辑器文本，支持「未保存也能调试」。
+            if use_cached_debug_config(state["source"], state.get("debug_config") or {}):
+                config = state["debug_config"]
+            else:
+                text = current_text()
+                try:
+                    config = parse_config_text(text, state["filename"] or "当前配置")
+                except ValueError as exc:
+                    ui.notify(f"配置无效，无法调试：{exc}", type="negative")
+                    return
             account_id = state["account_id"]
             if not account_id:
                 ui.notify("请先选择账号", type="warning")

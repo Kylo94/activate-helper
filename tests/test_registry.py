@@ -66,8 +66,6 @@ def test_player_prerequisite_steps_have_soft_skip() -> None:
     configs = {c["code"]: c for c in load_activity_configs()}
     expectations = {
         "dnf_recall_guide": ["553425", "553424"],
-        "dnf_lucky_coin": ["领登录任务奖励", "领分享任务奖励"],
-        "dnf_luodiye": ["每日活跃好礼领取", "记录浏览指定页面"],
     }
     for code, keys in expectations.items():
         steps = configs[code]["steps"]

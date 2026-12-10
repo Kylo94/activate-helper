@@ -3,6 +3,8 @@
 账号取自全局 state（顶部选择器），切换账号时恢复该账号上次的活动勾选。
 活动勾选变化会按账号持久化；卡片上的执行按钮直接跑单个活动，
 底部「开始执行」批量跑所有勾选活动。日志区沿用终端风彩色渲染。
+卡片收进默认折叠的活动抽屉，标题给出可运行/已勾选/已归档数量，
+避免活动多时工作台被撑得过长；抽屉展开状态在自动刷新时保留。
 """
 
 from __future__ import annotations
@@ -15,7 +17,7 @@ from typing import Any
 from nicegui import run, ui
 
 from app.config import Settings
-from app.ui import navigation, services, state
+from app.ui import navigation, services, session_check_card, state
 
 _STATUS_TAG = {
     "success": ("✅ 成功", "ah-badge-positive"),
@@ -39,7 +41,6 @@ _SCROLL_LOG_JS = (
     "?.scrollIntoView({behavior: 'smooth', block: 'start'})"
 )
 
-
 def brief_task_message(message: str, has_steps: bool) -> str:
     """有子步骤时父节点只保留「｜」前的结论，避免与子步骤重复打印。"""
     return message.split("｜", 1)[0] if has_steps else message
@@ -48,6 +49,14 @@ def brief_task_message(message: str, has_steps: bool) -> str:
 def selectable_checked(selectable: list[str], values: dict[str, bool]) -> list[str]:
     """只返回可运行且被勾选的活动 code；归档活动即使被置真也不得执行。"""
     return [code for code in selectable if values.get(code, False)]
+
+
+def activity_drawer_text(active_n: int, checked_n: int, archived_n: int) -> str:
+    """折叠状态下的抽屉标题：只给数量结论，展开才看卡片细节。"""
+    return (
+        f"🎴 活动列表（可运行 {active_n} · "
+        f"已勾选 {checked_n} · 已归档 {archived_n}）"
+    )
 
 
 def render(settings: Settings) -> None:
@@ -104,6 +113,8 @@ def render(settings: Settings) -> None:
             log_el.content = "".join(
                 item if isinstance(item, str) else task_html(item) for item in log_items
             )
+            # 滚动到末尾由 theme 注入的前端 MutationObserver 统一处理：
+            # 服务端 ui.run_javascript 在 timer/后台任务里没有 client 上下文会静默失败。
 
     def log(text: str, cls: str = "") -> None:
         safe = html.escape(text)
@@ -194,6 +205,21 @@ def render(settings: Settings) -> None:
 
     restoring = {"active": False}
 
+    def update_activity_drawer_label() -> None:
+        """抽屉标题只放结论：折叠时也能看清可运行/已勾选/已归档数量。"""
+        drawer = holder.get("activity_drawer")
+        if not isinstance(drawer, ui.expansion):
+            return
+        if state.selected_account_id() is None:
+            drawer.set_text("🎴 活动列表（请先在顶部选择账号）")
+            return
+        archived_n = sum(1 for c in cards if c.archived)
+        drawer.set_text(
+            activity_drawer_text(
+                len(selectable_codes), len(checked_codes()), archived_n
+            )
+        )
+
     def persist_selection() -> None:
         if restoring["active"]:
             return
@@ -201,6 +227,7 @@ def render(settings: Settings) -> None:
         if aid is None:
             return
         state.remember_activities(aid, checked_codes(), settings)
+        update_activity_drawer_label()
 
     def checked_codes() -> list[str]:
         # 归档 / 不可用活动即使被脚本置为勾选，也不得进入批量执行
@@ -285,6 +312,10 @@ def render(settings: Settings) -> None:
         with body:
             with ui.row().classes("w-full items-center gap-2 flex-wrap"):
                 ui.label(card.name).classes("ah-detail-title")
+                if card.tier == "paid":
+                    ui.label("PRO").classes("ah-badge ah-badge-paid").tooltip(
+                        "收费活动：授权后可拉取，已下载可用到活动结束"
+                    )
                 if card.one_time:
                     ui.label("一次完成").classes("ah-badge ah-badge-onetime")
                 if not card.available:
@@ -293,6 +324,8 @@ def render(settings: Settings) -> None:
                     ui.label("已归档").classes("ah-badge ah-badge-warning")
                 if card.window_status == "窗口外":
                     ui.label("窗口外").classes("ah-badge ah-badge-warning")
+                if card.window_status == "已结束":
+                    ui.label("已过期").classes("ah-badge ah-badge-negative")
                 ui.space()
                 ui.label(_STATUS_TAG.get(card.last_status, ("— 未运行", "ah-badge"))[0]).classes(
                     f"ah-badge {_STATUS_TAG.get(card.last_status, ('— 未运行', 'ah-badge'))[1]}"
@@ -368,6 +401,7 @@ def render(settings: Settings) -> None:
         if aid is None:
             with area:
                 ui.label("请先在顶部选择账号，或到「账号」页添加").classes("ah-muted q-pa-md")
+            update_activity_drawer_label()
             return
         cards_all = services.activity_cards(aid, settings)
         active = [c for c in cards_all if not c.archived]
@@ -417,6 +451,10 @@ def render(settings: Settings) -> None:
                         with ui.column().classes("ah-activity-heading"):
                             with ui.row().classes("ah-activity-tags"):
                                 ui.label(card.name).classes("ah-activity-name")
+                                if card.tier == "paid":
+                                    ui.label("PRO").classes(
+                                        "ah-badge ah-badge-paid"
+                                    ).tooltip("收费活动：授权后可拉取，已下载可用到活动结束")
                                 if card.one_time:
                                     ui.label("一次完成").classes(
                                         "ah-badge ah-badge-onetime"
@@ -431,6 +469,8 @@ def render(settings: Settings) -> None:
                                     ui.label("已归档").classes("ah-badge ah-badge-warning")
                                 if card.window_status == "窗口外":
                                     ui.label("窗口外").classes("ah-badge ah-badge-warning")
+                                if card.window_status == "已结束":
+                                    ui.label("已过期").classes("ah-badge ah-badge-negative")
                     ui.label(tag_text).classes(
                         f"ah-badge {tag_cls} ah-activity-status"
                     ).tooltip("点击查看上次领取详情")
@@ -438,7 +478,8 @@ def render(settings: Settings) -> None:
                 with ui.row().classes("ah-activity-meta"):
                     ui.icon("event", size="14px")
                     ui.label(card.window_status).classes(
-                        "text-warning" if card.window_status == "窗口外" else ""
+                        "text-warning"
+                        if card.window_status in ("窗口外", "已结束") else ""
                     )
                     ui.space()
                     ui.button(
@@ -460,20 +501,37 @@ def render(settings: Settings) -> None:
                         on_click=lambda _, c=card.code: open_settings(c),
                     ).classes("ah-btn").props("flat dense")
 
+        # 分两栏：长期有效/免费脚本（tier=free）与服务端下发的更新脚本（tier=paid）。
+        # 标记只用一行淡色小字 + 极淡分隔线，避免破坏卡片整体观感。
+        free_cards = [c for c in active if c.tier != "paid"]
+        update_cards = [c for c in active if c.tier == "paid"]
+
+        def render_card_group(caption: str, group: list[services.ActivityCard]) -> None:
+            if not group:
+                return
+            with ui.column().classes("ah-activity-col flex-1 min-w-0"):
+                ui.label(caption).classes("ah-activity-col-caption")
+                with ui.element("div").classes("ah-activity-grid w-full"):
+                    for card in group:
+                        render_card(card)
+
         with area:
-            for card in active:
-                render_card(card)
+            render_card_group("长期有效 · 免费脚本", free_cards)
+            if free_cards and update_cards:
+                ui.element("div").classes("ah-activity-col-sep")
+            render_card_group("更新脚本", update_cards)
         selectable_codes.extend(card.code for card in active)
         # 归档区独立于活动网格渲染：展开时不会再撑高正常卡片
         with archive_area:
             if archived:
                 with ui.expansion(
-                    f"📦 已归档 / 不可用活动（{len(archived)}）", icon="archive"
+                    f"📦 已归档 / 已过期 / 不可用活动（{len(archived)}）", icon="archive"
                 ).classes("ah-form-section w-full q-mt-md"):
                     with ui.element("div").classes("ah-activity-grid w-full"):
                         for card in archived:
                             render_card(card)
         restoring["active"] = False
+        update_activity_drawer_label()
 
     def refresh() -> None:
         render_grid()
@@ -487,6 +545,9 @@ def render(settings: Settings) -> None:
         ui.button(icon="refresh", on_click=refresh).classes("ah-btn").props(
             "flat dense"
         ).tooltip("刷新")
+
+    # 登录态检测置顶：常用入口，复用账号页同一套三路只读探测
+    session_check_card.render(settings)
 
     # 操作栏置顶：全选 / 全不选 / 中止 / 开始执行，卡片区不再重复按钮
     with ui.card().classes("ah-card q-pa-sm w-full q-mb-md"):
@@ -505,9 +566,17 @@ def render(settings: Settings) -> None:
                 "开始", icon="play_arrow", on_click=lambda: start()
             ).classes("ah-btn").props("color=primary")
 
-    holder["stats"] = ui.row().classes("w-full gap-3 q-mb-md flex-wrap")
-    holder["area"] = ui.element("div").classes("ah-activity-grid w-full")
-    holder["archive_area"] = ui.element("div").classes("w-full")
+    # 活动抽屉：卡片统一收进一个折叠面板，避免工作台被大量卡片撑长。
+    # 面板本体在 refresh() 时不会重建，只清空内部区域，展开/收起状态可保留。
+    with ui.expansion("🎴 活动列表（点击展开）", icon="unfold_more").classes(
+        "ah-activity-drawer w-full"
+    ) as activity_drawer:
+        holder["activity_drawer"] = activity_drawer
+        with ui.column().classes("w-full q-pa-sm gap-3"):
+            holder["stats"] = ui.row().classes("w-full gap-3 flex-wrap")
+            # 活动卡片按「长期有效/免费」与「更新脚本」分两栏；分栏标记极淡，不破坏整体
+            holder["area"] = ui.element("div").classes("ah-activity-columns w-full")
+            holder["archive_area"] = ui.element("div").classes("w-full")
 
     # 一个全局详情弹窗：所有活动共用，避免每张卡片都挂一个隐藏弹窗。
     with ui.dialog() as detail_dialog, ui.card().classes("ah-card ah-detail-card q-pa-lg"):

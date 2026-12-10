@@ -21,6 +21,10 @@ QC_QC_FAILED: Response = {"ret": "-9908", "msg": "对不起，手Q互联登录�
 AMS_OK: Response = {"ret": "0", "flowRet": {"iRet": "0", "sMsg": "MODULE OK"}}
 AMS_REJECTED: Response = {"ret": "101", "flowRet": {"iRet": "101", "sMsg": "非常抱歉，请先登录！"}}
 LOGIN_EVENT: Response = {"ret": -50930, "msg": "nil"}
+# 助手 /game/chatroles：有效返回角色列表；真实失效样本是 returnCode=0 但带 returnMsg
+HELPER_OK: Response = {"returnCode": 0, "data": {"roles": [{"roleId": "r-1"}]}}
+HELPER_EXPIRED: Response = {"returnCode": 0, "returnMsg": "登录态失效，请重新登录"}
+HELPER_REJECTED: Response = {"returnCode": 1001, "returnMsg": "token 无效"}
 
 
 class FakeHttp:
@@ -30,6 +34,7 @@ class FakeHttp:
         self.by_keyword = by_keyword
         self.urls: list[str] = []
         self.cookies: list[str] = []
+        self.post_data: list[dict[str, str]] = []
 
     def _reply(self, url: str, method: str) -> Response:
         self.urls.append(f"{method} {url}")
@@ -44,6 +49,7 @@ class FakeHttp:
         return self._reply(url, "GET")
 
     def post_form(self, url: str, data: dict[str, str], **_: Any) -> Response:
+        self.post_data.append(data)
         return self._reply(url, "POST")
 
     def cookie_names(self) -> list[str]:
@@ -263,3 +269,61 @@ def test_relogin_hint_both() -> None:
     hint = relogin_hint(result)
     assert "qr-login" in hint
     assert "qc-login" in hint
+
+
+def _verify_helper(responses: dict[str, Response | Exception], **kwargs: Any) -> SessionCheckResult:
+    return _verify(
+        http_client=FakeHttp(responses),
+        helper_user_id="u-1",
+        helper_token="tk-1",
+        **kwargs,
+    )
+
+
+def test_helper_valid_is_reported_separately() -> None:
+    """助手票据通过角色查询验证，结论单独出现在汇总里。"""
+    result = _verify_helper(_responses(**{"game/chatroles": HELPER_OK}))
+    assert result.helper_status == STATUS_OK
+    assert "1 个角色" in result.helper_detail
+    assert result.overall_ok is True
+    assert "助手：登录态有效" in result.summary()
+
+
+def test_helper_expired_with_zero_return_code_is_invalid() -> None:
+    """真实失效样本：returnCode=0 但 returnMsg 明确说登录态失效。"""
+    result = _verify_helper(_responses(**{"game/chatroles": HELPER_EXPIRED}))
+    assert result.helper_status == STATUS_INVALID
+    assert result.overall_ok is False
+    hint = relogin_hint(result)
+    assert "助手凭证" in hint and "扫码" in hint
+    assert "qr-login" not in hint  # 不能误导用户去重扫 QQ
+
+
+def test_helper_nonzero_return_code_is_invalid() -> None:
+    result = _verify_helper(_responses(**{"game/chatroles": HELPER_REJECTED}))
+    assert result.helper_status == STATUS_INVALID
+
+
+def test_helper_missing_credentials_is_unknown() -> None:
+    """未导入助手三件套时只标 unknown，不影响其他两侧结论。"""
+    result = _verify()
+    assert result.helper_status == STATUS_UNKNOWN
+    assert "未导入" in result.helper_detail
+    assert result.overall_ok is True
+
+
+def test_helper_network_error_is_unknown() -> None:
+    result = _verify_helper(
+        _responses(**{"game/chatroles": HttpError("连接超时")})
+    )
+    assert result.helper_status == STATUS_UNKNOWN
+    assert "网络异常" in result.helper_detail
+
+
+def test_helper_probe_sends_token_and_game_id() -> None:
+    """探测必须带 userId/token 与端游 gameId，且是只读角色查询。"""
+    http = FakeHttp(_responses(**{"game/chatroles": HELPER_OK}))
+    _verify(http_client=http, helper_user_id="u-1", helper_token="tk-1")
+    assert any("game/chatroles" in url for url in http.urls)
+    sent = next(d for d in http.post_data if d.get("gameId") == "10014")
+    assert sent["userId"] == "u-1" and sent["token"] == "tk-1"

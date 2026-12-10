@@ -100,6 +100,11 @@ body {
 .ah-tabs .q-tab:hover { background: var(--ah-primary-soft); }
 .ah-tabs .q-tab--active { color: var(--ah-primary) !important; }
 .ah-tabs .q-tab__indicator { height: 3px; border-radius: 3px 3px 0 0; background: var(--ah-primary) !important; }
+/* 页签收进蓝色固定导航后，压低行高并改用白色强调 */
+.ah-header .ah-tabs .q-tab { min-height: 38px; padding: 0 14px; }
+.ah-header .ah-tabs .q-tab:hover { background: rgba(255,255,255,.14) !important; }
+.ah-header .ah-tabs .q-tab--active { color: #fff !important; }
+.ah-header .ah-tabs .q-tab__indicator { background: #fff !important; }
 
 /* 通用卡片 */
 .ah-card {
@@ -160,10 +165,40 @@ body {
 .ah-badge-warning { background: rgba(245,158,11,.15); color: var(--ah-warning); border-color: transparent; }
 .ah-badge-info { background: rgba(59,130,246,.13); color: var(--ah-info); border-color: transparent; }
 
+/* 工作台活动抽屉：卡片默认收起，标题给出概况，展开才占页面高度 */
+.ah-activity-drawer {
+  background: var(--ah-surface) !important;
+  border: 1px solid var(--ah-border);
+  border-radius: var(--ah-radius) !important;
+  box-shadow: var(--ah-shadow) !important;
+}
+.ah-activity-drawer > .q-expansion-item__container > .q-item {
+  min-height: 48px; font-weight: 700;
+}
+.ah-activity-drawer > .q-expansion-item__container > .q-item .q-item__label {
+  font-size: .92rem;
+}
+
+/* 工作台活动分栏：长期有效/免费 与 更新脚本；标记极淡，不抢卡片视觉 */
+.ah-activity-columns { display: flex; align-items: stretch; gap: 16px; }
+.ah-activity-col { display: flex; flex-direction: column; gap: 8px; }
+.ah-activity-col-caption {
+  font-size: .68rem; font-weight: 600; letter-spacing: .04em;
+  color: var(--ah-text-dim); opacity: .72; padding-left: 2px;
+}
+.ah-activity-col-sep {
+  flex: 0 0 1px; align-self: stretch;
+  background: var(--ah-border); opacity: .7;
+}
+@media (max-width: 900px) {
+  .ah-activity-columns { flex-direction: column; }
+  .ah-activity-col-sep { display: none; }
+}
+
 /* 工作台活动卡片：所有卡片同尺寸，卡面只放结论，详情按需弹窗 */
 .ah-activity-grid {
   display: grid; gap: 12px;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   grid-auto-rows: 132px;
 }
 .ah-activity-card {
@@ -200,6 +235,10 @@ body {
 .ah-activity-status { flex: 0 0 auto; margin-left: auto; }
 .ah-badge-onetime {
   background: var(--ah-primary-soft); color: var(--ah-primary); border-color: transparent;
+}
+.ah-badge-paid {
+  background: rgba(168,85,247,.16); color: #c084fc; border-color: transparent;
+  font-weight: 700; letter-spacing: .04em;
 }
 .ah-activity-meta {
   display: flex; align-items: center; gap: 5px; width: 100%;
@@ -395,6 +434,35 @@ body {
 </style>
 """
 
+# 执行日志自动跟随末尾：内容由服务端整体替换 innerHTML，用 MutationObserver
+# 在浏览器端监听变化后把滚动条拉到底，始终显示最后一行。纯前端实现，不依赖
+# ui.run_javascript 的客户端上下文（后台任务/timer 里调用会静默失败）。
+# watchdog 定时巡检并补绑新出现的日志容器（Tab 切换会重建 DOM）。
+_LOG_FOLLOW_JS = """
+<script>
+(function () {
+  function bind() {
+    document.querySelectorAll('.ah-terminal').forEach(function (el) {
+      if (el.__ahLogTailBound) return;
+      el.__ahLogTailBound = true;
+      function tail() { el.scrollTop = el.scrollHeight; }
+      if (window.MutationObserver) {
+        var obs = new MutationObserver(tail);
+        obs.observe(el, { childList: true, subtree: true, characterData: true });
+      }
+      tail();
+    });
+  }
+  bind();
+  if (window.MutationObserver) {
+    var watcher = new MutationObserver(bind);
+    watcher.observe(document.documentElement, { childList: true, subtree: true });
+  }
+  setInterval(bind, 1000);
+})();
+</script>
+"""
+
 
 def inject() -> None:
     """注入主题 CSS 与语义色（每个页面连接调用一次，样式幂等）。"""
@@ -408,3 +476,4 @@ def inject() -> None:
         info=INFO,
     )
     ui.add_head_html(_CSS)
+    ui.add_head_html(_LOG_FOLLOW_JS)

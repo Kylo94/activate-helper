@@ -1,6 +1,6 @@
-"""登录态验证：用只读接口探测 skey 与道聚城 QC 登录态是否仍被服务端接受。
+"""登录态验证：用只读接口探测 skey、道聚城 QC 与助手三套登录态。
 
-两套鉴权相互独立，必须分开报结果：
+三套鉴权相互独立，必须分开报结果：
 
 - **uin/skey（QQ 登录）**：AMS 活动平台使用。探测使用
   **长期 IDE 活动桩**：``iActivityId=3_Rsi2sk`` + ``iFlowId=414203`` +
@@ -9,6 +9,9 @@
   过期 skey 下可能返回 ``88888`` 无法判定，故不再使用。
 - **openid/access_token（QC 互联）**：道聚城 igw 使用。探测方式为余额查询（只读），
   旧仓即用该接口判断道聚城鉴权是否过期（``-990301`` 登录态无效、``-9908`` 手Q互联校验失败）。
+- **helper_userId/helper_token（DNF 助手）**：用 ``/game/chatroles`` 角色查询（只读）。
+  实测失效时服务端可能仍返回 ``returnCode=0``，但 ``returnMsg=登录态失效，请重新登录``，
+  所以**不能只看返回码**，必须同时检查错误文案。
 
 ## 已知边界（不要把本模块的结论过度解读）
 
@@ -59,6 +62,10 @@ STATUS_UNKNOWN = "unknown"
 # 表示「道聚城鉴权已过期」的服务端错误码（旧仓 is_login_info_valid 判定的两个码）
 _QC_INVALID_CODES = frozenset({"-990301", "-9908"})
 
+_HELPER_CHATROLES_URL = "https://api.dnfhelper.qq.com/game/chatroles"
+# 助手失效时可能 returnCode=0，只能靠文案识别（真实样本见 dnf_column_subscribe 逆向文档）
+_HELPER_INVALID_WORDS = ("登录态失效", "登录已失效", "请重新登录", "token失效", "token 失效")
+
 
 @dataclass
 class SessionCheckResult:
@@ -70,36 +77,57 @@ class SessionCheckResult:
     skey_detail: str
     device_id: str = ""
     cookie_names: list[str] | None = None
+    helper_status: str = STATUS_UNKNOWN
+    helper_detail: str = "未检测"
 
     @property
     def overall_ok(self) -> bool:
         """只要没有一侧明确失效，就不算失败（未提供的按 unknown 处理）。"""
-        return STATUS_INVALID not in (self.qc_status, self.skey_status)
+        return STATUS_INVALID not in (
+            self.qc_status,
+            self.skey_status,
+            self.helper_status,
+        )
 
     def summary(self) -> str:
         """给用户看的一句话结论。"""
-        return f"道聚城：{self.qc_detail}；skey：{self.skey_detail}"
+        return (
+            f"道聚城：{self.qc_detail}；skey：{self.skey_detail}；"
+            f"助手：{self.helper_detail}"
+        )
 
 
 def relogin_hint(result: SessionCheckResult) -> str:
     """按失效的一侧给出针对性的重登引导（含可执行命令）。
 
-    两套鉴权互相独立，必须指向正确的操作，否则用户重新扫码 QQ 后 QC 仍然失效。
+    三套鉴权互相独立，必须指向正确的操作：助手失效要重新扫码助手凭证，
+    重扫 QQ 并不会刷新 helper_userId/helper_token。
     """
     skey_bad = result.skey_status == STATUS_INVALID
     qc_bad = result.qc_status == STATUS_INVALID
+    helper_bad = result.helper_status == STATUS_INVALID
+    parts: list[str] = []
     if skey_bad and qc_bad:
-        return (
+        parts.append(
             "QQ 与道聚城登录态均已失效，"
             "请依次执行 qr-login（重扫 QQ）与 qc-login（重新导入道聚城票据）"
         )
-    if skey_bad:
-        return (
+    elif skey_bad:
+        parts.append(
             "QQ 登录态（skey）已失效，请执行 qr-login 重新扫码，或 import-cookie 导入新 cookie；"
             "道聚城签名还需执行 qc-login 写入道域 skey"
         )
-    if qc_bad:
-        return "道聚城登录态（openid/access_token）已失效，请执行 qc-login 或 qc-import 重新导入"
+    elif qc_bad:
+        parts.append(
+            "道聚城登录态（openid/access_token）已失效，请执行 qc-login 或 qc-import 重新导入"
+        )
+    if helper_bad:
+        parts.append(
+            "助手登录态（helper_userId/helper_token）已失效，"
+            "请在账号页「助手凭证 → 扫码登录」重新扫码导入"
+        )
+    if parts:
+        return "；".join(parts)
     return "登录态存在未知异常，请执行 verify 后用 qr-login / qc-login 重新导入"
 
 
@@ -111,6 +139,8 @@ def verify_login_session(
     djc_skey: str = "",
     openid: str,
     access_token: str,
+    helper_user_id: str = "",
+    helper_token: str = "",
     timeout: float = _CHECK_TIMEOUT,
     retries: int = _CHECK_RETRIES,
     http_client: HttpClient | None = None,
@@ -141,6 +171,13 @@ def verify_login_session(
         skey_status, skey_detail, cookie_names = _check_skey(
             uin, skey, device_id, http
         )
+        helper_status, helper_detail = STATUS_UNKNOWN, "未导入助手登录态（userId/token）"
+        if helper_user_id and helper_token:
+            if on_progress:
+                on_progress("正在检查助手登录态…")
+            helper_status, helper_detail = _check_helper(
+                helper_user_id, helper_token, uin, http
+            )
         if on_progress:
             on_progress("正在汇总检查结果…")
     finally:
@@ -148,9 +185,10 @@ def verify_login_session(
             http.close()
 
     # 整体状态取更严重的一侧：invalid > ok > unknown
-    if STATUS_INVALID in (qc_status, skey_status):
+    statuses = (qc_status, skey_status, helper_status)
+    if STATUS_INVALID in statuses:
         overall = STATUS_INVALID
-    elif STATUS_OK in (qc_status, skey_status):
+    elif STATUS_OK in statuses:
         overall = STATUS_OK
     else:
         overall = STATUS_UNKNOWN
@@ -162,6 +200,8 @@ def verify_login_session(
         skey_detail=skey_detail,
         device_id=device_id,
         cookie_names=cookie_names,
+        helper_status=helper_status,
+        helper_detail=helper_detail,
     )
     login_session.device_id = device_id
     login_session.status = overall
@@ -236,5 +276,40 @@ def _check_skey(
     if ret in ("300", "301", "302") or "结束" in msg or "维护" in msg:
         return STATUS_UNKNOWN, f"探测活动不可用（ret={ret} {msg}），需更换探测桩", cookie_names
     return STATUS_UNKNOWN, f"无法判定（ret={ret} {msg}）".strip(), cookie_names
+
+
+def _check_helper(
+    user_id: str,
+    token: str,
+    uin: str,
+    http: HttpClient,
+) -> tuple[str, str]:
+    """用 /game/chatroles 只读探测助手票据；返回码与错误文案都要看。"""
+    from app.http.dnfhelper_api import build_common, build_headers
+
+    data = build_common(user_id, token, uin or "0")
+    data["gameId"] = "10014"
+    try:
+        res = http.post_form(
+            _HELPER_CHATROLES_URL,
+            data=data,
+            headers=build_headers(user_id),
+        )
+    except HttpError as exc:
+        return STATUS_UNKNOWN, f"无法判定（网络异常：{exc}）"
+
+    code = res.get("returnCode", res.get("result", res.get("ret", "")))
+    msg = str(res.get("returnMsg") or res.get("msg") or res.get("message") or "").strip()
+    payload = res.get("data")
+    roles = payload.get("roles") if isinstance(payload, dict) else None
+
+    # 真实样本：returnCode=0 但 returnMsg=登录态失效，请重新登录 → 必须判失效
+    if any(word in msg for word in _HELPER_INVALID_WORDS):
+        return STATUS_INVALID, f"登录态已失效：{msg}，请在账号页重新扫码助手凭证"
+    if str(code) == "0" and isinstance(roles, list):
+        return STATUS_OK, f"登录态有效（查询到 {len(roles)} 个角色）"
+    if code and str(code) != "0":
+        return STATUS_INVALID, f"登录态已失效（returnCode={code} {msg}），请重新扫码助手凭证"
+    return STATUS_UNKNOWN, f"无法判定（returnCode={code} {msg}）".strip()
 
 

@@ -22,8 +22,8 @@
 | `xinyue-login` | 浏览器扫码心悦页面并写入票据 | `--account` 必填，`--timeout` 默认 300 秒 |
 | `accounts` | 列出全部账号 | — |
 | `account-remove` | 删除账号及其登录态、凭证、开关、记录 | 位置参数 `account_id` |
-| `verify` | 探测两套登录态是否有效 | `--account` 必填 |
-| `activities` | 列出所有活动（含不可用及原因） | — |
+| `verify` | 探测 skey / 道聚城 QC / 助手三套登录态是否有效 | `--account` 必填 |
+| `activities` | 列出所有活动（含不可用及原因，以及从服务端同步缓存到本地的活动） | — |
 | `activity-enable` | 为账号启用活动 | `--account`、`--activity` 必填 |
 | `activity-disable` | 为账号关闭活动 | `--account`、`--activity` 必填 |
 | `activity-extra` | 设置/查看账号某活动的额外参数 | `--account`、`--activity` 必填；`--json` 传 JSON 对象则写入，不传则查看 |
@@ -32,6 +32,9 @@
 | `records-clear` | 清理运行记录 | `--account` 可选，不填清全部 |
 | `ui` | 启动 Web UI | `--host` 默认 `0.0.0.0`，`--port` 默认 8080（被占用时自动向上找空闲端口，实际端口见启动日志），`--show` 自动开浏览器 |
 | `desktop` | 启动桌面设置面板（tkinter，与打包版双击一致） | —；面板在后台启动/关闭 Web UI，显示「主服务：已打开 / 未启动」，环境检测显示服务端口状态（占用时提示将自动改用） |
+| `license-activate` | 用激活码为账号激活授权 | `--account`、`--code` 必填 |
+| `license-status` | 查看账号授权状态 | `--account` 可选，不填则列出全部 |
+| `activities-sync` | 从授权服务器同步收费活动，逐阶段打印进度并清理已过期缓存 | `--account` 可选，不填则取第一个有有效授权的账号 |
 
 ## 账号与活动开关
 

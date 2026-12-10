@@ -7,13 +7,6 @@
   "required_credentials": [
     "bbs_cookie"
   ],
-  "time_windows": [
-    {
-      "start": "2000-01-01T00:00:00",
-      "end": "2099-12-31T23:59:59",
-      "vars": {}
-    }
-  ],
   "requests": {
     "home": {
       "url": "https://dnf.gamebbs.qq.com/home.php",

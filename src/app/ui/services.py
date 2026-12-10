@@ -269,25 +269,28 @@ class ActivitySettingItem:
     name: str
     description: str
     engine: str
-    source: str  # "script" = definitions/*.json；"builtin" = Python 适配器
-    filename: str  # 脚本活动对应定义文件名；固定活动为空
+    # script = definitions/*.json；remote = 服务端下发的 JSON；builtin = Python 适配器
+    source: str
+    filename: str  # 脚本活动对应定义文件名；服务端下发与固定活动为空
     available: bool
     unavailable_reason: str
     archived: bool
     error: str = ""
+    # 服务端下发 JSON 的只读配置，供单步调试使用（不可在本地编辑保存）
+    debug_config: dict[str, Any] = field(default_factory=dict)
 
     @property
     def group(self) -> str:
-        """互斥分组：归档优先，其次固定活动，最后脚本活动。"""
+        """互斥分组：归档优先，其次不可修改（固定 + 服务端下发），最后脚本活动。"""
         if self.archived:
             return "disabled"
-        if self.source == "builtin":
+        if self.source in ("builtin", "remote"):
             return "builtin"
         return "script"
 
 
 def activity_setting_items() -> list[ActivitySettingItem]:
-    """全部活动（含 Python 固定活动），供活动设置页列表与齿轮跳转定位。"""
+    """全部活动（含服务端下发与 Python 固定活动），供设置页列表与齿轮跳转定位。"""
     from app.activities import definition_store as store
 
     configs = {c["code"]: c for c in load_activity_configs()}
@@ -314,21 +317,33 @@ def activity_setting_items() -> list[ActivitySettingItem]:
                     error=definition.error,
                 )
             )
-        else:
-            reason = str(config.get("unavailable_reason") or "") or cls.unavailable_reason
-            items.append(
-                ActivitySettingItem(
-                    code=code,
-                    name=cls.name,
-                    description=cls.description,
-                    engine=config.get("engine", "python"),
-                    source="builtin",
-                    filename="",
-                    available=available,
-                    unavailable_reason=reason,
-                    archived=config.get("disabled") is True or bool(reason) or not available,
-                )
+            continue
+
+        # 服务端下发的配置驱动活动：能走到这里说明不在 definitions/ 目录，
+        # 而 cls.config 带 steps 即配置驱动（内置 Python 适配器没有 config）。
+        # 这类活动只读（本地保存会破坏缓存 hash），但可单步调试，故单列 remote。
+        cls_config = getattr(cls, "config", None)
+        remote_config = (
+            dict(cls_config)
+            if isinstance(cls_config, dict) and cls_config.get("steps")
+            else {}
+        )
+        cfg = remote_config or config
+        reason = str(cfg.get("unavailable_reason") or "") or cls.unavailable_reason
+        items.append(
+            ActivitySettingItem(
+                code=code,
+                name=str(cfg.get("name") or cls.name),
+                description=str(cfg.get("description") or cls.description),
+                engine=str(cfg.get("engine") or "python"),
+                source="remote" if remote_config else "builtin",
+                filename="",
+                available=available,
+                unavailable_reason=reason,
+                archived=cfg.get("disabled") is True or bool(reason) or not available,
+                debug_config=dict(remote_config) if remote_config else {},
             )
+        )
     return items
 
 
@@ -359,6 +374,7 @@ class ActivityCard:
     archived: bool = False  # 到期/不可用/手动禁用 → 归入看板下方折叠区
     one_time: bool = False  # 一次性奖励：卡片标注「一次完成」
     manual_notes: str = ""  # 脚本无法代替用户完成的前置条件
+    tier: str = "free"  # paid=服务端下发的收费活动，卡片标注「PRO」
 
 
 def _window_status(code: str, settings: Settings) -> str:
@@ -377,7 +393,7 @@ def _window_status(code: str, settings: Settings) -> str:
         status = cls.window_status(settings.timezone)
         if status == "开放中" and cls.end_time:
             end = datetime.datetime.fromisoformat(cls.end_time)
-            return f"开放中（至 {end.strftime('%m-%d')}）"
+            return f"开放中（至 {end.strftime('%Y-%m-%d')}）"
         return status
     config = _config_by_code().get(code)
     if config is None:
@@ -391,7 +407,7 @@ def _window_status(code: str, settings: Settings) -> str:
         start = datetime.datetime.fromisoformat(w["start"]).replace(tzinfo=tz)
         end = datetime.datetime.fromisoformat(w["end"]).replace(tzinfo=tz)
         if start <= now <= end:
-            return f"开放中（至 {end.strftime('%m-%d')}）"
+            return f"开放中（至 {end.strftime('%Y-%m-%d')}）"
     return "窗口外"
 
 
@@ -399,14 +415,20 @@ def _config_by_code() -> dict[str, dict[str, Any]]:
     return {c["code"]: c for c in load_activity_configs()}
 
 
-def _is_archived(config: dict[str, Any], available: bool, settings: Settings) -> bool:
-    """活动是否应归入看板折叠区：手动禁用 / 标记不可用 / 时间窗已全部结束。"""
+def _is_archived(
+    config: dict[str, Any], available: bool, settings: Settings, code: str = ""
+) -> bool:
+    """活动是否应归入看板折叠区：手动禁用 / 标记不可用 / 时间窗已全部结束。
+
+    ``code`` 必须显式传入：收费活动不在 definitions/*.json 里，config 可能为空，
+    之前从 config 取 code 导致已过期的收费活动永远不归档。
+    """
     if not available or config.get("disabled") is True or config.get("unavailable_reason"):
         return True
     from app.activities.registry import get_activity
 
     try:
-        cls = type(get_activity(config.get("code", "")))
+        cls = type(get_activity(code or str(config.get("code", ""))))
     except (ValueError, KeyError):
         cls = None
     if cls is not None and (cls.start_time or cls.end_time):
@@ -461,9 +483,10 @@ def activity_cards(account_id: int | None, settings: Settings) -> list[ActivityC
                 last_status=last.status if last else "",
                 last_message=(last.message or "") if last else "",
                 last_time=format_local(last.finished_at, settings.timezone) if last else "",
-                archived=_is_archived(config, cls.is_available(), settings),
+                archived=_is_archived(config, cls.is_available(), settings, code=code),
                 one_time=bool(getattr(cls, "one_time", False)),
                 manual_notes=str(getattr(cls, "manual_notes", "") or ""),
+                tier=str(getattr(cls, "tier", "free")),
             )
         )
     return cards
