@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.43.3] - 2026-12-10
+
+### 修复
+
+- `docker-compose.yml` 增加 `DNF_USER_DATA_DIR: /data`，将用户数据目录（含远程活动缓存 `paid_activities/`）落到持久卷 `/data`，避免容器 recreate 后缓存丢失、需重新同步的问题。
+
 ## [1.43.2] - 2026-12-10
 
 ### 修复

@@ -19,6 +19,9 @@ services:
     environment:
       DNF_IN_DOCKER: "1"
       DNF_DATABASE_URL: "sqlite:////data/dnf_helper_local.db"
+      # 用户数据目录落到持久卷 /data：远程活动缓存 paid_activities/ 等随卷持久化，
+      # 避免容器 recreate 后丢失缓存（否则需重新同步）
+      DNF_USER_DATA_DIR: "/data"
       # 配合上面的 definitions 卷使用：首次启动自动复制内置定义作为基线
       # DNF_DEFINITIONS_DIR: "/data/definitions"
       TZ: "Asia/Shanghai"
