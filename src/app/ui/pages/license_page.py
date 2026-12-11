@@ -58,7 +58,7 @@ def render(settings: Settings) -> None:
                 status_label.text = f"未授权：{status.reason}"
                 hint_label.text = (
                     "输入激活码后点「激活」；一码可用于 5 个 QQ。"
-                    "已激活的 QQ 再次激活会覆盖当前授权，需二次确认。"
+                    "已激活的 QQ 用同一张码续期会叠加剩余时长，换用其他码会覆盖当前授权。"
                 )
 
         def submit_activate(code: str, qq: str) -> None:
@@ -85,22 +85,23 @@ def render(settings: Settings) -> None:
                 hint_label.text = "请输入激活码"
                 return
 
-            # 已激活时先二次确认：同一 QQ 再次激活会覆盖当前授权（续期/换码），
-            # 不让用户误以为「再激活一次会叠加」，也不静默覆盖。
+            # 已激活时先二次确认，不静默提交。服务端按「是否同一张码」决定续期语义：
+            # 同码续期会在剩余时长上叠加，换码则覆盖重置——两种结果都让用户先看清楚。
             current = license_status(qq, settings, machine_id=get_machine_id())
             if not current.valid:
                 submit_activate(code, qq)
                 return
 
             with ui.dialog() as confirm_dlg, ui.card().classes("ah-card q-pa-lg"):
-                ui.label("确认覆盖当前授权？").classes("text-h6 q-mb-sm")
+                ui.label("确认再次激活？").classes("text-h6 q-mb-sm")
                 ui.label(
                     f"账号 {qq} 已授权，到期 {current.expires_at}"
                     f"（剩余 {current.remaining_text}）。"
                 ).classes("text-body2")
                 ui.label(
-                    "再次激活会覆盖当前授权（到期时间、绑定机器码以新激活码为准），"
-                    "不会叠加或延长——若只是续期请先确认新码天数是否合适。"
+                    "若填的是同一张激活码，会在剩余时长上叠加新码天数（剩余小时不浪费）；"
+                    "若换用另一张码，则覆盖当前授权、从现在重新计时。"
+                    "绑定机器码以本次激活为准。"
                 ).classes("text-caption text-grey q-mt-sm")
                 with ui.row().classes("w-full justify-end q-mt-md gap-2"):
 
@@ -109,7 +110,7 @@ def render(settings: Settings) -> None:
                         submit_activate(code, qq)
 
                     ui.button("取消", on_click=confirm_dlg.close).props("flat")
-                    ui.button("确认覆盖", color="warning", on_click=confirm)
+                    ui.button("确认激活", color="warning", on_click=confirm)
             confirm_dlg.open()
 
         ui.button("激活", icon="check", on_click=do_activate).props("color=primary")
