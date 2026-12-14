@@ -79,17 +79,32 @@ def render(settings: Settings) -> None:
         }.get(status, "·")
 
     def task_html(task: dict[str, Any]) -> str:
-        cls = _STATUS_LOG_CLS.get(str(task["status"]), "")
+        status = str(task["status"])
+        tally = services.tally_steps(task["steps"])
+        settled = status not in ("running",)
+        # 整体成功/跳过但内部有失败步骤时，头部降级为 ⚠️，不再用绿色误导
+        icon, cls = services.head_display_status(status, tally, settled=settled)
         name_cls = cls or "ah-log-name"
-        icon = html.escape(str(task["icon"]))
+        icon = html.escape(icon)
         name = html.escape(str(task["name"]))
         account = html.escape(str(task["account"]))
         message = html.escape(brief_task_message(str(task["message"]), bool(task["steps"])))
+        # 三色统计：成功/跳过/失败一目了然，无需逐条展开数 ❌
+        stats = ""
+        if settled and tally.total:
+            fail_cls = "ah-stat-fail-on" if tally.failed else "ah-stat-fail"
+            stats = (
+                f'<span class="ah-task-stats">'
+                f'<span class="ah-stat-ok">成功 {tally.success}</span>'
+                f'<span class="ah-stat-skip">跳过 {tally.skipped}</span>'
+                f'<span class="{fail_cls}">失败 {tally.failed}</span>'
+                f"</span>"
+            )
         head = (
             f'<div class="ah-task-head"><span class="ah-log-time">[{task["elapsed"]}]</span> '
             f'<span class="{name_cls}">{icon} {name}</span>'
             f'<span class="ah-log-time"> · {account}</span> '
-            f'<span class="{cls}">{message}</span></div>'
+            f'<span class="{cls}">{message}</span>{stats}</div>'
         )
         rows: list[str] = []
         for step in task["steps"]:

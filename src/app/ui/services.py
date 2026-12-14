@@ -571,6 +571,63 @@ class RunEvent:
     step_status: str = ""  # running / success / skipped / failed
 
 
+_STATUS_LOG_CLS = {
+    "success": "ah-log-ok",
+    "failed": "ah-log-fail",
+    "error": "ah-log-fail",
+    "blocked": "ah-log-warn",
+    "stopped": "ah-log-warn",
+    "running": "ah-log-info",
+}
+
+
+@dataclass(frozen=True)
+class StepTally:
+    """一次活动执行的步骤状态统计，供日志头部直观展示成功/失败/跳过。"""
+
+    success: int = 0
+    skipped: int = 0
+    failed: int = 0
+
+    @property
+    def total(self) -> int:
+        return self.success + self.skipped + self.failed
+
+    def badge(self) -> str:
+        """返回紧凑的三色统计文案，如「成功 3 · 跳过 2 · 失败 1」。"""
+        return f"成功 {self.success} · 跳过 {self.skipped} · 失败 {self.failed}"
+
+
+def tally_steps(steps: list[dict[str, Any]]) -> StepTally:
+    """按步骤 status 统计终态数量；running/pending 不计入。
+
+    只统计已落定的 success/skipped/failed，避免执行中把 running 算进成功。
+    """
+    success = skipped = failed = 0
+    for step in steps:
+        status = str(step.get("status", ""))
+        if status == "success":
+            success += 1
+        elif status == "skipped":
+            skipped += 1
+        elif status == "failed":
+            failed += 1
+    return StepTally(success=success, skipped=skipped, failed=failed)
+
+
+def head_display_status(status: str, tally: StepTally, *, settled: bool) -> tuple[str, str]:
+    """决定日志头部的图标与文案色：整体成功/跳过但内部有失败时降级为警示态。
+
+    返回 ``(icon, css_class)``。仅在任务已落定（非 running）、且整体 status
+    本身是 success/skipped（原本显示绿色/跳过）但内部有失败步骤时才降级为
+    ⚠️ + ah-log-warn，避免单项失败被整体成功掩盖。整体已是 failed 时保留
+    原有红色 ❌，不弱化语义。
+    """
+    if settled and tally.failed and status in ("success", "skipped"):
+        return "⚠️", "ah-log-warn"
+    return _STATUS_ICON.get(status, "❔"), _STATUS_LOG_CLS.get(status, "")
+
+
 def run_batch(
     tasks: list[tuple[int, str]],
     settings: Settings,

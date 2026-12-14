@@ -341,6 +341,15 @@ body {
 
 /* 执行日志：任务下的步骤列表 */
 .ah-task-head { margin-top: 4px; }
+/* 任务头部三色统计：成功/跳过/失败一眼可辨，不被整体绿色掩盖 */
+.ah-task-stats {
+  display: inline-flex; gap: 10px; margin-left: 10px;
+  font-size: .74rem !important; font-weight: 500; white-space: nowrap;
+}
+.ah-stat-ok    { color: #4ADE80 !important; }
+.ah-stat-skip  { color: #94A3B8 !important; }
+.ah-stat-fail  { color: #64748B !important; }
+.ah-stat-fail-on { color: #F87171 !important; font-weight: 600 !important; }
 .ah-step-list {
   margin: 2px 0 8px 18px;
   padding-left: 10px;
