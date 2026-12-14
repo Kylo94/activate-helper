@@ -756,8 +756,8 @@ def test_workbench_gear_opens_dialog_without_navigation() -> None:
         services.ACTIVITY_OWN_SETTINGS
     )
     src = Path(dashboard_page.__file__).read_text(encoding="utf-8")
-    assert "open_own_settings(code, aid, settings)" in src, "工作台齿轮未直弹设置窗"
-    assert "if aid is not None and activities_page.open_own_settings" in src
+    assert "activities_page.open_own_settings(" in src, "工作台齿轮未直弹设置窗"
+    assert "default_aid = run_ids[0] if run_ids else None" in src
 
 
 def test_records_action_button_has_uniform_label() -> None:
@@ -857,3 +857,34 @@ def test_check_accounts_health_respects_id_filter(monkeypatch) -> None:
     monkeypatch.setattr(services, "_check_one_health", fake)
     result = services.check_accounts_health(object(), account_ids=[2], max_workers=2)  # type: ignore[arg-type]
     assert called == [2] and [h.account_id for h in result] == [2]
+
+
+def test_activity_cards_merged_aggregates_accounts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """多账号活动卡片按 code 聚合：启用取并集，状态与份数汇总。"""
+    from app.ui.services import ActivityCard
+
+    def card(code: str, *, enabled: bool, status: str) -> ActivityCard:
+        return ActivityCard(
+            code=code, name=code, engine="python", available=True,
+            unavailable_reason="", description="", homepage="", window_status="长期有效",
+            enabled=enabled, last_status=status, last_message="", last_time="",
+        )
+
+    by_account = {
+        1: [card("a", enabled=True, status="success"), card("b", enabled=False, status="failed")],
+        2: [card("a", enabled=False, status="success"), card("b", enabled=True, status="success")],
+    }
+    monkeypatch.setattr(
+        services, "activity_cards", lambda aid, settings: by_account.get(aid, [])
+    )
+    merged = services.activity_cards_merged([1, 2], object())  # type: ignore[arg-type]
+    assert [c.code for c in merged] == ["a", "b"]
+    a, b = merged
+    assert a.enabled is True  # 任一账号启用
+    assert a.last_status == "success" and a.run_summary == "成功 2"
+    assert b.enabled is True
+    assert b.last_status == "failed" and b.run_summary == "成功 1 · 失败 1"
+
+
+def test_activity_cards_merged_empty() -> None:
+    assert services.activity_cards_merged([], object()) == []  # type: ignore[arg-type]

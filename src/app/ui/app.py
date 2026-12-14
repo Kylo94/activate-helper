@@ -1,7 +1,8 @@
-"""NiceGUI 应用入口：单页 + 四个标签页。
+"""NiceGUI 应用入口：单页 + 五个标签页。
 
-页面：工作台（看板+执行）、账号、活动设置、运行记录。
-顶部有全局账号选择器，切换后四页通过 state 订阅统一刷新。
+页面：工作台（看板+执行）、账号、活动设置、授权与更新、运行记录。
+顶部只放只读的账号健康状态灯（点击跳到工作台登录态总览），不再有全局
+账号切换器——执行账号范围由工作台的多选决定，配置账号由各页内部选择。
 """
 
 from __future__ import annotations
@@ -47,8 +48,7 @@ def _build_page(settings: Settings) -> None:
     state.reset_client_subscriptions()
     theme.inject()
     dark = ui.dark_mode()
-    account_select: ui.select | None = None
-    readiness_label: ui.label | None = None
+    health_chip: ui.button | None = None
 
     with ui.header().classes("ah-header px-6 py-2"):
         with ui.column().classes("w-full gap-1"):
@@ -59,13 +59,9 @@ def _build_page(settings: Settings) -> None:
                         ui.label("DNF 蚊子腿助手").classes("ah-brand-title text-white")
                         ui.label("每日奖励 · 一键领取 · 状态可视").classes("ah-brand-sub")
                 with ui.row().classes("items-center gap-2"):
-                    account_select = ui.select(
-                        state.account_options(),
-                        value=state.selected_account_id(),
-                        label="当前账号",
-                        on_change=lambda e: state.set_selected_account_id(e.value),
-                    ).classes("ah-header-account")
-                    readiness_label = ui.label("").classes("ah-header-chip")
+                    health_chip = ui.button(
+                        on_click=lambda: navigation.go("workbench")
+                    ).classes("ah-header-chip ah-header-health").props("flat dense")
                     ui.label(f"🌏 {settings.timezone}").classes("ah-header-chip")
                     if _detect_container():
                         ui.label("🐳 容器模式").classes("ah-header-chip")
@@ -80,29 +76,30 @@ def _build_page(settings: Settings) -> None:
                 license_tab = ui.tab("授权与更新", icon="verified_user")
                 records = ui.tab("运行记录", icon="history")
 
-    def refresh_readiness() -> None:
-        if readiness_label is None:
+    def refresh_health_chip() -> None:
+        """只读状态灯：展示多账号登录态概览，点进去看明细（不做账号切换）。"""
+        if health_chip is None:
             return
-        aid = state.selected_account_id()
-        if aid is None:
-            readiness_label.text = "未配置账号"
+        from app.ui import session_check_card
+
+        healths, checked_at = session_check_card.load_cached_healths()
+        if not healths:
+            health_chip.text = "账号健康 · 未检测"
+            health_chip.tooltip("点击到工作台做一次登录态检测")
             return
-        statuses = services.channel_statuses(aid, settings)
-        ready = sum(1 for s in statuses if s.ready)
-        missing = [s.label for s in statuses if not s.ready]
-        readiness_label.text = f"登录态 {ready}/{len(statuses)} 就绪"
-        readiness_label.tooltip(
-            ("未就绪：" + "、".join(missing)) if missing else "全部渠道已配置"
+        attention = sum(1 for h in healths if h.needs_attention)
+        health_chip.text = (
+            f"账号健康 · {len(healths)} 正常" if attention == 0
+            else f"账号健康 · {attention} 待处理"
+        )
+        health_chip.tooltip(
+            f"{len(healths)} 个账号 · {attention} 个待处理"
+            + (f"（{checked_at} 检测）" if checked_at else "")
+            + "\n点击到工作台查看登录态总览"
         )
 
-    def on_account_change() -> None:
-        if account_select is not None:
-            account_select.options = state.account_options()
-            account_select.value = state.selected_account_id()
-        refresh_readiness()
-
-    state.subscribe(on_account_change)
-    refresh_readiness()
+    state.subscribe(refresh_health_chip)
+    refresh_health_chip()
 
     navigation.register(
         tabs,

@@ -210,9 +210,6 @@ def render(settings: Settings) -> None:
 
     def on_account_change(event: Any) -> None:
         selected["account"] = event.value
-        # 跟随全局账号：选具体账号时同步顶部选择器；"全部账号"传 None
-        if event.value is not None:
-            ui_state.set_selected_account_id(event.value)
         refresh()
 
     def on_global_account_change() -> None:

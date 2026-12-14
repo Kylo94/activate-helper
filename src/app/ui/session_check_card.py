@@ -308,11 +308,11 @@ def render(settings: Settings) -> None:
             return
         account_ids: list[int] | None = None
         if not all_accounts:
-            aid = state.selected_account_id()
-            if aid is None:
+            # 单账号检测跟随工作台「运行账号」范围（默认全部，取其选中的账号）
+            account_ids = state.run_account_ids()
+            if not account_ids:
                 ui.notify("请先添加账号", type="warning")
                 return
-            account_ids = [aid]
         checking["active"] = True
         current_generation = generation["value"]
         btn = holder.get("check_all_btn" if all_accounts else "check_one_btn")
@@ -359,10 +359,12 @@ def render(settings: Settings) -> None:
                 "text-caption ah-muted q-ml-sm"
             )
             holder["check_one_btn"] = ui.button(
-                "检测选中账号",
+                "检测运行账号",
                 icon="verified_user",
                 on_click=lambda: do_check(all_accounts=False),
-            ).classes("ah-btn q-ml-auto").props("color=primary size=sm")
+            ).classes("ah-btn q-ml-auto").props("color=primary size=sm").tooltip(
+                "只检测工作台「运行账号」里选中的账号"
+            )
             holder["check_all_btn"] = ui.button(
                 "一键检测全部",
                 icon="fact_check",

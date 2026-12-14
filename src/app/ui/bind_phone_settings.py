@@ -29,9 +29,15 @@ COUNT_KEY = "activity_extra.bind_phone_exchange_count"
 
 
 def open_bind_phone_dialog(
-    account_id: int, settings: Settings, on_saved: Callable[[], None] | None = None
+    account_id: int,
+    settings: Settings,
+    on_saved: Callable[[], None] | None = None,
+    account_options: dict[int, str] | None = None,
 ) -> None:
-    """打开百宝库兑换设置弹窗；保存后可选回调刷新页面。"""
+    """打开百宝库兑换设置弹窗；保存后可选回调刷新页面。
+
+    ``account_options`` 提供时弹窗顶部显示账号选择器，切换后按新账号重开。
+    """
     creds = services.list_credential_values(account_id, settings)
     saved_index = creds.get(INDEX_KEY, "2").strip() or "2"
     try:
@@ -46,6 +52,18 @@ def open_bind_phone_dialog(
 
     with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:520px"):
         ui.label("绑定手机百宝库兑换设置").classes("ah-title q-mb-sm")
+        if account_options and len(account_options) > 1:
+            def switch_account(e: object) -> None:
+                new_id = getattr(e, "value", None)
+                if new_id is None or int(new_id) == account_id:
+                    return
+                dlg.close()
+                open_bind_phone_dialog(int(new_id), settings, on_saved, account_options)
+
+            ui.select(
+                account_options, value=account_id, label="配置账号",
+                on_change=switch_account,
+            ).classes("w-full")
         ui.label(
             "本期百宝库兑换时间：2025/7/1 - 2029/3/31 23:59。"
             "积分不足会自动跳过；奖励通过游戏内邮件发放。"

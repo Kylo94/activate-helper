@@ -17,9 +17,16 @@ from app.ui import services
 
 
 def open_chronicle_dialog(
-    account_id: int, settings: Settings, on_saved: Callable[[], None] | None = None
+    account_id: int,
+    settings: Settings,
+    on_saved: Callable[[], None] | None = None,
+    account_options: dict[int, str] | None = None,
 ) -> None:
-    """打开编年史设置弹窗；保存后可选回调刷新页面。"""
+    """打开编年史设置弹窗；保存后可选回调刷新页面。
+
+    ``account_options`` 提供时，弹窗顶部显示账号选择器；切换账号会关闭
+    当前弹窗并以新账号重新打开，配置仍按账号独立保存。
+    """
     creds = services.list_credential_values(account_id, settings)
     trio_ready = all(creds.get(k) for k in ("helper_userId", "helper_token", "helper_roleId"))
 
@@ -39,6 +46,18 @@ def open_chronicle_dialog(
 
     with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:620px"):
         ui.label("DNF 助手编年史设置").classes("ah-title q-mb-sm")
+        if account_options and len(account_options) > 1:
+            def switch_account(e: object) -> None:
+                new_id = getattr(e, "value", None)
+                if new_id is None or int(new_id) == account_id:
+                    return
+                dlg.close()
+                open_chronicle_dialog(int(new_id), settings, on_saved, account_options)
+
+            ui.select(
+                account_options, value=account_id, label="配置账号",
+                on_change=switch_account,
+            ).classes("w-full")
         ui.label(
             "固定搭档、兑换清单与抽奖开关；助手三件套请先到「账号」页导入。"
         ).classes("ah-muted text-caption q-mb-md")

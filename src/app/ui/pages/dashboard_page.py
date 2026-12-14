@@ -1,8 +1,9 @@
 """工作台：活动卡片 + 勾选执行 + 实时日志，三合一。
 
-账号取自全局 state（顶部选择器），切换账号时恢复该账号上次的活动勾选。
-活动勾选变化会按账号持久化；卡片上的执行按钮直接跑单个活动，
-底部「开始执行」批量跑所有勾选活动。日志区沿用终端风彩色渲染。
+执行账号范围由本页「运行账号」多选决定（默认全部），勾选是一份共享清单，
+作用于所有运行账号；一次执行 = 每个运行账号 × 每个勾选活动，不同账号并行、
+同账号内串行。卡片按活动聚合多账号结果，状态显示成功/失败份数。
+卡片上的运行按钮对该活动在所有运行账号上跑；底部「开始」批量跑勾选活动。
 卡片收进默认折叠的活动抽屉，标题给出可运行/已勾选/已归档数量，
 避免活动多时工作台被撑得过长；抽屉展开状态在自动刷新时保留。
 """
@@ -176,6 +177,8 @@ def render(settings: Settings) -> None:
     selectable_codes: list[str] = []  # 仅未归档活动参与全选与批量执行
     stop_flag = threading.Event()
     running = {"active": False}
+    # 运行账号范围：本页多选决定，默认全部；与配置账号（若还有）彻底解耦
+    run_ids: list[int] = state.run_account_ids()
     event_queue: list[services.RunEvent] = []
     # 并发执行时多个账号 worker 线程同时 on_event，drain 在 UI 线程 copy+clear，
     # 需要同一把锁保护，避免事件在 copy 与 clear 之间落入队列后被误清丢失。
@@ -294,8 +297,8 @@ def render(settings: Settings) -> None:
         drawer = holder.get("activity_drawer")
         if not isinstance(drawer, ui.expansion):
             return
-        if state.selected_account_id() is None:
-            drawer.set_text("🎴 活动列表（请先在顶部选择账号）")
+        if not run_ids:
+            drawer.set_text("🎴 活动列表（请先在运行账号里选择账号）")
             return
         archived_n = sum(1 for c in cards if c.archived)
         drawer.set_text(
@@ -307,10 +310,7 @@ def render(settings: Settings) -> None:
     def persist_selection() -> None:
         if restoring["active"]:
             return
-        aid = state.selected_account_id()
-        if aid is None:
-            return
-        state.remember_activities(aid, checked_codes(), settings)
+        state.remember_activities_shared(checked_codes())
         update_activity_drawer_label()
 
     def checked_codes() -> list[str]:
@@ -328,9 +328,8 @@ def render(settings: Settings) -> None:
         if running["active"]:
             ui.notify("正在执行中", type="warning")
             return
-        aid = state.selected_account_id()
-        if aid is None:
-            ui.notify("请先在顶部选择账号", type="warning")
+        if not run_ids:
+            ui.notify("请先在运行账号里选择至少一个账号", type="warning")
             return
         selected = codes if codes is not None else checked_codes()
         if not selected:
@@ -353,18 +352,29 @@ def render(settings: Settings) -> None:
             )
         except RuntimeError:
             pass  # 后台任务可能没有客户端上下文，滚动失败不影响执行
-        account = next((a for a in services_list_accounts() if a.id == aid), None)
-        acct_name = account.name if account else f"#{aid}"
-        log(f"▶ 开始执行：账号 #{aid} {acct_name} × {len(selected)} 个活动", "ah-log-info")
+        acct_names = {a.id: a.name for a in services_list_accounts()}
+        acct_desc = "、".join(f"#{aid} {acct_names.get(aid, '')}".strip() for aid in run_ids)
+        mode = (
+            "单账号串行" if len(run_ids) == 1
+            else f"多账号并行（并发 {services.ACCOUNT_CONCURRENCY}）"
+        )
+        total = len(run_ids) * len(selected)
+        log(
+            f"▶ 开始执行：{len(run_ids)} 个账号 × {len(selected)} 个活动 = {total} 项 · {mode}",
+            "ah-log-info",
+        )
+        log(f"  账号：{acct_desc}", "ah-log-info")
         log(f"  活动：{'、'.join(services.activity_name(c) for c in selected)}", "ah-log-info")
-        task_pairs = [(aid, code) for code in selected]
+        # 每个运行账号 × 每个勾选活动；run_batch 按账号分组，同账号串行、跨账号并行
+        task_pairs = [(aid, code) for aid in run_ids for code in selected]
+        workers = services.ACCOUNT_CONCURRENCY if len(run_ids) > 1 else 1
         await run.io_bound(
             services.run_batch,
             task_pairs,
             settings,
             on_event,
             stop_flag.is_set,
-            services.ACCOUNT_CONCURRENCY,
+            workers,
         )
         drain()
         running["active"] = False
@@ -394,8 +404,11 @@ def render(settings: Settings) -> None:
         """
         from app.ui.pages import activities_page
 
-        aid = state.selected_account_id()
-        if aid is not None and activities_page.open_own_settings(code, aid, settings):
+        # 弹窗内部提供账号选择器，默认取运行账号里的第一个
+        default_aid = run_ids[0] if run_ids else None
+        if default_aid is not None and activities_page.open_own_settings(
+            code, default_aid, settings, run_account_ids=run_ids
+        ):
             return
         activities_page.request_focus(code)
         navigation.go("activities")
@@ -498,13 +511,15 @@ def render(settings: Settings) -> None:
             archive_area.clear()
         checks.clear()
         selectable_codes.clear()
-        aid = state.selected_account_id()
-        if aid is None:
+        if not run_ids:
             with area:
-                ui.label("请先在顶部选择账号，或到「账号」页添加").classes("ah-muted q-pa-md")
+                ui.label("请先在运行账号里选择账号，或到「账号」页添加").classes(
+                    "ah-muted q-pa-md"
+                )
             update_activity_drawer_label()
             return
-        cards_all = services.activity_cards(aid, settings)
+        # 多账号聚合成一份共享活动清单；勾选一次对所有运行账号生效
+        cards_all = services.activity_cards_merged(run_ids, settings)
         active = [c for c in cards_all if not c.archived]
         archived = [c for c in cards_all if c.archived]
         cards[:] = cards_all
@@ -524,7 +539,7 @@ def render(settings: Settings) -> None:
                     ui.label(str(value)).classes("ah-stat-value")
                     ui.label(label).classes("ah-stat-label")
 
-        remembered = state.remembered_activities(aid, settings)
+        remembered = state.remembered_activities_shared()
 
         def render_card(card: services.ActivityCard) -> None:
             tag_text, tag_cls = _STATUS_TAG.get(card.last_status, ("— 未运行", "ah-badge"))
@@ -582,6 +597,10 @@ def render(settings: Settings) -> None:
                         "text-warning"
                         if card.window_status in ("窗口外", "已结束") else ""
                     )
+                    if card.run_summary:
+                        ui.label(card.run_summary).classes("ah-badge ah-badge-run-summary").tooltip(
+                            "本活动在所有运行账号上的结果汇总"
+                        )
                     ui.space()
                     ui.button(
                         "详情", icon="visibility",
@@ -638,13 +657,20 @@ def render(settings: Settings) -> None:
         update_activity_drawer_label()
 
     def refresh() -> None:
+        # 与全局运行账号范围对齐（他页可能通过 request_run 改了范围）
+        synced = state.run_account_ids()
+        if synced != run_ids:
+            run_ids[:] = synced
+            sel = holder.get("run_select")
+            if isinstance(sel, ui.select):
+                sel.value = run_ids
         render_grid()
 
     # ---------- 页面结构 ----------
 
     with ui.row().classes("w-full items-center gap-3 q-mb-sm flex-wrap"):
         ui.label("📊 工作台").classes("ah-title")
-        ui.label("🔄 每 30 秒自动刷新 · 勾选会记住").classes("text-caption ah-muted")
+        ui.label("🔄 每 30 秒自动刷新 · 勾选对所有运行账号生效").classes("text-caption ah-muted")
         ui.space()
         ui.button(icon="refresh", on_click=refresh).classes("ah-btn").props(
             "flat dense"
@@ -653,9 +679,22 @@ def render(settings: Settings) -> None:
     # 登录态检测置顶：常用入口，复用账号页同一套三路只读探测
     session_check_card.render(settings)
 
-    # 操作栏置顶：全选 / 全不选 / 中止 / 开始执行，卡片区不再重复按钮
+    # 操作栏置顶：运行账号（多选）/ 全选 / 全不选 / 中止 / 开始执行
+    def on_run_accounts_change(event: Any) -> None:
+        value = getattr(event, "value", None)
+        state.set_run_account_ids(value)
+        run_ids[:] = state.run_account_ids()
+        refresh()
+
     with ui.card().classes("ah-card q-pa-sm w-full q-mb-md"):
         with ui.row().classes("w-full items-center gap-2 flex-wrap"):
+            ui.label("运行账号").classes("text-caption ah-muted")
+            holder["run_select"] = ui.select(
+                {a.id: f"#{a.id} {a.name}" for a in services_list_accounts()},
+                value=run_ids,
+                multiple=True,
+                on_change=on_run_accounts_change,
+            ).classes("ah-run-account-select").props("dense")
             ui.button("全选", icon="select_all", on_click=lambda: set_all(True)).classes(
                 "ah-btn"
             ).props("flat size=sm")
@@ -730,11 +769,11 @@ def render(settings: Settings) -> None:
 
 
 def request_run(account: int | None, code: str, *, auto_start: bool = True) -> None:
-    """供其他页预填执行请求（当前工作台绑定在 render 闭包内，保留接口兼容）。"""
+    """供其他页预填执行请求：指定账号时设为唯一运行账号，否则用当前运行范围。"""
     from app.ui import state as state_mod
 
     if account is not None:
-        state_mod.set_selected_account_id(account)
+        state_mod.set_run_account_ids([account])
     _pending_set(code, auto_start)
 
 

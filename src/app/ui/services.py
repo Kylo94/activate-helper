@@ -448,6 +448,7 @@ class ActivityCard:
     manual_notes: str = ""  # 脚本无法代替用户完成的前置条件
     tier: str = "free"  # paid=服务端下发的收费活动，卡片标注「PRO」
     has_settings: bool = False  # 有专属设置弹窗（见 ACTIVITY_OWN_SETTINGS），才显示「设置」按钮
+    run_summary: str = ""  # 多账号聚合时的结果统计（如「成功 3 · 失败 1」），单账号为空
 
 
 def _window_status(code: str, settings: Settings) -> str:
@@ -564,6 +565,77 @@ def activity_cards(account_id: int | None, settings: Settings) -> list[ActivityC
             )
         )
     return cards
+
+
+def activity_cards_merged(
+    account_ids: list[int], settings: Settings
+) -> list[ActivityCard]:
+    """把多个账号的活动卡片按 code 聚合成一份共享清单（工作台用）。
+
+    - 元数据（名称/说明/窗口/归档/tier）取第一个账号的口径——这些与账号无关；
+    - ``enabled`` 取「任一账号启用」：一次勾选对所有运行账号生效；
+    - 状态聚合为 ``last_status`` + ``run_summary``：全成功=success，有失败=failed，
+      只要有账号跑过且未全失败就标记参与过，明细金额不在卡片层展开。
+    """
+    if not account_ids:
+        return []
+    grouped: dict[str, list[ActivityCard]] = {}
+    order: list[str] = []
+    for aid in account_ids:
+        for card in activity_cards(aid, settings):
+            if card.code not in grouped:
+                grouped[card.code] = []
+                order.append(card.code)
+            grouped[card.code].append(card)
+
+    merged: list[ActivityCard] = []
+    for code in order:
+        items = grouped[code]
+        base = items[0]
+        enabled = any(c.enabled for c in items)
+        statuses = [c.last_status for c in items if c.last_status]
+        if statuses and all(s == "success" for s in statuses):
+            last_status = "success"
+        elif any(s == "failed" for s in statuses):
+            last_status = "failed"
+        elif statuses:
+            last_status = statuses[0]
+        else:
+            last_status = ""
+        ok = sum(1 for s in statuses if s == "success")
+        failed = sum(1 for s in statuses if s == "failed")
+        skipped = sum(1 for s in statuses if s == "skipped")
+        parts = []
+        if ok:
+            parts.append(f"成功 {ok}")
+        if failed:
+            parts.append(f"失败 {failed}")
+        if skipped:
+            parts.append(f"跳过 {skipped}")
+        run_summary = " · ".join(parts) if len(items) > 1 else ""
+        merged.append(
+            ActivityCard(
+                code=base.code,
+                name=base.name,
+                engine=base.engine,
+                available=base.available,
+                unavailable_reason=base.unavailable_reason,
+                description=base.description,
+                homepage=base.homepage,
+                window_status=base.window_status,
+                enabled=enabled,
+                last_status=last_status,
+                last_message=base.last_message,
+                last_time=base.last_time,
+                archived=base.archived,
+                one_time=base.one_time,
+                manual_notes=base.manual_notes,
+                tier=base.tier,
+                has_settings=base.has_settings,
+                run_summary=run_summary,
+            )
+        )
+    return merged
 
 
 def set_enabled(account_id: int, code: str, enabled: bool) -> None:

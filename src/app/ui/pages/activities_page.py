@@ -66,17 +66,24 @@ def open_own_settings(
     account_id: int | None,
     settings: Settings,
     on_saved: Any = None,
+    run_account_ids: list[int] | None = None,
 ) -> bool:
     """直接打开某活动的专属设置弹窗（不切页签）。
 
     工作台卡片齿轮与活动设置页共用此入口：是否可设置由
     ``services.ACTIVITY_OWN_SETTINGS`` 决定，这里只查 opener 并调用。
-    返回是否成功打开，便于调用方决定是否降级到跳转活动设置页。
+    ``run_account_ids`` 提供时作为弹窗内账号选择器的候选，让配置账号
+    与执行账号解耦（仍按账号独立保存）。返回是否成功打开。
     """
     opener = _OWN_SETTING_OPENERS.get(code)
     if opener is None or account_id is None:
         return False
-    opener(account_id, settings, on_saved)
+    from app.accounts import list_accounts
+
+    ids = run_account_ids if run_account_ids else [account_id]
+    names = {a.id: a.name for a in list_accounts()}
+    options = {aid: f"#{aid} {names.get(aid, '')}".strip() for aid in ids}
+    opener(account_id, settings, on_saved, account_options=options)
     return True
 
 
@@ -455,6 +462,7 @@ def render(settings: Settings) -> None:
 
     def on_debug_account_change(event: object) -> None:
         state["account_id"] = getattr(event, "value", None)
+        refresh_activity_settings()
 
     def append_step(step: StepTrace) -> None:
         area = holder.get("steps")
@@ -583,7 +591,7 @@ def render(settings: Settings) -> None:
         finally:
             state["busy"] = False
 
-    # ---------- 活动专属参数（随当前定义 + 顶部账号联动） ----------
+    # ---------- 活动专属参数（随当前定义 + 页内配置账号联动） ----------
 
     def current_code() -> str:
         # 固定活动没有 JSON config，统一用选中项 code（脚本活动由 select_activity 同步）
@@ -594,14 +602,15 @@ def render(settings: Settings) -> None:
         if not isinstance(area, ui.column):
             return
         area.clear()
-        aid = ui_state.selected_account_id()
+        # 账号维度在页内自洽：用「调试账号」下拉选中的账号，不读全局选中账号
+        aid = state.get("account_id")
         if aid is None:
             with area:
-                ui.label("请先在顶部选择账号").classes("ah-muted text-caption")
+                ui.label("请先在下方「调试账号」里选择账号").classes("ah-muted text-caption")
             return
         code = current_code()
         with area:
-            ui.label(f"当前账号：#{aid} · 活动：{code or '未选择'}").classes(
+            ui.label(f"配置账号：#{aid} · 活动：{code or '未选择'}").classes(
                 "ah-muted text-caption q-mb-sm"
             )
             spec = services.ACTIVITY_OWN_SETTINGS.get(code or "")
@@ -610,7 +619,7 @@ def render(settings: Settings) -> None:
                 ui.label(spec.description).classes("ah-muted text-caption")
                 ui.button(
                     spec.label, icon="tune",
-                    on_click=lambda _, o=opener: o(aid, settings, refresh_activity_settings),
+                    on_click=lambda _, o=opener, a=aid: o(a, settings, refresh_activity_settings),
                 ).classes("ah-btn").props("outline size=sm")
             elif state.get("source") == "builtin":
                 ui.label(
@@ -623,8 +632,7 @@ def render(settings: Settings) -> None:
                 )
 
     def on_global_account_change() -> None:
-        aid = ui_state.selected_account_id()
-        state["account_id"] = aid
+        # 保留订阅以兼容账号增删后的刷新，但不再用全局账号覆盖页内配置账号
         refresh_activity_settings()
 
     # ---------- UI 构建 ----------
@@ -689,9 +697,11 @@ def render(settings: Settings) -> None:
                     ui.select(
                         account_options,
                         value=state["account_id"],
-                        label="调试账号",
+                        label="配置 / 调试账号",
                         on_change=on_debug_account_change,
-                    ).classes("w-52")
+                    ).classes("w-52").tooltip(
+                        "专属参数按此账号保存；调试也用此账号"
+                    )
                     ui.button("开始调试", icon="play_arrow", on_click=debug_start).classes(
                         "ah-btn"
                     ).props("color=primary size=sm")

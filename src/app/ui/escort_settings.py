@@ -21,14 +21,32 @@ _TEAM_MODES = {
 
 
 def open_escort_dialog(
-    account_id: int, settings: Settings, on_saved: Callable[[], None] | None = None
+    account_id: int,
+    settings: Settings,
+    on_saved: Callable[[], None] | None = None,
+    account_options: dict[int, str] | None = None,
 ) -> None:
-    """打开荣耀镖局设置弹窗；保存后可选回调刷新页面。"""
+    """打开荣耀镖局设置弹窗；保存后可选回调刷新页面。
+
+    ``account_options`` 提供时弹窗顶部显示账号选择器，切换后按新账号重开。
+    """
     creds = services.list_credential_values(account_id, settings)
     tickets_ready = all(creds.get(k) for k in ("xy_openid", "xy_token"))
 
     with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:620px"):
         ui.label("荣耀镖局设置").classes("ah-title q-mb-sm")
+        if account_options and len(account_options) > 1:
+            def switch_account(e: object) -> None:
+                new_id = getattr(e, "value", None)
+                if new_id is None or int(new_id) == account_id:
+                    return
+                dlg.close()
+                open_escort_dialog(int(new_id), settings, on_saved, account_options)
+
+            ui.select(
+                account_options, value=account_id, label="配置账号",
+                on_change=switch_account,
+            ).classes("w-full")
         ui.label(
             "运镖/抽奖不需要抓包密文；只要心悦票据和道聚城绑定角色即可。"
         ).classes("ah-muted text-caption q-mb-md")

@@ -1,8 +1,15 @@
-"""UI 全局状态：当前选中账号、订阅刷新、按账号记忆活动勾选。
+"""UI 全局状态：当前配置账号、订阅刷新、运行账号范围与共享活动勾选。
 
 NiceGUI 每个客户端连接都会重建页面，因此账号选择存 ``app.storage.user``
-（按浏览器会话持久化），并通过 :func:`subscribe` 让各页注册刷新回调，
-账号切换时统一通知。活动勾选记忆落到数据库凭证（按账号、跨会话）。
+（按浏览器会话持久化），并通过 :func:`subscribe` 让各页注册刷新回调。
+
+账号按场景拆分职责：
+
+- ``selected_account_id`` 只作为「配置账号」——账号页/授权页/记录页筛选等
+  单账号场景使用（右上角已无账号切换器）。
+- ``run_account_ids`` 是工作台执行的账号范围（默认全部），决定本次给谁领。
+- 活动勾选是一份共享清单（``remembered_activities_shared``），对所有运行
+  账号生效；专属参数仍按账号存凭证，由设置弹窗内的账号选择器区分。
 """
 
 from __future__ import annotations
@@ -46,6 +53,53 @@ def set_selected_account_id(account_id: int | str | None) -> None:
     except (TypeError, ValueError):
         normalized = None
     app.storage.user["selected_account_id"] = normalized
+    notify_account_changed()
+
+
+# ---------- 运行账号范围（工作台执行用） ----------
+
+_RUN_ACCOUNTS_KEY = "run_account_ids"
+
+
+def run_account_ids() -> list[int]:
+    """本次执行的账号范围；默认全部现存账号，已删除账号自动剔除。
+
+    返回列表至少保留顺序稳定；全部账号被删空时返回空列表。
+    """
+    accounts = list_accounts()
+    valid = {a.id for a in accounts}
+    raw = app.storage.user.get(_RUN_ACCOUNTS_KEY)
+    if isinstance(raw, (list, tuple, set)):
+        picked: list[int] = []
+        for item in raw:
+            try:
+                aid = int(item)
+            except (TypeError, ValueError):
+                continue
+            if aid in valid and aid not in picked:
+                picked.append(aid)
+        if picked:
+            return picked
+    # 无有效记录时默认全选，跟账号增删保持同步
+    return [a.id for a in accounts]
+
+
+def set_run_account_ids(account_ids: object) -> None:
+    """保存运行账号范围并通知订阅页刷新；空集合回退为全选。"""
+    accounts = list_accounts()
+    valid = {a.id for a in accounts}
+    normalized: list[int] = []
+    if isinstance(account_ids, (list, tuple, set)):
+        for item in account_ids:
+            try:
+                aid = int(item)
+            except (TypeError, ValueError):
+                continue
+            if aid in valid and aid not in normalized:
+                normalized.append(aid)
+    if not normalized:
+        normalized = [a.id for a in accounts]
+    app.storage.user[_RUN_ACCOUNTS_KEY] = normalized
     notify_account_changed()
 
 
@@ -140,3 +194,25 @@ def remember_activities(
     services.set_credential_value(
         account_id, _SELECTION_KEY, json.dumps(codes, ensure_ascii=False), settings
     )
+
+
+# ---------- 共享活动勾选（工作台上一次勾选作用于所有运行账号） ----------
+
+_SHARED_SELECTION_KEY = "helper_ui_activities_shared"
+
+
+def remembered_activities_shared() -> list[str]:
+    """读取工作台共享勾选清单；无记录或读取失败返回空列表。"""
+    raw = app.storage.user.get(_SHARED_SELECTION_KEY)
+    if not isinstance(raw, str) or not raw:
+        return []
+    try:
+        value = json.loads(raw)
+    except (ValueError, TypeError):
+        return []
+    return [str(code) for code in value] if isinstance(value, list) else []
+
+
+def remember_activities_shared(codes: list[str]) -> None:
+    """保存工作台共享勾选清单（会话级持久化，对所有运行账号生效）。"""
+    app.storage.user[_SHARED_SELECTION_KEY] = json.dumps(codes, ensure_ascii=False)

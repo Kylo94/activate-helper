@@ -200,3 +200,45 @@ def test_activity_drawer_text_shows_counts_only() -> None:
     text = activity_drawer_text(18, 3, 2)
     assert text == "🎴 活动列表（可运行 18 · 已勾选 3 · 已归档 2）"
     assert "详情" not in text and "设置" not in text
+
+
+def test_run_account_ids_defaults_to_all(
+    user_storage: _FakeUserStorage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(state, "list_accounts", lambda: [_Account(1, "A"), _Account(2, "B")])
+    assert state.run_account_ids() == [1, 2]
+
+
+def test_run_account_ids_drops_deleted_and_invalid(
+    user_storage: _FakeUserStorage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(state, "list_accounts", lambda: [_Account(2, "B"), _Account(3, "C")])
+    user_storage["run_account_ids"] = [1, "2", "x", 2, 3, 99]
+    assert state.run_account_ids() == [2, 3]
+
+
+def test_run_account_ids_empty_falls_back_to_all(
+    user_storage: _FakeUserStorage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(state, "list_accounts", lambda: [_Account(1, "A"), _Account(2, "B")])
+    user_storage["run_account_ids"] = [99]
+    assert state.run_account_ids() == [1, 2]
+
+
+def test_set_run_account_ids_normalizes_and_notifies(
+    user_storage: _FakeUserStorage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notified: list[bool] = []
+    monkeypatch.setattr(state, "notify_account_changed", lambda: notified.append(True))
+    monkeypatch.setattr(state, "list_accounts", lambda: [_Account(1, "A"), _Account(2, "B")])
+    state.set_run_account_ids(["2", 1, 2, "x", 99])
+    assert user_storage["run_account_ids"] == [2, 1]
+    assert notified == [True]
+
+
+def test_shared_activities_roundtrip(user_storage: _FakeUserStorage) -> None:
+    assert state.remembered_activities_shared() == []
+    state.remember_activities_shared(["a", "b"])
+    assert state.remembered_activities_shared() == ["a", "b"]
+    user_storage["helper_ui_activities_shared"] = "not-json"
+    assert state.remembered_activities_shared() == []

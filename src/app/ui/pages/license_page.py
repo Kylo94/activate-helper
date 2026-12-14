@@ -45,7 +45,7 @@ def render(settings: Settings) -> None:
 
             account_id, qq = current_qq()
             if not qq:
-                status_label.text = "请先在顶部选择账号"
+                status_label.text = "请先到「账号」页添加账号"
                 hint_label.text = ""
                 return
             status = license_status(qq, settings, machine_id=get_machine_id())
