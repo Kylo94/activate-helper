@@ -46,6 +46,116 @@ def brief_task_message(message: str, has_steps: bool) -> str:
     return message.split("｜", 1)[0] if has_steps else message
 
 
+# 日志只呈现用户关心的四类信息：成功/失败、领到什么、失败原因、跳过原因。
+# 判断性/循环性内部步骤没有结论，不进「用户可见步骤」；真正的技术异常
+# （traceback、URL、堆栈）只在明细折叠区按需展示，不占主视图。
+_SETTLED_STEP_STATUSES = frozenset({"success", "skipped", "failed"})
+_NOISE_PREFIXES = ("调用 ", "请求 ", "GET ", "POST ", "debug:")
+_NOISE_SUBSTRINGS = ("Traceback", "File \"", "http://", "https://", "{", "}")
+
+
+def is_user_visible_step(step: dict[str, Any]) -> bool:
+    """步骤是否值得在主日志出现：须有终态且带可读结论，过滤纯调试文本。"""
+    if str(step.get("status", "")) not in _SETTLED_STEP_STATUSES:
+        return False
+    detail = str(step.get("detail", "") or "").strip()
+    if not detail:
+        return False
+    if detail.startswith(_NOISE_PREFIXES):
+        return False
+    if any(token in detail for token in _NOISE_SUBSTRINGS):
+        return False
+    return True
+
+
+def user_visible_steps(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """过滤出对用户有意义的步骤明细（有结论、非技术噪音）。"""
+    return [s for s in steps if is_user_visible_step(s)]
+
+
+def task_result_summary(status: str, message: str, steps: list[dict[str, Any]]) -> str:
+    """一句话结论：成功说领到什么，失败说原因，跳过说原因。
+
+    优先取任务级 message（活动层已汇总）；为空时回退到可见步骤的结论拼接。
+    """
+    head = brief_task_message(message or "", bool(steps))
+    if head.strip():
+        return head.strip()
+    visible = user_visible_steps(steps)
+    if not visible:
+        return {"success": "领取完成", "failed": "领取失败", "skipped": "已跳过"}.get(
+            status, "执行完成"
+        )
+    return "；".join(str(s.get("detail", "")).strip() for s in visible[:3])
+
+
+def step_icon(status: str) -> str:
+    return {
+        "running": "⏳", "success": "✅", "skipped": "⏭",
+        "failed": "❌", "pending": "⚪",
+    }.get(status, "·")
+
+
+def task_card_html(task: dict[str, Any]) -> str:
+    """把一次任务渲染成一张结果卡：结论为折叠开关，明细在卡内展开。
+
+    关键约定（供 UI 测试校验）：有明细时返回一个 ``<details class="ah-task">``，
+    ``<summary>`` 即结论行本身，步骤明细是其内部子节点——归属不会产生歧义，
+    也不再有夹在两张卡之间的独立「查看明细」文字。无明细/执行中则返回普通卡。
+    """
+    from app.ui import services
+
+    status = str(task["status"])
+    steps: list[dict[str, Any]] = task.get("steps", [])
+    tally = services.tally_steps(steps)
+    settled = status not in ("running",)
+    icon, cls = services.head_display_status(status, tally, settled=settled)
+    name_cls = cls or "ah-log-name"
+    summary = html.escape(task_result_summary(status, str(task.get("message", "")), steps))
+    if status == "running":
+        summary = "正在执行…"
+
+    stats = ""
+    if settled and tally.total:
+        fail_cls = "ah-stat-fail-on" if tally.failed else "ah-stat-fail"
+        stats = (
+            '<span class="ah-task-stats">'
+            f'<span class="ah-stat-ok">✓{tally.success}</span>'
+            f'<span class="ah-stat-skip">·{tally.skipped}</span>'
+            f'<span class="{fail_cls}">✗{tally.failed}</span>'
+            "</span>"
+        )
+    head_inner = (
+        f'<span class="ah-log-time">{html.escape(str(task.get("elapsed", "")))}</span> '
+        f'<span class="{name_cls}">{html.escape(icon)} '
+        f'{html.escape(str(task.get("name", "")))}</span>'
+        f'<span class="ah-log-time"> · {html.escape(str(task.get("account", "")))}</span> '
+        f'<span class="ah-task-summary {cls}">{summary}</span>{stats}'
+    )
+    plain_head = f'<div class="ah-task"><div class="ah-task-head">{head_inner}</div></div>'
+
+    visible = user_visible_steps(steps)
+    if not visible or status == "running":
+        return plain_head
+    rows: list[str] = []
+    for step in visible:
+        step_cls = _STATUS_LOG_CLS.get(str(step["status"]), "")
+        detail = html.escape(str(step["detail"]))
+        rows.append(
+            f'<div class="ah-step-row"><span class="ah-step-icon {step_cls}">'
+            f'{step_icon(str(step["status"]))}</span>'
+            f'<span>{html.escape(str(step["label"]))} · {detail}</span></div>'
+        )
+    return (
+        '<details class="ah-task">'
+        f'<summary class="ah-task-head">{head_inner}'
+        f'<span class="ah-detail-hint">明细 {len(visible)}'
+        '<span class="ah-chev">▾</span></span></summary>'
+        f'<div class="ah-step-list">{"".join(rows)}</div>'
+        "</details>"
+    )
+
+
 def selectable_checked(selectable: list[str], values: dict[str, bool]) -> list[str]:
     """只返回可运行且被勾选的活动 code；归档活动即使被置真也不得执行。"""
     return [code for code in selectable if values.get(code, False)]
@@ -67,60 +177,17 @@ def render(settings: Settings) -> None:
     stop_flag = threading.Event()
     running = {"active": False}
     event_queue: list[services.RunEvent] = []
+    # 并发执行时多个账号 worker 线程同时 on_event，drain 在 UI 线程 copy+clear，
+    # 需要同一把锁保护，避免事件在 copy 与 clear 之间落入队列后被误清丢失。
+    event_queue_lock = threading.Lock()
     log_items: list[str | dict[str, Any]] = []
     tasks: dict[str, dict[str, Any]] = {}
 
     # ---------- 日志渲染（沿用原执行控制页） ----------
 
-    def step_icon(status: str) -> str:
-        return {
-            "running": "⏳", "success": "✅", "skipped": "⏭",
-            "failed": "❌", "pending": "⚪",
-        }.get(status, "·")
-
     def task_html(task: dict[str, Any]) -> str:
-        status = str(task["status"])
-        tally = services.tally_steps(task["steps"])
-        settled = status not in ("running",)
-        # 整体成功/跳过但内部有失败步骤时，头部降级为 ⚠️，不再用绿色误导
-        icon, cls = services.head_display_status(status, tally, settled=settled)
-        name_cls = cls or "ah-log-name"
-        icon = html.escape(icon)
-        name = html.escape(str(task["name"]))
-        account = html.escape(str(task["account"]))
-        message = html.escape(brief_task_message(str(task["message"]), bool(task["steps"])))
-        # 三色统计：成功/跳过/失败一目了然，无需逐条展开数 ❌
-        stats = ""
-        if settled and tally.total:
-            fail_cls = "ah-stat-fail-on" if tally.failed else "ah-stat-fail"
-            stats = (
-                f'<span class="ah-task-stats">'
-                f'<span class="ah-stat-ok">成功 {tally.success}</span>'
-                f'<span class="ah-stat-skip">跳过 {tally.skipped}</span>'
-                f'<span class="{fail_cls}">失败 {tally.failed}</span>'
-                f"</span>"
-            )
-        head = (
-            f'<div class="ah-task-head"><span class="ah-log-time">[{task["elapsed"]}]</span> '
-            f'<span class="{name_cls}">{icon} {name}</span>'
-            f'<span class="ah-log-time"> · {account}</span> '
-            f'<span class="{cls}">{message}</span>{stats}</div>'
-        )
-        rows: list[str] = []
-        for step in task["steps"]:
-            step_cls = _STATUS_LOG_CLS.get(str(step["status"]), "")
-            detail = html.escape(str(step["detail"]))
-            suffix = f'<span class="ah-log-time"> · {detail}</span>' if detail else ""
-            rows.append(
-                f'<div class="ah-step-row"><span class="ah-step-icon {step_cls}">'
-                f'{step_icon(str(step["status"]))}</span>'
-                f'<span>{html.escape(str(step["label"]))}</span>{suffix}</div>'
-            )
-        if not rows:
-            if task["status"] == "running":
-                return head + '<div class="ah-step-list ah-log-time">等待步骤开始…</div>'
-            return head
-        return head + '<div class="ah-step-list">' + "".join(rows) + "</div>"
+        """委托顶层纯函数：卡片结论即折叠开关，明细在卡内展开。"""
+        return task_card_html(task)
 
     def render_log() -> None:
         log_el = holder.get("log")
@@ -145,13 +212,15 @@ def render(settings: Settings) -> None:
         render_log()
 
     def on_event(event: services.RunEvent) -> None:
-        event_queue.append(event)
+        with event_queue_lock:
+            event_queue.append(event)
 
     def drain() -> None:
-        if not event_queue:
-            return
-        batch = list(event_queue)
-        event_queue.clear()
+        with event_queue_lock:
+            if not event_queue:
+                return
+            batch = list(event_queue)
+            event_queue.clear()
         changed = False
         for event in batch:
             if event.kind == "step":
@@ -290,7 +359,12 @@ def render(settings: Settings) -> None:
         log(f"  活动：{'、'.join(services.activity_name(c) for c in selected)}", "ah-log-info")
         task_pairs = [(aid, code) for code in selected]
         await run.io_bound(
-            services.run_batch, task_pairs, settings, on_event, stop_flag.is_set
+            services.run_batch,
+            task_pairs,
+            settings,
+            on_event,
+            stop_flag.is_set,
+            services.ACCOUNT_CONCURRENCY,
         )
         drain()
         running["active"] = False
@@ -312,8 +386,17 @@ def render(settings: Settings) -> None:
         asyncio.create_task(launch())
 
     def open_settings(code: str) -> None:
+        """卡片设置齿轮：直接弹对应专属设置窗，不切到活动设置页。
+
+        有专属设置的活动才显示齿轮（见 ActivityCard.has_settings）；这里直接
+        打开弹窗，省去"跳转后再点一次"的额外步骤。若账号未选或 opener 缺失，
+        才降级为跳转活动设置页并选中该活动，保证入口不会失效。
+        """
         from app.ui.pages import activities_page
 
+        aid = state.selected_account_id()
+        if aid is not None and activities_page.open_own_settings(code, aid, settings):
+            return
         activities_page.request_focus(code)
         navigation.go("activities")
 
@@ -387,10 +470,13 @@ def render(settings: Settings) -> None:
                 run_btn.on("click", js_handler=_SCROLL_LOG_JS)
                 if card.archived or not card.available:
                     run_btn.disable()
-                ui.button(
-                    "设置", icon="settings",
-                    on_click=lambda _, c=card.code: open_settings(c),
-                ).classes("ah-btn").props("flat dense")
+                if card.has_settings:
+                    ui.button(
+                        "设置", icon="settings",
+                        on_click=lambda _, c=card.code: open_settings(c),
+                    ).classes("ah-btn").props("flat dense").tooltip(
+                        f"打开「{services.ACTIVITY_OWN_SETTINGS[card.code].label}」"
+                    )
                 ui.space()
                 ui.button("关闭", on_click=dialog.close).classes("ah-btn").props("flat dense")
         dialog.open()
@@ -511,10 +597,13 @@ def render(settings: Settings) -> None:
                     run_btn.on("click", js_handler=_SCROLL_LOG_JS)
                     if card.archived or not card.available:
                         run_btn.disable()
-                    ui.button(
-                        "设置", icon="settings",
-                        on_click=lambda _, c=card.code: open_settings(c),
-                    ).classes("ah-btn").props("flat dense")
+                    if card.has_settings:
+                        ui.button(
+                            "设置", icon="settings",
+                            on_click=lambda _, c=card.code: open_settings(c),
+                        ).classes("ah-btn").props("flat dense").tooltip(
+                            f"打开「{services.ACTIVITY_OWN_SETTINGS[card.code].label}」"
+                        )
 
         # 分两栏：长期有效/免费脚本（tier=free）与服务端下发的更新脚本（tier=paid）。
         # 标记只用一行淡色小字 + 极淡分隔线，避免破坏卡片整体观感。
@@ -599,8 +688,11 @@ def render(settings: Settings) -> None:
     holder["detail_dialog"] = detail_dialog
 
     with ui.card().classes("ah-card ah-log-card q-pa-md w-full q-mt-md"):
-        with ui.row().classes("w-full items-center"):
+        with ui.row().classes("w-full items-center flex-wrap gap-2"):
             ui.label("📜 执行日志").classes("ah-section-title q-mb-sm")
+            ui.label("本次执行：成功/失败、领到什么、跳过与失败原因；明细可展开").classes(
+                "text-caption ah-muted q-mb-sm"
+            )
             ui.space()
             ui.button(
                 icon="delete_sweep", on_click=clear_log

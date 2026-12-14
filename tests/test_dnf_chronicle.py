@@ -405,7 +405,7 @@ def test_exchange_and_lottery_use_credentials() -> None:
         }
     )
     creds = {
-        "helper_exchange_items": json.dumps([{"sLbcode": "ex_0001", "count": 2}]),
+        "helper_exchange_items": json.dumps([{"sLbcode": "ex_0001"}]),
         "helper_lottery": "1",
     }
     steps: list[tuple[str, str, str]] = []
@@ -492,9 +492,40 @@ def test_exchange_reads_top_level_gifts() -> None:
             "send/exchange": _ok(),
         }
     )
+    # 不再需要 count：余额 100 / 单价 10、道具上限 5 → 尽量换 5 次
+    creds = {"helper_exchange_items": json.dumps([{"sLbcode": "ex_0001"}])}
+    result = chronicle_mod.DnfChronicleActivity().run(_ctx(fake, creds))
+    assert any("兑换道具 5 次" in d for d in result.details)
+
+
+def test_exchange_ignores_legacy_count() -> None:
+    """旧配置里的 count 被忽略，仍尽量换到额度/余额受限。"""
+    fake = FakeHttp(
+        {
+            "list/exchange": _ok(
+                {
+                    "level": 16,
+                    "gifts": [
+                        {
+                            "sLbcode": "ex_0001",
+                            "iCard": 10,
+                            "iNum": 5,
+                            "iLevel": 1,
+                            "isLock": 0,
+                            "usedNum": 0,
+                        }
+                    ],
+                }
+            ),
+            "getUserActivityTopInfo": _ok({"point": 100}),
+            "send/exchange": _ok(),
+        }
+    )
+    # 旧格式 count=1；余额 100 / 单价 10、额度 5 → 仍换 5 次
     creds = {"helper_exchange_items": json.dumps([{"sLbcode": "ex_0001", "count": 1}])}
     result = chronicle_mod.DnfChronicleActivity().run(_ctx(fake, creds))
-    assert any("兑换道具 1 次" in d for d in result.details)
+    assert len(_apis(fake, "send/exchange")) == 5
+    assert any("兑换道具 5 次" in d for d in result.details)
 
 
 def test_exchange_balance_uses_top_info_not_exp() -> None:
@@ -520,7 +551,7 @@ def test_exchange_balance_uses_top_info_not_exp() -> None:
             "send/exchange": _ok(),
         }
     )
-    creds = {"helper_exchange_items": json.dumps([{"sLbcode": "ex_0001", "count": 3}])}
+    creds = {"helper_exchange_items": json.dumps([{"sLbcode": "ex_0001"}])}
     result = chronicle_mod.DnfChronicleActivity().run(_ctx(fake, creds))
     assert _apis(fake, "send/exchange") == []
     assert any("兑换道具 0 次" in d for d in result.details)
@@ -638,11 +669,11 @@ def test_exchange_scenarios_report_reasons() -> None:
         }
     )
     items = [
-        {"sLbcode": "ex_missing", "count": 1},
-        {"sLbcode": "ex_high", "count": 1},
-        {"sLbcode": "ex_lv", "count": 1},
-        {"sLbcode": "ex_done", "count": 1},
-        {"sLbcode": "ex_low", "count": 99},
+        {"sLbcode": "ex_missing"},
+        {"sLbcode": "ex_high"},
+        {"sLbcode": "ex_lv"},
+        {"sLbcode": "ex_done"},
+        {"sLbcode": "ex_low"},
     ]
     ctx, steps = _exchange_ctx(fake, items)
     result = chronicle_mod.DnfChronicleActivity().run(ctx)
@@ -653,10 +684,9 @@ def test_exchange_scenarios_report_reasons() -> None:
     assert "高价道具 碎片不足（余额 25，需 100/次）" in detail
     assert "高等级道具 等级不足（当前 LV5，需 LV20）" in detail
     assert "已兑完道具 已达上限 2/2" in detail
-    # 余额 25 / 单价 10 → 2 次；count=99 被余额与单次上限双重截断
-    assert "低价道具 兑换 2/99 次" in detail
-    assert "碎片仅够 2 次" in detail
-    assert "单次上限 20 次" in detail
+    # 尽量兑换：余额 25 / 单价 10 → 换到余额不足的 2 次为止
+    assert "低价道具 兑换 2 次" in detail
+    assert "碎片余额仅够 2 次" in detail
     assert len(_apis(fake, "send/exchange")) == 2
     assert any("兑换道具 2 次" in d for d in result.details)
 
@@ -681,15 +711,13 @@ def test_exchange_reports_exchange_failure_reason() -> None:
     )
     # send/exchange 第一次失败、之后成功：FakeHttp 无状态，这里直接用失败响应
     fake._responses["send/exchange"] = {"returnCode": -1, "returnMsg": "系统繁忙"}
-    ctx, steps = _exchange_ctx(
-        fake, [{"sLbcode": "ex_a", "count": 1}, {"sLbcode": "ex_b", "count": 1}]
-    )
+    ctx, steps = _exchange_ctx(fake, [{"sLbcode": "ex_a"}, {"sLbcode": "ex_b"}])
     chronicle_mod.DnfChronicleActivity().run(ctx)
     detail = _exchange_detail(steps)
 
-    assert "道具A 兑换 0/1 次" in detail
+    assert "道具A 兑换 0 次" in detail
     assert "第 1 次失败：系统繁忙" in detail
-    assert "道具B 兑换 0/1 次" in detail
+    assert "道具B 兑换 0 次" in detail
     assert len(_apis(fake, "send/exchange")) == 2  # 两个道具都尝试了
 
 
@@ -706,6 +734,6 @@ def test_exchange_missing_config_and_bad_balance_report_reasons() -> None:
             "getUserActivityTopInfo": {"returnCode": -1, "returnMsg": "查询失败"},
         }
     )
-    ctx2, steps2 = _exchange_ctx(fake2, [{"sLbcode": "ex_0001", "count": 1}])
+    ctx2, steps2 = _exchange_ctx(fake2, [{"sLbcode": "ex_0001"}])
     chronicle_mod.DnfChronicleActivity().run(ctx2)
     assert "查询碎片余额失败（查询失败）" in _exchange_detail(steps2)

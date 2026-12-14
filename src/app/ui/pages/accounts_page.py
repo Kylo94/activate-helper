@@ -14,6 +14,7 @@ import base64
 import logging
 import os
 from collections.abc import Callable
+from typing import Any
 
 from nicegui import context, run, ui
 
@@ -24,7 +25,6 @@ from app.session_verify import (
     STATUS_OK,
     STATUS_UNKNOWN,
     SessionCheckResult,
-    relogin_hint,
 )
 from app.sessions.login_cancel import LoginCancel, LoginCancelled
 from app.ui import services, share_relay, state
@@ -90,6 +90,44 @@ def verification_summary(result: SessionCheckResult | None, ready: int, total: i
     return f"{base} · 登录态失效：{'、'.join(invalid) if invalid else '未知渠道'}"
 
 
+# 登录说明弹窗的文案：只描述本机行为与各码用途，给用户一个可随时查看的入口。
+LOGIN_GUIDE_INTRO = (
+    "所有扫码都在本机完成：二维码由本机程序生成与显示，扫码结果只保存在本机数据库，"
+    "不经过作者服务器，也不上传任何第三方。"
+    "（登录本身需要访问各官方站点的接口，这是腾讯/道聚城的登录服务，与本软件的授权服务器无关。）"
+)
+# 每个扫码用途与「本机/联网」边界，逐条列清，避免新手分不清该扫哪个码。
+LOGIN_GUIDE_SECTIONS: tuple[tuple[str, str, str], ...] = (
+    ("① QQ 主态扫码", "多数活动的登录基础；论坛签到等依赖此登录态。", "本机生成二维码，凭证存本机"),
+    (
+        "② 道聚城 QC 登录",
+        "道聚城活动与角色查询必需；心悦凭证随此登录自动补齐。",
+        "本机扫码，凭证存本机",
+    ),
+    ("③ 助手扫码", "编年史、心悦周礼包等活动必需。", "本机扫码，凭证存本机"),
+    (
+        "DNF 论坛",
+        "论坛签到用；通常由 QQ 主态登录后自动补齐，一般无需手动扫。",
+        "派生凭证，自动写入",
+    ),
+    (
+        "心悦",
+        "心悦 VIP 礼包等活动用；通常由道聚城登录后自动补齐。",
+        "派生凭证，自动写入",
+    ),
+    (
+        "微信 / START 云游戏",
+        "云游戏签到专用，需要在对应客户端内取票据后回填。",
+        "票据由用户粘贴回填",
+    ),
+)
+
+
+def login_guide_sections() -> tuple[str, tuple[tuple[str, str, str], ...]]:
+    """返回登录说明弹窗的（总述, 各扫码条目）文案，供界面渲染与测试共用。"""
+    return LOGIN_GUIDE_INTRO, LOGIN_GUIDE_SECTIONS
+
+
 def _cleanup_and_close(cleanup: Callable[[], None], dialog: ui.dialog) -> None:
     """扫码弹窗「取消」：先停会话/定时器，再真正关闭弹窗。
 
@@ -141,13 +179,6 @@ def render(settings: Settings) -> None:
         verify_queue.clear()
         verifying["active"] = False
         verify_state["result"] = None
-        verify_result = holder.get("verify_result")
-        if isinstance(verify_result, ui.label):
-            verify_result.text = ""
-            verify_result.classes(remove="text-positive text-negative")
-        relogin_btn = holder.get("relogin_btn")
-        if isinstance(relogin_btn, ui.button):
-            relogin_btn.set_visibility(False)
         refresh_credentials()
         refresh_role_area()
         refresh_accounts_meta()
@@ -181,7 +212,7 @@ def render(settings: Settings) -> None:
 
     # ---------- 渠道卡片 + 高级凭证 ----------
     def refresh_credentials() -> None:
-        """渠道就绪度卡片；原始 key 表格收进「高级凭证」折叠区。"""
+        """主渠道就绪度卡片：只显示三个主码；论坛/心悦与其他导入方式在下方折叠区。"""
         area = holder.get("cred_area")
         if not isinstance(area, ui.column):
             return
@@ -213,11 +244,9 @@ def render(settings: Settings) -> None:
                         detail = ""
                     purpose = services.channel_purpose(st.key)
                     step_no = services.channel_step_no(st.key)
-                    is_derived = st.key in ("bbs", "xinyue")
                     name = f"{step_no} {st.label}" if step_no else st.label
                     with ui.row().classes(
-                        "items-center gap-2 q-px-sm q-py-xs ah-channel-cell"
-                        + (" ah-channel-derived" if is_derived else " ah-channel-primary")
+                        "items-center gap-2 q-px-sm q-py-xs ah-channel-cell ah-channel-primary"
                     ):
                         ui.icon(icon_name, color=icon_color, size="18px").tooltip(
                             f"{detail}\n{purpose}" if detail else purpose
@@ -233,32 +262,6 @@ def render(settings: Settings) -> None:
                         ).classes("ah-btn").props("flat size=sm color=primary").tooltip(
                             f"{action_label}：{st.label}｜{purpose}"
                         )
-
-            with ui.expansion("高级凭证（原始 key）", icon="code").classes(
-                "ah-form-section w-full q-mt-sm"
-            ):
-                ui.label("一般无需手动修改；导入登录态后会自动写入对应 key。").classes(
-                    "ah-muted text-caption q-mb-sm"
-                )
-                creds = services.list_credential_values(aid, settings)
-                if not creds:
-                    ui.label("暂无扩展凭证").classes("ah-muted text-caption")
-                else:
-                    for key, value in sorted(creds.items()):
-                        with ui.row().classes("w-full items-center q-px-sm q-py-xs"):
-                            ui.label(key).classes("flex-1 font-mono text-caption")
-                            ui.label(services.mask(value)).classes("w-40 text-caption ah-muted")
-
-                            def delete_cred(k: str) -> None:
-                                if selected["id"]:
-                                    services.clear_credential_value(selected["id"], k)
-                                refresh_credentials()
-                                sync_meta_only()
-
-                            ui.button(
-                                icon="delete_outline",
-                                on_click=lambda k=key: delete_cred(k),
-                            ).props("flat dense round color=negative size=sm").tooltip("删除")
         refresh_extra_credentials()
         refresh_guide()
 
@@ -281,7 +284,7 @@ def render(settings: Settings) -> None:
             label: str,
             ready: bool,
             hint: str,
-            buttons: list[tuple[str, str, Callable[[], None]]],
+            buttons: list[tuple[str, str, Callable[..., Any]]],
         ) -> None:
             with area:
                 with ui.row().classes("w-full items-center gap-3 q-px-sm q-py-sm ah-channel-row"):
@@ -299,6 +302,20 @@ def render(settings: Settings) -> None:
                         ui.button(text, icon=icon_name, on_click=action).classes("ah-btn").props(
                             "flat size=sm color=primary"
                         )
+
+        # 论坛/心悦为派生渠道：主态/道聚城登录后通常自动补齐，无需常驻主卡片。
+        for key, hint in (
+            ("bbs", "QQ 主态登录后自动补齐，一般无需手动扫"),
+            ("xinyue", "道聚城登录后自动补齐，一般无需手动扫"),
+        ):
+            st = statuses.get(key)
+            action_label, action_icon = services.channel_action(key)
+            render_row(
+                services.CHANNEL_LABELS[key],
+                bool(st and st.ready),
+                "已就绪（派生渠道）" if st and st.ready else hint,
+                [(action_label, action_icon, lambda k=key: open_channel(k))],
+            )
 
         wechat = statuses.get("wechat")
         render_row(
@@ -669,6 +686,27 @@ def render(settings: Settings) -> None:
         dlg.open()
 
     # ---------- 弹窗：统一登录设置（模式 + 密码 + 立即登录） ----------
+    def open_login_guide_dialog() -> None:
+        """登录说明：本机处理边界 + 每个扫码的用途，随时可查。"""
+        intro, sections = login_guide_sections()
+        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:560px"):
+            ui.label("登录说明").classes("ah-title q-mb-sm")
+            ui.label(intro).classes("text-body2 q-mb-md")
+            with ui.column().classes("w-full gap-1"):
+                for title, purpose, boundary in sections:
+                    with ui.row().classes("w-full items-start gap-2 q-py-xs ah-guide-row"):
+                        ui.icon("qr_code", size="18px", color="primary")
+                        with ui.column().classes("gap-0 flex-1"):
+                            ui.label(title).classes("text-sm font-bold")
+                            ui.label(purpose).classes("text-caption ah-muted")
+                        ui.label(boundary).classes("text-caption ah-guide-boundary")
+            ui.label(
+                "提示：完整客户端（内置浏览器）可尝试网页回填等辅助方式；失败时以本机扫码为准。"
+            ).classes("ah-muted text-caption q-mt-md")
+            with ui.row().classes("w-full justify-end q-mt-md"):
+                ui.button("知道了", on_click=dlg.close).classes("ah-btn").props("color=primary")
+        dlg.open()
+
     def open_login_dialog() -> None:
         from app.sessions.relogin import (
             AUTO_PASSWORD_RELOGIN_ENABLED,
@@ -1415,117 +1453,11 @@ def render(settings: Settings) -> None:
         finally:
             active_login["cancel"] = None
 
-    def drain_verify() -> None:
-        """把后台线程写入的阶段进度投递到结果标签（仅事件循环线程调用）。"""
-        verify_result = holder.get("verify_result")
-        if not verify_queue or not isinstance(verify_result, ui.label):
-            return
-        verify_result.text = f"⏳ {verify_queue[-1]}"
-        verify_result.classes(remove="text-positive text-negative")
-        verify_queue.clear()
-
-    def show_relogin_button(show: bool) -> None:
-        """验证失败时显示「一键扫码重登」按钮，复用现有二维码投屏/有头扫码流程。"""
-        btn = holder.get("relogin_btn")
-        if isinstance(btn, ui.button):
-            btn.set_visibility(show)
-
-    async def do_relogin(skip_password: bool = False) -> None:
-        aid = selected["id"]
-        if not aid:
-            ui.notify("请先在左侧选择账号", type="warning")
-            return
-        current = {a.id: a.name for a in list_accounts()}
-        name = current.get(aid, f"账号#{aid}")
-
-        # 自动账密重登暂未启用：不再读取保存的密码，统一走纯 HTTP 扫码投屏。
-        # 保留 skip_password 参数兼容既有调用方，恢复自动登录时再启用分支。
-        del skip_password
-        open_main_qr_dialog(aid, name)
-
-    async def do_verify(allow_relogin: bool = True) -> None:
-        aid = selected["id"]
-        if not aid:
-            ui.notify("请先在左侧选择账号", type="warning")
-            return
-        if verifying["active"]:
-            ui.notify("正在检测中，请稍候", type="warning")
-            return
-        verifying["active"] = True
-        verify_queue.clear()
-        # 验证内部的账密重登同样是有头浏览器等待，必须登记取消器：
-        # 关闭网页时 on_disconnect 会取消它，按钮才能恢复 loading=false。
-        cancel = LoginCancel()
-        active_login["cancel"] = cancel
-        verify_btn = holder.get("verify_btn")
-        verify_result = holder.get("verify_result")
-        if isinstance(verify_btn, ui.button):
-            verify_btn.props("loading")
-        if isinstance(verify_result, ui.label):
-            verify_result.text = "⏳ 正在准备检测…"
-            verify_result.classes(remove="text-positive text-negative")
-        hint = holder.get("verify_hint")
-        if isinstance(hint, ui.label):
-            hint.set_visibility(False)
-        show_relogin_button(False)
-        try:
-            result, relogin_detail = await run.io_bound(
-                services.verify_session_with_relogin,
-                aid,
-                settings,
-                verify_queue.append,
-                allow_relogin=allow_relogin,
-                cancel=cancel,
-            )
-            if relogin_detail:
-                ui.notify(relogin_detail, type="positive" if result.overall_ok else "warning")
-                refresh_accounts()
-                refresh_credentials()
-            # 自动账密重登暂未启用：skey 失效时直接打开扫码登录（用户无需再点按钮）。
-            if not result.overall_ok and result.skey_status == STATUS_INVALID:
-                ui.notify("登录态失效，正在打开扫码登录…", type="warning")
-                await do_relogin(skip_password=True)
-            # 手动验证结果同样回写到顶部摘要与渠道行，避免两处结论不一致
-            verify_state["result"] = result
-            refresh_accounts_meta()
-            refresh_credentials()
-            if isinstance(verify_result, ui.label):
-                verify_result.text = f"🛡 {result.summary()}"
-                verify_result.classes(
-                    add="text-positive" if result.overall_ok else "text-negative",
-                    remove="text-negative" if result.overall_ok else "text-positive",
-                )
-            # 失效时在结果旁显示针对性重登引导 + 一键扫码按钮
-            hint = holder.get("verify_hint")
-            if isinstance(hint, ui.label):
-                if result.overall_ok:
-                    hint.set_visibility(False)
-                else:
-                    hint.text = f"⚠ 自动账密重登暂不可用，失效请扫码。{relogin_hint(result)}"
-                    hint.set_visibility(True)
-            # 一键扫码按钮只修 skey；助手失效的引导写在 hint 里，避免误导用户重扫 QQ。
-            show_relogin_button(result.skey_status == STATUS_INVALID)
-        except LoginCancelled as exc:
-            # 取消后必须走 finally 恢复按钮状态，并在结果区明确告知用户。
-            ui.notify(exc.reason, type="warning")
-            if isinstance(verify_result, ui.label):
-                verify_result.text = f"⚠ {exc.reason}"
-                verify_result.classes(add="text-negative", remove="text-positive")
-        except Exception as exc:  # noqa: BLE001
-            if isinstance(verify_result, ui.label):
-                verify_result.text = f"⚠ 验证失败：{exc}"
-                verify_result.classes(add="text-negative", remove="text-positive")
-        finally:
-            active_login["cancel"] = None
-            verifying["active"] = False
-            verify_queue.clear()
-            if isinstance(verify_btn, ui.button):
-                verify_btn.props(remove="loading")
-
     async def auto_verify() -> None:
         """进页 / 切账号后自动做一次只读探测，让「就绪」区分于「有效」。
 
-        不弹二维码、不改凭证；探测失败静默保留「未检测」，用户仍可手动验证。
+        不弹二维码、不改凭证；探测失败静默保留「未检测」。
+        手动验证已统一到工作台的登录态检测卡片，本页只保留只读结论用于渠道标记。
         """
         aid = selected["id"]
         if aid is None or verifying["active"]:
@@ -1577,17 +1509,6 @@ def render(settings: Settings) -> None:
             if isinstance(query_btn, ui.button):
                 query_btn.props(remove="loading")
 
-    async def do_check_all() -> None:
-        """一次点完：验证三路登录态 + 查询道聚城绑定角色。
-
-        入口前置到登录渠道卡片顶部，省得新手在页面底部找两个分散的按钮。
-        """
-        if not selected["id"]:
-            ui.notify("请先选择账号", type="warning")
-            return
-        await do_verify(allow_relogin=False)
-        await do_query_role()
-
     def refresh_guide() -> None:
         """按当前账号实时重绘顶部三步引导条的完成状态。"""
         area = holder.get("guide")
@@ -1606,7 +1527,12 @@ def render(settings: Settings) -> None:
         steps = [
             (1, "添加账号", has_account, "已有账号" if has_account else "先建一个账号"),
             (2, "扫三个码", qr_done, f"已就绪 {qr_ready}/3：QQ 主态 / 道聚城 / 助手"),
-            (3, "验证并检查角色", verified, "已验证" if verified else "点上方按钮检查"),
+            (
+                3,
+                "去工作台验证",
+                verified,
+                "已验证" if verified else "登录态验证在工作台顶部，去那里检测",
+            ),
         ]
         with area:
             for idx, (no, label, done, detail) in enumerate(steps):
@@ -1651,9 +1577,9 @@ def render(settings: Settings) -> None:
             _header("登录渠道", "🔑")
             with ui.row().classes("items-center gap-2"):
                 ui.button(
-                    "验证登录态 + 查询角色", icon="fact_check", on_click=do_check_all
-                ).classes("ah-btn").props("color=primary size=sm").tooltip(
-                    "一次检查三路登录态有效性，并查询道聚城绑定的 DNF 角色（只读探测）"
+                    "登录说明", icon="help_outline", on_click=open_login_guide_dialog
+                ).classes("ah-btn").props("outline size=sm").tooltip(
+                    "扫码是否联网/保存、每个扫码的用途，一次讲清楚"
                 )
                 ui.button("登录设置", icon="settings", on_click=open_login_dialog).classes(
                     "ah-btn"
@@ -1661,8 +1587,8 @@ def render(settings: Settings) -> None:
                     "设置默认重登方式（含级联）、保存 QQ 密码、立即账密登录"
                 )
         ui.label(
-            "按顺序扫前三个码（QQ 主态 / 道聚城 / 助手）；论坛与心悦会随前两个自动补齐。"
-            "登录态按字段合并，不会互相覆盖。"
+            "按顺序扫上面三个码（QQ 主态 / 道聚城 / 助手）即可；论坛、心悦会随之自动补齐，"
+            "已收进下方「其他登录」。登录态按字段合并，不会互相覆盖。"
         ).classes("text-caption ah-muted")
         holder["cred_area"] = ui.column().classes("w-full q-mt-sm")
 
@@ -1670,9 +1596,10 @@ def render(settings: Settings) -> None:
         with ui.expansion("其他登录 / 导入方式", icon="more_horiz").classes(
             "ah-form-section w-full q-mt-sm"
         ):
-            _header("云游戏 / 论坛凭证输入", "🎮")
+            _header("派生渠道 / 云游戏凭证", "🎮")
             ui.label(
-                "微信云游戏、START 云游戏的票据在这里导入；COLG 论坛 Cookie 供活动帖监控使用"
+                "论坛、心悦通常由主态/道聚城登录后自动补齐；微信/START 云游戏票据在此导入；"
+                "COLG 论坛 Cookie 供活动帖监控使用。"
             ).classes("ah-muted text-caption q-mb-sm")
             holder["extra_area"] = ui.column().classes("w-full q-mb-sm")
             _header("备用登录方式", "🔁")
@@ -1711,30 +1638,18 @@ def render(settings: Settings) -> None:
                 "ah-muted text-caption q-mt-sm"
             )
 
-    # 卡片 2：道聚城绑定角色（结果展示；入口已合并到登录渠道卡片顶部）
-    with ui.card().classes("ah-card q-pa-md w-full q-mb-md"):
-        _header("道聚城绑定角色", "🎮")
+    # 卡片 2：道聚城绑定角色（查询入口与结果同处一张卡，不再让按钮和展示分离）
+    with ui.card().classes("ah-card q-pa-md w-full"):
+        with ui.row().classes("w-full items-center justify-between flex-wrap gap-2"):
+            _header("道聚城绑定角色", "🎮")
+            holder["role_query_btn"] = ui.button(
+                "查询绑定角色", icon="person_search", on_click=do_query_role
+            ).classes("ah-btn").props("outline size=sm").tooltip(
+                "只读查询当前账号在道聚城绑定的 DNF 角色"
+            )
         holder["role_area"] = ui.column().classes("w-full q-mt-sm")
 
-    # 卡片 3：登录态验证（结果展示；入口已合并到登录渠道卡片顶部）
-    with ui.card().classes("ah-card q-pa-md w-full"):
-        _header("登录态验证", "🛡")
-        holder["verify_result"] = ui.label(
-            "点上方「验证登录态 + 查询角色」发起检查；skey 失效会自动打开扫码登录。"
-        ).classes("text-caption ah-muted q-mt-sm")
-        hint_label = ui.label("").classes("text-caption q-mt-sm ah-relogin-hint")
-        hint_label.set_visibility(False)
-        holder["verify_hint"] = hint_label
-        relogin_btn = (
-            ui.button("一键扫码重登", icon="qr_code", on_click=do_relogin)
-            .classes("ah-btn q-mt-sm")
-            .props("color=primary size=sm")
-        )
-        relogin_btn.set_visibility(False)
-        holder["relogin_btn"] = relogin_btn
-
-    # 后台线程写进度 → 事件循环线程定时消费，避免跨线程更新控件
-    ui.timer(0.15, drain_verify)
+    # 登录态验证已统一到工作台顶部卡片；本页仅保留进页自动只读探测用于渠道标记。
     state.subscribe(sync_selected)
     refresh_accounts()
     refresh_credentials()

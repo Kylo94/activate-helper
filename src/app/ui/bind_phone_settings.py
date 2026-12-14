@@ -80,3 +80,4 @@ def open_bind_phone_dialog(
             ui.button("保存", icon="save", on_click=do_save).classes("ah-btn").props(
                 "color=primary"
             )
+    dlg.open()

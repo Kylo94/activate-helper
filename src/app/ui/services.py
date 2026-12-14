@@ -12,7 +12,9 @@ from __future__ import annotations
 import datetime
 import threading
 import time
+from collections import OrderedDict
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -114,8 +116,9 @@ def mask(value: str) -> str:
 
 # ---- 登录渠道就绪度（顶部提示 / 账号页共用） ----
 
-# 账号页「其他」区承载的导入入口：仍计入渠道就绪度，但不占主登录渠道卡片。
-OTHER_CHANNEL_KEYS = frozenset({"wechat", "start"})
+# 账号页「其他登录 / 导入方式」折叠区承载的渠道：仍计入渠道就绪度，但不占主卡片。
+# 论坛/心悦多为派生渠道（主态/道聚城登录后自动补齐），无需常驻主登录区，收进「其他」。
+OTHER_CHANNEL_KEYS = frozenset({"wechat", "start", "bbs", "xinyue"})
 # COLG 活动汇总帖需要独立论坛 Cookie，与 DNF 论坛 bbs_cookie 不要混用。
 COLG_COOKIE_KEY = "colg_cookie"
 
@@ -287,6 +290,49 @@ SETTING_GROUPS = (
 )
 
 
+@dataclass(frozen=True)
+class OwnSettingSpec:
+    """活动专属设置的元信息：决定工作台是否显示「设置」按钮。
+
+    这是「该活动有专属设置弹窗」这一特征的**单一数据源**：新活动只要有自己的
+    设置弹窗，就往 ACTIVITY_OWN_SETTINGS 里加一项，工作台按钮与活动设置页详情
+    会自动同步，无需在多个页面各写一遍 ``if code == ...``。
+    """
+
+    label: str  # 按钮文案，如「编年史设置」
+    description: str  # 设置页详情区的说明文案
+    hint: str = ""  # 工作台「设置」按钮的悬浮提示
+
+
+# 活动专属设置注册表：key 是 activity code，value 是展示文案。
+# 判定「某活动有没有设置」只认这张表，与 script/builtin/remote 来源无关，
+# 也与有没有本地 JSON 定义无关——只看它是否提供了专属设置能力。
+# 新增带专属设置的活动：在这里加一行 + 在 activities_page 的 _OWN_SETTING_OPENERS
+# 映射里加 opener 即可，工作台按钮会自动出现。
+ACTIVITY_OWN_SETTINGS: dict[str, OwnSettingSpec] = {
+    "dnf_chronicle": OwnSettingSpec(
+        label="编年史设置",
+        description="固定搭档、兑换清单与抽奖开关按账号保存，执行编年史时读取。",
+        hint="设置编年史搭档、自动碎片兑换清单与抽奖开关",
+    ),
+    "xinyue_escort": OwnSettingSpec(
+        label="镖局设置",
+        description="运镖/抽奖无需抓包密文，只需心悦票据与道聚城绑定角色；组队模式按账号保存。",
+        hint="设置荣耀镖局的组队模式与第三方匹配开关",
+    ),
+    "dnf_bind_phone": OwnSettingSpec(
+        label="百宝库设置",
+        description="百宝库兑换道具与次数按账号保存；不自动兑换时可在活动页自行兑换。",
+        hint="设置百宝库自动兑换的道具与次数",
+    ),
+}
+
+
+def has_own_settings(code: str) -> bool:
+    """该活动是否有专属设置弹窗（工作台「设置」按钮的唯一判定依据）。"""
+    return code in ACTIVITY_OWN_SETTINGS
+
+
 @dataclass
 class ActivitySettingItem:
     """活动设置页列表项：JSON 脚本活动与 Python 固定活动统一展示。"""
@@ -401,6 +447,7 @@ class ActivityCard:
     one_time: bool = False  # 一次性奖励：卡片标注「一次完成」
     manual_notes: str = ""  # 脚本无法代替用户完成的前置条件
     tier: str = "free"  # paid=服务端下发的收费活动，卡片标注「PRO」
+    has_settings: bool = False  # 有专属设置弹窗（见 ACTIVITY_OWN_SETTINGS），才显示「设置」按钮
 
 
 def _window_status(code: str, settings: Settings) -> str:
@@ -513,6 +560,7 @@ def activity_cards(account_id: int | None, settings: Settings) -> list[ActivityC
                 one_time=bool(getattr(cls, "one_time", False)),
                 manual_notes=str(getattr(cls, "manual_notes", "") or ""),
                 tier=str(getattr(cls, "tier", "free")),
+                has_settings=has_own_settings(code),
             )
         )
     return cards
@@ -689,131 +737,189 @@ def head_display_status(status: str, tally: StepTally, *, settled: bool) -> tupl
     return _STATUS_ICON.get(status, "❔"), _STATUS_LOG_CLS.get(status, "")
 
 
+# 账号级并发度：不同账号之间最多这么多线程并行；同一账号内始终串行。
+# 取值 2 是稳健档——多号用户能明显提速，又不至于瞬时把请求打得太密。
+ACCOUNT_CONCURRENCY = 2
+
+
 def run_batch(
     tasks: list[tuple[int, str]],
     settings: Settings,
     on_event: Callable[[RunEvent], None],
     should_stop: Callable[[], bool] | None = None,
+    max_workers: int = 1,
 ) -> None:
     """在后台线程里批量执行；任务开始、每个步骤与任务完成都通过 on_event 回报。
+
+    并发模型：**不同账号之间并行，同一账号内活动串行**。原因是腾讯服务端按
+    账号（uin/skey）维度限频，同账号并发领取只会自己打自己、触发风控；而不同
+    账号是彼此独立的身份，并行不会互相牵连。
+
+    - ``max_workers=1``（默认）退化为原来的纯串行，行为与历史版本完全一致；
+    - ``max_workers>1`` 时按账号分组开线程池，每个账号一个 worker；
+    - ``should_stop`` 跨线程读（调用方用 threading.Event），任一 worker 看到中止
+      后只上报一次 stopped，其余 worker 会在各自活动结束后停下。
 
     on_event 回调由页面层负责跨线程投递到 UI（NiceGUI 需在事件循环线程更新控件）。
     """
     accounts = {a.id: a.name for a in list_accounts()}
-    notifications: list[NotifyItem] = []
-    # 每个账号只预检一次登录态：明确失效则跳过该账号全部任务并提示
-    preflight_cache: dict[int, str] = {}
-    blocked_reported: set[int] = set()
-    task_seq = 0
+
+    # 按账号分组，保持组内活动顺序（OrderedDict 保序，保证日志/汇总稳定）
+    by_account: OrderedDict[int, list[str]] = OrderedDict()
     for account_id, code in tasks:
-        if should_stop and should_stop():
-            on_event(RunEvent("系统", "", "⏹", "stopped", "已用户中止", "", kind="system"))
-            break
-        if account_id not in preflight_cache:
-            preflight_cache[account_id] = preflight_session(
-                account_id=account_id, settings=settings
-            )
-        reason = preflight_cache[account_id]
+        by_account.setdefault(account_id, []).append(code)
+
+    notifications: list[NotifyItem] = []
+    notifications_lock = threading.Lock()
+    # 每个账号只预检一次登录态；worker 按账号唯一，天然无需跨 worker 去重，
+    # 但同一账号的 blocked 提示仍只上报一次（在账号 worker 内部保证）。
+    stopped_reported = threading.Event()
+    task_seq = 0
+    seq_lock = threading.Lock()
+
+    def next_task_key() -> str:
+        nonlocal task_seq
+        with seq_lock:
+            task_seq += 1
+            return str(task_seq)
+
+    def run_account(account_id: int, codes: list[str]) -> None:
         account_name = accounts.get(account_id, f"#{account_id}")
-        act_name = activity_name(code)
+        reason = preflight_session(account_id=account_id, settings=settings)
         if reason:
-            if account_id not in blocked_reported:
+            on_event(
+                RunEvent(
+                    account_name,
+                    "全部活动",
+                    "🔒",
+                    "blocked",
+                    reason,
+                    "0.0s",
+                    task_id=f"blocked:{account_id}",
+                )
+            )
+            with notifications_lock:
+                notifications.append(
+                    NotifyItem(account_name, "全部活动", "blocked", reason)
+                )
+            return
+
+        for code in codes:
+            if should_stop and should_stop():
+                if not stopped_reported.is_set():
+                    stopped_reported.set()
+                    on_event(
+                        RunEvent(
+                            "系统", "", "⏹", "stopped", "已用户中止", "", kind="system"
+                        )
+                    )
+                return
+
+            task_key = f"{account_id}:{code}:{next_task_key()}"
+            started = time.monotonic()
+            # 先报「正在执行」，UI 立刻能看到当前任务，不必等它跑完
+            on_event(
+                RunEvent(
+                    account_name,
+                    code,
+                    "⏳",
+                    "running",
+                    "正在执行…",
+                    "0.0s",
+                    activity_name(code),
+                    task_id=task_key,
+                )
+            )
+
+            def emit_step(
+                label: str,
+                status: str,
+                detail: str,
+                _key: str = task_key,
+                _acc: str = account_name,
+                _name: str = activity_name(code),
+                _code: str = code,
+                _start: float = started,
+            ) -> None:
+                on_event(
+                    RunEvent(
+                        _acc,
+                        _code,
+                        "",
+                        status,
+                        detail,
+                        f"{time.monotonic() - _start:.1f}s",
+                        _name,
+                        kind="step",
+                        task_id=_key,
+                        step=label,
+                        step_status=status,
+                    )
+                )
+
+            try:
+                record = run_activity_for_account(
+                    account_id=account_id,
+                    activity_code=code,
+                    settings=settings,
+                    on_step=emit_step,
+                )
                 on_event(
                     RunEvent(
                         account_name,
-                        "全部活动",
-                        "🔒",
-                        "blocked",
-                        reason,
-                        "0.0s",
-                        task_id=f"blocked:{account_id}",
+                        code,
+                        _STATUS_ICON.get(record.status, "❔"),
+                        record.status,
+                        record.message or "",
+                        f"{time.monotonic() - started:.1f}s",
+                        activity_name(code),
+                        task_id=task_key,
                     )
                 )
-                blocked_reported.add(account_id)
-                notifications.append(NotifyItem(account_name, "全部活动", "blocked", reason))
-            continue
-
-        task_seq += 1
-        task_key = f"{account_id}:{code}:{task_seq}"
-        started = time.monotonic()
-        # 先报「正在执行」，UI 立刻能看到当前任务，不必等它跑完
-        on_event(
-            RunEvent(
-                account_name,
-                code,
-                "⏳",
-                "running",
-                "正在执行…",
-                "0.0s",
-                act_name,
-                task_id=task_key,
-            )
-        )
-
-        def emit_step(
-            label: str,
-            status: str,
-            detail: str,
-            _key: str = task_key,
-            _acc: str = account_name,
-            _name: str = act_name,
-            _code: str = code,
-            _start: float = started,
-        ) -> None:
-            on_event(
-                RunEvent(
-                    _acc,
-                    _code,
-                    "",
-                    status,
-                    detail,
-                    f"{time.monotonic() - _start:.1f}s",
-                    _name,
-                    kind="step",
-                    task_id=_key,
-                    step=label,
-                    step_status=status,
+                with notifications_lock:
+                    notifications.append(
+                        NotifyItem(
+                            account_name, activity_name(code), record.status, record.message or ""
+                        )
+                    )
+            except Exception as exc:  # noqa: BLE001  逐项兜底，避免一个失败中断整批
+                on_event(
+                    RunEvent(
+                        account_name,
+                        code,
+                        "❌",
+                        "error",
+                        f"{type(exc).__name__}: {exc}",
+                        f"{time.monotonic() - started:.1f}s",
+                        activity_name(code),
+                        task_id=task_key,
+                    )
                 )
-            )
+                with notifications_lock:
+                    notifications.append(
+                        NotifyItem(
+                            account_name,
+                            activity_name(code),
+                            "error",
+                            f"{type(exc).__name__}: {exc}",
+                        )
+                    )
 
-        try:
-            record = run_activity_for_account(
-                account_id=account_id,
-                activity_code=code,
-                settings=settings,
-                on_step=emit_step,
-            )
-            on_event(
-                RunEvent(
-                    account_name,
-                    code,
-                    _STATUS_ICON.get(record.status, "❔"),
-                    record.status,
-                    record.message or "",
-                    f"{time.monotonic() - started:.1f}s",
-                    act_name,
-                    task_id=task_key,
-                )
-            )
-            notifications.append(
-                NotifyItem(account_name, act_name, record.status, record.message or "")
-            )
-        except Exception as exc:  # noqa: BLE001  逐项兜底，避免一个失败中断整批
-            on_event(
-                RunEvent(
-                    account_name,
-                    code,
-                    "❌",
-                    "error",
-                    f"{type(exc).__name__}: {exc}",
-                    f"{time.monotonic() - started:.1f}s",
-                    act_name,
-                    task_id=task_key,
-                )
-            )
-            notifications.append(
-                NotifyItem(account_name, act_name, "error", f"{type(exc).__name__}: {exc}")
-            )
+    workers = min(max(1, max_workers), len(by_account)) if by_account else 1
+    if workers <= 1:
+        # 单账号或显式串行：保持在调用线程内执行，行为与历史版本一致
+        for account_id, codes in by_account.items():
+            run_account(account_id, codes)
+    else:
+        # 不同账号并行；每个账号内的活动在其 worker 内串行
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = [
+                pool.submit(run_account, account_id, codes)
+                for account_id, codes in by_account.items()
+            ]
+            for future in futures:
+                future.result()  # worker 内部已兜底异常；此处仅确保全部完成后再汇总
+
     # 整批结束后推送一次汇总（通知失败不影响执行结果）
     notify_summary(settings, notifications)
 

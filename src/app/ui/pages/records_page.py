@@ -9,7 +9,7 @@ from nicegui import ui
 
 from app.accounts import list_accounts
 from app.config import Settings
-from app.ui import navigation, services
+from app.ui import services
 from app.ui import state as ui_state
 
 
@@ -72,8 +72,8 @@ def render(settings: Settings) -> None:
                 "align": "left", "style": "min-width:220px",
             },
             {
-                "name": "action", "label": "操作", "field": "action",
-                "align": "center", "style": "width:128px",
+                "name": "action", "label": "AI 排障", "field": "action",
+                "align": "center", "style": "width:88px",
             },
         ],
         rows=[],
@@ -109,21 +109,6 @@ def render(settings: Settings) -> None:
         """,
     )
 
-    def _on_settings_from_row(event: Any) -> None:
-        payload = event.args
-        if not isinstance(payload, dict):
-            return
-        # props.row 是整行数据；code/account 在 action 子字典里（见 refresh 构造的 rows）
-        action = payload.get("action")
-        if not isinstance(action, dict):
-            return
-        code = action.get("code")
-        account = action.get("account")
-        if not isinstance(code, str) or not isinstance(account, int):
-            return
-        ui_state.set_selected_account_id(account)
-        navigation.go("activities" if code == "dnf_chronicle" else "workbench")
-
     def _on_ai_from_row(event: Any) -> None:
         payload = event.args
         if not isinstance(payload, dict):
@@ -137,20 +122,18 @@ def render(settings: Settings) -> None:
         if row is not None:
             _show_advice_dialog(row)
 
-    # 操作列按钮用真正的 NiceGUI 元素构建：slot 里字符串模板的 $emit 不会冒泡到
-    # q-table，事件会静默丢失（AI 与齿轮都点不动的根因）。按钮各自 .on('click',
+    # 运行记录只承载「历史台账 + AI 排障」：操作列仅保留 AI 按钮。
+    # 步骤明细看工作台执行日志，设置入口在工作台/活动设置页，故不再放齿轮。
+    # 字符串 slot 的 $emit 不会冒泡到 q-table，必须用真元素 .on('click',
     # js_handler='() => emit(props.row)') 才能把当前行可靠送到 Python 回调。
     with table.add_slot("body-cell-action"):
         with table.cell("action"):
-            ai_btn = ui.button(icon="auto_awesome", color="accent").props(
-                "dense size=sm :label=\"props.value && props.value.ai ? 'AI' : ''\" "
-                ":disable=\"!(props.value && props.value.ai)\""
-            ).tooltip("AI 排障建议")
+            # 每行都显示同样宽度的「AI 排障」文字，避免有字/无字两种形态
+            # 在同一列里宽窄不一、按钮对不齐；无权查看的行仅置灰禁用。
+            ai_btn = ui.button("AI 排障", icon="auto_awesome", color="accent").props(
+                "dense size=sm :disable=\"!(props.value && props.value.ai)\""
+            ).tooltip("查看 AI 排障建议（仅授权账号可见）")
             ai_btn.on("click", js_handler="() => emit(props.row)", handler=_on_ai_from_row)
-            gear_btn = ui.button(icon="settings", color="primary").props(
-                "flat dense size=sm :disable=\"!props.value\""
-            ).tooltip("去设置")
-            gear_btn.on("click", js_handler="() => emit(props.row)", handler=_on_settings_from_row)
 
     def _show_advice_dialog(row: services.RecordRow) -> None:
         with ui.dialog() as dialog, ui.card().classes("ah-card q-pa-lg").style("max-width:520px"):
@@ -263,6 +246,9 @@ def render(settings: Settings) -> None:
 
     with ui.row().classes("w-full items-center gap-3 q-mb-md flex-wrap"):
         ui.label("🕘 运行记录").classes("ah-title")
+        ui.label("历史结果台账 · 可筛选回看、AI 排障；实时执行过程看工作台日志").classes(
+            "text-caption ah-muted"
+        )
         ui.space()
         ui.label("账号").classes("text-caption ah-muted")
         account_select = ui.select(

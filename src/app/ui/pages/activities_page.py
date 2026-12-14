@@ -43,6 +43,15 @@ def use_cached_debug_config(source: str, debug_config: dict[str, Any]) -> bool:
 # 工作台齿轮跳转：预填要选中的活动 code，render 侧 timer 消费
 _FOCUS_REQUEST: dict[str, str] = {}
 
+# 专属设置弹窗的 opener 映射：key 与 services.ACTIVITY_OWN_SETTINGS 一一对应。
+# 「哪些活动有设置」由那张注册表决定；这里只负责「怎么打开」。
+# 新活动加专属设置时：注册表加一行 + 这里加一个 opener。
+_OWN_SETTING_OPENERS = {
+    "dnf_chronicle": chronicle_settings.open_chronicle_dialog,
+    "xinyue_escort": escort_settings.open_escort_dialog,
+    "dnf_bind_phone": bind_phone_settings.open_bind_phone_dialog,
+}
+
 # 活动设置分组图标；顺序与默认展开状态由 services.SETTING_GROUPS 统一定义
 _GROUP_ICONS = {"script": "edit_note", "builtin": "lock", "disabled": "archive"}
 
@@ -50,6 +59,25 @@ _GROUP_ICONS = {"script": "edit_note", "builtin": "lock", "disabled": "archive"}
 def request_focus(code: str) -> None:
     """工作台「活动设置」入口：跳转后自动选中指定活动（脚本或固定均可）。"""
     _FOCUS_REQUEST["code"] = code
+
+
+def open_own_settings(
+    code: str,
+    account_id: int | None,
+    settings: Settings,
+    on_saved: Any = None,
+) -> bool:
+    """直接打开某活动的专属设置弹窗（不切页签）。
+
+    工作台卡片齿轮与活动设置页共用此入口：是否可设置由
+    ``services.ACTIVITY_OWN_SETTINGS`` 决定，这里只查 opener 并调用。
+    返回是否成功打开，便于调用方决定是否降级到跳转活动设置页。
+    """
+    opener = _OWN_SETTING_OPENERS.get(code)
+    if opener is None or account_id is None:
+        return False
+    opener(account_id, settings, on_saved)
+    return True
 
 
 def render(settings: Settings) -> None:
@@ -576,36 +604,13 @@ def render(settings: Settings) -> None:
             ui.label(f"当前账号：#{aid} · 活动：{code or '未选择'}").classes(
                 "ah-muted text-caption q-mb-sm"
             )
-            if code == "dnf_bind_phone":
-                ui.label(
-                    "百宝库兑换道具与次数按账号保存；不自动兑换时可在活动页自行兑换。"
-                ).classes("ah-muted text-caption")
+            spec = services.ACTIVITY_OWN_SETTINGS.get(code or "")
+            opener = _OWN_SETTING_OPENERS.get(code or "")
+            if spec is not None and opener is not None:
+                ui.label(spec.description).classes("ah-muted text-caption")
                 ui.button(
-                    "百宝库设置", icon="tune",
-                    on_click=lambda: bind_phone_settings.open_bind_phone_dialog(
-                        aid, settings, refresh_activity_settings
-                    ),
-                ).classes("ah-btn").props("outline size=sm")
-            elif code == "dnf_chronicle":
-                ui.label(
-                    "固定搭档、兑换清单与抽奖开关按账号保存，执行编年史时读取。"
-                ).classes("ah-muted text-caption")
-                ui.button(
-                    "编年史设置", icon="tune",
-                    on_click=lambda: chronicle_settings.open_chronicle_dialog(
-                        aid, settings, refresh_activity_settings
-                    ),
-                ).classes("ah-btn").props("outline size=sm")
-            elif code == "xinyue_escort":
-                ui.label(
-                    "运镖/抽奖无需抓包密文，只需心悦票据与道聚城绑定角色；"
-                    "组队模式按账号保存。"
-                ).classes("ah-muted text-caption")
-                ui.button(
-                    "镖局设置", icon="tune",
-                    on_click=lambda: escort_settings.open_escort_dialog(
-                        aid, settings, refresh_activity_settings
-                    ),
+                    spec.label, icon="tune",
+                    on_click=lambda _, o=opener: o(aid, settings, refresh_activity_settings),
                 ).classes("ah-btn").props("outline size=sm")
             elif state.get("source") == "builtin":
                 ui.label(

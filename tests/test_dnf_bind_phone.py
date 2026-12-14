@@ -470,6 +470,10 @@ def test_bind_phone_settings_module_exposes_items() -> None:
     assert "activity_extra.bind_phone_exchange_index" in src
     assert "activity_extra.bind_phone_exchange_count" in src
     page = Path("src/app/ui/pages/activities_page.py").read_text(encoding="utf-8")
-    assert 'code == "dnf_bind_phone"' in page
-    assert "百宝库设置" in page
+    # 专属设置入口由注册表驱动：百宝库在 services 注册表里登记，
+    # activities_page 通过 opener 映射打开弹窗（不再写死 code == 分支）。
+    services = Path("src/app/ui/services.py").read_text(encoding="utf-8")
+    assert '"dnf_bind_phone": OwnSettingSpec(' in services
+    assert "百宝库设置" in services
+    assert "bind_phone_settings.open_bind_phone_dialog" in page
 

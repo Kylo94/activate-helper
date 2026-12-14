@@ -667,7 +667,7 @@ class DnfChronicleActivity(Activity):
         except (ActivityError, KeyError, ValueError, TypeError) as exc:
             record("领取等级奖励", "skipped", f"等级奖励跳过（{type(exc).__name__}）")
 
-        # ---- 兑换：helper_exchange_items = [{"sLbcode":"ex_0001","count":2}] ----
+        # ---- 兑换：helper_exchange_items = [{"sLbcode":"ex_0001"}]（勾选项尽量换到受限为止） ----
         raw_items = ctx.credentials.get(_EXCHANGE_ITEMS_KEY, "").strip()
         if not raw_items:
             record("兑换道具", "skipped", "未配置兑换清单（请在编年史设置中勾选道具）")
@@ -724,7 +724,6 @@ class DnfChronicleActivity(Activity):
                                 i_num = _to_int(gift.get("iNum"))
                                 used = _to_int(gift.get("usedNum"))
                                 need_level = _to_int(gift.get("iLevel"))
-                                wanted = _to_int(item.get("count"), 1)
                                 if i_card <= 0:
                                     notes.append(f"{name} 单价异常，跳过")
                                     continue
@@ -736,23 +735,22 @@ class DnfChronicleActivity(Activity):
                                 if used >= i_num:
                                     notes.append(f"{name} 已达上限 {used}/{i_num}")
                                     continue
-                                if wanted <= 0:
-                                    notes.append(f"{name} 配置数量为 {wanted}，跳过")
-                                    continue
                                 affordable = point // i_card
                                 if affordable <= 0:
                                     notes.append(
                                         f"{name} 碎片不足（余额 {point}，需 {i_card}/次）"
                                     )
                                     continue
+                                # 勾选即尽量兑换，直到余额不足或道具额度用完。
+                                # _MAX_EXCHANGE_PER_ITEM 仅作失控保护，正常不会触发。
                                 remain = i_num - used
-                                count = min(wanted, _MAX_EXCHANGE_PER_ITEM, remain, affordable)
+                                count = min(_MAX_EXCHANGE_PER_ITEM, remain, affordable)
                                 limits: list[str] = []
-                                if affordable < wanted:
-                                    limits.append(f"碎片仅够 {affordable} 次")
-                                if remain < wanted:
-                                    limits.append(f"剩余额度 {remain} 次")
-                                if _MAX_EXCHANGE_PER_ITEM < wanted:
+                                if affordable <= count:
+                                    limits.append(f"碎片余额仅够 {affordable} 次")
+                                if remain <= count:
+                                    limits.append(f"道具剩余额度 {remain} 次")
+                                if _MAX_EXCHANGE_PER_ITEM <= count:
                                     limits.append(f"单次上限 {_MAX_EXCHANGE_PER_ITEM} 次")
                                 done = 0
                                 fail_msg = ""
@@ -772,7 +770,7 @@ class DnfChronicleActivity(Activity):
                                     exchanged += 1
                                     point -= i_card
                                     time.sleep(1)
-                                note = f"{name} 兑换 {done}/{wanted} 次"
+                                note = f"{name} 兑换 {done} 次"
                                 if limits:
                                     note += f"（{'、'.join(limits)}）"
                                 if fail_msg:

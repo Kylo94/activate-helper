@@ -345,39 +345,60 @@ body {
   border-color: var(--ah-positive); background: var(--ah-primary-soft);
 }
 
-/* 终端风日志 */
+/* 执行日志：清爽的任务结果列表（保留 .ah-terminal 供滚动跟随 JS 使用） */
 .ah-terminal {
-  background: #0B1021 !important;
-  border: 1px solid #232B45; border-radius: 14px;
-  padding: 14px 16px; height: 360px; overflow: auto;
-  font-family: ui-monospace, SFMono-Regular, "Cascadia Code", Consolas, monospace !important;
-  font-size: .78rem !important; line-height: 1.7; color: #CBD5E1 !important;
-  box-shadow: inset 0 2px 12px rgba(0,0,0,.35);
+  background: var(--ah-surface-2) !important;
+  border: 1px solid var(--ah-border); border-radius: 14px;
+  padding: 10px 12px; height: 380px; overflow: auto;
+  font-size: .84rem !important; line-height: 1.6; color: var(--ah-text) !important;
 }
 .ah-terminal::-webkit-scrollbar { width: 8px; height: 8px; }
-.ah-terminal::-webkit-scrollbar-thumb { background: #33405F; border-radius: 8px; }
-.ah-log-ok   { color: #4ADE80 !important; }
-.ah-log-fail { color: #F87171 !important; }
-.ah-log-warn { color: #FBBF24 !important; }
-.ah-log-info { color: #7DD3FC !important; }
-.ah-log-time { color: #64748B !important; }
-.ah-log-name { color: #E2E8F0 !important; font-weight: 600; }
+.ah-terminal::-webkit-scrollbar-thumb { background: var(--ah-border); border-radius: 8px; }
+.ah-log-ok   { color: var(--ah-positive) !important; }
+.ah-log-fail { color: var(--ah-negative) !important; }
+.ah-log-warn { color: var(--ah-warning) !important; }
+.ah-log-info { color: var(--ah-info) !important; }
+.ah-log-time { color: var(--ah-text-dim) !important; font-variant-numeric: tabular-nums; }
+.ah-log-name { color: var(--ah-text) !important; font-weight: 700; }
 
-/* 执行日志：任务下的步骤列表 */
-.ah-task-head { margin-top: 4px; }
-/* 任务头部三色统计：成功/跳过/失败一眼可辨，不被整体绿色掩盖 */
-.ah-task-stats {
-  display: inline-flex; gap: 10px; margin-left: 10px;
-  font-size: .74rem !important; font-weight: 500; white-space: nowrap;
+/* 单个任务结果：一张卡，状态色左边条，结论为主、明细在卡内展开 */
+.ah-task {
+  margin: 0 0 6px;
+  background: var(--ah-surface); border: 1px solid var(--ah-border);
+  border-left: 3px solid var(--ah-border); border-radius: 10px;
+  overflow: hidden;
 }
-.ah-stat-ok    { color: #4ADE80 !important; }
-.ah-stat-skip  { color: #94A3B8 !important; }
-.ah-stat-fail  { color: #64748B !important; }
-.ah-stat-fail-on { color: #F87171 !important; font-weight: 600 !important; }
+.ah-task:has(.ah-log-ok)   { border-left-color: var(--ah-positive); }
+.ah-task:has(.ah-log-fail) { border-left-color: var(--ah-negative); }
+.ah-task:has(.ah-log-warn) { border-left-color: var(--ah-warning); }
+.ah-task-head {
+  margin: 0; padding: 8px 10px;
+  display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap;
+}
+/* 仅当结论行是折叠开关（details 的 summary）时显示手型与箭头 */
+.ah-task > .ah-task-head { cursor: pointer; list-style: none; }
+.ah-task > .ah-task-head::-webkit-details-marker { display: none; }
+.ah-task > .ah-task-head:hover { background: var(--ah-surface-2); }
+.ah-task[open] > .ah-task-head { border-bottom: 1px solid var(--ah-border); }
+.ah-task-summary { flex: 1 1 180px; font-weight: 600; }
+.ah-task-stats {
+  display: inline-flex; gap: 8px; margin-left: auto;
+  font-size: .72rem !important; font-weight: 500; white-space: nowrap;
+}
+.ah-stat-ok    { color: var(--ah-positive) !important; }
+.ah-stat-skip  { color: var(--ah-text-dim) !important; }
+.ah-stat-fail  { color: var(--ah-text-dim) !important; }
+.ah-stat-fail-on { color: var(--ah-negative) !important; font-weight: 700 !important; }
+/* 「明细 N ▾」提示嵌在结论行内，展开时箭头翻转，归属不再产生歧义 */
+.ah-detail-hint {
+  margin-left: auto; font-size: .72rem !important; white-space: nowrap;
+  color: var(--ah-text-dim);
+}
+.ah-chev { display: inline-block; margin-left: 2px; transition: transform .15s; }
+.ah-task[open] .ah-chev { transform: rotate(180deg); }
 .ah-step-list {
-  margin: 2px 0 8px 18px;
-  padding-left: 10px;
-  border-left: 1px solid #33405F;
+  margin: 0; padding: 6px 12px 8px 22px;
+  font-size: .78rem; color: var(--ah-text-dim);
 }
 .ah-step-row { display: flex; align-items: baseline; gap: 6px; line-height: 1.6; }
 .ah-step-icon { width: 1.2em; flex: none; }

@@ -23,7 +23,8 @@ def open_chronicle_dialog(
     creds = services.list_credential_values(account_id, settings)
     trio_ready = all(creds.get(k) for k in ("helper_userId", "helper_token", "helper_roleId"))
 
-    saved_counts: dict[str, int] = {}
+    # 只需要记住勾选项；旧配置里的 count 一律忽略（兑换改为尽量换到受限）。
+    saved_codes: set[str] = set()
     try:
         saved_items = json.loads(creds.get("helper_exchange_items", "") or "[]")
         if isinstance(saved_items, list):
@@ -31,12 +32,8 @@ def open_chronicle_dialog(
                 if not isinstance(item, dict):
                     continue
                 code = str(item.get("sLbcode", "")).strip()
-                if not code:
-                    continue
-                try:
-                    saved_counts[code] = max(1, int(item.get("count", 1)))
-                except (TypeError, ValueError):
-                    saved_counts[code] = 1
+                if code:
+                    saved_codes.add(code)
     except (ValueError, TypeError):
         pass
 
@@ -58,11 +55,11 @@ def open_chronicle_dialog(
             "搭档昵称（可选，仅用于日志）", value=creds.get("helper_partner_name", "")
         ).classes("w-full")
 
-        ui.label("可兑换道具（勾选，按列表从上到下优先）").classes(
+        ui.label("可兑换道具（勾选后尽量兑换到碎片不足或道具售罄，按列表从上到下优先）").classes(
             "ah-muted text-caption q-mt-sm"
         )
         exchange_area = ui.column().classes("w-full ah-scroll-area").style("max-height:260px")
-        exchange_rows: list[tuple[str, ui.checkbox, ui.number]] = []
+        exchange_rows: list[tuple[str, ui.checkbox]] = []
         with exchange_area:
             spinner = ui.spinner(size="sm")
             loading_label = ui.label("正在读取兑换列表…").classes("ah-muted text-caption")
@@ -72,20 +69,14 @@ def open_chronicle_dialog(
             loading_label.delete()
             for opt in options:
                 remaining = max(0, opt.limit - opt.used)
-                count_value = min(saved_counts.get(opt.code, 1), max(1, remaining))
-                with ui.row().classes("w-full items-center gap-2 q-py-xs"):
-                    chk = ui.checkbox(
-                        f"{opt.name} · {opt.card} 碎片/次 · 剩 {remaining} 次"
-                        + (f" · 需 LV{opt.level}" if opt.level else ""),
-                        value=opt.code in saved_counts and remaining > 0,
-                    ).classes("text-caption flex-1")
-                    num = ui.number(
-                        value=count_value, min=1, max=max(1, remaining)
-                    ).classes("w-20").props("dense")
-                    if remaining <= 0:
-                        chk.disable()
-                        num.disable()
-                    exchange_rows.append((opt.code, chk, num))
+                chk = ui.checkbox(
+                    f"{opt.name} · {opt.card} 碎片/次 · 剩 {remaining} 次"
+                    + (f" · 需 LV{opt.level}" if opt.level else ""),
+                    value=opt.code in saved_codes and remaining > 0,
+                ).classes("text-caption w-full")
+                if remaining <= 0:
+                    chk.disable()
+                exchange_rows.append((opt.code, chk))
             if not options:
                 ui.label("没有可兑换道具（或读取失败），可稍后重试").classes(
                     "ah-muted text-caption"
@@ -116,14 +107,11 @@ def open_chronicle_dialog(
 
         def do_save() -> None:
             normalized: list[dict[str, object]] = []
-            for code, chk, num in exchange_rows:
+            for code, chk in exchange_rows:
                 if not chk.value:
                     continue
-                try:
-                    count = max(1, int(num.value or 1))
-                except (TypeError, ValueError):
-                    count = 1
-                normalized.append({"sLbcode": code, "count": count})
+                # 不再存 count，兑换数量由活动执行时按余额/额度最大化。
+                normalized.append({"sLbcode": code})
 
             try:
                 save_field("helper_partner_userId", partner_id.value or "")

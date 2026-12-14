@@ -190,13 +190,21 @@ def test_browser_close_cancels_wait_with_reason() -> None:
     assert "浏览器窗口已关闭" in cancel.reason
 
 
-def test_verify_page_wires_cancel_into_io_bound() -> None:
-    """登录态验证的账密重登必须登记取消器并在结束时恢复 loading 状态。"""
+def test_account_login_flows_wire_cancel_into_io_bound() -> None:
+    """账号页的账密/扫码登录必须登记取消器，关闭网页时才能中断等待。
+
+    手动验证登录态已统一到工作台（只读探测，无有头等待）；本页保留的是
+    账密登录、助手网页扫码、有头 QQ 扫码等真正需要取消器的有头流程。
+    """
     from pathlib import Path
 
     src = (Path(__file__).parents[1] / "src/app/ui/pages/accounts_page.py").read_text()
     assert "cancel = LoginCancel()" in src
     assert "active_login[\"cancel\"] = cancel" in src
-    assert "allow_relogin=allow_relogin,\n                cancel=cancel," in src
     assert "except LoginCancelled as exc:" in src
-    assert 'verify_btn.props(remove="loading")' in src
+    assert "active_login[\"cancel\"] = None" in src
+    # 有头等待走 io_bound，取消器透传进去
+    assert "await run.io_bound(" in src
+    assert "cancel," in src
+    # 手动有头验证流程已移出账号页
+    assert "allow_relogin=allow_relogin" not in src

@@ -58,12 +58,14 @@ def test_channel_actions_are_explicit_buttons() -> None:
     assert services.channel_action("unknown")[0] == "配置"
 
 
-def test_cloud_game_inputs_live_in_other_section() -> None:
-    """微信/START 入口归「其他」，但仍计入渠道就绪度；COLG Cookie 独立存放。"""
+def test_derived_and_cloud_channels_live_in_other_section() -> None:
+    """论坛/心悦/微信/START 都归「其他」，但仍计入渠道就绪度；主卡片只留三个主码。"""
     assert services.COLG_COOKIE_KEY == "colg_cookie"
-    assert not services.is_primary_channel("wechat")
-    assert not services.is_primary_channel("start")
-    assert services.is_primary_channel("qq")
+    for key in ("wechat", "start", "bbs", "xinyue"):
+        assert not services.is_primary_channel(key), f"{key} 应归入其他登录"
+    for key in ("qq", "djc", "helper"):
+        assert services.is_primary_channel(key), f"{key} 应留在主渠道卡片"
+    assert len(services.PRIMARY_QR_CHANNELS) == 3
     assert "wechat" in services.LOGIN_CHANNELS
     assert "start" in services.LOGIN_CHANNELS
     assert services.COLG_COOKIE_KEY not in services.LOGIN_CHANNELS
@@ -280,6 +282,155 @@ def test_run_batch_preflight_cached_and_blocks(monkeypatch) -> None:
     assert events.index(started[0]) < events.index(steps[0]) < events.index(done[0])
 
 
+def test_run_batch_accounts_parallel_within_account_serial(monkeypatch) -> None:
+    """不同账号真实并行（Barrier 同步），同一账号内活动严格串行且不并发。"""
+    import threading
+    import time
+    from dataclasses import dataclass
+
+    from app.ui import services
+
+    @dataclass
+    class _Account:
+        id: int
+        name: str
+
+    @dataclass
+    class _Record:
+        status: str = "success"
+        message: str = "领取成功"
+
+    barrier = threading.Barrier(2, timeout=5)  # 两个账号必须同时抵达才算并行
+    active_lock = threading.Lock()
+    active_per_account: dict[int, int] = {}
+    max_per_account: dict[int, int] = {}
+    events: list[services.RunEvent] = []
+    event_lock = threading.Lock()
+
+    def _append_event(e: services.RunEvent) -> None:
+        with event_lock:
+            events.append(e)
+
+    def fake_preflight(*, account_id: int, settings) -> str:
+        return ""
+
+    def fake_run(*, account_id: int, activity_code: str, settings, on_step=None) -> _Record:
+        # 记录同账号并发峰值：正确实现下恒为 1
+        with active_lock:
+            active_per_account[account_id] = active_per_account.get(account_id, 0) + 1
+            max_per_account[account_id] = max(
+                max_per_account.get(account_id, 0), active_per_account[account_id]
+            )
+        try:
+            # 两个账号的首个活动都抵达 Barrier 才放行；若被串行执行则必然超时，
+            # 以此证明不同账号确实在同一时刻并行推进。
+            if activity_code in ("a1", "b1"):
+                barrier.wait()
+            time.sleep(0.02)
+            if on_step:
+                on_step("领取", "success", "领取成功")
+            return _Record()
+        finally:
+            with active_lock:
+                active_per_account[account_id] -= 1
+
+    monkeypatch.setattr(services, "preflight_session", fake_preflight)
+    monkeypatch.setattr(services, "run_activity_for_account", fake_run)
+    monkeypatch.setattr(services, "list_accounts", lambda: [_Account(1, "A"), _Account(2, "B")])
+    monkeypatch.setattr(services, "notify_summary", lambda *a, **k: None)
+
+    services.run_batch(
+        [(1, "a1"), (1, "a2"), (2, "b1"), (2, "b2")],
+        settings=object(),  # type: ignore[arg-type]
+        on_event=lambda e: _append_event(e),
+        max_workers=2,
+    )
+
+    # 每个账号的并发峰值都是 1 → 账号内串行
+    assert max_per_account == {1: 1, 2: 1}
+    # 四个任务都有 start 与 done，且步骤归属各自任务
+    started = [e for e in events if e.status == "running" and e.kind == "task"]
+    done = [e for e in events if e.status == "success" and e.kind == "task"]
+    steps = [e for e in events if e.kind == "step"]
+    assert len(started) == 4 and len(done) == 4 and len(steps) == 4
+    assert {s.task_id for s in steps} == {e.task_id for e in done}
+
+
+def test_run_batch_stop_is_reported_once(monkeypatch) -> None:
+    """并发下中止只上报一条 stopped，其余 worker 安静退出。"""
+    import threading
+    from dataclasses import dataclass
+
+    from app.ui import services
+
+    @dataclass
+    class _Account:
+        id: int
+        name: str
+
+    @dataclass
+    class _Record:
+        status: str = "success"
+        message: str = ""
+
+    stop = threading.Event()
+    stop.set()  # 一开始就要求中止
+
+    monkeypatch.setattr(services, "preflight_session", lambda **k: "")
+    monkeypatch.setattr(
+        services, "run_activity_for_account", lambda **k: _Record()
+    )
+    monkeypatch.setattr(services, "list_accounts", lambda: [_Account(1, "A"), _Account(2, "B")])
+    monkeypatch.setattr(services, "notify_summary", lambda *a, **k: None)
+
+    events: list[services.RunEvent] = []
+    services.run_batch(
+        [(1, "a1"), (2, "b1")],
+        settings=object(),  # type: ignore[arg-type]
+        on_event=events.append,
+        should_stop=stop.is_set,
+        max_workers=2,
+    )
+    stopped = [e for e in events if e.status == "stopped"]
+    assert len(stopped) == 1
+
+
+def test_run_batch_single_worker_keeps_original_order(monkeypatch) -> None:
+    """max_workers=1 时保持原有串行顺序，行为与历史版本一致。"""
+    from dataclasses import dataclass
+
+    from app.ui import services
+
+    @dataclass
+    class _Account:
+        id: int
+        name: str
+
+    @dataclass
+    class _Record:
+        status: str = "success"
+        message: str = ""
+
+    order: list[str] = []
+    monkeypatch.setattr(services, "preflight_session", lambda **k: "")
+    monkeypatch.setattr(
+        services,
+        "run_activity_for_account",
+        lambda *, account_id, activity_code, **k: order.append(f"{account_id}:{activity_code}")
+        or _Record(),
+    )
+    monkeypatch.setattr(services, "list_accounts", lambda: [_Account(1, "A"), _Account(2, "B")])
+    monkeypatch.setattr(services, "notify_summary", lambda *a, **k: None)
+
+    services.run_batch(
+        [(1, "a1"), (1, "a2"), (2, "b1")],
+        settings=object(),  # type: ignore[arg-type]
+        on_event=lambda e: None,
+        max_workers=1,
+    )
+    assert order == ["1:a1", "1:a2", "2:b1"]
+
+
 def test_status_icon_mapping_includes_blocked() -> None:
     from app.ui import services
 
@@ -427,6 +578,48 @@ def test_activity_setting_items_include_builtin_activities() -> None:
     assert by_code["dnf_chronicle"].name
 
 
+def test_dashboard_settings_button_only_for_activities_with_own_settings() -> None:
+    """工作台设置按钮只给「有专属设置弹窗」的活动，按注册表识别。
+
+    回归点：旧实现拿 source==script 当依据，结果编年史/镖局（builtin 专属设置）
+    不显示、而普通脚本活动错误地显示了设置。新实现认 ACTIVITY_OWN_SETTINGS，
+    与活动来源无关，新增活动只要注册就自动生效。
+    """
+    from pathlib import Path
+
+    from app.ui.pages import dashboard_page
+
+    registry = services.ACTIVITY_OWN_SETTINGS
+    # 这三个活动都有专属设置弹窗（编年史/镖局是 builtin，百宝库是 script）
+    assert {"dnf_chronicle", "xinyue_escort", "dnf_bind_phone"} <= set(registry)
+    assert services.has_own_settings("dnf_chronicle") is True
+    assert services.has_own_settings("xinyue_escort") is True
+    # 一个没有专属设置的普通活动必须为 False
+    assert services.has_own_settings("definitely_no_such_activity") is False
+
+    src = Path(dashboard_page.__file__).read_text(encoding="utf-8")
+    assert src.count("if card.has_settings:") >= 2
+    assert "card.has_settings" in src
+    assert "card.configurable" not in src
+
+
+def test_own_setting_registry_drives_activity_page_detail() -> None:
+    """活动设置页详情区从注册表读文案，opener 映射与注册表 key 完全对齐。"""
+    from pathlib import Path
+
+    from app.ui.pages import activities_page
+
+    registry = services.ACTIVITY_OWN_SETTINGS
+    openers = activities_page._OWN_SETTING_OPENERS
+    # 注册表里每个活动都必须有 opener，否则会出现「显示设置却没有按钮」
+    assert set(registry) == set(openers)
+    for spec in registry.values():
+        assert spec.label and spec.description and spec.hint
+    src = Path(activities_page.__file__).read_text(encoding="utf-8")
+    assert "services.ACTIVITY_OWN_SETTINGS.get(code" in src
+    assert "_OWN_SETTING_OPENERS.get(code" in src
+
+
 def test_activity_setting_items_cover_all_registered_activities() -> None:
     from app.activities.registry import all_activities
 
@@ -503,16 +696,34 @@ def test_channel_purpose_covers_all_channels() -> None:
     assert services.channel_purpose("helper")
 
 
-def test_accounts_page_has_guide_and_merged_check_button() -> None:
-    """账号页必须有顶部三步引导条 + 前置的合并检查按钮，且底部卡片不再有重复入口。"""
+def test_login_guide_covers_scope_and_scan_purposes() -> None:
+    """登录说明必须讲清本机处理边界、每个扫码用途，且不误导为完全不写本机。"""
+    from app.ui.pages import accounts_page
+
+    intro, sections = accounts_page.login_guide_sections()
+    assert "本机" in intro and "不经过作者服务器" in intro
+    titles = " ".join(title for title, *_ in sections)
+    for key in ("QQ 主态", "道聚城", "助手", "论坛", "心悦", "云游戏"):
+        assert key in titles, f"登录说明缺少扫码用途：{key}"
+    # 每条都带本机/联网边界说明，避免只讲用途不讲数据处理
+    assert all(boundary for _, _, boundary in sections)
+
+
+def test_accounts_page_has_guide_and_login_guide_button() -> None:
+    """账号页有顶部三步引导条 + 登录说明按钮；验证入口统一到工作台，不在本页。"""
     from app.ui.pages import accounts_page
 
     source = Path(accounts_page.__file__).read_text(encoding="utf-8")
     assert 'holder["guide"]' in source, "顶部引导条缺失"
-    assert "验证登录态 + 查询角色" in source, "合并检查按钮缺失"
-    assert "do_check_all" in source, "合并检查回调缺失"
+    assert "登录说明" in source and "open_login_guide_dialog" in source, "登录说明按钮缺失"
+    assert "查询绑定角色" in source and 'holder["role_query_btn"]' in source, "角色卡片查询入口缺失"
+    # 验证登录态统一到工作台：本页不再有手动验证按钮/回调
+    assert "do_check_all" not in source, "旧的合并检查回调应移除"
+    assert "async def do_verify" not in source, "手动验证应移出账号页"
     assert "refresh_guide()" in source, "引导状态刷新缺失"
     assert "ah-channel-grid" in source, "双列渠道网格缺失"
+    # 高级凭证/原始 key 展示已移除，普通用户不再被技术细节打扰
+    assert "高级凭证（原始 key）" not in source
 
 
 def test_theme_supports_wrapped_badges_and_channel_grid() -> None:
@@ -524,3 +735,34 @@ def test_theme_supports_wrapped_badges_and_channel_grid() -> None:
     assert ".ah-guide-step" in source
     assert "grid-auto-rows: minmax(150px, auto)" in source
     assert ".ah-activity-tags" in source and "flex-wrap: wrap" in source
+
+
+def test_own_setting_openers_all_open_dialog() -> None:
+    """三个专属设置弹窗都必须真正 open()，否则齿轮点了没反应。"""
+    from app.ui import bind_phone_settings, chronicle_settings, escort_settings
+
+    for mod in (chronicle_settings, escort_settings, bind_phone_settings):
+        source = Path(mod.__file__).read_text(encoding="utf-8")
+        assert "dlg.open()" in source, f"{mod.__name__} 的弹窗缺少 open() 调用"
+
+
+def test_workbench_gear_opens_dialog_without_navigation() -> None:
+    """工作台卡片设置齿轮应直接弹专属设置窗，不切到活动设置页。"""
+    from app.ui.pages import activities_page, dashboard_page
+
+    # 公共入口存在且能按 code 找到 opener
+    assert callable(activities_page.open_own_settings)
+    assert set(activities_page._OWN_SETTING_OPENERS) == set(
+        services.ACTIVITY_OWN_SETTINGS
+    )
+    src = Path(dashboard_page.__file__).read_text(encoding="utf-8")
+    assert "open_own_settings(code, aid, settings)" in src, "工作台齿轮未直弹设置窗"
+    assert "if aid is not None and activities_page.open_own_settings" in src
+
+
+def test_records_action_button_has_uniform_label() -> None:
+    """运行记录操作列每行都显示同样文字，避免有字/无字宽窄不一。"""
+    from app.ui.pages import records_page
+
+    src = Path(records_page.__file__).read_text(encoding="utf-8")
+    assert 'ui.button("AI 排障"' in src, "按钮文案应固定，不随是否有建议而空/有字"
