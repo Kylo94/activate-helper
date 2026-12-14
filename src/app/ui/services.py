@@ -553,6 +553,41 @@ def clear_all_records(account_id: int | None = None) -> int:
     return clear_records(account_id)
 
 
+# ---- AI 排障建议（仅付费用户；失败记录按需加载） ----
+
+
+def can_show_ai_advice(row: RecordRow, settings: Settings) -> bool:
+    """是否为值得展示 AI 排障建议的失败记录（不查网络、不查 license）。
+
+    仅 failed/error/blocked 且有错误分类时展示；成功/跳过不打扰。
+    付费判定放在 fetch_advice 内部，这里只做记录维度的低成本筛选。
+    """
+    del settings
+    return row.status in ("failed", "error", "blocked") and bool(row.category)
+
+
+def fetch_record_advice(
+    row: RecordRow, settings: Settings
+) -> tuple[str, tuple[str, ...], str] | None:
+    """为一条失败记录取排障建议；非付费/网络失败返回 None。
+
+    返回 ``(title, steps, reason)``；供 UI 在后台线程调用后投递到事件循环。
+    只传 RecordRow 的结构化字段（code/category/status/account_id），
+    绝不把 row.message（自由文本）送进 AI 链路。
+    """
+    from app.ai_advice import Signal, fetch_advice
+
+    signal = Signal(
+        activity_code=row.code,
+        error_kind=row.category,
+        status=row.status,
+    )
+    advice = fetch_advice(signal, settings, account_id=row.account_id)
+    if advice is None:
+        return None
+    return advice.title, advice.steps, advice.reason
+
+
 # ---- 执行调度 ----
 
 

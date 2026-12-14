@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from nicegui import ui
@@ -10,6 +11,13 @@ from app.accounts import list_accounts
 from app.config import Settings
 from app.ui import navigation, services
 from app.ui import state as ui_state
+
+
+def _is_paid(settings: Settings) -> bool:
+    """当前是否有任一账号已授权（用于决定是否展示 AI 排障入口）。"""
+    from app.ai_advice import _find_paid_account
+
+    return _find_paid_account(settings) is not None
 
 
 def render(settings: Settings) -> None:
@@ -67,6 +75,10 @@ def render(settings: Settings) -> None:
         "body-cell-action",
         """
         <q-td :props="props">
+          <q-btn v-if="props.value && props.value.ai" dense flat size="sm" icon="auto_awesome"
+            color="accent" @click="$emit('ai_advice', props.value)">
+            <q-tooltip>AI 排障建议</q-tooltip>
+          </q-btn>
           <q-btn v-if="props.value" dense flat size="sm" icon="settings"
             color="primary" @click="$emit('open_settings', props.value)">
             <q-tooltip>去设置</q-tooltip>
@@ -92,6 +104,74 @@ def render(settings: Settings) -> None:
 
     table.on("open_settings", on_open_settings)
 
+    def on_ai_advice(event: Any) -> None:
+        args = event.args
+        payload = args[0] if isinstance(args, (list, tuple)) and args else args
+        if not isinstance(payload, dict):
+            return
+        row_id = payload.get("id")
+        if not isinstance(row_id, int):
+            return
+        row = next(
+            (r for r in services.recent_records(settings, limit=200) if r.id == row_id), None
+        )
+        if row is None:
+            return
+        _show_advice_dialog(row)
+
+    table.on("ai_advice", on_ai_advice)
+
+    def _show_advice_dialog(row: services.RecordRow) -> None:
+        with ui.dialog() as dialog, ui.card().classes("ah-card q-pa-lg").style("max-width:520px"):
+            ui.label("AI 排障建议").classes("ah-title q-mb-sm")
+            ui.label(f"{row.name} · {row.category}").classes("text-caption ah-muted q-mb-md")
+            result: dict[str, tuple[str, tuple[str, ...], str] | None] = {"value": None}
+
+            def render_result() -> None:
+                body.clear()
+                with body:
+                    advice = result["value"]
+                    if advice is None:
+                        ui.label("暂时无法获取建议（未授权或网络不可用），请稍后重试。").classes(
+                            "ah-muted text-body2"
+                        )
+                        return
+                    title, steps, reason = advice
+                    ui.label(title).classes("text-subtitle1 q-mb-sm")
+                    if reason:
+                        ui.label(reason).classes("ah-muted text-caption q-mb-md")
+                    with ui.column().classes("gap-1"):
+                        for step in steps:
+                            ui.row().classes("items-start gap-2").style("align-items:flex-start")
+                            ui.icon("check_circle", size="18px", color="primary")
+                            ui.label(step).classes("text-body2")
+
+            def fetch() -> tuple[str, tuple[str, ...], str] | None:
+                return services.fetch_record_advice(row, settings)
+
+            async def load() -> None:
+                render_loading()
+                result["value"] = await asyncio.to_thread(fetch)
+                render_result()
+
+            def render_loading() -> None:
+                body.clear()
+                with body:
+                    ui.spinner(size="lg")
+                    ui.label("正在分析失败原因…").classes("ah-muted text-caption")
+
+            body = ui.column().classes("w-full")
+            render_loading()
+            with ui.row().classes("w-full justify-end q-mt-md gap-2"):
+                ui.button("关闭", on_click=dialog.close).classes("ah-btn").props("flat")
+                ui.button("重新分析", icon="auto_awesome", on_click=load).classes("ah-btn")
+        dialog.open()
+        # 打开即触发一次加载：一次性 timer 支持 async 回调，避免在同步上下文裸调
+        ui.timer(0.1, load, once=True, immediate=False)
+
+    # 付费门控：进入页面时判定一次（离线验签，无网络）；免费用户不显示 AI 按钮。
+    paid = _is_paid(settings)
+
     def refresh() -> None:
         rows = services.recent_records(
             settings,
@@ -109,7 +189,11 @@ def render(settings: Settings) -> None:
                 "duration": r.duration,
                 "started": r.started,
                 "message": f"[{r.category}] {r.message}" if r.category else r.message,
-                "action": {"code": r.code, "account": r.account_id},
+                "action": {
+                    "code": r.code,
+                    "account": r.account_id,
+                    "ai": paid and services.can_show_ai_advice(r, settings),
+                },
             }
             for r in rows
         ]
