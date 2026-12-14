@@ -27,6 +27,7 @@ from app.activities.xinyue_wpe_common import (
     parse_wpe_data,
     post_wpe,
 )
+from app.http.tencent import qq_plain
 
 # 131053 返回的 value 是 xytype，不是 VIP 等级
 _XIN_YUE_MIN_LEVEL = 3
@@ -92,7 +93,9 @@ class XinyueBattleGroundActivity(Activity):
             return ActivityResult.skip("道聚城未绑定 DNF 角色，跳过活动", details=details)
 
         role_dict: dict[str, Any] = {
-            "game_open_id": ctx.uin.lstrip("oOdD"),
+            # 必须去前导 0：o0903467977 -> 0903467977(错) / 903467977(对)。
+            # 带 0 时服务端无法匹配角色，回模糊的「礼包领取失败，请稍后重试」。
+            "game_open_id": qq_plain(ctx.uin),
             "game_app_id": "",
             "area_id": int(role.service_id or 0),
             "plat_id": 2,

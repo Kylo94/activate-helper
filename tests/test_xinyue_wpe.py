@@ -22,6 +22,7 @@ class FakeHttp:
         self._responses = responses
         self.calls: list[int] = []
         self.appids: list[str] = []
+        self.payloads: list[dict[str, Any]] = []
         self._appid_failures = appid_failures or set()
 
     def post_json(
@@ -42,6 +43,7 @@ class FakeHttp:
             }
         flow = int(json["flow_id"])
         self.calls.append(flow)
+        self.payloads.append(json)
         response = self._responses.get(flow, {"ret": 0, "msg": "", "data": '{"ret":0}'})
         if isinstance(response, list):
             return response.pop(0) if response else {"ret": 0, "msg": "", "data": '{"ret":0}'}
@@ -94,6 +96,21 @@ def _ctx(fake: FakeHttp, steps: list[tuple[str, str, str]]) -> ActivityContext:
 def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(role_binding, "RoleBindingService", FakeRoleBindingService)
     monkeypatch.setattr(xinyue_wpe.time, "sleep", lambda _: None)
+
+
+def test_game_open_id_strips_leading_zero() -> None:
+    """uin 形如 o0999 时，role.game_open_id 必须是去前导 0 的 999。
+
+    带 0 的 openid 会让服务端无法匹配角色，回模糊的
+    「礼包领取失败，请稍后重试」，误判成限频（v1.32.1 同类坑在 Python 适配器的漏改）。
+    """
+    fake = FakeHttp({131053: _ok(3), 131143: _ok(), 130742: _ok(), 130746: _ok()})
+    ctx = _ctx(fake, [])
+    ctx.uin = "o0999"
+    xinyue_wpe.XinyueBattleGroundActivity().run(ctx)
+    assert fake.payloads, "应发出 WPE 请求"
+    for payload in fake.payloads:
+        assert payload["role"]["game_open_id"] == "999"
 
 
 def test_vip1_xytype_selects_vip1_gifts(monkeypatch: pytest.MonkeyPatch) -> None:

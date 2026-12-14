@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [2.3.1] - 2026-12-15
+
+### 修复
+
+- 心悦特权专区周/月礼包领取：`game_open_id` 改用去前导 0 的 QQ 号（`qq_plain`），修复带 0 时服务端无法匹配角色、误报「礼包领取失败，请稍后重试」（看似限频实为角色不匹配）导致领取失败的问题；与 JSON 引擎活动的同类修复对齐。
+
 ## [2.3.0] - 2026-12-15
 
 ### 新增
