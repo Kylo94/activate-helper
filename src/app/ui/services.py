@@ -1569,6 +1569,68 @@ def verify_session(
     return check_account_session(account_id=account_id, settings=settings, on_progress=on_progress)
 
 
+@dataclass
+class AccountHealth:
+    """一个账号的登录态 + 绑定角色体检结果（工作台登录态总览用）。"""
+
+    account_id: int
+    name: str
+    session: SessionCheckResult | None = None
+    role: BoundRoleView | None = None
+    error: str = ""  # 检测本身抛异常时的可读原因
+
+    @property
+    def overall_ok(self) -> bool:
+        """三路登录态无明确失效即视为正常；未检测到的账号不算健康。"""
+        return self.session is not None and self.session.overall_ok
+
+    @property
+    def needs_attention(self) -> bool:
+        """是否需要在总览里前置显示（失效或检测失败）。"""
+        return bool(self.error) or (self.session is not None and not self.session.overall_ok)
+
+
+def _check_one_health(account_id: int, name: str, settings: Settings) -> AccountHealth:
+    """单账号体检：三路登录态 + 道聚城绑定角色，账号内串行。"""
+    health = AccountHealth(account_id=account_id, name=name)
+    try:
+        health.session = check_account_session(account_id=account_id, settings=settings)
+    except Exception as exc:  # noqa: BLE001 - 单账号失败不影响其他账号
+        health.error = f"登录态检测失败：{type(exc).__name__} {exc}"
+    try:
+        health.role = query_bound_dnf_role(account_id, settings)
+    except Exception as exc:  # noqa: BLE001 - 角色查询失败写进结果，不打断
+        health.role = BoundRoleView(False, f"角色查询失败：{type(exc).__name__}")
+    return health
+
+
+def check_accounts_health(
+    settings: Settings,
+    *,
+    account_ids: list[int] | None = None,
+    max_workers: int = ACCOUNT_CONCURRENCY,
+) -> list[AccountHealth]:
+    """批量体检：不同账号并行、账号内串行；结果按账号 id 升序稳定返回。
+
+    与活动执行同一并发策略：腾讯服务端按账号维度限频，跨账号并行安全，
+    同一账号内的登录态探测与角色查询保持串行。
+    """
+    accounts = list_accounts()
+    if account_ids is not None:
+        wanted = set(account_ids)
+        accounts = [a for a in accounts if a.id in wanted]
+    if not accounts:
+        return []
+    if max_workers <= 1 or len(accounts) == 1:
+        return [_check_one_health(a.id, a.name, settings) for a in accounts]
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        futures = [
+            pool.submit(_check_one_health, a.id, a.name, settings) for a in accounts
+        ]
+        results = [f.result() for f in futures]
+    return sorted(results, key=lambda h: h.account_id)
+
+
 def fetch_chronicle_exchange_items(account_id: int, settings: Settings) -> list[Any]:
     """读取编年史可兑换道具列表，供账号凭证页设置弹窗展示。"""
     from app.activities.builtin.dnf_chronicle import fetch_exchange_items

@@ -766,3 +766,94 @@ def test_records_action_button_has_uniform_label() -> None:
 
     src = Path(records_page.__file__).read_text(encoding="utf-8")
     assert 'ui.button("AI 排障"' in src, "按钮文案应固定，不随是否有建议而空/有字"
+
+
+def test_check_accounts_health_runs_per_account_and_isolates_failures(monkeypatch) -> None:
+    """批量体检跨账号并行、账号内串行；单账号失败不影响其他账号。"""
+    import threading
+    import time as time_mod
+
+    from app.session_verify import STATUS_INVALID, STATUS_OK
+    from app.ui import services
+
+    class _Account:
+        def __init__(self, aid: int, name: str) -> None:
+            self.id = aid
+            self.name = name
+
+    monkeypatch.setattr(
+        services,
+        "list_accounts",
+        lambda: [_Account(1, "A"), _Account(2, "B"), _Account(3, "C")],
+    )
+
+    def fake_session(account_id: int, settings) -> object:
+        from app.session_verify import SessionCheckResult
+
+        if account_id == 2:
+            raise RuntimeError("boom")
+        status = STATUS_INVALID if account_id == 3 else STATUS_OK
+        return SessionCheckResult(
+            qc_status=status, qc_detail="qc", skey_status=status, skey_detail="skey"
+        )
+
+    def fake_role(account_id: int, settings) -> object:
+        return services.BoundRoleView(True, f"区服-角色{account_id}")
+
+    monkeypatch.setattr(services, "check_account_session", fake_session)
+    monkeypatch.setattr(services, "query_bound_dnf_role", fake_role)
+
+    # 并发探针：两个账号的首个调用都在 barrier 上等，证明它们真的并行
+    barrier = threading.Barrier(2, timeout=3)
+    orig_session = fake_session
+    entered: set[int] = set()
+    lock = threading.Lock()
+
+    def gated_session(account_id: int, settings) -> object:
+        with lock:
+            first = account_id not in entered
+            entered.add(account_id)
+        if first and account_id in (1, 3):
+            barrier.wait()
+        time_mod.sleep(0.02)
+        return orig_session(account_id, settings)
+
+    monkeypatch.setattr(services, "check_account_session", gated_session)
+
+    result = services.check_accounts_health(object(), max_workers=2)  # type: ignore[arg-type]
+    assert [h.account_id for h in result] == [1, 2, 3]
+    assert result[0].overall_ok and result[0].role is not None
+    assert result[1].error and "RuntimeError" in result[1].error
+    assert result[1].role is not None  # 检测失败仍继续查角色
+    assert not result[2].overall_ok and result[2].needs_attention
+
+
+def test_check_accounts_health_respects_id_filter(monkeypatch) -> None:
+    from app.ui import services
+
+    class _Account:
+        def __init__(self, aid: int, name: str) -> None:
+            self.id = aid
+            self.name = name
+
+    monkeypatch.setattr(
+        services, "list_accounts", lambda: [_Account(1, "A"), _Account(2, "B")]
+    )
+    called: list[int] = []
+
+    def fake(account_id: int, name: str, settings) -> object:
+        called.append(account_id)
+        from app.session_verify import STATUS_OK, SessionCheckResult
+
+        return services.AccountHealth(
+            account_id=account_id,
+            name=name,
+            session=SessionCheckResult(
+                qc_status=STATUS_OK, qc_detail="", skey_status=STATUS_OK, skey_detail=""
+            ),
+            role=services.BoundRoleView(False, "未绑定角色"),
+        )
+
+    monkeypatch.setattr(services, "_check_one_health", fake)
+    result = services.check_accounts_health(object(), account_ids=[2], max_workers=2)  # type: ignore[arg-type]
+    assert called == [2] and [h.account_id for h in result] == [2]

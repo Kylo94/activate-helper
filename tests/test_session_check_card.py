@@ -45,3 +45,69 @@ def test_workbench_renders_check_card_above_action_bar() -> None:
     card_pos = source.index("session_check_card.render(settings)")
     action_pos = source.index("# 操作栏置顶")
     assert card_pos < action_pos
+
+
+def _health(
+    account_id: int,
+    *,
+    qc: str = STATUS_OK,
+    skey: str = STATUS_OK,
+    helper: str = STATUS_OK,
+    role_found: bool = True,
+    error: str = "",
+):
+    from app.ui import services
+
+    h = services.AccountHealth(account_id=account_id, name=f"账号{account_id}", error=error)
+    if not error:
+        h.session = _result(qc=qc, skey=skey, helper=helper)
+    h.role = services.BoundRoleView(role_found, "江苏一区-剑魂" if role_found else "未绑定角色")
+    return h
+
+
+def test_overview_summary_counts_problems() -> None:
+    assert session_check_card.overview_summary([]) == "未配置账号"
+    ok = session_check_card.overview_summary([_health(1), _health(2)])
+    assert "2 个账号" in ok and "全部正常" in ok
+    mixed = session_check_card.overview_summary(
+        [_health(1), _health(2, skey=STATUS_INVALID), _health(3, error="检测失败")]
+    )
+    assert "3 个账号" in mixed and "1 正常" in mixed and "2 待处理" in mixed
+
+
+def test_split_healths_puts_problems_first() -> None:
+    attention, normal = session_check_card.split_healths(
+        [_health(1), _health(2, qc=STATUS_INVALID), _health(3, error="失败")]
+    )
+    assert [h.account_id for h in attention] == [2, 3]
+    assert [h.account_id for h in normal] == [1]
+
+
+def test_cache_roundtrip_preserves_session_and_role() -> None:
+    h = _health(7, qc=STATUS_INVALID, role_found=False)
+    restored = session_check_card.health_from_dict(session_check_card.health_to_dict(h))
+    assert restored is not None
+    assert restored.account_id == 7 and restored.name == "账号7"
+    assert restored.session is not None
+    assert restored.session.qc_status == STATUS_INVALID
+    assert restored.role is not None and not restored.role.found
+    assert session_check_card.health_from_dict({"broken": 1}) is None
+
+
+def test_status_and_role_cells_are_short_with_tooltips() -> None:
+    h = _health(1, skey=STATUS_INVALID)
+    text, css, detail = session_check_card.status_cell(h, "skey")
+    assert text == "失效" and css == "text-negative" and "skey 详情" in detail
+    rtext, rcss, rdetail = session_check_card.role_cell(h)
+    assert rtext == "江苏一区-剑魂" and rcss == "text-positive"
+    failed = session_check_card.role_cell(_health(2, role_found=False))
+    assert failed[0] == "未绑定角色" and failed[1] == "ah-muted"
+
+
+def test_card_renders_both_check_buttons_and_scroll_cap() -> None:
+    source = Path(session_check_card.__file__).read_text(encoding="utf-8")
+    assert "检测选中账号" in source and "一键检测全部" in source
+    assert "_DETAIL_MAX_HEIGHT = \"220px\"" in source
+    assert "overflow-y:auto" in source
+    assert "state.set_selected_account_id(health.account_id)" in source
+    assert "其余 {len(normal)} 个正常账号" in source
