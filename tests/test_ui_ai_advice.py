@@ -60,3 +60,27 @@ def test_fetch_record_advice_returns_none_when_unpaid(
 ) -> None:
     monkeypatch.setattr("app.ai_advice.fetch_advice", lambda *a, **k: None)
     assert services.fetch_record_advice(_row(), Settings()) is None
+
+
+def test_build_action_carries_all_callback_fields() -> None:
+    """操作列载荷必须同时带 id（AI 回调）/code+account（设置回调）。
+
+    回归：曾漏掉 id 导致点 AI 按钮后 on_ai_advice 静默 return。
+    """
+    from app.ui.pages.records_page import build_action
+
+    row = _row(id=308, code="dnf_wegame", account_id=7)
+    action = build_action(row, Settings(), paid=True)
+    assert action["id"] == 308
+    assert action["code"] == "dnf_wegame"
+    assert action["account"] == 7
+    assert action["ai"] is True
+
+
+def test_build_action_ai_flag_respects_paid_and_status() -> None:
+    from app.ui.pages.records_page import build_action
+
+    settings = Settings()
+    assert build_action(_row(status="failed"), settings, paid=True)["ai"] is True
+    assert build_action(_row(status="failed"), settings, paid=False)["ai"] is False
+    assert build_action(_row(status="success"), settings, paid=True)["ai"] is False

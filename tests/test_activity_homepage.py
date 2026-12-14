@@ -124,7 +124,7 @@ def test_theme_has_activity_card_styles() -> None:
         ".ah-detail-message",
     ):
         assert cls in theme
-    assert "grid-auto-rows: 132px" in theme
+    assert "grid-auto-rows: minmax(150px, auto)" in theme
 
 
 def test_theme_has_home_link_style() -> None:

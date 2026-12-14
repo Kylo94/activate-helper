@@ -191,35 +191,48 @@ def render(settings: Settings) -> None:
             with area:
                 ui.label("请先在顶部选择账号").classes("ah-muted text-caption")
             refresh_extra_credentials()
+            refresh_guide()
             return
         statuses = services.channel_statuses(aid, settings)
         marks = verification_marks(verify_state["result"])
         with area:
-            for st in statuses:
-                if not services.is_primary_channel(st.key):
-                    continue
-                mark = marks.get(st.key) if st.ready else None
-                if mark is not None:
-                    icon_name, icon_color, sub_text, sub_cls, detail = mark
-                else:
-                    icon_name = "check_circle" if st.ready else "radio_button_unchecked"
-                    icon_color = "positive" if st.ready else "grey"
-                    sub_text = "已就绪" if st.ready else "待配置：" + "、".join(st.missing)
-                    sub_cls = "text-caption text-positive" if st.ready else "text-caption ah-muted"
-                    detail = ""
-                with ui.row().classes("w-full items-center gap-3 q-px-sm q-py-sm ah-channel-row"):
-                    ui.icon(icon_name, color=icon_color, size="20px").tooltip(detail)
-                    with ui.column().classes("gap-0 flex-1"):
-                        ui.label(st.label).classes("text-sm font-bold")
-                        ui.label(sub_text).classes(sub_cls)
-                    action_label, action_icon = services.channel_action(st.key)
-                    ui.button(
-                        action_label,
-                        icon=action_icon,
-                        on_click=lambda _, k=st.key: open_channel(k),
-                    ).classes("ah-btn").props("flat size=sm color=primary").tooltip(
-                        f"{action_label}：{st.label}"
-                    )
+            with ui.element("div").classes("ah-channel-grid w-full"):
+                for st in statuses:
+                    if not services.is_primary_channel(st.key):
+                        continue
+                    mark = marks.get(st.key) if st.ready else None
+                    if mark is not None:
+                        icon_name, icon_color, sub_text, sub_cls, detail = mark
+                    else:
+                        icon_name = "check_circle" if st.ready else "radio_button_unchecked"
+                        icon_color = "positive" if st.ready else "grey"
+                        sub_text = "已就绪" if st.ready else "待配置：" + "、".join(st.missing)
+                        sub_cls = (
+                            "text-caption text-positive" if st.ready else "text-caption ah-muted"
+                        )
+                        detail = ""
+                    purpose = services.channel_purpose(st.key)
+                    step_no = services.channel_step_no(st.key)
+                    is_derived = st.key in ("bbs", "xinyue")
+                    name = f"{step_no} {st.label}" if step_no else st.label
+                    with ui.row().classes(
+                        "items-center gap-2 q-px-sm q-py-xs ah-channel-cell"
+                        + (" ah-channel-derived" if is_derived else " ah-channel-primary")
+                    ):
+                        ui.icon(icon_name, color=icon_color, size="18px").tooltip(
+                            f"{detail}\n{purpose}" if detail else purpose
+                        )
+                        with ui.column().classes("gap-0 flex-1 min-w-0"):
+                            ui.label(name).classes("text-sm font-bold ellipsis").tooltip(purpose)
+                            ui.label(sub_text).classes(sub_cls)
+                        action_label, action_icon = services.channel_action(st.key)
+                        ui.button(
+                            action_label,
+                            icon=action_icon,
+                            on_click=lambda _, k=st.key: open_channel(k),
+                        ).classes("ah-btn").props("flat size=sm color=primary").tooltip(
+                            f"{action_label}：{st.label}｜{purpose}"
+                        )
 
             with ui.expansion("高级凭证（原始 key）", icon="code").classes(
                 "ah-form-section w-full q-mt-sm"
@@ -247,6 +260,7 @@ def render(settings: Settings) -> None:
                                 on_click=lambda k=key: delete_cred(k),
                             ).props("flat dense round color=negative size=sm").tooltip("删除")
         refresh_extra_credentials()
+        refresh_guide()
 
     def refresh_extra_credentials() -> None:
         """「其他」区的云游戏票据与 COLG Cookie 输入状态。"""
@@ -1563,6 +1577,50 @@ def render(settings: Settings) -> None:
             if isinstance(query_btn, ui.button):
                 query_btn.props(remove="loading")
 
+    async def do_check_all() -> None:
+        """一次点完：验证三路登录态 + 查询道聚城绑定角色。
+
+        入口前置到登录渠道卡片顶部，省得新手在页面底部找两个分散的按钮。
+        """
+        if not selected["id"]:
+            ui.notify("请先选择账号", type="warning")
+            return
+        await do_verify(allow_relogin=False)
+        await do_query_role()
+
+    def refresh_guide() -> None:
+        """按当前账号实时重绘顶部三步引导条的完成状态。"""
+        area = holder.get("guide")
+        if not isinstance(area, ui.row):
+            return
+        area.clear()
+        aid = selected["id"]
+        has_account = aid is not None
+        ready_keys = (
+            {s.key: s.ready for s in services.channel_statuses(aid, settings)} if aid else {}
+        )
+        qr_ready = sum(1 for k in services.PRIMARY_QR_CHANNELS if ready_keys.get(k))
+        qr_done = qr_ready == len(services.PRIMARY_QR_CHANNELS)
+        result = verify_state["result"]
+        verified = bool(result and result.overall_ok)
+        steps = [
+            (1, "添加账号", has_account, "已有账号" if has_account else "先建一个账号"),
+            (2, "扫三个码", qr_done, f"已就绪 {qr_ready}/3：QQ 主态 / 道聚城 / 助手"),
+            (3, "验证并检查角色", verified, "已验证" if verified else "点上方按钮检查"),
+        ]
+        with area:
+            for idx, (no, label, done, detail) in enumerate(steps):
+                if idx:
+                    ui.icon("chevron_right", color="grey", size="16px")
+                cls = "ah-guide-step is-done" if done else "ah-guide-step"
+                with ui.row().classes(cls).tooltip(detail):
+                    if done:
+                        ui.icon("check_circle", color="positive", size="18px")
+                    else:
+                        with ui.element("div").classes("ah-guide-num"):
+                            ui.label(str(no)).classes("text-caption")
+                    ui.label(f"{no} {label}").classes("text-caption")
+
     # ================= 页面结构 =================
     with ui.row().classes("w-full items-center gap-3 q-mb-md flex-wrap"):
         ui.label("👤 账号与登录态").classes("ah-title")
@@ -1583,18 +1641,29 @@ def render(settings: Settings) -> None:
             "ah-muted text-caption q-mb-md"
         )
 
-    # 卡片 1：登录渠道（主渠道一行一个入口；其他方式收进同一卡片内的折叠区）
+    # 新手引导条：三步走，按当前账号实时打勾
+    with ui.card().classes("ah-card q-pa-sm w-full q-mb-md ah-guide-card"):
+        holder["guide"] = ui.row().classes("w-full items-center justify-center gap-1")
+
+    # 卡片 1：登录渠道（主码在前；其他方式收进同一卡片内的折叠区）
     with ui.card().classes("ah-card q-pa-md w-full q-mb-md"):
-        with ui.row().classes("w-full items-center justify-between"):
+        with ui.row().classes("w-full items-center justify-between flex-wrap gap-2"):
             _header("登录渠道", "🔑")
-            ui.button("登录设置", icon="settings", on_click=open_login_dialog).classes(
-                "ah-btn"
-            ).props("outline size=sm").tooltip(
-                "设置默认重登方式（含级联）、保存 QQ 密码、立即账密登录"
-            )
-        ui.label("缺哪项点右侧按钮补登；登录态按字段合并，不会互相覆盖").classes(
-            "text-caption ah-muted"
-        )
+            with ui.row().classes("items-center gap-2"):
+                ui.button(
+                    "验证登录态 + 查询角色", icon="fact_check", on_click=do_check_all
+                ).classes("ah-btn").props("color=primary size=sm").tooltip(
+                    "一次检查三路登录态有效性，并查询道聚城绑定的 DNF 角色（只读探测）"
+                )
+                ui.button("登录设置", icon="settings", on_click=open_login_dialog).classes(
+                    "ah-btn"
+                ).props("outline size=sm").tooltip(
+                    "设置默认重登方式（含级联）、保存 QQ 密码、立即账密登录"
+                )
+        ui.label(
+            "按顺序扫前三个码（QQ 主态 / 道聚城 / 助手）；论坛与心悦会随前两个自动补齐。"
+            "登录态按字段合并，不会互相覆盖。"
+        ).classes("text-caption ah-muted")
         holder["cred_area"] = ui.column().classes("w-full q-mt-sm")
 
         # 放在同一张卡片内，避免“其他”凭证排到页面底部。
@@ -1642,29 +1711,16 @@ def render(settings: Settings) -> None:
                 "ah-muted text-caption q-mt-sm"
             )
 
-    # 卡片 2：道聚城绑定角色
+    # 卡片 2：道聚城绑定角色（结果展示；入口已合并到登录渠道卡片顶部）
     with ui.card().classes("ah-card q-pa-md w-full q-mb-md"):
-        with ui.row().classes("w-full items-center justify-between"):
-            _header("道聚城绑定角色", "🎮")
-            holder["role_query_btn"] = (
-                ui.button("查询绑定角色", icon="search", on_click=do_query_role)
-                .classes("ah-btn")
-                .props("outline size=sm")
-            )
+        _header("道聚城绑定角色", "🎮")
         holder["role_area"] = ui.column().classes("w-full q-mt-sm")
 
-    # 卡片 3：登录态验证
+    # 卡片 3：登录态验证（结果展示；入口已合并到登录渠道卡片顶部）
     with ui.card().classes("ah-card q-pa-md w-full"):
-        with ui.row().classes("w-full items-center gap-3"):
-            _header("登录态验证", "🛡")
-            holder["verify_btn"] = (
-                ui.button("验证", icon="verified_user", on_click=do_verify)
-                .classes("ah-btn")
-                .props("color=primary size=sm")
-            )
+        _header("登录态验证", "🛡")
         holder["verify_result"] = ui.label(
-            "点「验证」检查登录态；hybrid/auto_login 模式下 skey 失效会先后台账密重登，"
-            "hybrid 失败会自动弹二维码"
+            "点上方「验证登录态 + 查询角色」发起检查；skey 失效会自动打开扫码登录。"
         ).classes("text-caption ah-muted q-mt-sm")
         hint_label = ui.label("").classes("text-caption q-mt-sm ah-relogin-hint")
         hint_label.set_visibility(False)

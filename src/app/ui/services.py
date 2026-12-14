@@ -125,13 +125,15 @@ def is_primary_channel(key: str) -> bool:
     return key not in OTHER_CHANNEL_KEYS
 
 
-# 渠道 → 需要的凭证键（全部非空才算就绪）
+# 渠道 → 需要的凭证键（全部非空才算就绪）。
+# 顺序即新手上手顺序：三个主码在前（QQ 主态 / 道聚城 / 助手），论坛与心悦后置
+# ——它们会在主态/道聚城登录成功后由 auto_fill_derived() 自动补齐，通常无需手动扫。
 LOGIN_CHANNELS: dict[str, tuple[str, ...]] = {
     "qq": ("uin", "skey"),
     "djc": ("openid", "access_token"),
+    "helper": ("helper_userId", "helper_token", "helper_roleId"),
     "bbs": ("bbs_cookie",),
     "xinyue": ("xy_openid", "xy_token"),
-    "helper": ("helper_userId", "helper_token", "helper_roleId"),
     "wechat": ("wechat_game_url",),
     "start": ("start_token",),
 }
@@ -144,6 +146,18 @@ CHANNEL_LABELS = {
     "wechat": "微信游戏",
     "start": "START 云游戏",
 }
+# 每个渠道的用途说明：新手据此判断该扫哪个码，而不是面对一列抽象凭证名。
+CHANNEL_PURPOSES = {
+    "qq": "基础登录态，论坛签到等多数活动都依赖",
+    "djc": "道聚城票据，心悦凭证会随此次登录自动补齐",
+    "helper": "编年史、心悦周礼包等活动必需",
+    "bbs": "主态登录后自动补齐，一般无需手动扫",
+    "xinyue": "道聚城登录后自动补齐，一般无需手动扫",
+    "wechat": "微信云游戏签到，需在手机微信内取票据",
+    "start": "START 云游戏活动，QQ 主态 skey 不能替代",
+}
+# 需要手动扫码的主渠道（引导条第 ② 步据此判断完成度），论坛/心悦为派生渠道不计入。
+PRIMARY_QR_CHANNELS = ("qq", "djc", "helper")
 # 渠道行右侧直接显示可执行动作，避免只放「…」图标让人以为没有登录入口。
 CHANNEL_ACTION_LABELS = {
     "qq": "扫码登录",
@@ -168,6 +182,18 @@ CHANNEL_ACTION_ICONS = {
 def channel_action(key: str) -> tuple[str, str]:
     """渠道对应的显式操作按钮文案与图标。"""
     return CHANNEL_ACTION_LABELS.get(key, "配置"), CHANNEL_ACTION_ICONS.get(key, "settings")
+
+
+def channel_purpose(key: str) -> str:
+    """渠道用途说明（新手据此判断该扫哪个码）。"""
+    return CHANNEL_PURPOSES.get(key, "")
+
+
+def channel_step_no(key: str) -> str:
+    """三个主码的引导序号（①②③）；派生/其他渠道返回空串。"""
+    if key in PRIMARY_QR_CHANNELS:
+        return "①②③"[PRIMARY_QR_CHANNELS.index(key)]
+    return ""
 
 
 @dataclass

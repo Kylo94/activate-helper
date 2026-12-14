@@ -199,10 +199,10 @@ body {
 .ah-activity-grid {
   display: grid; gap: 12px;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  grid-auto-rows: 132px;
+  grid-auto-rows: minmax(150px, auto);
 }
 .ah-activity-card {
-  height: 100%; box-sizing: border-box; min-width: 0; overflow: hidden;
+  height: 100%; box-sizing: border-box; min-width: 0;
   border-left: 4px solid var(--ah-border);
   padding: 10px 12px;
   display: flex; flex-direction: column; gap: 6px;
@@ -224,14 +224,16 @@ body {
 }
 .ah-activity-heading { min-width: 0; }
 .ah-activity-tags {
-  display: flex; align-items: center; gap: 5px; min-width: 0;
-  flex-wrap: nowrap !important; white-space: nowrap; overflow: hidden;
+  display: flex; align-items: center; gap: 5px 6px; min-width: 0;
+  flex-wrap: wrap !important; white-space: normal;
 }
 .ah-activity-name {
   font-size: .9rem; font-weight: 700; color: var(--ah-text);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .ah-activity-tags .ah-badge { flex: 0 0 auto; font-size: .64rem; }
+.ah-activity-name { flex: 1 1 100%; }
+.ah-badge-paid { font-size: .68rem !important; padding: 1px 7px !important; }
 .ah-activity-status { flex: 0 0 auto; margin-left: auto; }
 .ah-badge-onetime {
   background: var(--ah-primary-soft); color: var(--ah-primary); border-color: transparent;
@@ -320,6 +322,28 @@ body {
 .ah-account-chip .ah-btn { border-radius: 999px; }
 .ah-channel-row { border-bottom: 1px solid var(--ah-border); }
 .ah-channel-row:last-child { border-bottom: none; }
+.ah-channel-grid {
+  display: grid; gap: 6px 10px;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+}
+.ah-channel-cell {
+  border: 1px solid var(--ah-border); border-radius: 10px;
+  background: var(--ah-surface-2); min-width: 0;
+}
+.ah-channel-cell.ah-channel-primary { border-left: 3px solid var(--ah-primary); }
+.ah-channel-cell.ah-channel-derived { opacity: .78; }
+.ah-guide-card { background: var(--ah-surface-2); }
+.ah-guide-step { gap: 5px !important; color: var(--ah-text-dim); }
+.ah-guide-step.is-done { color: var(--ah-positive); }
+.ah-guide-num {
+  width: 20px; height: 20px; border-radius: 50%;
+  border: 1px solid var(--ah-text-dim);
+  display: flex; align-items: center; justify-content: center;
+  font-size: .72rem; font-weight: 700; line-height: 1;
+}
+.ah-guide-step.is-done .ah-guide-num {
+  border-color: var(--ah-positive); background: var(--ah-primary-soft);
+}
 
 /* 终端风日志 */
 .ah-terminal {
@@ -362,6 +386,10 @@ body {
 .ah-table { border-radius: 14px !important; overflow: hidden; }
 .ah-table thead tr { background: var(--ah-surface-2) !important; }
 .ah-table th { font-weight: 700 !important; color: var(--ah-text-dim) !important; font-size: .78rem !important; }
+.ah-record-message {
+  display: block; max-width: 32vw; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* 活动配置页 */
 .ah-def-list {

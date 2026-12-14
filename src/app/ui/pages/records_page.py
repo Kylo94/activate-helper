@@ -20,6 +20,20 @@ def _is_paid(settings: Settings) -> bool:
     return _find_paid_account(settings) is not None
 
 
+def build_action(row: services.RecordRow, settings: Settings, *, paid: bool) -> dict[str, Any]:
+    """表格操作列的按钮载荷。
+
+    id / code / account 供两个回调定位记录，缺一不可——历史上这里漏了 id，
+    导致 AI 排障按钮点击后静默 return。集中构造便于测试字段完整性。
+    """
+    return {
+        "id": row.id,
+        "code": row.code,
+        "account": row.account_id,
+        "ai": paid and services.can_show_ai_advice(row, settings),
+    }
+
+
 def render(settings: Settings) -> None:
     accounts = list_accounts()
     selected: dict[str, object] = {
@@ -31,20 +45,35 @@ def render(settings: Settings) -> None:
         columns=[
             {
                 "name": "id", "label": "#", "field": "id",
-                "align": "left", "sortable": True, "style": "width:56px",
+                "align": "left", "sortable": True, "style": "width:52px",
             },
-            {"name": "name", "label": "活动", "field": "name", "align": "left", "sortable": True},
-            {"name": "account", "label": "账号", "field": "account", "align": "left"},
-            {"name": "status", "label": "状态", "field": "status", "align": "center"},
-            {"name": "duration", "label": "耗时", "field": "duration", "align": "center"},
+            {
+                "name": "name", "label": "活动", "field": "name",
+                "align": "left", "sortable": True, "style": "min-width:130px",
+            },
+            {
+                "name": "account", "label": "账号", "field": "account",
+                "align": "left", "style": "width:72px",
+            },
+            {
+                "name": "status", "label": "状态", "field": "status",
+                "align": "center", "style": "width:78px",
+            },
+            {
+                "name": "duration", "label": "耗时", "field": "duration",
+                "align": "center", "style": "width:64px",
+            },
             {
                 "name": "started", "label": "开始时间", "field": "started",
-                "align": "left", "sortable": True,
+                "align": "left", "sortable": True, "style": "width:140px",
             },
-            {"name": "message", "label": "结果说明", "field": "message", "align": "left"},
+            {
+                "name": "message", "label": "结果说明", "field": "message",
+                "align": "left", "style": "min-width:220px",
+            },
             {
                 "name": "action", "label": "操作", "field": "action",
-                "align": "center", "style": "width:90px",
+                "align": "center", "style": "width:128px",
             },
         ],
         rows=[],
@@ -72,41 +101,31 @@ def render(settings: Settings) -> None:
     )
 
     table.add_slot(
-        "body-cell-action",
+        "body-cell-message",
         """
         <q-td :props="props">
-          <q-btn v-if="props.value && props.value.ai" dense flat size="sm" icon="auto_awesome"
-            color="accent" @click="$emit('ai_advice', props.value)">
-            <q-tooltip>AI 排障建议</q-tooltip>
-          </q-btn>
-          <q-btn v-if="props.value" dense flat size="sm" icon="settings"
-            color="primary" @click="$emit('open_settings', props.value)">
-            <q-tooltip>去设置</q-tooltip>
-          </q-btn>
+          <span class="ah-record-message" :title="props.value">{{ props.value }}</span>
         </q-td>
         """,
     )
 
-    def on_open_settings(event: Any) -> None:
-        args = event.args
-        payload = args[0] if isinstance(args, (list, tuple)) and args else args
+    def _on_settings_from_row(event: Any) -> None:
+        payload = event.args
         if not isinstance(payload, dict):
             return
-        code = payload.get("code")
-        account = payload.get("account")
+        # props.row 是整行数据；code/account 在 action 子字典里（见 refresh 构造的 rows）
+        action = payload.get("action")
+        if not isinstance(action, dict):
+            return
+        code = action.get("code")
+        account = action.get("account")
         if not isinstance(code, str) or not isinstance(account, int):
             return
         ui_state.set_selected_account_id(account)
-        if code == "dnf_chronicle":
-            navigation.go("activities")
-        else:
-            navigation.go("workbench")
+        navigation.go("activities" if code == "dnf_chronicle" else "workbench")
 
-    table.on("open_settings", on_open_settings)
-
-    def on_ai_advice(event: Any) -> None:
-        args = event.args
-        payload = args[0] if isinstance(args, (list, tuple)) and args else args
+    def _on_ai_from_row(event: Any) -> None:
+        payload = event.args
         if not isinstance(payload, dict):
             return
         row_id = payload.get("id")
@@ -115,11 +134,23 @@ def render(settings: Settings) -> None:
         row = next(
             (r for r in services.recent_records(settings, limit=200) if r.id == row_id), None
         )
-        if row is None:
-            return
-        _show_advice_dialog(row)
+        if row is not None:
+            _show_advice_dialog(row)
 
-    table.on("ai_advice", on_ai_advice)
+    # 操作列按钮用真正的 NiceGUI 元素构建：slot 里字符串模板的 $emit 不会冒泡到
+    # q-table，事件会静默丢失（AI 与齿轮都点不动的根因）。按钮各自 .on('click',
+    # js_handler='() => emit(props.row)') 才能把当前行可靠送到 Python 回调。
+    with table.add_slot("body-cell-action"):
+        with table.cell("action"):
+            ai_btn = ui.button(icon="auto_awesome", color="accent").props(
+                "dense size=sm :label=\"props.value && props.value.ai ? 'AI' : ''\" "
+                ":disable=\"!(props.value && props.value.ai)\""
+            ).tooltip("AI 排障建议")
+            ai_btn.on("click", js_handler="() => emit(props.row)", handler=_on_ai_from_row)
+            gear_btn = ui.button(icon="settings", color="primary").props(
+                "flat dense size=sm :disable=\"!props.value\""
+            ).tooltip("去设置")
+            gear_btn.on("click", js_handler="() => emit(props.row)", handler=_on_settings_from_row)
 
     def _show_advice_dialog(row: services.RecordRow) -> None:
         with ui.dialog() as dialog, ui.card().classes("ah-card q-pa-lg").style("max-width:520px"):
@@ -189,11 +220,7 @@ def render(settings: Settings) -> None:
                 "duration": r.duration,
                 "started": r.started,
                 "message": f"[{r.category}] {r.message}" if r.category else r.message,
-                "action": {
-                    "code": r.code,
-                    "account": r.account_id,
-                    "ai": paid and services.can_show_ai_advice(r, settings),
-                },
+                "action": build_action(r, settings, paid=paid),
             }
             for r in rows
         ]

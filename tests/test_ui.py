@@ -475,3 +475,52 @@ def test_activity_setting_item_group_is_exclusive() -> None:
         "script",
         "script_off",
     ]
+
+
+def test_login_channel_order_primary_qr_first() -> None:
+    """三个主码（QQ/道聚城/助手）排在前，论坛/心悦派生渠道后置。"""
+    order = list(services.LOGIN_CHANNELS)
+    assert order[:3] == ["qq", "djc", "helper"]
+    assert order.index("helper") < order.index("bbs")
+    assert order.index("helper") < order.index("xinyue")
+
+
+def test_primary_qr_channels_and_step_numbers() -> None:
+    assert services.PRIMARY_QR_CHANNELS == ("qq", "djc", "helper")
+    assert services.channel_step_no("qq") == "①"
+    assert services.channel_step_no("djc") == "②"
+    assert services.channel_step_no("helper") == "③"
+    assert services.channel_step_no("bbs") == ""
+    assert services.channel_step_no("xinyue") == ""
+
+
+def test_channel_purpose_covers_all_channels() -> None:
+    assert set(services.CHANNEL_PURPOSES) == set(services.LOGIN_CHANNELS)
+    assert "自动补齐" in services.channel_purpose("bbs")
+    assert "自动补齐" in services.channel_purpose("xinyue")
+    assert services.channel_purpose("qq")
+    assert services.channel_purpose("djc")
+    assert services.channel_purpose("helper")
+
+
+def test_accounts_page_has_guide_and_merged_check_button() -> None:
+    """账号页必须有顶部三步引导条 + 前置的合并检查按钮，且底部卡片不再有重复入口。"""
+    from app.ui.pages import accounts_page
+
+    source = Path(accounts_page.__file__).read_text(encoding="utf-8")
+    assert 'holder["guide"]' in source, "顶部引导条缺失"
+    assert "验证登录态 + 查询角色" in source, "合并检查按钮缺失"
+    assert "do_check_all" in source, "合并检查回调缺失"
+    assert "refresh_guide()" in source, "引导状态刷新缺失"
+    assert "ah-channel-grid" in source, "双列渠道网格缺失"
+
+
+def test_theme_supports_wrapped_badges_and_channel_grid() -> None:
+    """主题样式必须支持徽章换行、双列渠道与引导条，否则元素会被裁切。"""
+    from app.ui import theme
+
+    source = Path(theme.__file__).read_text(encoding="utf-8")
+    assert ".ah-channel-grid" in source
+    assert ".ah-guide-step" in source
+    assert "grid-auto-rows: minmax(150px, auto)" in source
+    assert ".ah-activity-tags" in source and "flex-wrap: wrap" in source
