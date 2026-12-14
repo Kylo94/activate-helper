@@ -31,3 +31,63 @@ def test_activate_confirms_when_already_licensed() -> None:
     assert "覆盖当前授权" in src
     assert "on_click=confirm_dlg.close" in src
     assert 'on_click=confirm' in src
+
+
+def test_account_qq_rejects_empty_and_prefix_only() -> None:
+    """空 uin / 纯字母前缀 / 全 0 不得被当成 QQ（否则客户端兜底成 '0' 去激活）。"""
+    from app.accounts import GameAccount
+    from app.ui.pages.license_page import _account_qq
+
+    def acc(uin: str) -> GameAccount:
+        return GameAccount(id=1, name="t", uin=uin)
+
+    assert _account_qq(None) == ""
+    assert _account_qq(acc("")) == ""
+    assert _account_qq(acc("oOdD")) == ""
+    assert _account_qq(acc("000")) == ""
+    assert _account_qq(acc("0903467977")) == "903467977"
+    assert _account_qq(acc("123456")) == "123456"
+
+
+def test_default_account_prefers_licensed() -> None:
+    """默认授权账号优先落在「有 QQ 且已授权」的号，让已有激活状态立刻可见。"""
+    from types import SimpleNamespace
+
+    from app.ui.pages import license_page
+
+    accounts = [
+        SimpleNamespace(id=1, name="新号未填QQ", uin=""),
+        SimpleNamespace(id=2, name="已授权", uin="123456"),
+        SimpleNamespace(id=3, name="另一个号", uin="654321"),
+    ]
+    # 只有 id=2 已授权
+    license_page.list_accounts = lambda: accounts  # type: ignore[assignment]
+    license_page.get_machine_id = lambda: "M1"  # type: ignore[assignment]
+    import app.license as lic
+
+    lic.license_status = lambda qq, settings, machine_id=None: SimpleNamespace(  # type: ignore[assignment]
+        valid=(qq == "123456")
+    )
+
+    try:
+        assert license_page.pick_default_account(object()) == 2  # type: ignore[arg-type]
+    finally:
+        import importlib
+
+        importlib.reload(license_page)
+        importlib.reload(lic)
+
+
+def test_no_blank_qq_activation_and_global_sync() -> None:
+    """授权页：空 QQ 拦截激活、账号独立、同步走全局已授权账号。"""
+    src = inspect.getsource(license_page.render)
+    # 空 QQ 不再兜底 '0' 去查/激活，而是提示补录
+    assert "未填写 QQ 号，请先到「账号」页补录" in src
+    assert "无法激活" in src
+    assert "_account_qq(account)" in src
+    # 账号选择器独立于全局 selected_account_id
+    assert 'label="授权账号"' in src
+    assert "selected_id" in src
+    # 同步不再绑死选中账号的 qq
+    assert "remote.sync_on_start" in src
+    assert "on_progress=on_progress" in src

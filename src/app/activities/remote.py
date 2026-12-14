@@ -184,11 +184,17 @@ def _atomic_write(path: Path, raw: bytes) -> None:
     tmp.replace(path)
 
 
-def sync_on_start(settings: Settings, *, timeout: float | None = None) -> SyncResult:
+def sync_on_start(
+    settings: Settings,
+    *,
+    timeout: float | None = None,
+    on_progress: Callable[[str], None] | None = None,
+) -> SyncResult:
     """启动自动同步：遍历已保存 license 的账号，取第一个有效者同步一次。
 
     没有任何 license、服务器未配置、网络失败都静默降级（返回 ok=False），
     不影响免费用户启动；已缓存活动始终按活动自身时间窗运行。
+    ``on_progress`` 可选，用于 UI 手动同步时回传进度阶段。
     """
     from app.accounts import list_accounts
     from app.http.tencent import qq_plain
@@ -202,7 +208,7 @@ def sync_on_start(settings: Settings, *, timeout: float | None = None) -> SyncRe
         qq = qq_plain(account.uin)
         if license_mod.load_license(qq, settings) is None:
             continue
-        result = sync(settings, qq, timeout=timeout)
+        result = sync(settings, qq, timeout=timeout, on_progress=on_progress)
         if result.ok:
             return result
     return SyncResult(ok=False, reason="无已激活账号")

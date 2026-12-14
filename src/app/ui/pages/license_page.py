@@ -8,11 +8,46 @@ from __future__ import annotations
 
 from nicegui import run, ui
 
-from app.accounts import get_account
+from app.accounts import get_account, list_accounts
 from app.config import Settings
 from app.http.tencent import qq_plain
 from app.machine_id import get_machine_id
+from app.models import GameAccount
 from app.ui import state as ui_state
+
+
+def _account_qq(account: GameAccount | None) -> str:
+    """账号 uin → 可激活的 QQ；空/纯前缀/全 0 一律返回空串。
+
+    不能用 ``qq_plain`` 的结果直接判定：它对空串会兜底成 ``"0"``，
+    拿去激活会被服务端判「QQ 号格式不正确」。这里先自己判干净再归一化。
+    """
+    if account is None:
+        return ""
+    cleaned = (account.uin or "").strip().lstrip("oOdD").lstrip("0")
+    return cleaned
+
+
+def pick_default_account(settings: Settings) -> int | None:
+    """默认选中「有 QQ 且已授权」的账号，让已有授权立刻可见。
+
+    没有已授权账号时退到第一个有 QQ 的账号；全都没 QQ 才退到第一个账号
+    （此时页面给出「请先补录 QQ」提示，不会拿空号去查/激活）。
+    """
+    from app.license import license_status
+
+    accounts = list_accounts()
+    if not accounts:
+        return None
+    mid = get_machine_id()
+    with_qq = [(a, _account_qq(a)) for a in accounts]
+    for account, qq in with_qq:
+        if qq and license_status(qq, settings, machine_id=mid).valid:
+            return account.id
+    for account, qq in with_qq:
+        if qq:
+            return account.id
+    return accounts[0].id
 
 
 def render(settings: Settings) -> None:
@@ -29,24 +64,53 @@ def render(settings: Settings) -> None:
             "授权仅用于拉取新活动；已下载的活动可用到活动结束，不受授权到期影响。"
         ).classes("text-caption text-grey")
 
+        # 授权账号只在本页选，与全局「配置账号」解耦：新增账号不会再顶掉当前
+        # 正在查看的授权状态。默认优先落在「有 QQ 且已授权」的号上。
+        accounts = list_accounts()
+        account_options = {
+            a.id: f"#{a.id} {a.name}"
+            + (f"（QQ {qq_plain(a.uin)}）" if _account_qq(a) else "（未填 QQ）")
+            for a in accounts
+        }
+        default_id = pick_default_account(settings)
+        selected_id: dict[str, int | None] = {"id": default_id}
+
         status_label = ui.label("").classes("text-body2")
         code_input = ui.input("激活码", placeholder="DH-XXXX-XXXX-XXXX").classes("w-full")
         hint_label = ui.label("").classes("text-caption")
 
         def current_qq() -> tuple[int | None, str]:
-            account_id = ui_state.selected_account_id()
+            """本页选中账号的 QQ；uin 为空返回空串，调用方据此提示补录。"""
+            account_id = selected_id["id"]
             account = get_account(account_id) if account_id else None
-            if account is None:
-                return None, ""
-            return account_id, qq_plain(account.uin)
+            return account_id, _account_qq(account)
+
+        account_select = ui.select(
+            account_options,
+            value=default_id,
+            label="授权账号",
+            on_change=lambda e: _on_account_change(e.value),
+        ).classes("w-full")
+
+        def _on_account_change(account_id: int | str | None) -> None:
+            try:
+                selected_id["id"] = int(account_id) if account_id is not None else None
+            except (TypeError, ValueError):
+                selected_id["id"] = None
+            refresh()
 
         def refresh() -> None:
             from app.license import license_status
 
             account_id, qq = current_qq()
             if not qq:
-                status_label.text = "请先到「账号」页添加账号"
-                hint_label.text = ""
+                if account_id is None:
+                    status_label.text = "请先到「账号」页添加账号"
+                else:
+                    status_label.text = "该账号未填写 QQ 号，无法查询授权"
+                    hint_label.text = (
+                        "请到「账号」页为该账号补录 QQ 号或重新扫码登录，再回来激活。"
+                    )
                 return
             status = license_status(qq, settings, machine_id=get_machine_id())
             if status.valid:
@@ -78,7 +142,8 @@ def render(settings: Settings) -> None:
 
             _, qq = current_qq()
             if not qq:
-                hint_label.text = "请先选择账号"
+                hint_label.text = "该账号未填写 QQ 号，请先到「账号」页补录或重新扫码登录"
+                ui.notify("该账号未填写 QQ 号，无法激活", type="warning")
                 return
             code = (code_input.value or "").strip()
             if not code:
@@ -130,10 +195,6 @@ def render(settings: Settings) -> None:
         async def do_sync() -> None:
             from app.activities import remote
 
-            _, qq = current_qq()
-            if not qq:
-                ui.notify("请先选择账号", type="warning")
-                return
             if syncing["active"]:
                 return
             syncing["active"] = True
@@ -145,8 +206,10 @@ def render(settings: Settings) -> None:
                 sync_queue.append(message)
 
             try:
+                # 活动包是全机共享的：遍历所有已授权账号取第一个有效者同步，
+                # 不再绑死本页选中的账号（它可能没 QQ / 没授权，但别的号有）。
                 result = await run.io_bound(
-                    remote.sync, settings, qq, on_progress=on_progress
+                    remote.sync_on_start, settings, on_progress=on_progress
                 )
                 if result.updated:
                     detail = f"已同步至版本 {result.version}（{result.files} 个活动）"
@@ -173,6 +236,22 @@ def render(settings: Settings) -> None:
                 "outline"
             )
 
+        def on_accounts_changed() -> None:
+            # 账号增删时同步选项；选中的账号若已删除则回退到默认，避免悬空。
+            current = list_accounts()
+            account_select.options = {
+                a.id: f"#{a.id} {a.name}"
+                + (f"（QQ {qq_plain(a.uin)}）" if _account_qq(a) else "（未填 QQ）")
+                for a in current
+            }
+            if selected_id["id"] is None or not any(
+                a.id == selected_id["id"] for a in current
+            ):
+                fallback = pick_default_account(settings)
+                selected_id["id"] = fallback
+                account_select.value = fallback
+            refresh()
+
         ui.timer(0.1, drain_sync_progress)
-        ui_state.subscribe(refresh)
+        ui_state.subscribe(on_accounts_changed)
         refresh()
