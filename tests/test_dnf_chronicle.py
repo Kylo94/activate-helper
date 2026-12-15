@@ -137,11 +137,35 @@ def test_only_task_type_2_is_reported() -> None:
             "getUserTaskList": _ok(
                 {
                     "taskList": [
-                        {"mActionId": "043", "mStatus": 0, "taskType": 1, "jumpUrl": "app://x"},
-                        {"mActionId": "047", "mStatus": 0, "taskType": 2, "jumpUrl": "app://x"},
-                        {"mActionId": "008", "mStatus": 0, "taskType": 2, "jumpUrl": "https://x"},
-                        {"mActionId": "009", "mStatus": 0, "taskType": 1, "jumpUrl": ""},
-                        {"mActionId": "050", "mStatus": 2, "taskType": 1},
+                        {
+                            "mActionId": "043",
+                            "mStatus": 0,
+                            "taskType": 1,
+                            "mExp": 5,
+                            "jumpUrl": "app://x",
+                        },
+                        {
+                            "mActionId": "047",
+                            "mStatus": 0,
+                            "taskType": 2,
+                            "mExp": 12,
+                            "jumpUrl": "app://x",
+                        },
+                        {
+                            "mActionId": "008",
+                            "mStatus": 0,
+                            "taskType": 2,
+                            "mExp": 10,
+                            "jumpUrl": "https://x",
+                        },
+                        {
+                            "mActionId": "009",
+                            "mStatus": 0,
+                            "taskType": 1,
+                            "mExp": 24,
+                            "jumpUrl": "",
+                        },
+                        {"mActionId": "050", "mStatus": 2, "taskType": 1, "mExp": 7},
                     ]
                 }
             ),
@@ -156,14 +180,14 @@ def test_only_task_type_2_is_reported() -> None:
     assert reported == ["047", "008"]
     assert "043" not in reported
     claimed = [data["actionId"] for data in _apis(fake, "doactionincrexp")]
-    # 不依赖 mStatus 过滤，对所有任务都尝试领取，由服务端 data>0 判定
-    assert set(claimed) == {"043", "047", "008", "009", "050"}
-    # 日志只打印 7 项任务，每项一条；这些任务 doactionincrexp 都返回 5 = 领到经验
+    # 状态驱动：只领取 7 项清单里已点亮(047/008 点亮成功)的任务；
+    # 043 浏览无响应未点亮、009 游戏内任务都不领取；050 不在清单内也不领取。
+    assert set(claimed) == {"047", "008"}
+    # 日志只打印 7 项任务，每项一条；领到的经验显示取 mExp（非累计 data=5）
     lines = {label: (status, detail) for label, status, detail in _task_lines(steps)}
     assert list(lines) == list(_TASK_LOG_LABELS)
-    # 任务列表里出现的 043/047/008/009 都领到经验；未提供任务的 045/005 记 skipped
-    for label in ("浏览一篇内容", "推荐通关地下城3次", "查看地区排行榜", "分享助手周报"):
-        assert lines[label] == ("success", "已领取经验 +5")
+    assert lines["查看地区排行榜"] == ("success", "已领取经验 +12")
+    assert lines["分享助手周报"] == ("success", "已领取经验 +10")
     assert lines["签到"][0] == "skipped"
 
 
@@ -272,8 +296,20 @@ def test_claim_log_lists_signin_and_task_status() -> None:
             "getUserTaskList": _ok(
                 {
                     "taskList": [
-                        {"mActionId": "001", "mStatus": 2, "taskType": 1, "name": "签到"},
-                        {"mActionId": "043", "mStatus": 2, "taskType": 1, "name": "浏览内容"},
+                        {
+                            "mActionId": "001",
+                            "mStatus": 2,
+                            "taskType": 1,
+                            "mExp": 10,
+                            "name": "签到",
+                        },
+                        {
+                            "mActionId": "043",
+                            "mStatus": 2,
+                            "taskType": 1,
+                            "mExp": 5,
+                            "name": "浏览内容",
+                        },
                     ]
                 }
             ),
@@ -288,17 +324,22 @@ def test_claim_log_lists_signin_and_task_status() -> None:
     lines = {label: (status, detail) for label, status, detail in _task_lines(steps)}
     assert "已签" in lines["签到"][1]
     assert lines["浏览一篇内容"] == ("success", "已领取经验 +5")
-    # 明细折叠区仍保留每个任务的领取数，便于排障
-    assert any("任务 001" in d and "领取经验=5" in d for d in result.details)
-    assert any("任务 043" in d and "领取经验=5" in d for d in result.details)
+    # 明细折叠区保留每个任务的状态与经验配置，便于排障
+    assert any("任务 001" in d and "经验=10" in d for d in result.details)
+    assert any("任务 043" in d and "经验=5" in d for d in result.details)
 
 
 def test_h5_params_clean_dirty_credentials() -> None:
     """助手链接带空格、uin 带前导 0、uniqueRoleId 误用 roleId 都会导致签名 401。"""
     role = DnfRole("48100914", "x", "13", "东北一区", "1", "东北")
     common = chronicle_mod._h5_common(
-        "4 43716527", "DPvVdygN", "1644324338", "0903467977",
-        role, "app-openid", "qc-token",
+        "4 43716527",
+        "DPvVdygN",
+        "1644324338",
+        "0903467977",
+        role,
+        "app-openid",
+        "qc-token",
     )
     assert common["userId"] == "443716527"
     assert common["uin"] == "903467977"
@@ -313,23 +354,35 @@ def test_browse_tasks_are_lit_via_dnfhelper_api() -> None:
             "getUserTaskList": _ok(
                 {
                     "taskList": [
-                        {"mActionId": "043", "mStatus": 0, "taskType": 1, "jumpUrl": "app://x"},
-                        {"mActionId": "045", "mStatus": 0, "taskType": 1, "jumpUrl": "app://y"},
-                        {"mActionId": "009", "mStatus": 0, "taskType": 1, "jumpUrl": ""},
-                        {"mActionId": "050", "mStatus": 2, "taskType": 1},
+                        {
+                            "mActionId": "043",
+                            "mStatus": 0,
+                            "taskType": 1,
+                            "mExp": 5,
+                            "jumpUrl": "app://x",
+                        },
+                        {
+                            "mActionId": "045",
+                            "mStatus": 0,
+                            "taskType": 1,
+                            "mExp": 4,
+                            "jumpUrl": "app://y",
+                        },
+                        {
+                            "mActionId": "009",
+                            "mStatus": 0,
+                            "taskType": 1,
+                            "mExp": 24,
+                            "jumpUrl": "",
+                        },
+                        {"mActionId": "050", "mStatus": 2, "taskType": 1, "mExp": 7},
                     ]
                 }
             ),
             "moment/hottopiclist": {
                 "result": 0,
                 "data": {
-                    "list": [
-                        {
-                            "momentList": [
-                                {"momentId": "320751414", "iInfoId": "2030097401"}
-                            ]
-                        }
-                    ]
+                    "list": [{"momentList": [{"momentId": "320751414", "iInfoId": "2030097401"}]}]
                 },
             },
             "moment/detail": {"result": 0, "data": {}},
@@ -347,11 +400,11 @@ def test_browse_tasks_are_lit_via_dnfhelper_api() -> None:
     assert exposure and exposure[0]["infoIds"] == "2030097401"
     rank = [d for api, d in fake.calls if api == "near/getlbsranklist"]
     assert rank and rank[0]["type"] == "1"
-    # 043/045 浏览点亮且领到经验 → success；009 游戏内任务也在本次领到经验 → success
+    # 043/045 浏览点亮且领到经验 → success；009 游戏内任务不做领取 → skipped
     lines = {label: status for label, status, _ in _task_lines(steps)}
     assert lines["浏览一篇内容"] == "success"
     assert lines["圈子详情页"] == "success"
-    assert lines["推荐通关地下城3次"] == "success"
+    assert lines["推荐通关地下城3次"] == "skipped"
 
 
 def test_unfinished_game_task_claim_is_skipped() -> None:
@@ -481,9 +534,7 @@ def test_exchange_and_lottery_use_credentials() -> None:
     assert any("兑换道具 1 次" in d for d in result.details)
     assert any("碎片抽奖 1 次" in d for d in result.details)
     assert all(
-        status == "running"
-        for label, status, _ in steps
-        if label in ("兑换道具", "碎片抽奖")
+        status == "running" for label, status, _ in steps if label in ("兑换道具", "碎片抽奖")
     )
 
 
@@ -713,20 +764,40 @@ def test_exchange_scenarios_report_reasons() -> None:
                     "level": 5,
                     "gifts": [
                         {
-                            "sLbcode": "ex_low", "sName": "低价道具", "iCard": 10,
-                            "iNum": 5, "iLevel": 1, "isLock": 0, "usedNum": 0,
+                            "sLbcode": "ex_low",
+                            "sName": "低价道具",
+                            "iCard": 10,
+                            "iNum": 5,
+                            "iLevel": 1,
+                            "isLock": 0,
+                            "usedNum": 0,
                         },
                         {
-                            "sLbcode": "ex_high", "sName": "高价道具", "iCard": 100,
-                            "iNum": 5, "iLevel": 1, "isLock": 0, "usedNum": 0,
+                            "sLbcode": "ex_high",
+                            "sName": "高价道具",
+                            "iCard": 100,
+                            "iNum": 5,
+                            "iLevel": 1,
+                            "isLock": 0,
+                            "usedNum": 0,
                         },
                         {
-                            "sLbcode": "ex_lv", "sName": "高等级道具", "iCard": 10,
-                            "iNum": 5, "iLevel": 20, "isLock": 0, "usedNum": 0,
+                            "sLbcode": "ex_lv",
+                            "sName": "高等级道具",
+                            "iCard": 10,
+                            "iNum": 5,
+                            "iLevel": 20,
+                            "isLock": 0,
+                            "usedNum": 0,
                         },
                         {
-                            "sLbcode": "ex_done", "sName": "已兑完道具", "iCard": 10,
-                            "iNum": 2, "iLevel": 1, "isLock": 0, "usedNum": 2,
+                            "sLbcode": "ex_done",
+                            "sName": "已兑完道具",
+                            "iCard": 10,
+                            "iNum": 2,
+                            "iLevel": 1,
+                            "isLock": 0,
+                            "usedNum": 2,
                         },
                     ],
                 }
@@ -766,10 +837,24 @@ def test_exchange_reports_exchange_failure_reason() -> None:
                 {
                     "level": 5,
                     "gifts": [
-                        {"sLbcode": "ex_a", "sName": "道具A", "iCard": 10, "iNum": 5,
-                         "iLevel": 1, "isLock": 0, "usedNum": 0},
-                        {"sLbcode": "ex_b", "sName": "道具B", "iCard": 10, "iNum": 5,
-                         "iLevel": 1, "isLock": 0, "usedNum": 0},
+                        {
+                            "sLbcode": "ex_a",
+                            "sName": "道具A",
+                            "iCard": 10,
+                            "iNum": 5,
+                            "iLevel": 1,
+                            "isLock": 0,
+                            "usedNum": 0,
+                        },
+                        {
+                            "sLbcode": "ex_b",
+                            "sName": "道具B",
+                            "iCard": 10,
+                            "iNum": 5,
+                            "iLevel": 1,
+                            "isLock": 0,
+                            "usedNum": 0,
+                        },
                     ],
                 }
             ),
@@ -916,7 +1001,11 @@ def test_ranklist_failure_logged_in_detail() -> None:
     fake = FakeHttp(
         {
             "getUserTaskList": _ok(
-                {"taskList": [{"mActionId": "046", "mStatus": 0, "taskType": 1, "jumpUrl": "app://rank"}]}
+                {
+                    "taskList": [
+                        {"mActionId": "046", "mStatus": 0, "taskType": 1, "jumpUrl": "app://rank"}
+                    ]
+                }
             ),
             "near/getlbsranklist": {"result": 1001, "returnMsg": "系统繁忙"},
         }
@@ -939,7 +1028,7 @@ def test_log_has_exactly_seven_task_lines() -> None:
         ("圈子详情页", "skipped", "未完成，暂不可领"),
         ("推荐通关地下城3次", "skipped", "未完成，暂不可领"),
         ("登录游戏", "skipped", "未完成，暂不可领"),
-        ("查看地区排行榜", "skipped", "排行榜点亮 成功；未领到经验"),
+        ("查看地区排行榜", "skipped", "未完成，暂不可领"),
         ("分享助手周报", "skipped", "未完成，暂不可领"),
     ]
     # 旧的非任务终态步骤（绑定/累计签到/等级/兑换/抽奖/提示）不再进主日志
@@ -972,3 +1061,97 @@ def test_task_apis_use_dnf_game_id_10014() -> None:
         assert data["gameId"] == "10014"
     for data in _apis(fake, "actionreport"):
         assert data["gameId"] == "10014"
+
+
+# ---- 状态驱动日志 + 经验增量取 mExp（用户反馈的两个问题） ----
+
+
+def test_exp_shows_mexp_not_cumulative_data() -> None:
+    """领取经验显示取任务的 mExp，不是 doactionincrexp 返回的累计经验。
+
+    真实凭证：doactionincrexp 返回 data=1207/1227 是累计经验，不是本次增量；
+    本次增量应显示任务的 mExp（047=12、008=10）。旧代码把 1227 当增量打印成
+    "+1227"，用户明确反馈该数值错误。2026-12 实测。
+    """
+    fake = FakeHttp(
+        {
+            "getUserTaskList": _ok(
+                {
+                    "taskList": [
+                        {
+                            "mActionId": "047",
+                            "mStatus": 2,
+                            "taskType": 2,
+                            "mExp": 12,
+                            "name": "排行榜",
+                        },
+                        {
+                            "mActionId": "008",
+                            "mStatus": 2,
+                            "taskType": 2,
+                            "mExp": 10,
+                            "name": "周报",
+                        },
+                    ]
+                }
+            ),
+            # 累计经验值（真实量级）不能当增量显示
+            "doactionincrexp": _ok(1227),
+        }
+    )
+    steps: list[tuple[str, str, str]] = []
+    chronicle_mod.DnfChronicleActivity().run(_ctx(fake, steps=steps))
+
+    lines = {label: (status, detail) for label, status, detail in _task_lines(steps)}
+    assert lines["查看地区排行榜"] == ("success", "已领取经验 +12")
+    assert lines["分享助手周报"] == ("success", "已领取经验 +10")
+    assert "1227" not in lines["查看地区排行榜"][1]
+    assert "1227" not in lines["分享助手周报"][1]
+
+
+def test_already_claimed_task_is_skipped_not_failed() -> None:
+    """任务列表 mStatus=1（已领过）必须显示"已领过，跳过"，不再显示误导性的
+    "排行榜点亮 成功；未领到经验"。用户实测该日志与真实状态不符。"""
+    fake = FakeHttp(
+        {
+            "getUserTaskList": _ok(
+                {
+                    "taskList": [
+                        {
+                            "mActionId": "047",
+                            "mStatus": 1,
+                            "taskType": 2,
+                            "mExp": 12,
+                            "name": "排行榜",
+                        },
+                        {
+                            "mActionId": "008",
+                            "mStatus": 1,
+                            "taskType": 2,
+                            "mExp": 10,
+                            "name": "周报",
+                        },
+                    ]
+                }
+            ),
+            "doactionincrexp": _ok(0),
+        }
+    )
+    steps: list[tuple[str, str, str]] = []
+    chronicle_mod.DnfChronicleActivity().run(_ctx(fake, steps=steps))
+
+    lines = {label: (status, detail) for label, status, detail in _task_lines(steps)}
+    assert lines["查看地区排行榜"] == ("skipped", "已领过，跳过")
+    assert lines["分享助手周报"] == ("skipped", "已领过，跳过")
+    # 已领过的任务不再调用领取接口
+    assert not _apis(fake, "doactionincrexp")
+
+
+def test_rank_lit_backfills_only_when_task_pending() -> None:
+    """排行榜访问成功只能兜底点亮"列表里 mStatus=0 的 047"，列表无此项时
+    不凭空把它标记为可领（否则空列表也显示"已点亮，暂未到可领状态"）。"""
+    fake = FakeHttp({"getUserTaskList": _ok({"taskList": []})})
+    steps: list[tuple[str, str, str]] = []
+    chronicle_mod.DnfChronicleActivity().run(_ctx(fake, steps=steps))
+    lines = {label: detail for label, _, detail in _task_lines(steps)}
+    assert lines["查看地区排行榜"] == "未完成，暂不可领"
