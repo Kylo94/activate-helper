@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [2.10.4] - 2026-12-15
+
+### 修复
+
+- **编年史「查看地区排行榜」周任务偶发点不亮**：真机抓包（SeqNo 166~169）确认，点「去完成」打开 H5 排行榜页后会依次发出 4 个主站接口 `getlbsranklist` / `getalllocations` / `getlbsprofessionlist` / `getdescribepageinfo`。此前工具只发第 1 个接口，服务端疑似把「完整页面访问序列」当作真实访问判定，导致任务偶发不点亮。现按真机顺序补全整序列：新增 `DnfHelperApi.visit_rank_page()`，主接口负责点亮（保留重试与失败诊断），3 个伴随只读接口尽力而为、失败不影响点亮结果也不打断其它任务。`getlbsprofessionlist` 带 `gameId=10014`、`getdescribepageinfo` 带 `type=1&gameId=10014`，与抓包一致。新增测试校验 4 接口调用顺序、参数及伴随接口失败隔离。
+
 ## [2.10.3] - 2026-12-15
 
 ### 优化

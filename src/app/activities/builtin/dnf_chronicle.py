@@ -540,12 +540,15 @@ class DnfChronicleActivity(Activity):
 
                 api = DnfHelperApi(ctx.http, user_id, token, qq)
 
-                # 排行榜任务（【周】查看地区排行榜）靠访问 /near/getlbsranklist
-                # 点亮（真机抓包验证）。该请求幂等无害，必须无条件访问，不能依赖
+                # 排行榜任务（【周】查看地区排行榜）靠完整访问排行榜页点亮。
+                # 真机抓包（SeqNo 166~169）：点"去完成"打开 calculation4.0 页面后
+                # 依次发出 getlbsranklist / getalllocations / getlbsprofessionlist /
+                # getdescribepageinfo 四个主站接口；只发第一个时任务偶发点不亮，
+                # 故按真机顺序补全整序列。该访问幂等无害，必须无条件发出，不能依赖
                 # 任务列表状态：mStatus 有延迟/缓存，实测列表里没有 mStatus=0 的项
                 # 时该周任务依然没点亮，若据此跳过就永远补不亮。失败由 API 内部重试，
                 # 并记录结果供日志诊断。
-                rank_lit, rank_res = api.lbs_ranklist(role_id=str(role_id))
+                rank_lit, rank_res = api.visit_rank_page(role_id=str(role_id))
                 rank_code = rank_res.get("result", "?")
                 rank_msg = "成功" if rank_lit else f"失败(result={rank_code})"
 

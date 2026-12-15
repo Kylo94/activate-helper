@@ -806,6 +806,56 @@ def test_lbs_ranklist_retries_on_failure() -> None:
     assert len([c for c in fake2.calls if c[0] == "near/getlbsranklist"]) == 3
 
 
+def test_visit_rank_page_calls_all_four_apis_in_order() -> None:
+    """真机抓包顺序：ranklist → alllocations → professionlist → describepageinfo。
+
+    只发 ranklist 时任务偶发点不亮；必须按真机页面加载顺序补全 4 个接口，
+    且伴随接口参数与抓包一致（gameId=10014 / type=1）。
+    """
+    from app.http.dnfhelper_api import DnfHelperApi
+
+    fake = FakeHttp()
+    api = DnfHelperApi(fake, "443716527", "rVxPuAHK", "903467977")  # type: ignore[arg-type]
+    ok_flag, _ = api.visit_rank_page(role_id="1644324338")
+    assert ok_flag is True
+    near_calls = [a for a, _ in fake.calls if a.startswith("near/")]
+    assert near_calls == [
+        "near/getlbsranklist",
+        "near/getalllocations",
+        "near/getlbsprofessionlist",
+        "near/getdescribepageinfo",
+    ]
+    params = dict(fake.calls)
+    assert params["near/getlbsranklist"]["roleId"] == "1644324338"
+    assert params["near/getlbsprofessionlist"]["gameId"] == "10014"
+    assert params["near/getdescribepageinfo"]["type"] == "1"
+    assert params["near/getdescribepageinfo"]["gameId"] == "10014"
+
+
+def test_visit_rank_page_companion_failure_does_not_fail_lighting() -> None:
+    """伴随接口抛 HttpError 时不影响主接口点亮结果，也不打断后续接口。"""
+    from app.http.client import HttpError
+    from app.http.dnfhelper_api import DnfHelperApi
+
+    class CompanionFails(FakeHttp):
+        def post_form(
+            self, url: str, *, data: dict[str, str], headers: dict[str, str]
+        ) -> dict[str, Any]:
+            if "near/getalllocations" in url:
+                self.calls.append(("near/getalllocations", data))
+                raise HttpError("companion down")
+            return super().post_form(url, data=data, headers=headers)
+
+    fake = CompanionFails()
+    api = DnfHelperApi(fake, "u", "t", "123")  # type: ignore[arg-type]
+    ok_flag, res = api.visit_rank_page(role_id="r")
+    assert ok_flag is True
+    assert res.get("result") == 0
+    near_calls = [a for a, _ in fake.calls if a.startswith("near/")]
+    assert "near/getlbsranklist" in near_calls
+    assert "near/getdescribepageinfo" in near_calls
+
+
 def test_ranklist_visited_even_with_empty_task_list() -> None:
     """核心回归：任务列表为空（无 mStatus=0 项）时也必须访问排行榜。
 

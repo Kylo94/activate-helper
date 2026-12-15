@@ -154,3 +154,43 @@ class DnfHelperApi:
             if attempt + 1 < retries:
                 time.sleep(0.5)
         return False, last
+
+    def visit_rank_page(
+        self,
+        game_id: str = "10014",
+        role_id: str = "",
+        retries: int = 3,
+    ) -> tuple[bool, dict[str, Any]]:
+        """按真机抓包顺序完整访问排行榜页，点亮"【周】查看地区排行榜"。
+
+        真机点该任务"去完成"会打开 H5 页 ``dzhu.qq.com/fe/dnf/calculation4.0``，
+        页面加载时依次发出 4 个主站接口（SeqNo 166~169）：
+
+        1. ``/near/getlbsranklist`` —— 排名数据，服务端据此关联并点亮任务
+        2. ``/near/getalllocations`` —— 地区列表
+        3. ``/near/getlbsprofessionlist`` —— 职业列表
+        4. ``/near/getdescribepageinfo`` —— 页面描述
+
+        现网观察到只发第 1 个接口时任务偶发点不亮（服务端疑似把"完整页面访问
+        序列"当作真实访问判定）。这里补齐后 3 个只读接口，使工具的访问行为与
+        真机页面一致。伴随接口是幂等只读请求，失败不影响主接口点亮结果，单独
+        捕获 ``HttpError`` 以免打断编年史其它任务；成功与否由返回的响应决定。
+
+        返回值沿用 ``lbs_ranklist``：第一个元素为主接口是否成功（点亮判定），
+        第二个元素为主接口最后一次响应（供日志诊断）。
+        """
+        rank_lit, rank_res = self.lbs_ranklist(
+            game_id=game_id, role_id=role_id, retries=retries
+        )
+        companion_calls: tuple[tuple[str, dict[str, str]], ...] = (
+            ("near/getalllocations", {}),
+            ("near/getlbsprofessionlist", {"gameId": game_id}),
+            ("near/getdescribepageinfo", {"type": "1", "gameId": game_id}),
+        )
+        for api, extra in companion_calls:
+            try:
+                self._post(api, **extra)
+            except HttpError:
+                # 伴随接口失败不影响点亮结果，仅作尽力而为的页面上下文补齐
+                continue
+        return rank_lit, rank_res
