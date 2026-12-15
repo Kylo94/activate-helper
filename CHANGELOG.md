@@ -2,6 +2,14 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [2.10.7] - 2026-12-15
+
+### 修复
+
+- **编年史任务日志文案改为用户指定措辞**：7 条固定顺序不变，文案精简为「已签到过跳过 / 已领取过跳过 / 已点亮，待领取 / 需在游戏内完成跳过 / 未完成跳过」，领到时仍显示「已领取经验 +mExp」。
+- **不再盲信 mStatus=1 跳过领取**：真机实测 `getUserTaskList` 的 mStatus 与手机 UI 显示不一致（手机排行榜显示「领取」按钮时接口仍返回 mStatus=1）。现对 7 项任务都真实调用一次 `doactionincrexp`，由服务端 `data>0` 判定是否真领到；已领过返回 0 无害。点亮成功但 data=0 的任务如实显示「已点亮，待领取」，不谎称已领过。
+- 真实凭证复现确认：047/008 的 `doactionincrexp` 返回 `data=0`、mStatus 恒为 1，穷举 30 种 actionId/gameId/accType 组合均领不到，确认该账号本周经验已领取完毕；手机 UI 的红色「领取」按钮为未刷新的陈旧状态。
+
 ## [2.10.6] - 2026-12-15
 
 ### 修复

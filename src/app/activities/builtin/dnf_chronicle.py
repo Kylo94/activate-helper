@@ -514,10 +514,15 @@ class DnfChronicleActivity(Activity):
                     if gift_code in (0, 200, 200007):
                         claimed += 1
                         time.sleep(1)
-                task_log["001"] = (
-                    "success" if claimed else "skipped",
-                    f"{sign_summary}；领取签到礼物 {claimed} 份",
-                )
+                if claimed:
+                    task_log["001"] = (
+                        "success",
+                        f"签到成功并领取 {claimed} 份礼物（{sign_summary}）",
+                    )
+                elif today_signed == 1 and gift_status == 1:
+                    task_log["001"] = ("skipped", "已签到过跳过")
+                else:
+                    task_log["001"] = ("skipped", f"{sign_summary}，跳过")
         except (ActivityError, KeyError, ValueError, TypeError) as exc:
             task_log["001"] = ("skipped", f"签到处理跳过（{type(exc).__name__}）")
 
@@ -631,9 +636,12 @@ class DnfChronicleActivity(Activity):
                             if aid:
                                 final_status[aid] = _to_int(t.get("mStatus"))
 
-                # 领取阶段：按当前状态对 7 项任务逐项决策并生成日志。
-                # 对 mStatus 已变 2，或本次成功点亮但状态仍有缓存的任务尝试领取；
-                # data>0 = 真领到（data 是累计经验，仅作判据），经验显示取 mExp。
+                # 领取阶段：对 7 项任务都真实调用一次领取接口，再由服务端返回
+                # 结果与任务列表状态共同生成结论，不因 mStatus=1 就盲目跳过。
+                # 实测 mStatus 有缓存/与手机 UI 不一致（手机显示"领取"时接口仍 1），
+                # 多一次领取调用能让"其实还能领"的任务真正领到；服务端对
+                # 已领过的任务返回 data=0，无害。data 是累计经验仅作判据，
+                # 经验增量显示取 mExp。
                 emit("领取任务经验", "running")
                 for aid, _label in _TASK_OUTPUT_ORDER:
                     snap = initial.get(aid, {})
@@ -641,22 +649,22 @@ class DnfChronicleActivity(Activity):
                     current = final_status.get(aid)
                     if current is None:
                         current = _to_int(snap.get("status")) if snap else -1
-                    if current == 1:
-                        task_log[aid] = ("skipped", "已领过，跳过")
-                    elif current == 2 or aid in lit:
-                        res = post("doactionincrexp", gameId=_TASK_GAME_ID, actionId=aid)
-                        got = ok(res) and _to_int(res.get("data")) > 0
-                        if got:
-                            task_log[aid] = ("success", f"已领取经验 +{exp}")
-                            time.sleep(0.5)
-                        elif current == 2:
-                            task_log[aid] = ("skipped", "已点亮可领，但本次未领到经验")
-                        else:
-                            task_log[aid] = ("skipped", "已点亮，暂未到可领状态")
+                    # 点亮阶段已成功（含排行榜访问）的任务也纳入领取。
+                    res = post("doactionincrexp", gameId=_TASK_GAME_ID, actionId=aid)
+                    got = ok(res) and _to_int(res.get("data")) > 0
+                    if got:
+                        task_log[aid] = ("success", f"已领取经验 +{exp}")
+                        time.sleep(0.5)
+                    elif aid in lit or current == 2:
+                        # 本次点亮/已点亮但服务端 data=0：同步延迟或已领，
+                        # 如实写"已点亮，待领取"，不谎称已领过。
+                        task_log[aid] = ("skipped", "已点亮，待领取")
+                    elif current == 1:
+                        task_log[aid] = ("skipped", "已领取过跳过")
                     elif aid in manual_game:
-                        task_log[aid] = ("skipped", "需在游戏内完成，助手无法代劳")
+                        task_log[aid] = ("skipped", "需在游戏内完成跳过")
                     else:
-                        task_log[aid] = ("skipped", "未完成，暂不可领")
+                        task_log[aid] = ("skipped", "未完成跳过")
 
                 # 明细折叠区保留每个任务的初始/最终状态，便于排障（不进主日志）。
                 status_text = {0: "未完成", 1: "已领取", 2: "可领取"}

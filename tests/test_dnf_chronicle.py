@@ -180,9 +180,10 @@ def test_only_task_type_2_is_reported() -> None:
     assert reported == ["047", "008"]
     assert "043" not in reported
     claimed = [data["actionId"] for data in _apis(fake, "doactionincrexp")]
-    # 状态驱动：只领取 7 项清单里已点亮(047/008 点亮成功)的任务；
-    # 043 浏览无响应未点亮、009 游戏内任务都不领取；050 不在清单内也不领取。
-    assert set(claimed) == {"047", "008"}
+    # 7 项清单里的任务都真实发一次领取（不盲信 mStatus 缓存），由服务端判定；
+    # 050 不在清单内不领取。
+    assert {"043", "045", "009", "005", "047", "008"} <= set(claimed)
+    assert "050" not in claimed
     # 日志只打印 7 项任务，每项一条；领到的经验显示取 mExp（非累计 data=5）
     lines = {label: (status, detail) for label, status, detail in _task_lines(steps)}
     assert list(lines) == list(_TASK_LOG_LABELS)
@@ -349,7 +350,16 @@ def test_h5_params_clean_dirty_credentials() -> None:
 
 def test_browse_tasks_are_lit_via_dnfhelper_api() -> None:
     """taskType=1 有 jumpUrl 的任务，靠主站业务访问（moment/detail + reportexposure）点亮。"""
-    fake = FakeHttp(
+    class GameTaskAwareHttp(FakeHttp):
+        """游戏内任务（009）服务端拒绝领取，贴近真实响应。"""
+
+        def post_form(self, url: str, *, data: dict[str, str], headers: dict[str, str]) -> Any:
+            if "/yoyo/dnf/doactionincrexp" in url and data.get("actionId") == "009":
+                self.calls.append(("doactionincrexp", data))
+                return {"returnCode": 0, "returnMsg": "", "data": 0}
+            return super().post_form(url, data=data, headers=headers)
+
+    fake = GameTaskAwareHttp(
         {
             "getUserTaskList": _ok(
                 {
@@ -420,8 +430,8 @@ def test_unfinished_game_task_claim_is_skipped() -> None:
 
     assert result.success is True
     claimed = _apis(fake, "doactionincrexp")
-    assert claimed and claimed[0]["actionId"] == "009"
-    assert "accType" not in claimed[0]
+    assert claimed and any(d["actionId"] == "009" for d in claimed)
+    assert all("accType" not in d for d in claimed)
     lines = {label: (status, detail) for label, status, detail in _task_lines(steps)}
     assert lines["推荐通关地下城3次"][0] == "skipped"
 
@@ -1023,13 +1033,13 @@ def test_log_has_exactly_seven_task_lines() -> None:
     steps: list[tuple[str, str, str]] = []
     chronicle_mod.DnfChronicleActivity().run(_ctx(FakeHttp(), steps=steps))
     assert _task_lines(steps) == [
-        ("签到", "skipped", "签到[2026-12-15 未签,礼物无]；领取签到礼物 0 份"),
-        ("浏览一篇内容", "skipped", "未完成，暂不可领"),
-        ("圈子详情页", "skipped", "未完成，暂不可领"),
-        ("推荐通关地下城3次", "skipped", "未完成，暂不可领"),
-        ("登录游戏", "skipped", "未完成，暂不可领"),
-        ("查看地区排行榜", "skipped", "未完成，暂不可领"),
-        ("分享助手周报", "skipped", "未完成，暂不可领"),
+        ("签到", "skipped", "签到[2026-12-15 未签,礼物无]，跳过"),
+        ("浏览一篇内容", "skipped", "未完成跳过"),
+        ("圈子详情页", "skipped", "未完成跳过"),
+        ("推荐通关地下城3次", "skipped", "未完成跳过"),
+        ("登录游戏", "skipped", "未完成跳过"),
+        ("查看地区排行榜", "skipped", "未完成跳过"),
+        ("分享助手周报", "skipped", "未完成跳过"),
     ]
     # 旧的非任务终态步骤（绑定/累计签到/等级/兑换/抽奖/提示）不再进主日志
     assert not any(
@@ -1110,8 +1120,8 @@ def test_exp_shows_mexp_not_cumulative_data() -> None:
 
 
 def test_already_claimed_task_is_skipped_not_failed() -> None:
-    """任务列表 mStatus=1（已领过）必须显示"已领过，跳过"，不再显示误导性的
-    "排行榜点亮 成功；未领到经验"。用户实测该日志与真实状态不符。"""
+    """任务列表 mStatus=1（已领过）且领取返回 data=0 时显示"已领取过跳过"，
+    不再显示误导性的"排行榜点亮 成功；未领到经验"。"""
     fake = FakeHttp(
         {
             "getUserTaskList": _ok(
@@ -1141,10 +1151,11 @@ def test_already_claimed_task_is_skipped_not_failed() -> None:
     chronicle_mod.DnfChronicleActivity().run(_ctx(fake, steps=steps))
 
     lines = {label: (status, detail) for label, status, detail in _task_lines(steps)}
-    assert lines["查看地区排行榜"] == ("skipped", "已领过，跳过")
-    assert lines["分享助手周报"] == ("skipped", "已领过，跳过")
-    # 已领过的任务不再调用领取接口
-    assert not _apis(fake, "doactionincrexp")
+    assert lines["查看地区排行榜"] == ("skipped", "已领取过跳过")
+    assert lines["分享助手周报"] == ("skipped", "已领取过跳过")
+    # 即使 mStatus=1 也真实发一次领取，服务端 data=0 判定已领过
+    claimed_ids = {d["actionId"] for d in _apis(fake, "doactionincrexp")}
+    assert {"047", "008"} <= claimed_ids
 
 
 def test_rank_lit_backfills_only_when_task_pending() -> None:
@@ -1154,4 +1165,4 @@ def test_rank_lit_backfills_only_when_task_pending() -> None:
     steps: list[tuple[str, str, str]] = []
     chronicle_mod.DnfChronicleActivity().run(_ctx(fake, steps=steps))
     lines = {label: detail for label, _, detail in _task_lines(steps)}
-    assert lines["查看地区排行榜"] == "未完成，暂不可领"
+    assert lines["查看地区排行榜"] == "未完成跳过"
