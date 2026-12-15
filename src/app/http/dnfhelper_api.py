@@ -17,7 +17,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from app.http.client import HttpClient
+from app.http.client import HttpClient, HttpError
 
 _DNFHELPER = "https://api.dnfhelper.qq.com/"
 
@@ -119,20 +119,38 @@ class DnfHelperApi:
         )
         return res.get("result") == 0
 
-    def lbs_ranklist(self, game_id: str = "10014", role_id: str = "") -> bool:
+    def lbs_ranklist(
+        self,
+        game_id: str = "10014",
+        role_id: str = "",
+        retries: int = 3,
+    ) -> tuple[bool, dict[str, Any]]:
         """访问地区排行榜（点亮"【周】查看地区排行榜"任务）。
 
         真机抓包：点该任务"去完成"会打开近思排行榜页并请求
         ``/near/getlbsranklist``（code=0, type=1, myCode=0, roleJobId=...）。
         roleId 用 uniqueRoleId（与 H5 URL 一致），roleJobId 服务端不强制校验。
+
+        该请求偶发返回失败（result!=0）或抛 ``HttpError``，而点亮只需成功访问
+        一次。这里内建短重试并返回最后一次响应，方便上层记录失败原因；网络
+        异常转成失败响应，不打断编年史其它任务。
         """
-        res = self._post(
-            "near/getlbsranklist",
-            code="0",
-            type="1",
-            gameId=game_id,
-            roleId=role_id,
-            myCode="0",
-            roleJobId="1252",
-        )
-        return res.get("result") == 0
+        last: dict[str, Any] = {}
+        for attempt in range(max(1, retries)):
+            try:
+                last = self._post(
+                    "near/getlbsranklist",
+                    code="0",
+                    type="1",
+                    gameId=game_id,
+                    roleId=role_id,
+                    myCode="0",
+                    roleJobId="1252",
+                )
+            except HttpError as exc:
+                last = {"result": -1, "returnMsg": str(exc)}
+            if last.get("result") == 0:
+                return True, last
+            if attempt + 1 < retries:
+                time.sleep(0.5)
+        return False, last

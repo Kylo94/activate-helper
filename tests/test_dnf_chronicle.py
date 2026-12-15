@@ -737,3 +737,77 @@ def test_exchange_missing_config_and_bad_balance_report_reasons() -> None:
     ctx2, steps2 = _exchange_ctx(fake2, [{"sLbcode": "ex_0001"}])
     chronicle_mod.DnfChronicleActivity().run(ctx2)
     assert "查询碎片余额失败（查询失败）" in _exchange_detail(steps2)
+
+
+# ---- 排行榜周任务点亮稳定性 ----
+
+
+def test_lbs_ranklist_retries_on_failure() -> None:
+    """排行榜请求偶发失败时重试，成功即返回；全失败返回最后一次响应。"""
+    from app.http.dnfhelper_api import DnfHelperApi
+
+    class SequenceHttp(FakeHttp):
+        def __init__(self, seq: list[dict[str, Any]]) -> None:
+            super().__init__()
+            self._seq = list(seq)
+
+        def post_form(
+            self, url: str, *, data: dict[str, str], headers: dict[str, str]
+        ) -> dict[str, Any]:
+            if "near/getlbsranklist" in url:
+                self.calls.append(("near/getlbsranklist", data))
+                return self._seq.pop(0) if self._seq else {"result": -1}
+            return super().post_form(url, data=data, headers=headers)
+
+    fake = SequenceHttp(
+        [
+            {"result": -1, "returnMsg": "busy"},
+            {"result": 1001, "returnMsg": "retry"},
+            {"result": 0, "data": {}},
+        ]
+    )
+    api = DnfHelperApi(fake, "u", "t", "123")  # type: ignore[arg-type]
+    ok_flag, res = api.lbs_ranklist(role_id="r")
+    assert ok_flag is True
+    assert res.get("result") == 0
+    assert len([c for c in fake.calls if c[0] == "near/getlbsranklist"]) == 3
+
+    fake2 = SequenceHttp([{"result": -1}] * 3)
+    api2 = DnfHelperApi(fake2, "u", "t", "123")  # type: ignore[arg-type]
+    ok2, res2 = api2.lbs_ranklist(role_id="r")
+    assert ok2 is False
+    assert res2.get("result") == -1
+    assert len([c for c in fake2.calls if c[0] == "near/getlbsranklist"]) == 3
+
+
+def test_ranklist_visited_even_without_browse_tasks() -> None:
+    """核心回归：没有其它浏览类任务时，排行榜周任务仍必须访问一次（原 bug 分支跳过）。"""
+    fake = FakeHttp(
+        {
+            "getUserTaskList": _ok(
+                {"taskList": [{"mActionId": "009", "mStatus": 0, "taskType": 1, "jumpUrl": ""}]}
+            )
+        }
+    )
+    result = chronicle_mod.DnfChronicleActivity().run(_ctx(fake))
+    assert result.success is True
+    # 009 无 jumpUrl → 归入游戏内任务，browse_targets 为空；但有待完成任务仍发排行榜请求
+    assert [d for api, d in fake.calls if api == "near/getlbsranklist"]
+    detail = next(d for d in result.details if "排行榜点亮" in d)
+    assert "排行榜点亮 成功" in detail
+    assert "需游戏内完成 1 项" in detail
+
+
+def test_ranklist_failure_logged_in_detail() -> None:
+    """排行榜访问失败时，日志明确显示失败与返回码，便于诊断。"""
+    fake = FakeHttp(
+        {
+            "getUserTaskList": _ok(
+                {"taskList": [{"mActionId": "046", "mStatus": 0, "taskType": 1, "jumpUrl": "app://rank"}]}
+            ),
+            "near/getlbsranklist": {"result": 1001, "returnMsg": "系统繁忙"},
+        }
+    )
+    result = chronicle_mod.DnfChronicleActivity().run(_ctx(fake))
+    detail = next(d for d in result.details if "排行榜点亮" in d)
+    assert "失败(result=1001)" in detail

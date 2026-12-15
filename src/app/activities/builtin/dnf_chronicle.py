@@ -506,6 +506,8 @@ class DnfChronicleActivity(Activity):
                 reported: list[str] = []
                 browse_targets: list[str] = []
                 manual_game: list[str] = []
+                rank_lit = False
+                rank_msg = "未访问"
                 for task in task_list:
                     if not isinstance(task, dict) or _to_int(task.get("mStatus")) != 0:
                         continue
@@ -524,18 +526,30 @@ class DnfChronicleActivity(Activity):
                     else:
                         manual_game.append(action_id)
 
+                api = DnfHelperApi(ctx.http, user_id, token, qq)
+
+                # 排行榜任务（【周】查看地区排行榜）靠访问 /near/getlbsranklist
+                # 点亮（真机抓包验证）。该请求幂等，必须与浏览类任务解耦：之前挂在
+                # browse_targets 分支里，当其它浏览任务已点亮时整个分支跳过，导致
+                # 这个周任务的访问请求从未发出 → 一直不亮。现在只要列表里还有
+                # 待完成任务就访问一次；失败由 API 内部重试，并记录结果供诊断。
+                has_pending = any(
+                    isinstance(t, dict) and _to_int(t.get("mStatus")) == 0 for t in task_list
+                )
+                if has_pending:
+                    rank_lit, rank_res = api.lbs_ranklist(role_id=str(role_id))
+                    rank_code = rank_res.get("result", "?")
+                    rank_msg = "成功" if rank_lit else f"失败(result={rank_code})"
+
                 # type=1 有页面跳转的任务：用主站业务接口模拟浏览行为点亮
                 browsed: list[str] = []
                 if browse_targets:
-                    api = DnfHelperApi(ctx.http, user_id, token, qq)
                     topics = api.hot_topic_list()
                     first_topic = topics[0] if topics else {}
                     moments = first_topic.get("momentList") or []
                     first_moment = moments[0] if moments else {}
                     moment_id = str(first_moment.get("momentId", ""))
                     info_id = str(first_moment.get("iInfoId", ""))
-                    # 排行榜任务靠访问 /near/getlbsranklist 点亮（真机抓包验证）
-                    api.lbs_ranklist(role_id=str(role_id))
                     for action_id in browse_targets:
                         success = False
                         if moment_id and api.moment_detail(moment_id):
@@ -546,9 +560,18 @@ class DnfChronicleActivity(Activity):
                             browsed.append(action_id)
                             time.sleep(0.3)
 
-                # 点亮后服务端状态同步有延迟，等 1 秒再刷新（实测立刻刷新会拿到旧状态）
-                time.sleep(1)
+                # 点亮后服务端状态同步有延迟：轮询刷新，直到出现「可领取」(mStatus=2)
+                # 的任务或到达上限，避免固定等 1 秒仍拿到旧状态而漏领。
                 refreshed = post("getUserTaskList")
+                for _ in range(3):
+                    snapshot = (refreshed.get("data", {}) or {}).get("taskList", []) or []
+                    if any(
+                        isinstance(t, dict) and _to_int(t.get("mStatus")) == 2
+                        for t in snapshot
+                    ):
+                        break
+                    time.sleep(1)
+                    refreshed = post("getUserTaskList")
                 if ok(refreshed):
                     task_list = (refreshed.get("data", {}) or {}).get("taskList", []) or task_list
 
@@ -593,6 +616,7 @@ class DnfChronicleActivity(Activity):
                     f"{sign_summary}；"
                     f"上报点亮 {len(reported)} 项（{','.join(reported) or '无'}）；"
                     f"浏览点亮 {len(browsed)} 项（{','.join(browsed) or '无'}）；"
+                    f"排行榜点亮 {rank_msg}；"
                     f"领取经验 {gained} 项（{claimed_summary}）"
                 )
                 if manual_game:
