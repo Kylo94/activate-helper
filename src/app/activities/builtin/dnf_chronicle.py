@@ -45,6 +45,11 @@ _H5_UA = (
 )
 _H5_APPID = "1105742785"
 _H5_PLAT_AREA = {"1": (1, 2), "2": (1, 1), "3": (0, 2), "4": (0, 1)}
+# 任务列表/点亮/领取必须用 DNF 的 gameId=10014。公共参数默认 gameId=1006
+# 是助手游戏本身，用它查 getUserTaskList 会得到另一套"全部已领"的状态，
+# 导致点亮/领取全部失效（2026-12 真实凭证复现：1006 全 mStatus=1，
+# 10014 全 mStatus=0）。H5 calculation4.0 URL 里 gameId 也是 10014。
+_TASK_GAME_ID = "10014"
 
 # taskType=2 且 mStatus=0 的"去完成"会先 actionreport(actionId) 再跳转；
 # mActionId="008" 是绑定角色类例外，不上报（H5 6jt0 模块同款逻辑）
@@ -67,6 +72,18 @@ _TASK_HINT = (
     "3. 通过电商 3 次\n"
     "4. 登录游戏"
 )
+
+# 日志只打印这 7 项任务，每项一条结论行（成功/跳过/失败），顺序与用户指定一致。
+# 前 6 项由任务列表按 actionId 汇总，签到单独一路。
+_TASK_OUTPUT_ORDER: tuple[tuple[str, str], ...] = (
+    ("043", "浏览一篇内容"),
+    ("045", "圈子详情页"),
+    ("009", "推荐通关地下城3次"),
+    ("005", "登录游戏"),
+    ("047", "查看地区排行榜"),
+    ("008", "分享助手周报"),
+)
+_TASK_LOG_LABELS = frozenset({"签到", *(label for _, label in _TASK_OUTPUT_ORDER)})
 
 
 def _as_bool(value: str) -> bool:
@@ -312,6 +329,10 @@ class DnfChronicleActivity(Activity):
         details.append(role_detail)
 
         def emit(label: str, status: str, detail: str = "") -> None:
+            # 用户可见日志只保留 7 项任务结论行；其余步骤只写明细（details），
+            # 不进主日志。running 状态本就会被 UI 过滤，这里只拦终态步骤。
+            if status in ("success", "skipped", "failed") and label not in _TASK_LOG_LABELS:
+                return
             if ctx.on_step:
                 ctx.on_step(label, status, detail)
 
@@ -401,6 +422,16 @@ class DnfChronicleActivity(Activity):
             except (ActivityError, KeyError, ValueError, TypeError) as exc:
                 record(label, "skipped", f"固定搭档绑定跳过（{type(exc).__name__}）")
 
+        # 7 项任务日志：actionId -> (status, detail)，最终按 _TASK_OUTPUT_ORDER 输出。
+        task_log: dict[str, tuple[str, str]] = {"001": ("skipped", "签到信息查询失败")}
+        # 任务处理段的中间产物，异常/查询失败时保持默认，保证 7 行始终有结论。
+        reported: list[str] = []
+        browsed: list[str] = []
+        manual_game: list[str] = []
+        claim_results: dict[str, int] = {}
+        rank_lit = False
+        rank_msg = "未访问"
+
         # ---- 签到：新版 yoyo 接口 ----
         sign_summary = ""  # 签到状态摘要，供任务领取日志一并展示
         emit("查询签到信息", "running")
@@ -422,7 +453,7 @@ class DnfChronicleActivity(Activity):
                 today = time.strftime("%Y-%m-%d")
                 if _to_int(signed.get(today)) == 0:
                     sign_task = None
-                    task_res = post("getUserTaskList")
+                    task_res = post("getUserTaskList", gameId=_TASK_GAME_ID)
                     if ok(task_res):
                         for t in (task_res.get("data", {}) or {}).get("taskList", []) or []:
                             if isinstance(t, dict) and str(t.get("mActionId", "")) == "001":
@@ -431,9 +462,8 @@ class DnfChronicleActivity(Activity):
                     if sign_task is not None and _to_int(sign_task.get("mStatus")) == 0:
                         post(
                             "doactionincrexp",
+                            gameId=_TASK_GAME_ID,
                             actionId="001",
-                            accType="qc",
-                            accessToken=ctx.access_token,
                         )
                         time.sleep(0.5)
 
@@ -480,18 +510,17 @@ class DnfChronicleActivity(Activity):
                     if gift_code in (0, 200, 200007):
                         claimed += 1
                         time.sleep(1)
-                record(
-                    "领取签到礼物",
+                task_log["001"] = (
                     "success" if claimed else "skipped",
-                    f"领取签到礼物 {claimed} 份",
+                    f"{sign_summary}；领取签到礼物 {claimed} 份",
                 )
         except (ActivityError, KeyError, ValueError, TypeError) as exc:
-            record("领取签到礼物", "skipped", f"签到处理跳过（{type(exc).__name__}）")
+            task_log["001"] = ("skipped", f"签到处理跳过（{type(exc).__name__}）")
 
         # ---- 任务按钮：模拟点击"去完成"→刷新列表→领取经验 ----
         emit("查询任务列表", "running")
         try:
-            tasks = post("getUserTaskList")
+            tasks = post("getUserTaskList", gameId=_TASK_GAME_ID)
             if not ok(tasks):
                 record("领取任务经验", "skipped", "查询任务列表失败，跳过任务经验")
             else:
@@ -515,9 +544,9 @@ class DnfChronicleActivity(Activity):
                 # jumpUrl 为空的是游戏内任务，无法 HTTP 完成。
                 from app.http.dnfhelper_api import DnfHelperApi
 
-                reported: list[str] = []
+                reported = []
                 browse_targets: list[str] = []
-                manual_game: list[str] = []
+                manual_game = []
                 rank_lit = False
                 rank_msg = "未访问"
                 for task in task_list:
@@ -529,7 +558,7 @@ class DnfChronicleActivity(Activity):
                     task_type = _to_int(task.get("taskType"), -1)
                     jump_url = str(task.get("jumpUrl", "") or "")
                     if task_type == 2:
-                        res = post("actionreport", actionId=action_id)
+                        res = post("actionreport", gameId=_TASK_GAME_ID, actionId=action_id)
                         if ok(res):
                             reported.append(action_id)
                             time.sleep(0.3)
@@ -553,7 +582,7 @@ class DnfChronicleActivity(Activity):
                 rank_msg = "成功" if rank_lit else f"失败(result={rank_code})"
 
                 # type=1 有页面跳转的任务：用主站业务接口模拟浏览行为点亮
-                browsed: list[str] = []
+                browsed = []
                 if browse_targets:
                     topics = api.hot_topic_list()
                     first_topic = topics[0] if topics else {}
@@ -573,7 +602,7 @@ class DnfChronicleActivity(Activity):
 
                 # 点亮后服务端状态同步有延迟：轮询刷新，直到出现「可领取」(mStatus=2)
                 # 的任务或到达上限，避免固定等 1 秒仍拿到旧状态而漏领。
-                refreshed = post("getUserTaskList")
+                refreshed = post("getUserTaskList", gameId=_TASK_GAME_ID)
                 for _ in range(3):
                     snapshot = (refreshed.get("data", {}) or {}).get("taskList", []) or []
                     if any(
@@ -582,7 +611,7 @@ class DnfChronicleActivity(Activity):
                     ):
                         break
                     time.sleep(1)
-                    refreshed = post("getUserTaskList")
+                    refreshed = post("getUserTaskList", gameId=_TASK_GAME_ID)
                 if ok(refreshed):
                     task_list = (refreshed.get("data", {}) or {}).get("taskList", []) or task_list
 
@@ -590,17 +619,17 @@ class DnfChronicleActivity(Activity):
                 # 与实际可领状态有延迟/缓存，UI 显示"领取"时接口可能仍是 1）。
                 # 对所有任务都尝试 doactionincrexp，由服务端判定：
                 #   data>0 = 真领到；data=0 = 已领过或任务未完成，无害。
-                # 只传 actionId（多传 accType/accessToken 会返回 data=0 假成功）。
+                # 必须带 gameId=10014（DNF），否则查到的是另一套"全部已领"状态。
                 emit("领取任务经验", "running")
                 gained = 0
-                claim_results: dict[str, int] = {}
+                claim_results = {}
                 for task in task_list:
                     if not isinstance(task, dict):
                         continue
                     action_id = str(task.get("mActionId", ""))
                     if not action_id:
                         continue
-                    res = post("doactionincrexp", actionId=action_id)
+                    res = post("doactionincrexp", gameId=_TASK_GAME_ID, actionId=action_id)
                     exp_value = res.get("data")
                     exp_gained = _to_int(exp_value) if isinstance(exp_value, (int, str)) else 0
                     claim_results[action_id] = exp_gained
@@ -608,31 +637,40 @@ class DnfChronicleActivity(Activity):
                         gained += 1
                         time.sleep(0.5)
 
-                # 任务列表 + 领取状态明细（每个任务一行）
+                # 按用户指定的 6 项任务逐项汇总成日志行（成功/跳过/失败）。
+                # 领取经验>0 视为本次领到（success）；mStatus 初始为 1（已领）或
+                # 任务未完成（需游戏内/需手动点亮）视为 skipped；点亮接口明确
+                # 失败（如排行榜）才记 failed。
+                for aid, _label in _TASK_OUTPUT_ORDER:
+                    snap = task_snapshot.get(aid, {})
+                    init_status = snap.get("status", -1)
+                    got = claim_results.get(aid, 0)
+                    if got > 0:
+                        task_log[aid] = ("success", f"已领取经验 +{got}")
+                    elif aid == "047":
+                        task_log[aid] = (
+                            "failed" if not rank_lit else "skipped",
+                            f"排行榜点亮 {rank_msg}；未领到经验",
+                        )
+                    elif init_status == 1:
+                        task_log[aid] = ("skipped", "已领取过，无需重复")
+                    elif aid in manual_game:
+                        task_log[aid] = ("skipped", "需在游戏内完成，助手无法代劳")
+                    elif aid in reported or aid in browsed:
+                        task_log[aid] = ("skipped", "已点亮，暂未到可领状态")
+                    else:
+                        task_log[aid] = ("skipped", "未完成，暂不可领")
+
+                # 明细折叠区保留每个任务的原始状态，便于排障（不进主日志）。
                 for aid, snap in task_snapshot.items():
                     got = claim_results.get(aid, 0)
                     status_text = {0: "未完成", 1: "已领取", 2: "可领取"}.get(
                         snap["status"], str(snap["status"])
                     )
-                    mark = "✓领取" if got > 0 else ("已领过/未点亮" if got == 0 else "")
                     details.append(
                         f"任务 {aid} {snap['name']}：初始={status_text}，"
-                        f"type={snap['type']}，领取经验={got}{('（' + mark + '）') if mark else ''}"
+                        f"type={snap['type']}，领取经验={got}"
                     )
-                claimed_summary = (
-                    ",".join(f"{aid}+{got}" for aid, got in claim_results.items() if got > 0)
-                    or "无"
-                )
-                detail = (
-                    f"{sign_summary}；"
-                    f"上报点亮 {len(reported)} 项（{','.join(reported) or '无'}）；"
-                    f"浏览点亮 {len(browsed)} 项（{','.join(browsed) or '无'}）；"
-                    f"排行榜点亮 {rank_msg}；"
-                    f"领取经验 {gained} 项（{claimed_summary}）"
-                )
-                if manual_game:
-                    detail += f"；需游戏内完成 {len(manual_game)} 项（{','.join(manual_game[:3])}）"
-                record("领取任务经验", "success" if gained else "skipped", detail)
         except (ActivityError, KeyError, ValueError, TypeError) as exc:
             record("领取任务经验", "skipped", f"任务处理跳过（{type(exc).__name__}）")
 
@@ -837,5 +875,9 @@ class DnfChronicleActivity(Activity):
             except (ActivityError, KeyError, ValueError, TypeError) as exc:
                 record("碎片抽奖", "skipped", f"抽奖跳过（{type(exc).__name__}）")
 
-        record("手动任务提示", "skipped", _TASK_HINT)
+        # ---- 用户指定的 7 条任务日志，按固定顺序输出（成功/跳过/失败） ----
+        details.append(_TASK_HINT)
+        for aid, label in (("001", "签到"), *_TASK_OUTPUT_ORDER):
+            status, detail = task_log.get(aid, ("skipped", "未查询到该任务"))
+            record(label, status, detail)
         return ActivityResult(True, "编年史处理完成", details=details)

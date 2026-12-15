@@ -104,6 +104,26 @@ def _apis(fake: FakeHttp, name: str) -> list[dict[str, str]]:
     return [data for api, data in fake.calls if api == name]
 
 
+_TASK_LOG_LABELS = (
+    "签到",
+    "浏览一篇内容",
+    "圈子详情页",
+    "推荐通关地下城3次",
+    "登录游戏",
+    "查看地区排行榜",
+    "分享助手周报",
+)
+
+
+def _task_lines(steps: list[tuple[str, str, str]]) -> list[tuple[str, str, str]]:
+    """终态任务日志行（running 中间步骤不算，UI 也会过滤掉）。"""
+    return [
+        (label, status, detail)
+        for label, status, detail in steps
+        if label in _TASK_LOG_LABELS and status in ("success", "skipped", "failed")
+    ]
+
+
 @pytest.fixture(autouse=True)
 def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(role_binding, "RoleBindingService", FakeRoleBindingService)
@@ -128,7 +148,8 @@ def test_only_task_type_2_is_reported() -> None:
             "doactionincrexp": _ok(5),
         }
     )
-    result = chronicle_mod.DnfChronicleActivity().run(_ctx(fake))
+    steps: list[tuple[str, str, str]] = []
+    result = chronicle_mod.DnfChronicleActivity().run(_ctx(fake, steps=steps))
 
     assert result.success is True
     reported = [data["actionId"] for data in _apis(fake, "actionreport")]
@@ -137,8 +158,13 @@ def test_only_task_type_2_is_reported() -> None:
     claimed = [data["actionId"] for data in _apis(fake, "doactionincrexp")]
     # 不依赖 mStatus 过滤，对所有任务都尝试领取，由服务端 data>0 判定
     assert set(claimed) == {"043", "047", "008", "009", "050"}
-    detail = next(d for d in result.details if "上报点亮" in d)
-    assert "需游戏内完成 1 项" in detail
+    # 日志只打印 7 项任务，每项一条；这些任务 doactionincrexp 都返回 5 = 领到经验
+    lines = {label: (status, detail) for label, status, detail in _task_lines(steps)}
+    assert list(lines) == list(_TASK_LOG_LABELS)
+    # 任务列表里出现的 043/047/008/009 都领到经验；未提供任务的 045/005 记 skipped
+    for label in ("浏览一篇内容", "推荐通关地下城3次", "查看地区排行榜", "分享助手周报"):
+        assert lines[label] == ("success", "已领取经验 +5")
+    assert lines["签到"][0] == "skipped"
 
 
 def test_task_hint_is_exact_requested_list() -> None:
@@ -161,8 +187,10 @@ def test_task_hint_is_exact_requested_list() -> None:
     result = chronicle_mod.DnfChronicleActivity().run(_ctx(fake, steps=steps))
 
     assert result.success is True
+    # 任务提示保留在明细折叠区，但不再占用 7 条主日志行
     assert expected in result.details
-    assert ("手动任务提示", "skipped", expected) in steps
+    assert len(_task_lines(steps)) == 7
+    assert not any(label == "手动任务提示" for label, _, _ in steps)
 
 
 def test_clsq_verify_header_and_post_params() -> None:
@@ -253,12 +281,14 @@ def test_claim_log_lists_signin_and_task_status() -> None:
             "doactionincrexp": _ok(5),
         }
     )
-    result = chronicle_mod.DnfChronicleActivity().run(_ctx(fake))
+    steps: list[tuple[str, str, str]] = []
+    result = chronicle_mod.DnfChronicleActivity().run(_ctx(fake, steps=steps))
 
     assert result.success is True
-    claim_detail = next(d for d in result.details if "签到[" in d and "领取经验" in d)
-    assert "已签" in claim_detail
-    assert "领取经验 2 项" in claim_detail
+    lines = {label: (status, detail) for label, status, detail in _task_lines(steps)}
+    assert "已签" in lines["签到"][1]
+    assert lines["浏览一篇内容"] == ("success", "已领取经验 +5")
+    # 明细折叠区仍保留每个任务的领取数，便于排障
     assert any("任务 001" in d and "领取经验=5" in d for d in result.details)
     assert any("任务 043" in d and "领取经验=5" in d for d in result.details)
 
@@ -307,7 +337,8 @@ def test_browse_tasks_are_lit_via_dnfhelper_api() -> None:
             "doactionincrexp": _ok(5),
         }
     )
-    result = chronicle_mod.DnfChronicleActivity().run(_ctx(fake))
+    steps: list[tuple[str, str, str]] = []
+    result = chronicle_mod.DnfChronicleActivity().run(_ctx(fake, steps=steps))
 
     assert result.success is True
     moment = [d for api, d in fake.calls if api == "moment/detail"]
@@ -316,9 +347,11 @@ def test_browse_tasks_are_lit_via_dnfhelper_api() -> None:
     assert exposure and exposure[0]["infoIds"] == "2030097401"
     rank = [d for api, d in fake.calls if api == "near/getlbsranklist"]
     assert rank and rank[0]["type"] == "1"
-    detail = next(d for d in result.details if "浏览点亮" in d)
-    assert "浏览点亮 2 项（043,045）" in detail
-    assert "需游戏内完成 1 项（009）" in detail
+    # 043/045 浏览点亮且领到经验 → success；009 游戏内任务也在本次领到经验 → success
+    lines = {label: status for label, status, _ in _task_lines(steps)}
+    assert lines["浏览一篇内容"] == "success"
+    assert lines["圈子详情页"] == "success"
+    assert lines["推荐通关地下城3次"] == "success"
 
 
 def test_unfinished_game_task_claim_is_skipped() -> None:
@@ -329,13 +362,15 @@ def test_unfinished_game_task_claim_is_skipped() -> None:
             "doactionincrexp": {"returnCode": 1, "returnMsg": "任务未完成", "data": {}},
         }
     )
-    result = chronicle_mod.DnfChronicleActivity().run(_ctx(fake))
+    steps: list[tuple[str, str, str]] = []
+    result = chronicle_mod.DnfChronicleActivity().run(_ctx(fake, steps=steps))
 
     assert result.success is True
     claimed = _apis(fake, "doactionincrexp")
     assert claimed and claimed[0]["actionId"] == "009"
     assert "accType" not in claimed[0]
-    assert any("领取经验 0 项" in d for d in result.details)
+    lines = {label: (status, detail) for label, status, detail in _task_lines(steps)}
+    assert lines["推荐通关地下城3次"][0] == "skipped"
 
 
 def test_peak_params_have_no_empty_template_keys() -> None:
@@ -376,8 +411,9 @@ def test_basic_level_rewards_are_claimed() -> None:
 
     assert result.success is True
     assert len(_apis(fake, "send/basic")) == 1
+    # 等级奖励仍在明细区记录，但不再占用 7 条主日志行
     assert any("领取等级奖励 1 份" in d for d in result.details)
-    assert ("领取等级奖励", "success") in [(s[0], s[1]) for s in steps]
+    assert all(status == "running" for label, status, _ in steps if label == "领取等级奖励")
 
 
 def test_basic_level_rewards_accept_data_wrapped_response() -> None:
@@ -444,7 +480,11 @@ def test_exchange_and_lottery_use_credentials() -> None:
     assert len(_apis(fake, "send/lottery")) == 1
     assert any("兑换道具 1 次" in d for d in result.details)
     assert any("碎片抽奖 1 次" in d for d in result.details)
-    assert ("兑换道具", "success") in [(s[0], s[1]) for s in steps]
+    assert all(
+        status == "running"
+        for label, status, _ in steps
+        if label in ("兑换道具", "碎片抽奖")
+    )
 
 
 def test_fetch_exchange_items_uses_peak_get(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -659,8 +699,9 @@ def _exchange_ctx(
     return _ctx(fake, creds, steps), steps
 
 
-def _exchange_detail(steps: list[tuple[str, str, str]]) -> str:
-    return " ".join(detail for label, _, detail in steps if label == "兑换道具")
+def _exchange_detail(details: list[str]) -> str:
+    """兑换明细现在只在 result.details 折叠区，不再作为主日志步骤。"""
+    return " ".join(details)
 
 
 def test_exchange_scenarios_report_reasons() -> None:
@@ -703,7 +744,7 @@ def test_exchange_scenarios_report_reasons() -> None:
     ]
     ctx, steps = _exchange_ctx(fake, items)
     result = chronicle_mod.DnfChronicleActivity().run(ctx)
-    detail = _exchange_detail(steps)
+    detail = _exchange_detail(result.details)
 
     assert result.success is True
     assert "ex_missing 未找到" in detail
@@ -738,8 +779,8 @@ def test_exchange_reports_exchange_failure_reason() -> None:
     # send/exchange 第一次失败、之后成功：FakeHttp 无状态，这里直接用失败响应
     fake._responses["send/exchange"] = {"returnCode": -1, "returnMsg": "系统繁忙"}
     ctx, steps = _exchange_ctx(fake, [{"sLbcode": "ex_a"}, {"sLbcode": "ex_b"}])
-    chronicle_mod.DnfChronicleActivity().run(ctx)
-    detail = _exchange_detail(steps)
+    result = chronicle_mod.DnfChronicleActivity().run(ctx)
+    detail = _exchange_detail(result.details)
 
     assert "道具A 兑换 0 次" in detail
     assert "第 1 次失败：系统繁忙" in detail
@@ -751,8 +792,8 @@ def test_exchange_missing_config_and_bad_balance_report_reasons() -> None:
     """未配置清单、余额查询失败都要明确提示。"""
     fake = FakeHttp({"list/exchange": _ok({"level": 5, "gifts": []})})
     ctx, steps = _exchange_ctx(fake, None)
-    chronicle_mod.DnfChronicleActivity().run(ctx)
-    assert "未配置兑换清单" in _exchange_detail(steps)
+    result = chronicle_mod.DnfChronicleActivity().run(ctx)
+    assert "未配置兑换清单" in _exchange_detail(result.details)
 
     fake2 = FakeHttp(
         {
@@ -761,8 +802,8 @@ def test_exchange_missing_config_and_bad_balance_report_reasons() -> None:
         }
     )
     ctx2, steps2 = _exchange_ctx(fake2, [{"sLbcode": "ex_0001"}])
-    chronicle_mod.DnfChronicleActivity().run(ctx2)
-    assert "查询碎片余额失败（查询失败）" in _exchange_detail(steps2)
+    result2 = chronicle_mod.DnfChronicleActivity().run(ctx2)
+    assert "查询碎片余额失败（查询失败）" in _exchange_detail(result2.details)
 
 
 # ---- 排行榜周任务点亮稳定性 ----
@@ -883,3 +924,51 @@ def test_ranklist_failure_logged_in_detail() -> None:
     result = chronicle_mod.DnfChronicleActivity().run(_ctx(fake))
     detail = next(d for d in result.details if "排行榜点亮" in d)
     assert "失败(result=1001)" in detail
+
+
+# ---- 用户指定的 7 条任务日志 + 任务 gameId=10014 ----
+
+
+def test_log_has_exactly_seven_task_lines() -> None:
+    """主日志只打印 7 条任务结论，顺序与用户指定一致，且每条有成功/失败结论。"""
+    steps: list[tuple[str, str, str]] = []
+    chronicle_mod.DnfChronicleActivity().run(_ctx(FakeHttp(), steps=steps))
+    assert _task_lines(steps) == [
+        ("签到", "skipped", "签到[2026-12-15 未签,礼物无]；领取签到礼物 0 份"),
+        ("浏览一篇内容", "skipped", "未完成，暂不可领"),
+        ("圈子详情页", "skipped", "未完成，暂不可领"),
+        ("推荐通关地下城3次", "skipped", "未完成，暂不可领"),
+        ("登录游戏", "skipped", "未完成，暂不可领"),
+        ("查看地区排行榜", "skipped", "排行榜点亮 成功；未领到经验"),
+        ("分享助手周报", "skipped", "未完成，暂不可领"),
+    ]
+    # 旧的非任务终态步骤（绑定/累计签到/等级/兑换/抽奖/提示）不再进主日志
+    assert not any(
+        status in ("success", "skipped", "failed")
+        for label, status, _ in steps
+        if label not in _TASK_LOG_LABELS
+    )
+
+
+def test_task_apis_use_dnf_game_id_10014() -> None:
+    """任务列表/点亮/领取必须用 DNF 的 gameId=10014，公共参数默认 1006 会
+    查到另一套"全部已领"状态，导致点亮与领取全部失效（2026-12 实测）。"""
+    fake = FakeHttp(
+        {
+            "getUserTaskList": _ok(
+                {
+                    "taskList": [
+                        {"mActionId": "047", "mStatus": 0, "taskType": 2, "jumpUrl": "app://x"},
+                        {"mActionId": "008", "mStatus": 0, "taskType": 2, "jumpUrl": "https://x"},
+                    ]
+                }
+            ),
+            "doactionincrexp": _ok(12),
+        }
+    )
+    chronicle_mod.DnfChronicleActivity().run(_ctx(fake))
+
+    for data in _apis(fake, "getUserTaskList") + _apis(fake, "doactionincrexp"):
+        assert data["gameId"] == "10014"
+    for data in _apis(fake, "actionreport"):
+        assert data["gameId"] == "10014"
