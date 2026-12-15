@@ -183,20 +183,16 @@ body {
   font-size: .92rem;
 }
 
-/* 工作台活动分栏：长期有效/免费 与 更新脚本；标记极淡，不抢卡片视觉 */
-.ah-activity-columns { display: flex; align-items: stretch; gap: 16px; }
-.ah-activity-col { display: flex; flex-direction: column; gap: 8px; }
+/* 工作台活动分区：免费长期版在上、付费更新版在下，中间一条横向分隔线；标记极淡，不抢卡片视觉 */
+.ah-activity-columns { display: flex; flex-direction: column; align-items: stretch; gap: 16px; }
+.ah-activity-col { display: flex; flex-direction: column; gap: 8px; width: 100%; }
 .ah-activity-col-caption {
   font-size: .68rem; font-weight: 600; letter-spacing: .04em;
   color: var(--ah-text-dim); opacity: .72; padding-left: 2px;
 }
 .ah-activity-col-sep {
-  flex: 0 0 1px; align-self: stretch;
+  flex: 0 0 1px; align-self: stretch; width: 100%;
   background: var(--ah-border); opacity: .7;
-}
-@media (max-width: 900px) {
-  .ah-activity-columns { flex-direction: column; }
-  .ah-activity-col-sep { display: none; }
 }
 
 /* 工作台活动卡片：所有卡片同尺寸，卡面只放结论，详情按需弹窗 */

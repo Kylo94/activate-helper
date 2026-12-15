@@ -627,15 +627,15 @@ def render(settings: Settings) -> None:
                             f"打开「{services.ACTIVITY_OWN_SETTINGS[card.code].label}」"
                         )
 
-        # 分两栏：长期有效/免费脚本（tier=free）与服务端下发的更新脚本（tier=paid）。
-        # 标记只用一行淡色小字 + 极淡分隔线，避免破坏卡片整体观感。
+        # 分上下两段：免费长期版（tier=free）在上，付费更新版（tier=paid）在下，
+        # 中间一条横向淡分隔线。标记只用一行淡色小字，避免破坏卡片整体观感。
         free_cards = [c for c in active if c.tier != "paid"]
         update_cards = [c for c in active if c.tier == "paid"]
 
         def render_card_group(caption: str, group: list[services.ActivityCard]) -> None:
             if not group:
                 return
-            with ui.column().classes("ah-activity-col flex-1 min-w-0"):
+            with ui.column().classes("ah-activity-col w-full"):
                 ui.label(caption).classes("ah-activity-col-caption")
                 with ui.element("div").classes("ah-activity-grid w-full"):
                     for card in group:
@@ -720,7 +720,7 @@ def render(settings: Settings) -> None:
         holder["activity_drawer"] = activity_drawer
         with ui.column().classes("w-full q-pa-sm gap-3"):
             holder["stats"] = ui.row().classes("w-full gap-3 flex-wrap")
-            # 活动卡片按「长期有效/免费」与「更新脚本」分两栏；分栏标记极淡，不破坏整体
+            # 活动卡片按「免费长期版」（上）与「付费更新版」（下）纵向分区，中间横线分隔
             holder["area"] = ui.element("div").classes("ah-activity-columns w-full")
             holder["archive_area"] = ui.element("div").classes("w-full")
 
