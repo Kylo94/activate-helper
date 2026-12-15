@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [2.10.8] - 2026-12-15
+
+### 修复
+
+- **编年史 gameId 映射修正（根因级）**：此前任务列表/点亮/领取误用 `gameId=10014`，读到的是与手机 UI 完全相反的错位状态（10014 下 043/045/009/005 为 mStatus=0，1006 下全部 mStatus=1）。逆向 H5 `calculation4.0` 官方 bundle（`umi.5ddee7ce.js` 的 yvOp 模块）确认：`k = {10014: {gameId: 1006, ...}}`，即 URL 里的 `subGameId=10014` 经查表映射成真正发送的 `gameId=1006`，H5 全流程 yoyo 任务接口都用 1006，从不发 10014。现将脚本任务请求改回 `gameId=1006`，读到的状态与手机 UI 完全一致（真实凭证验证：7 项任务均显示已领取）。`near/*` 排行榜伴随接口的 `gameId=10014` 是独立真机参数，保持不变。
+
 ## [2.10.7] - 2026-12-15
 
 ### 修复

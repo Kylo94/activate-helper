@@ -1025,7 +1025,7 @@ def test_ranklist_failure_logged_in_detail() -> None:
     assert "失败(result=1001)" in detail
 
 
-# ---- 用户指定的 7 条任务日志 + 任务 gameId=10014 ----
+# ---- 用户指定的 7 条任务日志 + 任务 gameId=1006（H5 真实映射） ----
 
 
 def test_log_has_exactly_seven_task_lines() -> None:
@@ -1050,8 +1050,12 @@ def test_log_has_exactly_seven_task_lines() -> None:
 
 
 def test_task_apis_use_dnf_game_id_10014() -> None:
-    """任务列表/点亮/领取必须用 DNF 的 gameId=10014，公共参数默认 1006 会
-    查到另一套"全部已领"状态，导致点亮与领取全部失效（2026-12 实测）。"""
+    """任务列表/点亮/领取必须用 gameId=1006，与 H5 calculation4.0 一致。
+
+    官方 bundle（yvOp 模块）: k[subGameId=10014].gameId = 1006，
+    H5 全程发 gameId=1006。误用 10014 会读到与手机 UI 相反的错位状态
+    （1006 全 mStatus=1，10014 部分 mStatus=0），2026-12 真机抓包复现。
+    """
     fake = FakeHttp(
         {
             "getUserTaskList": _ok(
@@ -1068,9 +1072,9 @@ def test_task_apis_use_dnf_game_id_10014() -> None:
     chronicle_mod.DnfChronicleActivity().run(_ctx(fake))
 
     for data in _apis(fake, "getUserTaskList") + _apis(fake, "doactionincrexp"):
-        assert data["gameId"] == "10014"
+        assert data["gameId"] == "1006"
     for data in _apis(fake, "actionreport"):
-        assert data["gameId"] == "10014"
+        assert data["gameId"] == "1006"
 
 
 # ---- 状态驱动日志 + 经验增量取 mExp（用户反馈的两个问题） ----

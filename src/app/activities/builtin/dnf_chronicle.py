@@ -45,11 +45,19 @@ _H5_UA = (
 )
 _H5_APPID = "1105742785"
 _H5_PLAT_AREA = {"1": (1, 2), "2": (1, 1), "3": (0, 2), "4": (0, 1)}
-# 任务列表/点亮/领取必须用 DNF 的 gameId=10014。公共参数默认 gameId=1006
-# 是助手游戏本身，用它查 getUserTaskList 会得到另一套"全部已领"的状态，
-# 导致点亮/领取全部失效（2026-12 真实凭证复现：1006 全 mStatus=1，
-# 10014 全 mStatus=0）。H5 calculation4.0 URL 里 gameId 也是 10014。
-_TASK_GAME_ID = "10014"
+# 任务列表/点亮/领取用 gameId=1006，与 H5 calculation4.0 完全一致。
+# 官方 bundle（umi.5ddee7ce.js 的 yvOp 模块）铁证：
+#   k = {10014: {gameId: 1006, gameCode: "dnf"}, ...}
+#   a = subGameId（URL 里的业务子游戏号 10014）
+#   E.gameId = k[a].gameId  →  1006
+# 即 10014 是 subGameId，H5 查表后映射成真正发送的 gameId=1006，
+# 所有 yoyo 任务接口（getUserTaskList/actionreport/doactionincrexp）
+# 全程用公共参数的 gameId=1006，从不发 10014。
+# 之前误把 10014 当 gameId 覆盖，读到的是另一套错位状态（手机 UI 对不上）：
+#   1006  → 全 mStatus=1，与手机 UI 一致
+#   10014 → 043/045/009/005 mStatus=0，与手机 UI 相反（2026-12 真机抓包复现）
+# 注意：near/* 排行榜伴随接口的 gameId=10014 是独立真机参数，不受此影响。
+_TASK_GAME_ID = "1006"
 
 # taskType=2 且 mStatus=0 的"去完成"会先 actionreport(actionId) 再跳转；
 # mActionId="008" 是绑定角色类例外，不上报（H5 6jt0 模块同款逻辑）
