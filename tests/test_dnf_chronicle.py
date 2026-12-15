@@ -141,6 +141,30 @@ def test_only_task_type_2_is_reported() -> None:
     assert "需游戏内完成 1 项" in detail
 
 
+def test_task_hint_is_exact_requested_list() -> None:
+    """任务提示只列指定清单，不夹带实现说明或额外待办。"""
+    expected = (
+        "周任务查看地区排行榜\n"
+        "周任务分享\n"
+        "助手周报\n"
+        "每日任务：\n"
+        "1. 浏览一篇内容\n"
+        "2. 进入圈子详情页\n"
+        "3. 通过电商 3 次\n"
+        "4. 登录游戏"
+    )
+    assert chronicle_mod._TASK_HINT == expected
+    assert chronicle_mod.DnfChronicleActivity.manual_notes == expected
+
+    fake = FakeHttp()
+    steps: list[tuple[str, str, str]] = []
+    result = chronicle_mod.DnfChronicleActivity().run(_ctx(fake, steps=steps))
+
+    assert result.success is True
+    assert expected in result.details
+    assert ("手动任务提示", "skipped", expected) in steps
+
+
 def test_clsq_verify_header_and_post_params() -> None:
     """Clsq-Verify 缺失会 401；POST 还需带 H5 拦截器注入参数。"""
     fake = FakeHttp()

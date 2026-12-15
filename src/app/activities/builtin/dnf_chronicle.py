@@ -56,6 +56,18 @@ _PARTNER_NAME_KEY = "helper_partner_name"
 _MAX_EXCHANGE_PER_ITEM = 20
 _MAX_LOTTERY = 50
 
+# 编年史任务提示：只列指定的任务项，不附加实现细节或其它说明。
+_TASK_HINT = (
+    "周任务查看地区排行榜\n"
+    "周任务分享\n"
+    "助手周报\n"
+    "每日任务：\n"
+    "1. 浏览一篇内容\n"
+    "2. 进入圈子详情页\n"
+    "3. 通过电商 3 次\n"
+    "4. 登录游戏"
+)
+
 
 def _as_bool(value: str) -> bool:
     return str(value).strip().lower() in {"1", "true", "yes", "on"}
@@ -251,7 +263,7 @@ def fetch_exchange_items(account_id: int, settings: Settings) -> list[ChronicleE
 
 @register
 class DnfChronicleActivity(Activity):
-    manual_notes = "固定搭档自动匹配已下线，需到「编年史设置」手动指定搭档 userId"
+    manual_notes = _TASK_HINT
 
     # 助手编年史，年度长期活动，官方按年度重置（常驻/无官方时间窗，不设起止日期）。
     """助手编年史签到与奖励。"""
@@ -822,10 +834,5 @@ class DnfChronicleActivity(Activity):
             except (ActivityError, KeyError, ValueError, TypeError) as exc:
                 record("碎片抽奖", "skipped", f"抽奖跳过（{type(exc).__name__}）")
 
-        record(
-            "手动任务提示",
-            "skipped",
-            "浏览/圈子类已通过助手主站业务接口模拟访问点亮；"
-            "刷图 3 次、登录游戏需在游戏内完成，助手无法代劳",
-        )
+        record("手动任务提示", "skipped", _TASK_HINT)
         return ActivityResult(True, "编年史处理完成", details=details)

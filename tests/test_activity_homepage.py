@@ -61,7 +61,8 @@ def test_activity_card_metadata_values() -> None:
         "dnf_column_subscribe",
         "dnf_recall_guide",
     }
-    assert "编年史设置" in by_code["dnf_chronicle"].manual_notes
+    assert "周任务查看地区排行榜" in by_code["dnf_chronicle"].manual_notes
+    assert "4. 登录游戏" in by_code["dnf_chronicle"].manual_notes
     assert "队伍 ID" in by_code["xinyue_escort"].manual_notes
     assert "START Token" in by_code["start_dnf_cloud_welfare"].manual_notes
     assert "手机绑定" in by_code["dnf_bind_phone"].manual_notes
@@ -71,7 +72,8 @@ def test_activity_cards_expose_metadata() -> None:
     settings = SimpleNamespace(timezone="Asia/Shanghai", secret_key="x")  # type: ignore[arg-type]
     cards = {c.code: c for c in services.activity_cards(None, settings)}  # type: ignore[arg-type]
     assert cards["dnf_column_subscribe"].one_time is True
-    assert "编年史设置" in cards["dnf_chronicle"].manual_notes
+    assert "每日任务：" in cards["dnf_chronicle"].manual_notes
+    assert "通过电商 3 次" in cards["dnf_chronicle"].manual_notes
     assert cards["djc_daily_sign"].one_time is False
     assert cards["djc_daily_sign"].manual_notes == ""
 

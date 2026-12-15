@@ -269,7 +269,10 @@ body {
   background: var(--ah-surface-2); border: 1px solid var(--ah-border);
 }
 .ah-detail-label { font-size: .72rem; font-weight: 700; color: var(--ah-text-dim); }
-.ah-detail-text { font-size: .84rem; line-height: 1.55; color: var(--ah-text); }
+.ah-detail-text {
+  font-size: .84rem; line-height: 1.55; color: var(--ah-text);
+  white-space: pre-line;
+}
 .ah-detail-warning { border-left: 3px solid var(--ah-warning); }
 .ah-detail-negative { border-left: 3px solid var(--ah-negative); }
 .ah-detail-message {
@@ -405,6 +408,8 @@ body {
   font-size: .78rem; color: var(--ah-text-dim);
 }
 .ah-step-row { display: flex; align-items: baseline; gap: 6px; line-height: 1.6; }
+/* 任务提示等含换行的明细按行展示，不被 HTML 折叠成一团 */
+.ah-step-row > span:last-child { white-space: pre-line; }
 .ah-step-icon { width: 1.2em; flex: none; }
 
 /* 表格 */
