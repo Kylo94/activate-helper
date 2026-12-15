@@ -529,17 +529,13 @@ class DnfChronicleActivity(Activity):
                 api = DnfHelperApi(ctx.http, user_id, token, qq)
 
                 # 排行榜任务（【周】查看地区排行榜）靠访问 /near/getlbsranklist
-                # 点亮（真机抓包验证）。该请求幂等，必须与浏览类任务解耦：之前挂在
-                # browse_targets 分支里，当其它浏览任务已点亮时整个分支跳过，导致
-                # 这个周任务的访问请求从未发出 → 一直不亮。现在只要列表里还有
-                # 待完成任务就访问一次；失败由 API 内部重试，并记录结果供诊断。
-                has_pending = any(
-                    isinstance(t, dict) and _to_int(t.get("mStatus")) == 0 for t in task_list
-                )
-                if has_pending:
-                    rank_lit, rank_res = api.lbs_ranklist(role_id=str(role_id))
-                    rank_code = rank_res.get("result", "?")
-                    rank_msg = "成功" if rank_lit else f"失败(result={rank_code})"
+                # 点亮（真机抓包验证）。该请求幂等无害，必须无条件访问，不能依赖
+                # 任务列表状态：mStatus 有延迟/缓存，实测列表里没有 mStatus=0 的项
+                # 时该周任务依然没点亮，若据此跳过就永远补不亮。失败由 API 内部重试，
+                # 并记录结果供日志诊断。
+                rank_lit, rank_res = api.lbs_ranklist(role_id=str(role_id))
+                rank_code = rank_res.get("result", "?")
+                rank_msg = "成功" if rank_lit else f"失败(result={rank_code})"
 
                 # type=1 有页面跳转的任务：用主站业务接口模拟浏览行为点亮
                 browsed: list[str] = []

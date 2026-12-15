@@ -18,6 +18,7 @@ class FakeHttp:
         self._responses = responses or {}
         self.calls: list[tuple[str, dict[str, str]]] = []
         self.headers: list[dict[str, str]] = []
+        self.yoyo_headers: list[dict[str, str]] = []
 
     def post_form(
         self, url: str, *, data: dict[str, str], headers: dict[str, str]
@@ -25,6 +26,7 @@ class FakeHttp:
         if "/yoyo/dnf/" in url:
             api = url.split("/yoyo/dnf/", 1)[-1]
             default: dict[str, Any] = {"returnCode": 0, "returnMsg": "", "data": {}}
+            self.yoyo_headers.append(headers)
         else:
             api = url.split("api.dnfhelper.qq.com/", 1)[-1]
             default = {"result": 0, "returnCode": 0, "data": {}}
@@ -144,8 +146,8 @@ def test_clsq_verify_header_and_post_params() -> None:
     fake = FakeHttp()
     chronicle_mod.DnfChronicleActivity().run(_ctx(fake))
 
-    assert fake.headers, "没有任何请求头"
-    for headers in fake.headers:
+    assert fake.yoyo_headers, "没有任何 yoyo 请求头"
+    for headers in fake.yoyo_headers:
         assert headers["Clsq-Verify"] == base64.b64encode(b"t;123;u").decode()
         assert headers["Access-Control-Request-Headers"] == "Clsq-Verify"
         assert "GameHelper_1006" in headers["User-Agent"]
@@ -780,22 +782,18 @@ def test_lbs_ranklist_retries_on_failure() -> None:
     assert len([c for c in fake2.calls if c[0] == "near/getlbsranklist"]) == 3
 
 
-def test_ranklist_visited_even_without_browse_tasks() -> None:
-    """核心回归：没有其它浏览类任务时，排行榜周任务仍必须访问一次（原 bug 分支跳过）。"""
-    fake = FakeHttp(
-        {
-            "getUserTaskList": _ok(
-                {"taskList": [{"mActionId": "009", "mStatus": 0, "taskType": 1, "jumpUrl": ""}]}
-            )
-        }
-    )
+def test_ranklist_visited_even_with_empty_task_list() -> None:
+    """核心回归：任务列表为空（无 mStatus=0 项）时也必须访问排行榜。
+
+    实测该周任务在列表没有待办项时依然没点亮，mStatus 有延迟/缓存，
+    因此排行榜访问不能依赖列表状态判断，必须无条件发出。
+    """
+    fake = FakeHttp({"getUserTaskList": _ok({"taskList": []})})
     result = chronicle_mod.DnfChronicleActivity().run(_ctx(fake))
     assert result.success is True
-    # 009 无 jumpUrl → 归入游戏内任务，browse_targets 为空；但有待完成任务仍发排行榜请求
     assert [d for api, d in fake.calls if api == "near/getlbsranklist"]
     detail = next(d for d in result.details if "排行榜点亮" in d)
     assert "排行榜点亮 成功" in detail
-    assert "需游戏内完成 1 项" in detail
 
 
 def test_ranklist_failure_logged_in_detail() -> None:
