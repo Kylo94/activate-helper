@@ -242,3 +242,28 @@ def test_shared_activities_roundtrip(user_storage: _FakeUserStorage) -> None:
     assert state.remembered_activities_shared() == ["a", "b"]
     user_storage["helper_ui_activities_shared"] = "not-json"
     assert state.remembered_activities_shared() == []
+
+
+def test_has_shared_selection_distinguishes_empty_from_never(
+    user_storage: _FakeUserStorage,
+) -> None:
+    """「从未保存」与「主动全不选」必须可区分，否则全不选会被回退成全选。"""
+    assert state.has_shared_selection() is False  # 从没保存过
+    state.remember_activities_shared([])  # 用户主动全不选
+    assert state.has_shared_selection() is True
+    assert state.remembered_activities_shared() == []
+    state.remember_activities_shared(["a"])
+    assert state.has_shared_selection() is True
+
+
+def test_dashboard_honors_empty_selection(monkeypatch: pytest.MonkeyPatch) -> None:
+    """工作台勾选恢复：保存过空清单时不得回退到活动默认启用（全选）。"""
+    import inspect
+
+    from app.ui.pages import dashboard_page
+
+    src = inspect.getsource(dashboard_page.render)
+    assert "state.has_shared_selection()" in src
+    # default_checked 必须以「是否保存过」为条件，而非以 remembered 列表真假为条件
+    assert "(card.code in remembered) if has_selection else card.enabled" in src
+    assert "if remembered else card.enabled" not in src

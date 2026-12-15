@@ -49,7 +49,7 @@ docker compose up -d
 
 浏览器 profile 固定在 `~/.dnf-helper/browser-profile/`（持久化），删除该目录可清除头像等浏览器登录态，不影响数据库凭证。容器内无图形界面，所有需要浏览器的能力都不可用，会提示改用纯 HTTP 扫码；详见 [无头环境的登录](#无头环境的登录) 与 [登录流程速查](login-guide.md)。
 
-双击 exe（无命令行参数）显示的是 tkinter 桌面设置面板（终端默认隐藏），提供环境检测、浏览器按需下载、定时领取、开机自启。点「打开主服务」后 Web UI 在**独立后台子进程**里启动，面板主线程不阻塞，并实时显示「主服务：已打开 / 未启动」；「关闭服务」可随时停止服务，退出面板也会一并关闭。环境检测会检查服务端口（默认 8080），被占用时自动向上改用空闲端口，启动日志写入用户数据目录的 `desktop-service.log`，不会因端口冲突失败；浏览器内核检测后才显示动作——已安装显示就绪，未安装才出现「下载浏览器」按钮。带参数时仍走原 CLI（定时任务用 `run --all`）。入口在 `packaging/entrypoint.py`，桌面模块在 `src/app/desktop/`。图标由 `packaging/render_icon.py` 纯标准库渲染（SVG 源在 `src/app/assets/icon.svg`），spec 用 `app.ico`、Web UI 用 `icon.png`。
+双击 exe（无命令行参数）显示的是 tkinter 桌面设置面板（终端默认隐藏），提供环境检测、浏览器按需下载、定时领取、开机自启。点「启动服务」后 Web UI 在**独立后台子进程**里启动，面板主线程不阻塞，**不自动弹浏览器**；启动后该按钮就地变成「打开应用主页」，点击才打开浏览器（端口漂移会从日志解析真实地址）。面板实时显示「主服务：后台运行中 / 未启动」；**关闭面板只关 UI、服务继续在后台跑**，重新打开面板能识别后台服务并提供「打开应用主页」或「关闭服务」。环境检测会检查服务端口（默认 8080），被占用时自动向上改用空闲端口，启动日志写入用户数据目录的 `desktop-service.log`，pid 记在 `desktop-service.state.json`，不会因端口冲突失败；浏览器内核检测后才显示动作——已安装显示就绪，未安装才出现「下载浏览器」按钮。带参数时仍走原 CLI（定时任务用 `run --all`）。入口在 `packaging/entrypoint.py`，桌面模块在 `src/app/desktop/`。图标由 `packaging/render_icon.py` 纯标准库渲染（SVG 源在 `src/app/assets/icon.svg`），spec 用 `app.ico`、Web UI 用 `icon.png`。
 
 Release 还附带 `SHA256SUMS.txt`，下载后可核对完整性。tag 版本必须与 `pyproject.toml` 的 `version` 一致，否则 workflow 会主动失败，避免发错版本。
 
@@ -84,9 +84,9 @@ open dnf-helper.app
 # 方式二：系统设置 → 隐私与安全性 → 找到被拦截的提示 → 「仍要打开」
 ```
 
-去掉隔离后双击 `dnf-helper.app` 会弹出与 Windows 相同的 TK 设置面板；点「打开主服务」后浏览器访问 `http://127.0.0.1:8080`（端口被占用会自动上移）。未签名/未公证的 `.app` 每次换机器首次打开都要做一次上述放行，这是 macOS 的常态，不是程序故障。
+去掉隔离后双击 `dnf-helper.app` 会弹出与 Windows 相同的 TK 设置面板；点「启动服务」后在后台启动，再点「打开应用主页」访问 `http://127.0.0.1:8080`（端口被占用会自动上移，按钮会从日志解析真实地址）。未签名/未公证的 `.app` 每次换机器首次打开都要做一次上述放行，这是 macOS 的常态，不是程序故障。
 
-Windows 直接双击 `dnf-helper-windows-x64.exe`（无命令行参数）先打开原生桌面设置面板，可检测环境、安装内置浏览器、配置定时领取与开机自启；点面板里的「打开主服务」后，Web UI 在后台启动并显示「主服务：已打开」，再点「关闭服务」即可停止。打包版终端默认隐藏，启动失败时用错误弹窗显示原因；从终端带参数运行则打印完整 traceback，交互终端下停在「按回车键关闭窗口...」方便复制报错，正常退出或非交互终端（后台任务 / CI）不会停留——这类场景请显式传子命令。源码环境没有桌面面板，用 `uv run python -m app.cli desktop` 打开同一面板（见 [CLI 参考](cli-reference.md)）。
+Windows 直接双击 `dnf-helper-windows-x64.exe`（无命令行参数）先打开原生桌面设置面板，可检测环境、安装内置浏览器、配置定时领取与开机自启；点面板里的「启动服务」后，Web UI 在后台启动并显示「主服务：后台运行中」，按钮变成「打开应用主页」（点击才开浏览器）；关闭面板服务仍在后台跑，重开面板点「关闭服务」即可停止。打包版终端默认隐藏，启动失败时用错误弹窗显示原因；从终端带参数运行则打印完整 traceback，交互终端下停在「按回车键关闭窗口...」方便复制报错，正常退出或非交互终端（后台任务 / CI）不会停留——这类场景请显式传子命令。源码环境没有桌面面板，用 `uv run python -m app.cli desktop` 打开同一面板（见 [CLI 参考](cli-reference.md)）。
 
 ### 数据落在哪里
 
@@ -98,6 +98,7 @@ Windows 直接双击 `dnf-helper-windows-x64.exe`（无命令行参数）先打�
 | 可编辑活动定义 | `~/.dnf-helper/definitions/`（首次启动自动复制内置定义作为基线） |
 | 浏览器 profile | `~/.dnf-helper/browser-profile/` |
 | 桌面主服务日志 | `~/.dnf-helper/desktop-service.log` |
+| 后台服务状态（pid） | `~/.dnf-helper/desktop-service.state.json`（面板重开据此识别后台服务） |
 
 Windows 对应 `%USERPROFILE%\.dnf-helper\`。可用 `DNF_USER_DATA_DIR` 改数据库与 activity 定义目录，用 `DNF_DEFINITIONS_DIR` 单独指定定义目录，用 `DNF_DATABASE_URL` 单独指定数据库。只读资源（内置 JSON、RSA 公钥）打进单文件内部，无需额外文件。
 

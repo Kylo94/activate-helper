@@ -216,3 +216,13 @@ def remembered_activities_shared() -> list[str]:
 def remember_activities_shared(codes: list[str]) -> None:
     """保存工作台共享勾选清单（会话级持久化，对所有运行账号生效）。"""
     app.storage.user[_SHARED_SELECTION_KEY] = json.dumps(codes, ensure_ascii=False)
+
+
+def has_shared_selection() -> bool:
+    """用户是否保存过共享勾选（空列表也算「保存过」，代表主动全不选）。
+
+    用来区分「从没选过 → 回退到活动默认启用」和「主动全不选 → 保持全不选」：
+    单看 ``remembered_activities_shared()`` 的空列表无法区分这两者。
+    """
+    raw = app.storage.user.get(_SHARED_SELECTION_KEY)
+    return isinstance(raw, str) and bool(raw)

@@ -8,7 +8,9 @@ Web UI 本身是阻塞式服务（``ui.run`` / uvicorn）。如果在 tkinter �
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Callable
@@ -20,6 +22,10 @@ from app.paths import is_frozen, user_data_dir
 
 SOURCE_SRC_DIR = Path(__file__).resolve().parents[2]
 SERVICE_LOG = "desktop-service.log"
+# 后台服务状态文件：面板关闭后服务仍在跑，新面板据此识别 pid 与真实访问地址，
+# 不再依赖内存里的 Popen 对象（它随面板进程退出而消失）。
+SERVICE_STATE_FILE = "desktop-service.state.json"
+DEFAULT_URL = "http://127.0.0.1:8080"
 
 
 @dataclass(frozen=True)
@@ -31,10 +37,14 @@ class ServiceStatus:
 
 
 def service_command() -> list[str]:
-    """返回启动主服务的命令行（不含日志重定向）。"""
+    """返回启动主服务的命令行（不含日志重定向）。
+
+    不加 ``--show``：后台运行模式下服务只监听、不自动弹浏览器；用户需要时
+    从面板「打开应用主页」进入。端口可能漂移，实际地址由日志解析。
+    """
     if is_frozen():
-        return [str(Path(sys.executable).resolve()), "ui", "--show"]
-    return [sys.executable, "-m", "app.cli", "ui", "--show"]
+        return [str(Path(sys.executable).resolve()), "ui"]
+    return [sys.executable, "-m", "app.cli", "ui"]
 
 
 def service_environment() -> dict[str, str]:
@@ -51,6 +61,78 @@ def service_environment() -> dict[str, str]:
 PopenFactory = Callable[..., Any]
 
 
+def _state_path() -> Path:
+    return user_data_dir() / SERVICE_STATE_FILE
+
+
+def _read_state() -> dict[str, Any]:
+    """读取后台服务状态文件；损坏/不存在返回空字典。"""
+    try:
+        value = json.loads(_state_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _write_state(pid: int) -> None:
+    path = _state_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"pid": pid}), encoding="utf-8")
+    except OSError:  # 状态文件非关键路径，失败不影响服务本身
+        pass
+
+
+def _clear_state() -> None:
+    try:
+        _state_path().unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _pid_alive(pid: int) -> bool:
+    """进程是否仍存活（跨平台；不发送实际信号）。"""
+    if pid <= 0:
+        return False
+    if sys.platform == "win32":
+        result = subprocess.run(
+            ["tasklist", "/FI", f"PID eq {pid}"],
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+        return str(pid) in result.stdout
+    try:
+        os.kill(pid, 0)
+    except (OSError, ProcessLookupError):
+        return False
+    return True
+
+
+def running_pid() -> int | None:
+    """当前后台服务的存活 pid（含本面板之外启动的），没有返回 None。"""
+    state = _read_state()
+    try:
+        pid = int(state.get("pid", 0))
+    except (TypeError, ValueError):
+        return None
+    return pid if _pid_alive(pid) else None
+
+
+def service_url() -> str:
+    """从服务日志解析真实监听地址；端口漂移也能拿到正确 URL。
+
+    日志由 ``app.ui.app.run`` 打印 ``Web UI 已启动：http://host:port``。
+    只取端口、固定用 127.0.0.1 访问（服务默认监听 0.0.0.0）。
+    """
+    try:
+        text = (user_data_dir() / SERVICE_LOG).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return DEFAULT_URL
+    match = re.findall(r"Web UI 已启动：http://[^:\s]+:(\d+)", text)
+    if not match:
+        return DEFAULT_URL
+    return f"http://127.0.0.1:{match[-1]}"
+
+
 class MainService:
     """管理唯一的 Web UI 子进程；所有方法都可从 tkinter 主线程安全调用。"""
 
@@ -60,17 +142,19 @@ class MainService:
         self._log_handle: Any | None = None
 
     def is_running(self) -> bool:
-        """轮询子进程；已退出时清理句柄并返回 False。"""
+        """服务是否在运行：既看本面板启动的进程，也看状态文件里的后台进程。
+
+        面板关闭再打开时，旧的 Popen 对象已丢失，只能靠 pid 文件识别后台服务。
+        """
         process = self._process
-        if process is None:
-            return False
-        if process.poll() is None:
-            return True
-        self._release()
-        return False
+        if process is not None:
+            if process.poll() is None:
+                return True
+            self._release()
+        return running_pid() is not None
 
     def start(self) -> ServiceStatus:
-        """启动主服务；已在运行时不重复拉起。"""
+        """后台启动主服务；已在运行时不重复拉起，不自动弹浏览器。"""
         if self.is_running():
             return ServiceStatus(False, "主服务已在运行中")
         log_path = user_data_dir() / SERVICE_LOG
@@ -91,38 +175,60 @@ class MainService:
             return ServiceStatus(False, f"启动主服务失败：{exc}")
         self._process = process
         self._log_handle = log
-        return ServiceStatus(True, "主服务已启动，网页即将打开")
+        try:
+            _write_state(int(getattr(process, "pid", 0)))
+        except (TypeError, ValueError):
+            _write_state(0)
+        return ServiceStatus(True, "主服务已启动（后台运行，不弹浏览器）")
 
     def stop(self) -> ServiceStatus:
-        """停止主服务及其子进程树。"""
-        if not self.is_running():
-            return ServiceStatus(False, "主服务未在运行")
+        """停止主服务：本面板启动的走 Popen，外部后台服务走 pid。"""
         process = self._process
-        if process is None:  # is_running() 可能刚清理掉已退出的进程
+        if process is not None and process.poll() is None:
+            try:
+                if sys.platform == "win32":
+                    # taskkill /T 连子进程一起结束（uvicorn/reload 可能派生进程）。
+                    result = subprocess.run(
+                        ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                        capture_output=True,
+                        text=True,
+                        timeout=10,
+                        check=False,
+                    )
+                    if result.returncode != 0:
+                        process.kill()
+                else:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=5)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                return ServiceStatus(False, f"关闭主服务失败：{exc}")
+            finally:
+                self._release()
+            _clear_state()
+            return ServiceStatus(True, "主服务已关闭")
+
+        # 本面板没有 Popen 对象：状态文件里的后台进程（面板重开场景）按 pid 停。
+        pid = running_pid()
+        if pid is None:
+            _clear_state()
             return ServiceStatus(False, "主服务未在运行")
         try:
             if sys.platform == "win32":
-                # taskkill /T 连子进程一起结束（uvicorn/reload 可能派生进程）。
                 result = subprocess.run(
-                    ["taskkill", "/PID", str(process.pid), "/T", "/F"],
-                    capture_output=True,
-                    text=True,
-                    timeout=10,
-                    check=False,
+                    ["taskkill", "/PID", str(pid), "/T", "/F"],
+                    capture_output=True, text=True, timeout=10, check=False,
                 )
                 if result.returncode != 0:
-                    process.kill()
+                    return ServiceStatus(False, "关闭主服务失败")
             else:
-                process.terminate()
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait(timeout=5)
+                os.kill(pid, 15)  # SIGTERM
         except (OSError, subprocess.TimeoutExpired) as exc:
             return ServiceStatus(False, f"关闭主服务失败：{exc}")
-        finally:
-            self._release()
+        _clear_state()
         return ServiceStatus(True, "主服务已关闭")
 
     def _release(self) -> None:

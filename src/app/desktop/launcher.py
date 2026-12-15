@@ -84,7 +84,7 @@ class Launcher:
         )
         self._service_label.grid(row=0, column=0, columnspan=2, sticky=tk.W)
         self._start_button = ttk.Button(
-            service_frame, text="打开主服务", command=self._start_main_app
+            service_frame, text="启动服务", command=self._start_main_app
         )
         self._start_button.grid(row=1, column=0, sticky=tk.EW, padx=(0, 6), pady=(8, 0))
         self._stop_button = ttk.Button(
@@ -285,7 +285,7 @@ class Launcher:
         if running != self._service_was_running:
             self._service_was_running = running
             if running:
-                self._service_status.set("主服务：已打开")
+                self._service_status.set("主服务：后台运行中")
                 if self._service_label is not None:
                     self._service_label.configure(foreground="#2a7")
             else:
@@ -293,22 +293,34 @@ class Launcher:
                 if self._service_label is not None:
                     self._service_label.configure(foreground="#666")
         if self._start_button is not None:
-            self._start_button.configure(state=tk.DISABLED if running else tk.NORMAL)
+            # 未运行=启动服务；后台运行中=打开应用主页（同一个按钮就地切换）。
+            self._start_button.configure(
+                text="打开应用主页" if running else "启动服务",
+                command=self._open_homepage if running else self._start_main_app,
+                state=tk.NORMAL,
+            )
         if self._stop_button is not None:
             self._stop_button.configure(state=tk.NORMAL if running else tk.DISABLED)
 
     def _start_main_app(self) -> None:
-        self._status.set("正在打开主服务…")
+        self._status.set("正在后台启动服务…")
         self._run_in_thread(self._service.start, "service")
 
     def _stop_main_app(self) -> None:
         self._status.set("正在关闭主服务…")
         self._run_in_thread(self._service.stop, "service")
 
+    def _open_homepage(self) -> None:
+        """服务后台运行时，按需打开浏览器访问（不随启动自动弹出）。"""
+        import webbrowser
+
+        url = service.service_url()
+        webbrowser.open(url)
+        self._status.set(f"已打开应用主页：{url}")
+
     def _on_close(self) -> None:
-        # 退出面板时一并关闭服务，避免留下无窗口可管理的后台进程。
-        if self._service.is_running():
-            self._service.stop()
+        # 后台运行模式：关闭面板只关 UI，服务继续在后台跑；
+        # 需要停止时重新打开面板点「关闭服务」，或用定时任务/任务管理器。
         self.root.quit()
 
     def run(self) -> None:

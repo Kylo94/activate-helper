@@ -540,6 +540,7 @@ def render(settings: Settings) -> None:
                     ui.label(label).classes("ah-stat-label")
 
         remembered = state.remembered_activities_shared()
+        has_selection = state.has_shared_selection()
 
         def render_card(card: services.ActivityCard) -> None:
             tag_text, tag_cls = _STATUS_TAG.get(card.last_status, ("— 未运行", "ah-badge"))
@@ -549,7 +550,9 @@ def render(settings: Settings) -> None:
                 else "is-off"
             )
             grey = " ah-archived" if card.archived else ""
-            default_checked = (card.code in remembered) if remembered else card.enabled
+            # 用户主动全不选时 remembered=[]，必须尊重（不回退到全选）；
+            # 只有从未保存过勾选（首次进入）才用活动的默认启用状态。
+            default_checked = (card.code in remembered) if has_selection else card.enabled
             with ui.card().classes(f"ah-card ah-activity-card {state_cls}{grey}"):
                 # 统一紧凑卡片：勾选 + 名称/状态 + 说明一行；说明全文、人工条件、
                 # 上次结果与原址都收进「详情」弹窗，避免不同活动的卡片高度不一致。

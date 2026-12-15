@@ -313,14 +313,17 @@ def test_autostart_windows_registry(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_service_command_source_and_frozen(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(service, "is_frozen", lambda: False)
     source_cmd = service.service_command()
-    assert source_cmd[1:] == ["-m", "app.cli", "ui", "--show"]
+    # 后台运行模式不弹浏览器：不带 --show
+    assert source_cmd[1:] == ["-m", "app.cli", "ui"]
+    assert "--show" not in source_cmd
 
     env = service.service_environment()
     assert str(service.SOURCE_SRC_DIR) in env["PYTHONPATH"]
 
     monkeypatch.setattr(service, "is_frozen", lambda: True)
     frozen_cmd = service.service_command()
-    assert frozen_cmd[-2:] == ["ui", "--show"]
+    assert frozen_cmd[-1] == "ui"
+    assert "--show" not in frozen_cmd
     assert str(service.SOURCE_SRC_DIR) not in service.service_environment()["PYTHONPATH"]
 
 
@@ -384,3 +387,67 @@ def test_main_service_detects_unexpected_exit(
     controller = service.MainService(lambda *_args, **_kwargs: ExitedProcess())
     assert controller.start().ok is True
     assert controller.is_running() is False
+
+
+# ---- 后台运行（关面板服务继续、按需开主页） ----
+
+
+def test_state_file_records_pid_for_cross_panel(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """启动后写 pid 文件；新面板靠它识别后台服务，不依赖内存 Popen 对象。"""
+    monkeypatch.setattr(service, "user_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(service, "_pid_alive", lambda pid: pid == 4242)
+
+    assert service.running_pid() is None
+    service._write_state(4242)
+    assert service.running_pid() == 4242
+    service._clear_state()
+    assert service.running_pid() is None
+
+
+def test_is_running_detects_external_background_service(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """本面板没有 Popen 对象时，仍能通过状态文件识别后台服务在运行。"""
+    monkeypatch.setattr(service, "user_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(service, "_pid_alive", lambda pid: pid > 0)
+    killed: list[int] = []
+    monkeypatch.setattr(service.os, "kill", lambda pid, sig: killed.append(pid))
+    service._write_state(9999)
+
+    controller = service.MainService(lambda *_a, **_k: None)  # 无本面板进程
+    assert controller.is_running() is True
+    assert controller.stop().ok is True  # 外部 pid 也能停
+    assert killed == [9999]
+    assert service.running_pid() is None  # 停后清理状态文件
+
+
+def test_service_url_parses_drifting_port(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """端口漂移后，从日志解析真实端口拼出访问地址。"""
+    monkeypatch.setattr(service, "user_data_dir", lambda: tmp_path)
+    (tmp_path / "desktop-service.log").write_text(
+        "Web UI 已启动：http://0.0.0.0:8080\n"
+        "Web UI 已启动：http://0.0.0.0:8093\n",
+        encoding="utf-8",
+    )
+    assert service.service_url() == "http://127.0.0.1:8093"
+
+
+def test_launcher_close_keeps_service_and_button_switches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """关闭面板不停服务；服务运行时启动按钮切换为「打开应用主页」。"""
+    import inspect
+
+    src = inspect.getsource(launcher.Launcher)
+    # _on_close 只 quit，不再 stop 服务
+    close_src = inspect.getsource(launcher.Launcher._on_close)
+    assert ".stop(" not in close_src
+    assert "quit()" in close_src
+    # 按钮文案随运行状态切换，且运行中 command 指向打开主页
+    assert "打开应用主页" in src
+    assert "command=self._open_homepage if running" in src
+    assert "webbrowser.open" in inspect.getsource(launcher.Launcher._open_homepage)
