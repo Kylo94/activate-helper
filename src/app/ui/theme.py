@@ -527,6 +527,49 @@ _LOG_FOLLOW_JS = """
 """
 
 
+# 工作台每 30 秒自动刷新会 clear+重建活动卡片网格，页面高度瞬间塌缩，浏览器
+# 把窗口滚回顶部。纯前端记住用户最后的滚动位置，检测到活动网格被重建、且当前
+# 位置被顶掉时恢复，避免每隔 30 秒跳一次。与 _LOG_FOLLOW_JS 同一套模式：不依赖
+# ui.run_javascript 的客户端上下文（timer 里调用会静默失败）。只观察 childList，
+# 卡片状态文字更新（characterData）不触发，"开始执行"滚到日志区的主动滚动不受影响。
+_SCROLL_KEEP_JS = """
+<script>
+(function () {
+  if (window.__ahScrollKeepLoaded) return;
+  window.__ahScrollKeepLoaded = true;
+  var lastY = window.scrollY || 0;
+  var suppress = false;
+  window.addEventListener('scroll', function () {
+    if (suppress) return;
+    var y = window.scrollY || 0;
+    if (y > 0) lastY = y;   // 只记非零位置，回顶(0)不覆盖记忆
+  }, { passive: true });
+
+  function bind() {
+    var area = document.querySelector('.ah-activity-columns');
+    if (!area || area.__ahKeepScrollBound) return;
+    area.__ahKeepScrollBound = true;
+    var debounce;
+    var obs = new MutationObserver(function () {
+      clearTimeout(debounce);
+      debounce = setTimeout(function () {
+        var cur = window.scrollY || 0;
+        if (lastY > cur + 40) {   // 明显低于记忆位置 → 判定为刷新导致的回顶
+          suppress = true;
+          try { window.scrollTo(0, lastY); } catch (e) {}
+          setTimeout(function () { suppress = false; }, 120);
+        }
+      }, 60);
+    });
+    obs.observe(area, { childList: true, subtree: true });
+  }
+  bind();
+  setInterval(bind, 800);   // 抽屉延迟展开 / 页面切换后补绑
+})();
+</script>
+"""
+
+
 def inject() -> None:
     """注入主题 CSS 与语义色（每个页面连接调用一次，样式幂等）。"""
     ui.colors(
@@ -540,3 +583,4 @@ def inject() -> None:
     )
     ui.add_head_html(_CSS)
     ui.add_head_html(_LOG_FOLLOW_JS)
+    ui.add_head_html(_SCROLL_KEEP_JS)

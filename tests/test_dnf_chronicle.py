@@ -1030,10 +1030,13 @@ def test_ranklist_failure_logged_in_detail() -> None:
 
 def test_log_has_exactly_seven_task_lines() -> None:
     """主日志只打印 7 条任务结论，顺序与用户指定一致，且每条有成功/失败结论。"""
+    import datetime
+
+    today = datetime.date.today().isoformat()
     steps: list[tuple[str, str, str]] = []
     chronicle_mod.DnfChronicleActivity().run(_ctx(FakeHttp(), steps=steps))
     assert _task_lines(steps) == [
-        ("签到", "skipped", "签到[2026-12-15 未签,礼物无]，跳过"),
+        ("签到", "skipped", f"签到[{today} 未签,礼物无]，跳过"),
         ("浏览一篇内容", "skipped", "未完成跳过"),
         ("圈子详情页", "skipped", "未完成跳过"),
         ("推荐通关地下城3次", "skipped", "未完成跳过"),
@@ -1160,6 +1163,39 @@ def test_already_claimed_task_is_skipped_not_failed() -> None:
     # 即使 mStatus=1 也真实发一次领取，服务端 data=0 判定已领过
     claimed_ids = {d["actionId"] for d in _apis(fake, "doactionincrexp")}
     assert {"047", "008"} <= claimed_ids
+
+
+def test_missing_task_in_nonempty_list_is_skipped_as_claimed() -> None:
+    """任务列表有数据但缺 005（登录游戏偶发不在列表），领取 data=0 时应显示
+    "已领取过跳过"，不再误报"未完成跳过"（与手机助手真实状态不符）。
+    整个列表为空时不走此分支，仍按"未完成跳过"（见既有测试）。"""
+    fake = FakeHttp(
+        {
+            "getUserTaskList": _ok(
+                {
+                    "taskList": [
+                        {"mActionId": aid, "mStatus": 1, "taskType": 2, "mExp": 5, "name": name}
+                        for aid, name in (
+                            ("043", "浏览内容"),
+                            ("045", "圈子详情"),
+                            ("009", "通关地下城"),
+                            ("047", "排行榜"),
+                            ("008", "周报"),
+                        )
+                    ]
+                    # 005 登录游戏本次未返回
+                }
+            ),
+            "doactionincrexp": _ok(0),
+        }
+    )
+    steps: list[tuple[str, str, str]] = []
+    chronicle_mod.DnfChronicleActivity().run(_ctx(fake, steps=steps))
+
+    lines = {label: (status, detail) for label, status, detail in _task_lines(steps)}
+    assert lines["登录游戏"] == ("skipped", "已领取过跳过")
+    # 缺失项仍真实发一次领取调用（保持"多调一次无害"的既有行为）
+    assert any(d["actionId"] == "005" for d in _apis(fake, "doactionincrexp"))
 
 
 def test_rank_lit_backfills_only_when_task_pending() -> None:

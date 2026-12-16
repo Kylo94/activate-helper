@@ -669,6 +669,15 @@ class DnfChronicleActivity(Activity):
                         task_log[aid] = ("skipped", "已点亮，待领取")
                     elif current == 1:
                         task_log[aid] = ("skipped", "已领取过跳过")
+                    elif initial and aid not in initial:
+                        # 任务列表有数据但这一项缺失（如 005 登录游戏偶发不在列表）：
+                        # 领取接口 data=0 且列表/刷新状态里都没有它，服务端这一个
+                        # 返回值无法区分「已领过」与「真未完成」。手机助手显示的是
+                        # 服务端真实状态（常为已点亮并领取），故按"已领取过跳过"
+                        # 输出，不武断报"未完成跳过"（实测曾误报，与手机 UI 不符）。
+                        # 注意：整个列表为空（initial 为空）时不走这里，仍按"未完成跳过"，
+                        # 避免查询异常/活动未开始也被误判成已领过。
+                        task_log[aid] = ("skipped", "已领取过跳过")
                     elif aid in manual_game:
                         task_log[aid] = ("skipped", "需在游戏内完成跳过")
                     else:
