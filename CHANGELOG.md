@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [2.14.2] - 2026-12-21
+
+### 修复
+
+- **登仙录绑定角色没自动绑定**：根因是 `milo_common.ensure_role_bound` 用「jData 非空」判「活动角色已绑定」，而真实未绑定返回 `{"iRet":"0","sMsg":"ok","bindarea":null}` 恒非空（带状态字段），于是跳过 commit、服务端没绑大区，领奖全报「请刷新页面，先绑定大区」。改为与前端 `applyRole` 对齐，按真实角色信息判定（`bindarea.FroleId/Farea` 或 `roleName/sRoleName`），未绑定时正常走自动绑定。真实账号实测已自动绑定「东北一区-Kylo一LS」并领到初入仙途/参悟三卷/六卷参透三项。该修复作用于所有 Milo 白模板活动（登仙录/封面挑战/wegame 狂欢），封面与 wegame 此前恰好已绑定故未暴露。
+
 ## [2.14.1] - 2026-12-21
 
 ### 变更

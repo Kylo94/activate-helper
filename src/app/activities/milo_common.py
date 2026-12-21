@@ -279,6 +279,37 @@ def call(
     return response
 
 
+def _bind_query_has_role(data: dict[str, Any]) -> bool:
+    """判定 bindQuery 返回里是否真有绑定角色，与前端 ``applyRole`` 对齐。
+
+    根因回归：真实 bindQuery 的 jData 恒带 ``iRet``/``sMsg`` 状态字段，
+    未绑定时是 ``{"iRet":"0","sMsg":"ok","bindarea":null}``——非空但没有角色。
+    旧实现用「jData 非空」判已绑定，导致登仙录未绑大区时跳过 commit，
+    领奖接口全报「请刷新页面，先绑定大区」。
+
+    前端 ``ACT.fun.applyRole`` 的唯一标准是 ``roleName`` 非空，且兼容
+    ``data.role.roleName`` / ``data.roleName`` / ``sRoleName``；
+    ``RoleBindingService.ensure_bound`` 则认 ``bindarea`` 字典里的
+    ``FroleId``/``Farea``。这里把两种真实形态都覆盖：
+    - ``bindarea`` + ``FroleId``/``Farea``/``FroleName``（封面挑战/wegame 狂欢实测）
+    - ``roleName``/``sRoleName``（顶层或 ``role``/``data`` 子对象）
+
+    仅 ``iRet``/``sMsg``、空 dict、``bindarea: null`` 一律判未绑定。
+    """
+    if not isinstance(data, dict) or not data:
+        return False
+    bindarea = data.get("bindarea")
+    if isinstance(bindarea, dict) and bindarea:
+        if bindarea.get("FroleId") or bindarea.get("Farea") or bindarea.get("FroleName"):
+            return True
+    for holder in (data, data.get("role"), data.get("data")):
+        if isinstance(holder, dict):
+            for key in ("roleName", "sRoleName", "FroleName"):
+                if str(holder.get(key) or "").strip():
+                    return True
+    return False
+
+
 def ensure_role_bound(
     ctx: ActivityContext,
     *,
@@ -310,10 +341,9 @@ def ensure_role_bound(
         sdata={"query": "true"},
         page_url=page_url,
     )
-    # 前端 `if (res.data)` 判已绑；脚本侧凡是 jData 非空即视为已绑定，
-    # 兼容 {\"areaName\", \"roleName\"} 与 {\"data\": {...}} / {\"bindarea\": {...}} 三种形态。
-    bound = jdata(query)
-    if bound:
+    # 不能只看 jData 非空：未绑定时 jData 带 iRet/sMsg 但 bindarea=null，
+    # 必须按真实角色信息判定（见 _bind_query_has_role），否则会跳过 commit。
+    if _bind_query_has_role(jdata(query)):
         details.append("活动角色已绑定")
         _emit(ctx, "绑定角色", "skipped", "已绑定")
         return True
