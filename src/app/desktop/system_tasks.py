@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from app.desktop.subprocess_flags import no_window_kwargs
+
 TASK_NAME = "DnfHelperDailyClaim"
 RUN_KEY_NAME = "DnfHelper"
 DEFAULT_HOUR = 8
@@ -67,7 +69,9 @@ def _winreg() -> Any:
 
 
 def _run(*args: str, check: bool = False) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(args, check=check, capture_output=True, text=True, timeout=30)
+    return subprocess.run(
+        args, check=check, capture_output=True, text=True, timeout=30, **no_window_kwargs()
+    )
 
 
 def _exec_command() -> str:
@@ -155,6 +159,7 @@ def _schedule_cron(hour: int, minute: int) -> TaskResult:
             text=True,
             timeout=30,
             check=False,
+            **no_window_kwargs(),
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         return TaskResult(False, f"写入 crontab 失败：{exc}")
@@ -191,6 +196,7 @@ def remove_schedule() -> TaskResult:
             capture_output=True,
             text=True,
             timeout=30,
+            **no_window_kwargs(),
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         return TaskResult(False, f"取消定时领取失败：{exc}")

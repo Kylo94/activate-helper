@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from app.desktop.subprocess_flags import no_window_kwargs, pid_alive
 from app.paths import is_frozen, user_data_dir
 
 SOURCE_SRC_DIR = Path(__file__).resolve().parents[2]
@@ -91,20 +92,13 @@ def _clear_state() -> None:
 
 
 def _pid_alive(pid: int) -> bool:
-    """进程是否仍存活（跨平台；不发送实际信号）。"""
-    if pid <= 0:
-        return False
-    if sys.platform == "win32":
-        result = subprocess.run(
-            ["tasklist", "/FI", f"PID eq {pid}"],
-            capture_output=True, text=True, timeout=5, check=False,
-        )
-        return str(pid) in result.stdout
-    try:
-        os.kill(pid, 0)
-    except (OSError, ProcessLookupError):
-        return False
-    return True
+    """进程是否仍存活（跨平台；不启子进程、不发信号）。
+
+    Windows 上原先每 200ms 拉起一次 ``tasklist``，既闪命令框又拖慢启动；
+    现统一走 Win32 API 查询。注意 Windows 不能用 ``os.kill(pid, 0)`` 探活
+    （CPython 会把它当成终止信号），细节见 subprocess_flags 模块。
+    """
+    return pid_alive(pid)
 
 
 def running_pid() -> int | None:
@@ -168,6 +162,7 @@ class MainService:
                 cwd=str(SOURCE_SRC_DIR.parent),
                 stdout=log,
                 stderr=subprocess.STDOUT,
+                **no_window_kwargs(),
             )
         except (OSError, ValueError) as exc:
             if log is not None:
@@ -194,6 +189,7 @@ class MainService:
                         text=True,
                         timeout=10,
                         check=False,
+                        **no_window_kwargs(),
                     )
                     if result.returncode != 0:
                         process.kill()
@@ -221,6 +217,7 @@ class MainService:
                 result = subprocess.run(
                     ["taskkill", "/PID", str(pid), "/T", "/F"],
                     capture_output=True, text=True, timeout=10, check=False,
+                    **no_window_kwargs(),
                 )
                 if result.returncode != 0:
                     return ServiceStatus(False, "关闭主服务失败")

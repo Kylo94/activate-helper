@@ -12,6 +12,8 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.desktop.subprocess_flags import no_window_kwargs
+
 MIRROR_HOST = "https://npmmirror.com/mirrors/playwright"
 
 # 「浏览器内核说明」按钮的弹窗内容：说清它不是必需品，以及何时才需要。
@@ -82,6 +84,7 @@ def _install_once(
         text=True,
         timeout=timeout,
         env=env,
+        **no_window_kwargs(),
     )
 
 

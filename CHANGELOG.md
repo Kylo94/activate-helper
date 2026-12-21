@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [2.11.2] - 2026-12-21
+
+### 修复
+
+- **Windows 打包版启动慢、闪一串命令框**：桌面启动器每 200ms 轮询服务状态时，Windows 上会拉起一个 `tasklist` 子进程检查 pid，启动/运行期间不断闪出黑窗口；停止服务、设置定时任务、下载浏览器内核时调用 `taskkill`/`schtasks`/`cmd`/`node.exe` 同样会弹控制台。现统一封装进程调用：Windows 下一律加 `CREATE_NO_WINDOW` 隐藏控制台；进程探活改用 Win32 API 只查询、不启子进程、不发信号（避开 Windows 上 `os.kill(pid, 0)` 会直接终止进程的陷阱）。桌面模块专项 45 项测试通过，含 Win32 探活分支的假 API 模拟。
+
 ## [2.11.1] - 2026-12-16
 
 ### 修复
