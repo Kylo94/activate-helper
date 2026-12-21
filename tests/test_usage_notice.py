@@ -47,6 +47,17 @@ def test_has_agreed_false_on_agreed_false(data_dir: Path) -> None:
     assert usage_notice.has_agreed() is False
 
 
+def test_notice_text_uses_shared_group_and_no_donate() -> None:
+    """文案按用户要求：加群私聊群主获取拉取方式，不再提 Git 打赏；群号走公共常量。"""
+    from app.core.constants import SUPPORT_QQ_GROUP
+
+    src = Path(usage_notice.__file__).read_text(encoding="utf-8")
+    assert "打赏" not in src
+    assert "私聊群主" in src
+    assert "请加群 {SUPPORT_QQ_GROUP}" in src  # 源码用占位符引用公共常量
+    assert SUPPORT_QQ_GROUP in "1109838425"
+
+
 def test_agreed_state_is_global_not_per_browser(data_dir: Path) -> None:
     """同意状态落在用户数据目录文件，与浏览器/会话无关。"""
     usage_notice.mark_agreed()

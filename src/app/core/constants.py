@@ -4,6 +4,10 @@ from importlib.metadata import PackageNotFoundError, version
 
 APP_NAME = "dnf-helper"
 
+# 官方用户群：额外活动同步拉取方式为加群私聊群主。
+# 使用须知文案与「授权与更新」页一键加群按钮共用，避免两处硬编码走样。
+SUPPORT_QQ_GROUP = "1109838425"
+
 
 def _detect_version() -> str:
     """确定版本号，保证打包版与源码版都读到真实版本。

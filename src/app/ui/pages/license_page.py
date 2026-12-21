@@ -10,6 +10,7 @@ from nicegui import run, ui
 
 from app.accounts import get_account, list_accounts
 from app.config import Settings
+from app.core.constants import SUPPORT_QQ_GROUP
 from app.http.tencent import qq_plain
 from app.machine_id import get_machine_id
 from app.models import GameAccount
@@ -179,6 +180,22 @@ def render(settings: Settings) -> None:
             confirm_dlg.open()
 
         ui.button("激活", icon="check", on_click=do_activate).props("color=primary")
+
+        # 额外活动需要同步拉取时，加群私聊群主获取拉取方式。
+        # QQ 加群协议链接（mqqapi://）在主流浏览器普遍被拦截，故用「复制群号」
+        # 最稳妥；复制后提示用户在 QQ 里搜索群号，私聊群主。
+        def copy_group_and_notify() -> None:
+            ui.run_javascript(f"navigator.clipboard.writeText({SUPPORT_QQ_GROUP!r})")
+            ui.notify(
+                f"群号 {SUPPORT_QQ_GROUP} 已复制，请到 QQ 搜索加群并私聊群主",
+                type="positive",
+            )
+
+        with ui.row().classes("items-center gap-2"):
+            ui.label(f"用户群：{SUPPORT_QQ_GROUP}").classes("text-caption text-grey")
+            ui.button(
+                "一键加群", icon="content_copy", on_click=copy_group_and_notify
+            ).props("outline size=sm").tooltip("复制群号，到 QQ 搜索加群并私聊群主")
 
         ui.separator()
         sync_hint = ui.label("").classes("text-caption text-grey")

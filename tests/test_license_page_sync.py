@@ -78,6 +78,19 @@ def test_default_account_prefers_licensed() -> None:
         importlib.reload(lic)
 
 
+def test_support_group_button_copies_group_number() -> None:
+    """授权页「一键加群」按钮：复制群号到剪贴板 + 反馈提示，群号走公共常量。"""
+    from app.core.constants import SUPPORT_QQ_GROUP
+
+    assert SUPPORT_QQ_GROUP == "1109838425"
+    src = inspect.getsource(license_page.render)
+    assert "一键加群" in src
+    assert "copy_group_and_notify" in src
+    assert "navigator.clipboard.writeText" in src
+    assert "SUPPORT_QQ_GROUP" in src
+    assert "私聊群主" in src
+
+
 def test_no_blank_qq_activation_and_global_sync() -> None:
     """授权页：空 QQ 拦截激活、账号独立、同步走全局已授权账号。"""
     src = inspect.getsource(license_page.render)
