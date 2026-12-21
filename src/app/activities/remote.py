@@ -31,7 +31,9 @@ from app.paths import default_paid_dir
 
 __all__ = [
     "SyncResult",
+    "UpdateCheck",
     "cache_dir",
+    "check_update",
     "local_version",
     "register_cached_activities",
     "sync",
@@ -51,6 +53,20 @@ class SyncResult:
     files: int = 0
     reason: str = ""
     removed: int = 0  # 新包中已不存在、从本地缓存清理掉的过期活动
+
+
+@dataclass(frozen=True)
+class UpdateCheck:
+    """只读检查结果：云端活动包是否有新版本，不下载、不写盘。
+
+    ``available=False`` 覆盖「已是最新」「无 license」「网络失败」等所有情况；
+    ``reason`` 仅用于日志，不直接打扰用户，避免免费用户被授权提示骚扰。
+    """
+
+    available: bool = False
+    version: int = 0  # 云端版本
+    local_version: int = 0
+    reason: str = ""
 
 
 def cache_dir(settings: Settings | None = None) -> Path:
@@ -184,6 +200,66 @@ def _atomic_write(path: Path, raw: bytes) -> None:
     tmp.replace(path)
 
 
+def check_update(settings: Settings, *, timeout: float | None = None) -> UpdateCheck:
+    """只读检查云端活动包是否有新版本：不下载、不验签、不写盘。
+
+    复用与 sync_on_start 相同的取凭证策略（遍历账号取第一份本地 license）。
+    任何失败（无 license / 未配置服务器 / 网络 / 403）都静默返回
+    ``available=False``，由 reason 记录原因供日志使用，绝不打扰免费用户。
+    """
+    from app.accounts import list_accounts
+    from app.http.tencent import qq_plain
+
+    local = local_version(settings)
+    try:
+        url = license_mod._server_url(settings)
+    except ValueError as exc:
+        return UpdateCheck(reason=str(exc), local_version=local)
+
+    for account in list_accounts():
+        qq = qq_plain(account.uin)
+        row = license_mod.load_license(qq, settings)
+        if row is None:
+            continue
+        # 本地离线验签：失效的 license 不发起网络请求
+        if not license_mod.license_status(qq, settings).valid:
+            continue
+        try:
+            from app.security import decrypt_secret
+
+            token = decrypt_secret(row.token_enc, settings.secret_key)
+        except Exception:  # noqa: BLE001 - 解密失败视为无授权
+            continue
+        try:
+            resp = requests.get(
+                f"{url}/api/v1/bundle",
+                params={"version": local},
+                headers={
+                    "X-License": token,
+                    "X-QQ": qq,
+                    "X-Machine-Id": get_machine_id(),
+                },
+                timeout=timeout or settings.http_timeout,
+            )
+        except requests.RequestException as exc:
+            return UpdateCheck(reason=f"连接授权服务器失败：{exc}", local_version=local)
+        if resp.status_code != 200:
+            return UpdateCheck(reason=f"服务端返回 {resp.status_code}", local_version=local)
+        try:
+            payload = resp.json()
+        except ValueError:
+            return UpdateCheck(reason="服务端响应不是合法 JSON", local_version=local)
+        if not payload.get("updated"):
+            return UpdateCheck(reason="已是最新版本", local_version=local)
+        manifest = payload.get("manifest")
+        cloud_version = manifest.get("version", 0) if isinstance(manifest, dict) else 0
+        return UpdateCheck(
+            available=True, version=int(cloud_version), local_version=local,
+            reason="发现新版本",
+        )
+    return UpdateCheck(reason="无已激活账号", local_version=local)
+
+
 def sync_on_start(
     settings: Settings,
     *,
@@ -204,6 +280,7 @@ def sync_on_start(
     except ValueError:
         return SyncResult(ok=False, reason="未配置授权服务器")
 
+    failures: list[str] = []
     for account in list_accounts():
         qq = qq_plain(account.uin)
         if license_mod.load_license(qq, settings) is None:
@@ -211,6 +288,12 @@ def sync_on_start(
         result = sync(settings, qq, timeout=timeout, on_progress=on_progress)
         if result.ok:
             return result
+        # 有 license 但拉取失败：把真实原因透传出去。此前这里直接 continue，
+        # 全部失败后统一报「无已激活账号」，把「license 已被替换」「服务端拒绝」
+        # 等真正需要用户处理的原因吞掉，已激活用户会被误导成未激活。
+        failures.append(f"QQ {qq}：{result.reason}")
+    if failures:
+        return SyncResult(ok=False, reason="；".join(failures))
     return SyncResult(ok=False, reason="无已激活账号")
 
 

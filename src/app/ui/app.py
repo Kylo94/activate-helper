@@ -25,6 +25,8 @@ from app.ui.pages import (
 logger = logging.getLogger(__name__)
 
 _BUILT = False
+# 启动时只读检查得到的云端更新（build() 只跑一次，结果供各 client 首页弹窗消费）。
+_PENDING_UPDATE: dict[str, int] = {"version": 0, "local_version": 0}
 
 
 def _detect_container() -> bool:
@@ -101,6 +103,68 @@ def _build_page(settings: Settings) -> None:
     state.subscribe(refresh_health_chip)
     refresh_health_chip()
 
+    def _prompt_activity_update() -> None:
+        """首页弹窗引导：云端活动有新版本时提示用户点击更新（每会话只弹一次）。"""
+        pending_version = _PENDING_UPDATE.get("version", 0)
+        if pending_version <= 0:
+            return
+        seen_key = f"activity_update_seen_{pending_version}"
+        if app.storage.user.get(seen_key):
+            return
+        app.storage.user[seen_key] = True
+        local_v = _PENDING_UPDATE.get("local_version", 0)
+
+        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:420px"):
+            ui.label("🆕 发现新活动").classes("ah-title q-mb-sm")
+            ui.label(
+                f"云端活动包已更新到 v{pending_version}（当前 v{local_v}）。"
+                "更新后可看到最新活动与修复。"
+            ).classes("text-body2")
+            ui.label(
+                "授权仅用于拉取新活动；已下载的活动照常可用，不受授权到期影响。"
+            ).classes("text-caption ah-muted q-mt-sm")
+            status = ui.label("").classes("text-caption ah-muted q-mt-xs")
+            busy = {"active": False}
+
+            async def do_update() -> None:
+                from app.activities import remote
+
+                if busy["active"]:
+                    return
+                busy["active"] = True
+                update_btn.disable()
+                status.text = "正在更新…"
+                try:
+                    from nicegui import run as ng_run
+
+                    result = await ng_run.io_bound(
+                        remote.sync_on_start, settings, timeout=15.0
+                    )
+                    if result.updated:
+                        status.text = f"已更新到 v{result.version}（{result.files} 个活动）"
+                        _PENDING_UPDATE["version"] = 0
+                        state.notify_account_changed()
+                        ui.notify("活动已更新到最新版本", type="positive")
+                        dlg.close()
+                    else:
+                        status.text = result.reason or "更新未完成，请稍后重试"
+                        ui.notify(status.text, type="warning")
+                except Exception as exc:  # noqa: BLE001 - 更新失败只提示，不打断使用
+                    status.text = f"更新失败：{type(exc).__name__}"
+                    ui.notify(status.text, type="negative")
+                finally:
+                    busy["active"] = False
+                    update_btn.enable()
+
+            with ui.row().classes("w-full justify-end gap-2 q-mt-md"):
+                ui.button("稍后", on_click=dlg.close).classes("ah-btn").props("flat")
+                update_btn = ui.button(
+                    "立即更新", icon="sync", on_click=do_update
+                ).classes("ah-btn").props("color=primary")
+        dlg.open()
+
+    ui.timer(0.6, _prompt_activity_update, once=True)
+
     navigation.register(
         tabs,
         {
@@ -139,14 +203,19 @@ def build(settings: Settings | None = None) -> None:
 
     remote.register_cached_activities()
     if settings.license_sync_on_start:
+        # 只读检查云端是否有新版本；有更新由首页弹窗引导用户点击更新，
+        # 不再静默下载，避免用户不知道活动何时/为何变化。
         try:
-            result = remote.sync_on_start(settings, timeout=3.0)
-            if result.updated:
+            check = remote.check_update(settings, timeout=3.0)
+            if check.available:
+                _PENDING_UPDATE["version"] = check.version
+                _PENDING_UPDATE["local_version"] = check.local_version
                 logger.info(
-                    "启动自动同步收费活动：版本 %s，%s 个文件", result.version, result.files
+                    "发现云端活动包更新：本地 v%s → 云端 v%s",
+                    check.local_version, check.version,
                 )
-        except Exception as exc:  # noqa: BLE001 - 同步失败不影响 UI 启动
-            logger.warning("启动自动同步收费活动失败：%s", exc)
+        except Exception as exc:  # noqa: BLE001 - 检查失败不影响 UI 启动
+            logger.warning("启动检查云端活动更新失败：%s", exc)
 
     @ui.page("/")
     def _index() -> None:

@@ -51,6 +51,17 @@ def test_accounts_page_automatically_probes_on_entry() -> None:
     assert "ui.timer(0.3, lambda: asyncio.create_task(auto_verify()), once=True)" in source
 
 
+def test_accounts_page_has_manual_verify_button_in_login_channel() -> None:
+    """账号页「登录渠道」卡片提供手动登录态检测按钮，走 manual_verify。"""
+    source = Path(accounts_page.__file__).read_text(encoding="utf-8")
+    assert "async def manual_verify" in source
+    assert '"登录态检测"' in source
+    assert 'on_click=manual_verify' in source
+    assert 'holder["verify_btn"]' in source
+    # 失效明细仍由本页渠道行呈现（verification_marks 保留）
+    assert "def verification_marks" in source
+
+
 def test_log_follows_tail_via_frontend_observer() -> None:
     """日志跟随末尾走前端 MutationObserver，不依赖服务端的 client 上下文。"""
     from app.ui import theme

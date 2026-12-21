@@ -1,18 +1,22 @@
 """工作台顶部的多账号登录态总览卡片。
 
-一次看全部账号的三路登录态 + 道聚城绑定角色，取代原先「只查当前选中账号」
-的三行卡片。设计要点：
+一次看全部账号的登录态整体结论，取代原先「只查当前选中账号」的三行卡片。
+设计要点：
 
-- 手动触发，保留「检测选中账号 / 一键检测全部」双按钮；进页面显示上次结果。
-- 问题账号（失效/检测失败）前置展开，正常账号收进折叠区；明细区 220px 封顶滚动。
-- 检测结果缓存在用户会话里，切页/刷新不丢；随检测只读刷新绑定角色。
+- 工作台只给结论：每个账号一行，账号名用颜色代表整体登录态，不再展开
+  skey/道聚城/助手三路明细；「具体哪路失效」只在账号页显示。
+- 手动触发，保留「检测运行账号 / 一键检测全部」双按钮，每行另有单账号
+  「登录态检测」按钮；进页面显示上次结果。
+- 全部账号平铺展示（问题账号前置），不再折叠；明细区 220px 封顶滚动。
+- 检测结果缓存在用户会话里，切页/刷新不丢。
 - 点某账号「去处理」先把该账号设为选中再跳账号页，避免改错账号。
 
-登录态探测与角色查询都复用 services 层的只读封装，本模块只负责展示与交互。
+登录态探测复用 services 层的只读封装，本模块只负责展示与交互。
 """
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from nicegui import app, run, ui
@@ -203,6 +207,20 @@ def role_cell(health: services.AccountHealth) -> tuple[str, str, str]:
     return health.role.text, _STATUS_CLASS[STATUS_UNKNOWN], details
 
 
+def overall_badge(health: services.AccountHealth) -> tuple[str, str]:
+    """工作台单账号整体登录态徽标：(文案, 颜色类)。
+
+    工作台只展示整体结论，具体哪路失效交给账号页。未检测到的账号不算健康。
+    """
+    if health.error:
+        return "检测失败", _STATUS_CLASS[STATUS_UNKNOWN]
+    if health.session is None:
+        return "未检测", _STATUS_CLASS[STATUS_UNKNOWN]
+    if health.session.overall_ok:
+        return "正常", _STATUS_CLASS[STATUS_OK]
+    return "待处理", _STATUS_CLASS[STATUS_INVALID]
+
+
 def render(settings: Settings) -> None:
     """在工作台当前位置渲染多账号登录态总览（每个 client 独立持有控件）。"""
     holder: dict[str, Any] = {}
@@ -226,39 +244,28 @@ def render(settings: Settings) -> None:
         )
 
     def one_row(health: services.AccountHealth) -> None:
+        # 工作台只给整体结论：账号名颜色代表登录态，具体哪路失效只在账号页显示。
+        badge_text, badge_css = overall_badge(health)
         hint = (
             relogin_hint(health.session)
             if health.session and not health.session.overall_ok
             else ""
         )
-        with ui.row().classes("w-full items-center q-pa-xs").style(
-            f"display:grid; grid-template-columns:{_CSS_COLS}; gap:8px"
-        ):
+        with ui.row().classes("w-full items-center q-pa-xs gap-2 ah-session-row"):
             ui.label(f"#{health.account_id} {health.name}").classes(
-                "text-caption text-weight-medium ellipsis"
-            ).tooltip(hint)
-            for key, *_ in _CHANNELS:
-                text, css, detail = status_cell(health, key)
-                with_hint = (
-                    hint
-                    and css == _STATUS_CLASS[STATUS_INVALID]
-                    and key in ("skey", "qc")
-                )
-                ui.label(text).classes(f"text-caption {css}").tooltip(
-                    f"{detail}\n{hint}" if with_hint else detail
-                )
-            role_text, role_css, role_detail = role_cell(health)
-            ui.label(role_text).classes(f"text-caption {role_css} ellipsis").tooltip(
-                role_detail
+                f"text-caption text-weight-medium ellipsis {badge_css} flex-1"
+            ).tooltip(hint or "点击「检测」重新探测该账号登录态")
+            ui.label(badge_text).classes(f"text-caption {badge_css}")
+            ui.button(
+                "检测", icon="verified_user",
+                on_click=lambda h=health: do_one(h),
+            ).classes("ah-btn").props("flat size=sm").tooltip(
+                "只检测这个账号的登录态（只读）"
             )
             if health.needs_attention:
                 ui.button(
-                    "去处理",
-                    icon="login",
-                    on_click=lambda h=health: go_fix(h),
+                    "去处理", icon="login", on_click=lambda h=health: go_fix(h),
                 ).props("dense size=sm flat color=negative")
-            else:
-                ui.label("—").classes("text-caption ah-muted text-center")
 
     def go_fix(health: services.AccountHealth) -> None:
         # 先把目标账号设为选中，否则跳到账号页操作的还是原账号
@@ -268,7 +275,9 @@ def render(settings: Settings) -> None:
     def render_rows(healths: list[services.AccountHealth], checked_at: str) -> None:
         current_ids = {a.id for a in list_accounts()}
         visible = [h for h in healths if h.account_id in current_ids]
+        # 问题账号前置，但全部平铺展示，不再折叠正常账号。
         attention, normal = split_healths(visible)
+        ordered = attention + normal
         detail = holder.get("detail")
         if not isinstance(detail, ui.column):
             return
@@ -277,20 +286,9 @@ def render(settings: Settings) -> None:
             with ui.column().style(
                 f"max-height:{_DETAIL_MAX_HEIGHT}; overflow-y:auto; width:100%"
             ).classes("gap-0"):
-                if visible:
-                    with ui.row().classes("w-full q-px-sm").style(
-                        f"display:grid; grid-template-columns:{_CSS_COLS}; gap:8px"
-                    ):
-                        for caption in ("账号", "QQ skey", "道聚城", "助手", "绑定角色", "操作"):
-                            ui.label(caption).classes("text-caption ah-muted")
-                    for health in attention:
+                if ordered:
+                    for health in ordered:
                         one_row(health)
-                    if normal:
-                        with ui.expansion(
-                            f"其余 {len(normal)} 个正常账号", icon="expand_more"
-                        ).classes("w-full text-caption"):
-                            for health in normal:
-                                one_row(health)
                 else:
                     ui.label(_IDLE_HINT).classes("text-caption ah-muted q-pa-sm")
         set_summary(visible)
@@ -302,13 +300,18 @@ def render(settings: Settings) -> None:
         healths, checked_at = load_cached_healths()
         render_rows(healths, checked_at)
 
-    async def do_check(*, all_accounts: bool) -> None:
+    def do_one(health: services.AccountHealth) -> None:
+        """行内「检测」：只重测这一个账号的登录态。"""
+        asyncio.create_task(do_check(account_ids=[health.account_id]))
+
+    async def do_check(
+        *, all_accounts: bool = False, account_ids: list[int] | None = None
+    ) -> None:
         if checking["active"]:
             ui.notify("正在检测中，请稍候", type="warning")
             return
-        account_ids: list[int] | None = None
-        if not all_accounts:
-            # 单账号检测跟随工作台「运行账号」范围（默认全部，取其选中的账号）
+        if account_ids is None and not all_accounts:
+            # 「检测运行账号」跟随工作台运行账号范围（默认全部）
             account_ids = state.run_account_ids()
             if not account_ids:
                 ui.notify("请先添加账号", type="warning")

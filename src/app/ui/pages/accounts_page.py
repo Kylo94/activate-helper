@@ -1457,7 +1457,7 @@ def render(settings: Settings) -> None:
         """进页 / 切账号后自动做一次只读探测，让「就绪」区分于「有效」。
 
         不弹二维码、不改凭证；探测失败静默保留「未检测」。
-        手动验证已统一到工作台的登录态检测卡片，本页只保留只读结论用于渠道标记。
+        本页的检测入口在「登录渠道」卡片头部，具体哪路失效由下方渠道行显示。
         """
         aid = selected["id"]
         if aid is None or verifying["active"]:
@@ -1471,6 +1471,54 @@ def render(settings: Settings) -> None:
         verify_state["result"] = result
         refresh_accounts_meta()
         refresh_credentials()
+
+    async def manual_verify() -> None:
+        """「登录渠道」卡片的手动检测：三路只读探测 + 明确反馈。
+
+        与进页自动探测共用同一套 verify_session；区别是这里给出成功/失效结论，
+        具体哪个渠道失效由下方渠道行的图标与颜色呈现（本页才显示明细）。
+        """
+        aid = selected["id"]
+        if aid is None:
+            ui.notify("请先选择账号", type="warning")
+            return
+        if verifying["active"]:
+            ui.notify("正在检测中，请稍候", type="warning")
+            return
+        verifying["active"] = True
+        btn = holder.get("verify_btn")
+        if isinstance(btn, ui.button):
+            btn.props("loading")
+        try:
+            result = await run.io_bound(services.verify_session, aid, settings)
+        except Exception as exc:  # noqa: BLE001 - 检测失败给出可读原因
+            ui.notify(f"检测失败：{type(exc).__name__}", type="negative")
+            return
+        finally:
+            verifying["active"] = False
+            if isinstance(btn, ui.button):
+                btn.props(remove="loading")
+        if selected["id"] != aid:
+            return
+        verify_state["result"] = result
+        refresh_accounts_meta()
+        refresh_credentials()
+        if result.overall_ok:
+            ui.notify("登录态已验证：三路均有效", type="positive")
+        else:
+            invalid = [
+                label
+                for label, status in (
+                    ("QQ", result.skey_status),
+                    ("道聚城", result.qc_status),
+                    ("助手", result.helper_status),
+                )
+                if status == STATUS_INVALID
+            ]
+            ui.notify(
+                f"登录态失效：{'、'.join(invalid) or '未知渠道'}，请在下方渠道重新登录",
+                type="warning",
+            )
 
     # ---------- 道聚城绑定角色 ----------
     def refresh_role_area(view: services.BoundRoleView | None = None) -> None:
@@ -1576,6 +1624,11 @@ def render(settings: Settings) -> None:
         with ui.row().classes("w-full items-center justify-between flex-wrap gap-2"):
             _header("登录渠道", "🔑")
             with ui.row().classes("items-center gap-2"):
+                holder["verify_btn"] = ui.button(
+                    "登录态检测", icon="verified_user", on_click=manual_verify
+                ).classes("ah-btn").props("color=primary size=sm").tooltip(
+                    "只读检测当前账号三路登录态；具体哪路失效在下方渠道行显示"
+                )
                 ui.button(
                     "登录说明", icon="help_outline", on_click=open_login_guide_dialog
                 ).classes("ah-btn").props("outline size=sm").tooltip(

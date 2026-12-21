@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from app.session_verify import STATUS_INVALID, STATUS_OK, STATUS_UNKNOWN, SessionCheckResult
-from app.ui import session_check_card
+from app.ui import services, session_check_card
 from app.ui.pages import dashboard_page
 
 
@@ -104,10 +104,31 @@ def test_status_and_role_cells_are_short_with_tooltips() -> None:
     assert failed[0] == "未绑定角色" and failed[1] == "ah-muted"
 
 
-def test_card_renders_both_check_buttons_and_scroll_cap() -> None:
+def test_overall_badge_reflects_health_without_channel_details() -> None:
+    """工作台徽标只给整体结论，不暴露具体哪路失效。"""
+    assert session_check_card.overall_badge(_health(1)) == ("正常", "text-positive")
+    assert session_check_card.overall_badge(_health(2, skey=STATUS_INVALID)) == (
+        "待处理", "text-negative"
+    )
+    assert session_check_card.overall_badge(
+        services.AccountHealth(account_id=3, name="账号3")
+    ) == ("未检测", "ah-muted")
+    assert session_check_card.overall_badge(
+        services.AccountHealth(account_id=4, name="账号4", error="检测失败")
+    ) == ("检测失败", "ah-muted")
+
+
+def test_card_flat_rows_no_fold_and_keeps_check_buttons() -> None:
+    """工作台不再折叠正常账号，也不展示三路明细；检测入口保留。"""
     source = Path(session_check_card.__file__).read_text(encoding="utf-8")
-    assert "检测选中账号" in source and "一键检测全部" in source
+    assert "检测运行账号" in source and "一键检测全部" in source
     assert "_DETAIL_MAX_HEIGHT = \"220px\"" in source
     assert "overflow-y:auto" in source
     assert "state.set_selected_account_id(health.account_id)" in source
-    assert "其余 {len(normal)} 个正常账号" in source
+    # 全部平铺，不再有「其余 N 个正常账号」折叠区
+    assert "其余 {len(normal)} 个正常账号" not in source
+    assert "ui.expansion" not in source
+    # 行内单账号检测 + 整体徽标
+    assert "def do_one" in source
+    assert "on_click=lambda h=health: do_one(h)" in source
+    assert "overall_badge(health)" in source

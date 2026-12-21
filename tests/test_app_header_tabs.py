@@ -27,3 +27,15 @@ def test_header_has_exactly_five_navigation_tabs() -> None:
     panels_i, _ = _line_with("with ui.tab_panels(")
     tab_lines = [line for line in lines[tabs_i:panels_i] if "ui.tab(" in line]
     assert len(tab_lines) == 5
+
+
+def test_startup_checks_activity_update_and_prompts() -> None:
+    """启动改为只读检查更新，首页弹窗引导用户点击更新（每会话只弹一次）。"""
+    source = Path(app.__file__).read_text(encoding="utf-8")
+    assert "remote.check_update(settings, timeout=3.0)" in source
+    assert "remote.sync_on_start" not in source.split("def build(")[1].split("@ui.page")[0]
+    assert "_prompt_activity_update" in source
+    assert "发现新活动" in source
+    assert "立即更新" in source
+    assert "activity_update_seen_" in source
+    assert "ui.timer(0.6, _prompt_activity_update, once=True)" in source

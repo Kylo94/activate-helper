@@ -314,3 +314,99 @@ def test_sync_without_license_short_circuits(settings: Settings) -> None:
     result = remote.sync(settings, "999999", machine_id="machine-abc")
     assert result.ok is False
     assert "未获得拉取授权" in result.reason
+
+
+def test_sync_on_start_keeps_real_failure_reason(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """有 license 但 sync 失败时必须透传真实原因，不能笼统报「无已激活账号」。
+
+    回归：已激活用户服务端返回「license 已被新激活码替换」，旧逻辑吞掉该原因，
+    UI 显示「无激活用户」误导用户以为没激活。
+    """
+    from app import accounts as accounts_mod
+    from app import license as lic_mod
+
+    class FakeAccount:
+        uin = "o0123456"
+
+    monkeypatch.setattr(accounts_mod, "list_accounts", lambda: [FakeAccount()])
+    monkeypatch.setattr(lic_mod, "load_license", lambda qq, s: object())
+    monkeypatch.setattr(lic_mod, "_server_url", lambda s: "http://license.test")
+    failure = remote.SyncResult(
+        ok=False, reason="服务端拒绝拉取（403）：license 已被新激活码替换"
+    )
+    monkeypatch.setattr(remote, "sync", lambda *a, **k: failure)
+    result = remote.sync_on_start(settings)
+    assert result.ok is False
+    assert "license 已被新激活码替换" in result.reason
+    assert "无已激活账号" not in result.reason
+
+
+def test_sync_on_start_no_license_reports_no_account(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """确实没有任何账号持有 license 时，仍报「无已激活账号」。"""
+    from app import accounts as accounts_mod
+    from app import license as lic_mod
+
+    monkeypatch.setattr(accounts_mod, "list_accounts", lambda: [])
+    monkeypatch.setattr(lic_mod, "_server_url", lambda s: "http://license.test")
+    result = remote.sync_on_start(settings)
+    assert result.ok is False
+    assert "无已激活账号" in result.reason
+
+
+def test_check_update_readonly_detects_new_version(
+    settings: Settings, keypair, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """只读检查：云端有新版本时报告 available，不下载、不写盘、不注册。"""
+    pub, private = keypair
+    _grant(settings, private)
+    from app import accounts as accounts_mod
+    from app import license as lic_mod
+
+    class FakeAccount:
+        uin = "o0123456"
+
+    monkeypatch.setattr(accounts_mod, "list_accounts", lambda: [FakeAccount()])
+    monkeypatch.setattr(lic_mod, "_server_url", lambda s: "http://license.test")
+    # 默认公钥是内置的；测试里用 monkeypatch 让离线验签改用测试公钥
+    monkeypatch.setattr(lic_mod, "DEFAULT_PUBLIC_KEY_B64", pub)
+    monkeypatch.setattr(remote, "get_machine_id", lambda: "machine-abc")
+
+    calls: list[dict[str, Any]] = []
+
+    class Resp:
+        status_code = 200
+
+        def json(self) -> dict[str, Any]:
+            return {"updated": True, "manifest": {"version": 7}}
+
+    def fake_get(url: str, **kwargs: Any) -> Resp:
+        calls.append(kwargs)
+        return Resp()
+
+    monkeypatch.setattr(remote.requests, "get", fake_get)
+    result = remote.check_update(settings)
+    assert result.available is True
+    assert result.version == 7
+    assert result.local_version == 0
+    assert calls and calls[0]["params"]["version"] == 0
+    # 只读：不写缓存、不注册活动
+    assert not (_cache(settings) / "anything.json").exists()
+    assert not registry.paid_codes()
+
+
+def test_check_update_no_license_is_silent(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """无 license / 未配置服务器时静默返回，不打扰免费用户。"""
+    from app import accounts as accounts_mod
+    from app import license as lic_mod
+
+    monkeypatch.setattr(accounts_mod, "list_accounts", lambda: [])
+    monkeypatch.setattr(lic_mod, "_server_url", lambda s: "http://license.test")
+    result = remote.check_update(settings)
+    assert result.available is False
+    assert result.reason == "无已激活账号"
