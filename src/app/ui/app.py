@@ -26,7 +26,16 @@ logger = logging.getLogger(__name__)
 
 _BUILT = False
 # 启动时只读检查得到的云端更新（build() 只跑一次，结果供各 client 首页弹窗消费）。
-_PENDING_UPDATE: dict[str, int] = {"version": 0, "local_version": 0}
+# licensed=True 仅在 check_update.available 时置位——后者已验证账号持有有效 license，
+# 即「有激活账户」；无激活账户时绝不弹活动更新弹窗。
+_PENDING_UPDATE: dict[str, int | bool] = {
+    "version": 0,
+    "local_version": 0,
+    "licensed": False,
+}
+# 进程级标记：每次服务启动后，活动更新弹窗最多弹一次（首个打开的 client 消费）。
+# 用模块变量而非 app.storage.user，避免持久化后重启服务也不再弹。
+_UPDATE_PROMPTED = False
 
 
 def _detect_container() -> bool:
@@ -104,14 +113,20 @@ def _build_page(settings: Settings) -> None:
     refresh_health_chip()
 
     def _prompt_activity_update() -> None:
-        """首页弹窗引导：云端活动有新版本时提示用户点击更新（每会话只弹一次）。"""
+        """首页弹窗引导：云端活动有更新时提示点击更新。
+
+        时机：每次服务启动后首次打开弹一次（进程级 ``_UPDATE_PROMPTED``）；
+        前提：必须有激活账户（``licensed``，由 check_update 验证 license 后置位）。
+        """
+        global _UPDATE_PROMPTED
+        if _UPDATE_PROMPTED:
+            return
+        if not _PENDING_UPDATE.get("licensed"):
+            return
         pending_version = _PENDING_UPDATE.get("version", 0)
-        if pending_version <= 0:
+        if not isinstance(pending_version, int) or pending_version <= 0:
             return
-        seen_key = f"activity_update_seen_{pending_version}"
-        if app.storage.user.get(seen_key):
-            return
-        app.storage.user[seen_key] = True
+        _UPDATE_PROMPTED = True
         local_v = _PENDING_UPDATE.get("local_version", 0)
 
         with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:420px"):
@@ -163,7 +178,13 @@ def _build_page(settings: Settings) -> None:
                 ).classes("ah-btn").props("color=primary")
         dlg.open()
 
-    ui.timer(0.6, _prompt_activity_update, once=True)
+    def _bootstrap_dialogs() -> None:
+        """页面就绪后先过使用须知门槛，同意后再触发活动更新弹窗。"""
+        from app.ui import usage_notice
+
+        usage_notice.render_gate(on_accepted=_prompt_activity_update)
+
+    ui.timer(0.6, _bootstrap_dialogs, once=True)
 
     navigation.register(
         tabs,
@@ -208,6 +229,9 @@ def build(settings: Settings | None = None) -> None:
         try:
             check = remote.check_update(settings, timeout=3.0)
             if check.available:
+                # check_update 内部已验证账号持有有效 license，available=True 即
+                # 等价于「有激活账户」；只有此时才允许首页弹活动更新提示。
+                _PENDING_UPDATE["licensed"] = True
                 _PENDING_UPDATE["version"] = check.version
                 _PENDING_UPDATE["local_version"] = check.local_version
                 logger.info(

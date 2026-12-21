@@ -1,0 +1,56 @@
+"""首页使用须知门槛的单元测试（不依赖浏览器）。"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from app.ui import usage_notice
+
+
+@pytest.fixture
+def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """把用户数据目录指向临时目录，避免污染真实 ~/.dnf-helper。"""
+    monkeypatch.setattr(usage_notice, "user_data_dir", lambda: tmp_path)
+    return tmp_path
+
+
+def test_has_agreed_false_when_no_file(data_dir: Path) -> None:
+    assert usage_notice.has_agreed() is False
+
+
+def test_mark_agreed_persists_and_has_agreed_reads_back(data_dir: Path) -> None:
+    usage_notice.mark_agreed()
+    assert usage_notice.has_agreed() is True
+    state = json.loads((data_dir / "usage_notice.json").read_text(encoding="utf-8"))
+    assert state["agreed"] is True
+
+
+def test_mark_agreed_is_idempotent(data_dir: Path) -> None:
+    usage_notice.mark_agreed()
+    usage_notice.mark_agreed()
+    assert usage_notice.has_agreed() is True
+    assert not (data_dir / "usage_notice.json.tmp").exists()
+
+
+def test_has_agreed_false_on_corrupt_file(data_dir: Path) -> None:
+    (data_dir / "usage_notice.json").write_text("not json", encoding="utf-8")
+    assert usage_notice.has_agreed() is False
+
+
+def test_has_agreed_false_on_agreed_false(data_dir: Path) -> None:
+    (data_dir / "usage_notice.json").write_text(
+        json.dumps({"agreed": False}), encoding="utf-8"
+    )
+    assert usage_notice.has_agreed() is False
+
+
+def test_agreed_state_is_global_not_per_browser(data_dir: Path) -> None:
+    """同意状态落在用户数据目录文件，与浏览器/会话无关。"""
+    usage_notice.mark_agreed()
+    assert (data_dir / "usage_notice.json").is_file()
+    # 文件在两次独立读取中一致（模拟不同浏览器会话重新打开）
+    assert usage_notice.has_agreed() is True
+    assert usage_notice.has_agreed() is True

@@ -30,12 +30,38 @@ def test_header_has_exactly_five_navigation_tabs() -> None:
 
 
 def test_startup_checks_activity_update_and_prompts() -> None:
-    """启动改为只读检查更新，首页弹窗引导用户点击更新（每会话只弹一次）。"""
+    """启动只读检查更新；首页过使用须知门槛后，有激活账户才弹更新提示。
+
+    弹窗时机为「服务启动后首次打开」：用进程级 `_UPDATE_PROMPTED`，
+    不再用 app.storage.user 的持久化 seen 标记（否则重启服务也不再弹）。
+    """
     source = Path(app.__file__).read_text(encoding="utf-8")
     assert "remote.check_update(settings, timeout=3.0)" in source
     assert "remote.sync_on_start" not in source.split("def build(")[1].split("@ui.page")[0]
     assert "_prompt_activity_update" in source
     assert "发现新活动" in source
     assert "立即更新" in source
-    assert "activity_update_seen_" in source
-    assert "ui.timer(0.6, _prompt_activity_update, once=True)" in source
+    # 有激活账户前提：check_update.available 才置 licensed，弹窗前校验
+    assert '_PENDING_UPDATE["licensed"] = True' in source
+    assert 'if not _PENDING_UPDATE.get("licensed"):' in source
+    # 进程级时机：服务重启后首次打开弹一次
+    assert "_UPDATE_PROMPTED = False" in source
+    assert "if _UPDATE_PROMPTED:" in source
+    assert "activity_update_seen_" not in source
+    # 先过使用须知门槛，同意后再触发活动更新弹窗
+    assert "usage_notice.render_gate(on_accepted=_prompt_activity_update)" in source
+    assert "ui.timer(0.6, _bootstrap_dialogs, once=True)" in source
+
+
+def test_usage_notice_gate_precedes_activity_update() -> None:
+    """使用须知门槛模块必须存在且导出 render_gate / 倒计时 / 持久化同意。"""
+    from app.ui import usage_notice
+
+    assert hasattr(usage_notice, "render_gate")
+    assert hasattr(usage_notice, "has_agreed")
+    assert hasattr(usage_notice, "mark_agreed")
+    assert usage_notice.AGREEMENT_DELAY_SECONDS >= 5  # 确保有足够阅读时间
+    src = Path(usage_notice.__file__).read_text(encoding="utf-8")
+    assert "免责" in src and "数据敏感性" in src
+    assert "persistent" in src  # 不可点外部关闭
+    assert "app.shutdown" in src  # 不同意则退出、不可使用
