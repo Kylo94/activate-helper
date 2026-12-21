@@ -58,6 +58,14 @@ def test_notice_text_uses_shared_group_and_no_donate() -> None:
     assert SUPPORT_QQ_GROUP in "1109838425"
 
 
+def test_notice_states_no_account_limit_and_delegated_login_disclaimer() -> None:
+    """协议要写明：激活后无账号限制，委托他人代登录出问题后果自负。"""
+    src = Path(usage_notice.__file__).read_text(encoding="utf-8")
+    assert "并无账号限制" in src
+    assert "代登录" in src
+    assert "后果自负" in src
+
+
 def test_agreed_state_is_global_not_per_browser(data_dir: Path) -> None:
     """同意状态落在用户数据目录文件，与浏览器/会话无关。"""
     usage_notice.mark_agreed()
