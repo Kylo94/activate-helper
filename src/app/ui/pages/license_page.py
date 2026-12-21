@@ -15,6 +15,7 @@ from app.http.tencent import qq_plain
 from app.machine_id import get_machine_id
 from app.models import GameAccount
 from app.ui import state as ui_state
+from app.ui import usage_notice
 
 
 def _account_qq(account: GameAccount | None) -> str:
@@ -191,11 +192,17 @@ def render(settings: Settings) -> None:
                 type="positive",
             )
 
-        with ui.row().classes("items-center gap-2"):
+        with ui.row().classes("items-center gap-2 flex-wrap"):
             ui.label(f"用户群：{SUPPORT_QQ_GROUP}").classes("text-caption text-grey")
             ui.button(
                 "一键加群", icon="content_copy", on_click=copy_group_and_notify
             ).props("outline size=sm").tooltip("复制群号，到 QQ 搜索加群并私聊群主")
+            # 已同意的用户可随时重读使用须知（只读，不重走倒计时门槛）。
+            ui.button(
+                "重新阅读使用须知",
+                icon="article",
+                on_click=usage_notice.open_notice_dialog,
+            ).props("flat size=sm").tooltip("查看软件性质、免责与数据敏感性说明")
 
         ui.separator()
         sync_hint = ui.label("").classes("text-caption text-grey")

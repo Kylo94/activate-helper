@@ -91,6 +91,21 @@ def test_support_group_button_copies_group_number() -> None:
     assert "私聊群主" in src
 
 
+def test_reread_notice_button_opens_readonly_dialog() -> None:
+    """授权页「重新阅读使用须知」按钮：复用 usage_notice 的只读弹窗，不重走门槛。"""
+    from app.ui import usage_notice
+
+    assert "open_notice_dialog" in usage_notice.__all__
+    src = inspect.getsource(license_page.render)
+    assert "重新阅读使用须知" in src
+    assert "usage_notice.open_notice_dialog" in src
+    # 只读弹窗复用同一份正文，不含倒计时/同意门槛，已同意用户也能随时看
+    dlg_src = inspect.getsource(usage_notice.open_notice_dialog)
+    assert "_render_notice_body()" in dlg_src
+    assert "AGREEMENT_DELAY_SECONDS" not in dlg_src
+    assert "mark_agreed" not in dlg_src
+
+
 def test_no_blank_qq_activation_and_global_sync() -> None:
     """授权页：空 QQ 拦截激活、账号独立、同步走全局已授权账号。"""
     src = inspect.getsource(license_page.render)

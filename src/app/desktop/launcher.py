@@ -5,6 +5,9 @@
 - 所有耗时动作（环境检测、下载浏览器、启动/关闭主服务）放后台线程，结果通过队列回主线程刷新；
 - Web UI 是阻塞服务，必须在独立子进程里运行；tkinter 主页面保持可响应，
   并提供启动、状态显示与关闭服务。
+
+视觉：统一的浅色卡片式布局 + 醒目状态条。服务从「未启动」切到「后台运行中」
+时，状态条变色、主按钮高亮为「打开应用主页」，并弹一次引导，避免用户找不到入口。
 """
 
 from __future__ import annotations
@@ -19,10 +22,23 @@ from typing import Any
 from app.desktop import browser_manager, environment, service, system_tasks
 
 WINDOW_TITLE = "DNF 蚊子腿助手"
+WINDOW_SUBTITLE = "轻量后台 · 定时领取 · 活动更新"
 # 高度必须容纳全部控件（含 10 行环境信息与底部「开机自启 / 退出」）：
 # 早期 620x560 会把底部两个按钮裁到窗口外。窗口禁止缩放，尺寸取一次静态值。
-WINDOW_SIZE = "640x680"
+WINDOW_SIZE = "680x780"
 PAD = 12
+
+# 统一配色（浅色卡片式）。ttk 在 clam 主题下支持控件级配色，tk 原生状态条单独着色。
+_COLOR_BG = "#f4f6fb"
+_COLOR_CARD = "#ffffff"
+_COLOR_PRIMARY = "#2563eb"
+_COLOR_PRIMARY_DARK = "#1d4ed8"
+_COLOR_SUCCESS = "#15803d"
+_COLOR_SUCCESS_BG = "#e7f6ec"
+_COLOR_MUTED = "#64748b"
+_COLOR_TEXT = "#1f2937"
+_COLOR_IDLE_BG = "#eaeef5"
+_FONT = "TkDefaultFont"
 
 
 def configure_window(root: Any, geometry: str = WINDOW_SIZE) -> None:
@@ -50,6 +66,8 @@ class Launcher:
         self._service_status = tk.StringVar(value="主服务：未启动")
         self._service = service.MainService()
         self._service_was_running = False
+        # 用户主动点「启动服务」后置位：本次启动成功时弹一次引导，避免找不到入口。
+        self._notice_on_start = False
         self._browser_action_button: ttk.Button | None = None
         self._start_button: ttk.Button | None = None
         self._stop_button: ttk.Button | None = None
@@ -65,44 +83,78 @@ class Launcher:
         style = ttk.Style()
         if "clam" in style.theme_names():
             style.theme_use("clam")
+        # 全局配色与字体：clam 主题下 ttk 控件配色生效，统一观感。
+        style.configure(".", font=(_FONT, 10), background=_COLOR_CARD, foreground=_COLOR_TEXT)
+        style.configure("Card.TLabelframe", background=_COLOR_CARD, bordercolor="#dbe2ea")
+        style.configure(
+            "Card.TLabelframe.Label",
+            background=_COLOR_CARD,
+            foreground=_COLOR_PRIMARY,
+            font=(_FONT, 10, "bold"),
+        )
+        style.configure("Title.TLabel", font=(_FONT, 19, "bold"), foreground=_COLOR_TEXT)
+        style.configure("Sub.TLabel", font=(_FONT, 9), foreground=_COLOR_MUTED)
+        style.configure("Hint.TLabel", font=(_FONT, 9), foreground=_COLOR_MUTED)
+        style.configure("Idle.TLabel", font=(_FONT, 10, "bold"), foreground=_COLOR_MUTED)
+        style.configure(
+            "Running.TLabel", font=(_FONT, 11, "bold"), foreground=_COLOR_SUCCESS
+        )
+        style.configure("Primary.TButton", font=(_FONT, 10, "bold"), foreground="#ffffff")
+        style.map("Primary.TButton", background=[("!disabled", _COLOR_PRIMARY)])
+        style.configure(
+            "Success.TButton", font=(_FONT, 10, "bold"), foreground="#ffffff"
+        )
+        style.map("Success.TButton", background=[("!disabled", _COLOR_SUCCESS)])
+        style.configure("Quiet.TFrame", background=_COLOR_CARD)
 
-        main = ttk.Frame(self.root, padding=PAD)
+        self.root.configure(background=_COLOR_BG)
+        main = ttk.Frame(self.root, padding=PAD, style="Quiet.TFrame")
         main.pack(fill=tk.BOTH, expand=True)
 
-        header = ttk.Label(
-            main, text=WINDOW_TITLE, font=("TkDefaultFont", 16, "bold")
+        # 顶部标题区（标题 + 副标题），与状态条分开，信息层级更清晰。
+        title_box = ttk.Frame(main, style="Quiet.TFrame")
+        title_box.pack(fill=tk.X, pady=(0, 10))
+        ttk.Label(title_box, text=WINDOW_TITLE, style="Title.TLabel").pack(anchor=tk.W)
+        ttk.Label(title_box, text=WINDOW_SUBTITLE, style="Sub.TLabel").pack(
+            anchor=tk.W, pady=(2, 0)
         )
-        header.pack(anchor=tk.W, pady=(0, PAD))
 
-        status = ttk.Label(main, textvariable=self._status, foreground="#2a7")
+        # 全局状态条：所有异步动作的一句话反馈。
+        status = ttk.Label(main, textvariable=self._status, style="Hint.TLabel")
         status.pack(anchor=tk.W, pady=(0, PAD))
 
-        service_frame = ttk.LabelFrame(main, text="主服务", padding=PAD)
+        # 主服务卡片：状态条 + 两个主按钮，运行中主按钮变绿并改文案。
+        service_frame = ttk.LabelFrame(main, text="主服务", padding=PAD, style="Card.TLabelframe")
         service_frame.pack(fill=tk.X, pady=(0, PAD))
         self._service_label = ttk.Label(
-            service_frame, textvariable=self._service_status, foreground="#666"
+            service_frame, textvariable=self._service_status, style="Idle.TLabel"
         )
         self._service_label.grid(row=0, column=0, columnspan=2, sticky=tk.W)
         self._start_button = ttk.Button(
-            service_frame, text="启动服务", command=self._start_main_app
+            service_frame,
+            text="启动服务",
+            command=self._start_main_app,
+            style="Primary.TButton",
         )
-        self._start_button.grid(row=1, column=0, sticky=tk.EW, padx=(0, 6), pady=(8, 0))
+        self._start_button.grid(row=1, column=0, sticky=tk.EW, padx=(0, 6), pady=(10, 0))
         self._stop_button = ttk.Button(
             service_frame, text="关闭服务", command=self._stop_main_app
         )
-        self._stop_button.grid(row=1, column=1, sticky=tk.EW, pady=(8, 0))
+        self._stop_button.grid(row=1, column=1, sticky=tk.EW, pady=(10, 0))
         self._stop_button.state(["disabled"])
         service_frame.columnconfigure(0, weight=1)
         service_frame.columnconfigure(1, weight=1)
 
-        env_frame = ttk.LabelFrame(main, text="环境信息", padding=PAD)
+        env_frame = ttk.LabelFrame(
+            main, text="环境信息", padding=PAD, style="Card.TLabelframe"
+        )
         env_frame.pack(fill=tk.BOTH, expand=True)
         self._info_label = ttk.Label(
             env_frame, textvariable=self._info, justify=tk.LEFT, anchor=tk.NW
         )
         self._info_label.pack(fill=tk.BOTH, expand=True)
 
-        actions = ttk.Frame(main)
+        actions = ttk.Frame(main, style="Quiet.TFrame")
         actions.pack(fill=tk.X, pady=(PAD, 0))
 
         ttk.Button(actions, text="检测环境", command=self._refresh_environment_async).grid(
@@ -110,7 +162,7 @@ class Launcher:
         )
         # 浏览器动作区由检测结果驱动：已安装显示就绪文案，未安装才出现下载按钮。
         # 不在检测前常驻「下载浏览器」，避免用户误点重复下载。
-        browser_action = ttk.Frame(actions)
+        browser_action = ttk.Frame(actions, style="Quiet.TFrame")
         browser_action.grid(row=0, column=1, columnspan=2, sticky=tk.EW, padx=(6, 0), pady=4)
         ttk.Label(browser_action, textvariable=self._browser_action_text).pack(
             side=tk.LEFT, padx=(0, 6)
@@ -126,7 +178,9 @@ class Launcher:
         actions.columnconfigure(0, weight=1)
         actions.columnconfigure(1, weight=2)
 
-        schedule = ttk.LabelFrame(main, text="定时领取", padding=PAD)
+        schedule = ttk.LabelFrame(
+            main, text="定时领取", padding=PAD, style="Card.TLabelframe"
+        )
         schedule.pack(fill=tk.X, pady=(PAD, 0))
         ttk.Label(schedule, text="每天").grid(row=0, column=0, padx=(0, 4))
         ttk.Spinbox(
@@ -146,16 +200,14 @@ class Launcher:
             row=0, column=6, padx=(6, 0)
         )
 
-        autostart = ttk.Checkbutton(
-            main,
+        footer = ttk.Frame(main, style="Quiet.TFrame")
+        footer.pack(fill=tk.X, pady=(PAD, 0))
+        ttk.Checkbutton(
+            footer,
             text="开机自动启动",
             variable=self._autostart,
             command=self._toggle_autostart,
-        )
-        autostart.pack(anchor=tk.W, pady=(PAD, 0))
-
-        footer = ttk.Frame(main)
-        footer.pack(fill=tk.X, pady=(PAD, 0))
+        ).pack(side=tk.LEFT)
         ttk.Button(footer, text="退出", command=self._on_close).pack(side=tk.RIGHT)
 
     # ---- 队列与线程 ----
@@ -183,7 +235,18 @@ class Launcher:
                     self._status.set(payload.message)
                     self._refresh_service_state()
                     if not payload.ok:
+                        self._notice_on_start = False
                         messagebox.showerror("主服务", payload.message)
+                    elif self._notice_on_start:
+                        # 刚点过「启动服务」且成功：弹一次引导，直接告诉用户去点
+                        # 已变成「打开应用主页」的按钮，解决「看不到状态变化」。
+                        self._notice_on_start = False
+                        messagebox.showinfo(
+                            "服务已启动",
+                            "主服务已在后台运行。\n\n"
+                            "请点击面板上绿色的「打开应用主页」按钮进入界面；"
+                            "关闭本面板不会停止服务。",
+                        )
         except queue.Empty:
             pass
         self._refresh_service_state()
@@ -280,23 +343,28 @@ class Launcher:
     # ---- 主服务 ----
 
     def _refresh_service_state(self) -> None:
-        """轮询子进程状态并同步按钮；只在 tkinter 主线程调用。"""
+        """轮询子进程状态并同步按钮；只在 tkinter 主线程调用。
+
+        状态切换时同步三处反馈：状态条文案+配色、主按钮文案+配色、启动成功的一次性引导。
+        """
         running = self._service.is_running()
         if running != self._service_was_running:
             self._service_was_running = running
             if running:
-                self._service_status.set("主服务：后台运行中")
+                self._service_status.set("● 主服务：后台运行中 — 点下方按钮打开主页")
                 if self._service_label is not None:
-                    self._service_label.configure(foreground="#2a7")
+                    self._service_label.configure(style="Running.TLabel")
             else:
-                self._service_status.set("主服务：未启动")
+                self._service_status.set("○ 主服务：未启动")
                 if self._service_label is not None:
-                    self._service_label.configure(foreground="#666")
+                    self._service_label.configure(style="Idle.TLabel")
         if self._start_button is not None:
             # 未运行=启动服务；后台运行中=打开应用主页（同一个按钮就地切换）。
+            # 运行中改用绿色高亮，让「按钮已变为打开主页」一眼可见。
             self._start_button.configure(
                 text="打开应用主页" if running else "启动服务",
                 command=self._open_homepage if running else self._start_main_app,
+                style="Success.TButton" if running else "Primary.TButton",
                 state=tk.NORMAL,
             )
         if self._stop_button is not None:
@@ -304,6 +372,7 @@ class Launcher:
 
     def _start_main_app(self) -> None:
         self._status.set("正在后台启动服务…")
+        self._notice_on_start = True
         self._run_in_thread(self._service.start, "service")
 
     def _stop_main_app(self) -> None:

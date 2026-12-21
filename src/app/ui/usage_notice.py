@@ -31,6 +31,7 @@ __all__ = [
     "AGREEMENT_DELAY_SECONDS",
     "has_agreed",
     "mark_agreed",
+    "open_notice_dialog",
     "render_gate",
 ]
 
@@ -74,6 +75,26 @@ def mark_agreed() -> None:
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps({"agreed": True}, ensure_ascii=False), encoding="utf-8")
     tmp.replace(path)
+
+
+def _render_notice_body() -> None:
+    """渲染须知正文（门槛弹窗与「重新阅读」弹窗共用同一份文案）。"""
+    ui.label("使用须知与免责声明").classes("ah-title q-mb-sm")
+    for paragraph in _NOTICE_PARAGRAPHS:
+        ui.label(paragraph).classes("text-body2 q-mb-sm")
+
+
+def open_notice_dialog() -> None:
+    """只读重读须知：供已同意用户在授权页随时查看，不重新走倒计时门槛。"""
+    with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style(
+        "max-width:640px"
+    ):
+        _render_notice_body()
+        with ui.row().classes("w-full justify-end q-mt-md"):
+            ui.button("关闭", icon="close", on_click=dlg.close).classes("ah-btn").props(
+                "flat"
+            )
+    dlg.open()
 
 
 def render_gate(on_accepted: Callable[[], None]) -> None:
@@ -128,9 +149,7 @@ def render_gate(on_accepted: Callable[[], None]) -> None:
     with ui.dialog().props("persistent") as dlg, ui.card().classes(
         "ah-card q-pa-lg"
     ).style("max-width:640px"):
-        ui.label("使用须知与免责声明").classes("ah-title q-mb-sm")
-        for paragraph in _NOTICE_PARAGRAPHS:
-            ui.label(paragraph).classes("text-body2 q-mb-sm")
+        _render_notice_body()
         remain = ui.label(
             f"请仔细阅读，{AGREEMENT_DELAY_SECONDS} 秒后可同意"
         ).classes("text-caption ah-muted q-mt-xs")

@@ -451,3 +451,18 @@ def test_launcher_close_keeps_service_and_button_switches(
     assert "打开应用主页" in src
     assert "command=self._open_homepage if running" in src
     assert "webbrowser.open" in inspect.getsource(launcher.Launcher._open_homepage)
+
+
+def test_launcher_running_state_is_visually_prominent() -> None:
+    """启动后状态变化要醒目：状态条变色+按钮变绿+一次性弹窗引导。"""
+    import inspect
+
+    src = inspect.getsource(launcher.Launcher)
+    # 运行中主按钮切到绿色高亮样式，状态条文案明确提示去点按钮
+    assert 'style="Success.TButton" if running else "Primary.TButton"' in src
+    assert "后台运行中 — 点下方按钮打开主页" in src
+    # 用户主动启动且成功后弹一次引导，避免「看不到按钮变了」
+    assert "_notice_on_start" in src
+    poll_src = inspect.getsource(launcher.Launcher._poll_queue)
+    assert "服务已启动" in poll_src
+    assert "打开应用主页" in poll_src
