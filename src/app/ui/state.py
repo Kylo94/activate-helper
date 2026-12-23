@@ -30,6 +30,9 @@ _LOGGER = logging.getLogger(__name__)
 # 若用全局列表，页面重载后旧 client 的回调仍持有已删除元素，
 # 通知时会抛 "The client this element belongs to has been deleted"。
 _LISTENERS: dict[str, list[Callable[[], None]]] = {}
+# 登录态专用订阅：检测结果变化时只刷新显示（工作台总览/顶部状态灯/账号页标记），
+# 不触发账号页完整的 sync_selected（那会重新拉凭证并自动复检，形成循环）。
+_SESSION_LISTENERS: dict[str, list[Callable[[], None]]] = {}
 
 
 def selected_account_id() -> int | None:
@@ -113,6 +116,27 @@ def subscribe(listener: Callable[[], None]) -> None:
     client.on_delete(lambda: unsubscribe(client.id, listener))
 
 
+def subscribe_session_health(listener: Callable[[], None]) -> None:
+    """注册当前客户端的登录态刷新回调；页面 render 时调用。"""
+    client = context.client
+    listeners = _SESSION_LISTENERS.setdefault(client.id, [])
+    if listener in listeners:
+        return
+    listeners.append(listener)
+    client.on_delete(lambda: unsubscribe_session_health(client.id, listener))
+
+
+def unsubscribe_session_health(client_id: str, listener: Callable[[], None]) -> None:
+    """移除指定客户端的登录态订阅；客户端删除时由 NiceGUI 回调触发。"""
+    listeners = _SESSION_LISTENERS.get(client_id)
+    if listeners is None:
+        return
+    if listener in listeners:
+        listeners.remove(listener)
+    if not listeners:
+        _SESSION_LISTENERS.pop(client_id, None)
+
+
 def unsubscribe(client_id: str, listener: Callable[[], None]) -> None:
     """移除指定客户端的订阅；客户端删除时由 NiceGUI 回调触发。"""
     listeners = _LISTENERS.get(client_id)
@@ -126,19 +150,31 @@ def unsubscribe(client_id: str, listener: Callable[[], None]) -> None:
 
 def reset_client_subscriptions() -> None:
     """清空当前客户端的旧订阅，供页面重建时避免重复注册。"""
-    _LISTENERS.pop(context.client.id, None)
+    client_id = context.client.id
+    _LISTENERS.pop(client_id, None)
+    _SESSION_LISTENERS.pop(client_id, None)
 
 
-def notify_account_changed() -> None:
-    """通知各客户端刷新；跳过已删除客户端，单个回调异常不影响其他页。"""
-    for client_id, listeners in list(_LISTENERS.items()):
+def _dispatch(listeners_by_client: dict[str, list[Callable[[], None]]]) -> None:
+    """向存活客户端投递回调；跳过已删除客户端，单个回调异常不影响其他页。"""
+    for client_id, listeners in list(listeners_by_client.items()):
         client = Client.instances.get(client_id)
         if client is None or client.is_deleted:
-            _LISTENERS.pop(client_id, None)
+            listeners_by_client.pop(client_id, None)
             continue
         for listener in list(listeners):
             # safe_invoke 会在该 client 上下文中执行并兜住异常
             client.safe_invoke(listener)
+
+
+def notify_account_changed() -> None:
+    """通知各客户端账号/凭证集合变化，触发各页完整刷新。"""
+    _dispatch(_LISTENERS)
+
+
+def notify_session_health_changed() -> None:
+    """通知各客户端登录态检测结论已更新，只刷新显示。"""
+    _dispatch(_SESSION_LISTENERS)
 
 
 def notify_credential_updated(message: str) -> None:

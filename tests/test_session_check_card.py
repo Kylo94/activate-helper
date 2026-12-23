@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
 
 from app.session_verify import STATUS_INVALID, STATUS_OK, STATUS_UNKNOWN, SessionCheckResult
-from app.ui import services, session_check_card
-from app.ui.pages import dashboard_page
+from app.ui import app as ui_app
+from app.ui import services, session_check_card, state
+from app.ui.pages import accounts_page, dashboard_page
 
 
 def _result(
@@ -132,3 +138,152 @@ def test_card_flat_rows_no_fold_and_keeps_check_buttons() -> None:
     assert "def do_one" in source
     assert "on_click=lambda h=health: do_one(h)" in source
     assert "overall_badge(health)" in source
+
+
+# ---- 工作台 / 账号页 / 顶部灯协同回归 ----
+
+
+@dataclass
+class _Account:
+    id: int
+    name: str
+
+
+class _FakeUserStorage(dict[str, Any]):
+    pass
+
+
+@pytest.fixture
+def cache_env(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[_FakeUserStorage, dict[int, dict[str, str]]]:
+    """隔离共享缓存与凭证读取，不触网、不建数据库。"""
+    user_storage = _FakeUserStorage()
+    fake_app = SimpleNamespace(storage=SimpleNamespace(user=user_storage))
+    monkeypatch.setattr(session_check_card, "app", fake_app)
+    monkeypatch.setattr(
+        session_check_card,
+        "list_accounts",
+        lambda: [_Account(1, "账号1"), _Account(2, "账号2")],
+    )
+    creds: dict[int, dict[str, str]] = {
+        1: {"uin": "10001", "skey": "skey-1"},
+        2: {"uin": "10002", "skey": "skey-2"},
+    }
+    monkeypatch.setattr(
+        session_check_card,
+        "load_session_cookies",
+        lambda aid, settings: dict(creds.get(aid, {})),
+    )
+    monkeypatch.setattr(
+        session_check_card, "load_credentials_for_run", lambda aid, settings: {}
+    )
+    monkeypatch.setattr(
+        session_check_card,
+        "get_settings",
+        lambda: SimpleNamespace(timezone="Asia/Shanghai"),
+    )
+    return user_storage, creds
+
+
+def test_health_status_uses_one_shared_priority() -> None:
+    assert session_check_card.health_status(_health(1)) == STATUS_OK
+    assert (
+        session_check_card.health_status(_health(2, skey=STATUS_INVALID))
+        == STATUS_INVALID
+    )
+    # 未导入任何凭证时三路全 unknown，不得当成「已验证」
+    unknown = _health(3)
+    unknown.session = _result(qc=STATUS_UNKNOWN, skey=STATUS_UNKNOWN, helper=STATUS_UNKNOWN)
+    assert session_check_card.health_status(unknown) == STATUS_UNKNOWN
+    stale = _health(4)
+    stale.stale = True
+    assert session_check_card.health_status(stale) == STATUS_UNKNOWN
+    assert session_check_card.health_status(
+        services.AccountHealth(account_id=5, name="账号5", error="检测失败")
+    ) == STATUS_UNKNOWN
+
+
+def test_overall_badge_distinguishes_unverified_and_stale() -> None:
+    unknown = _health(3)
+    unknown.session = _result(qc=STATUS_UNKNOWN, skey=STATUS_UNKNOWN, helper=STATUS_UNKNOWN)
+    assert session_check_card.overall_badge(unknown) == ("未验证", "ah-muted")
+    stale = _health(4)
+    stale.stale = True
+    assert session_check_card.overall_badge(stale) == ("待复检", "ah-muted")
+    assert session_check_card.overview_summary([_health(1), stale]) == (
+        "2 个账号 · 1 正常 · 1 待复检"
+    )
+
+
+def test_merge_cached_healths_keeps_other_accounts(cache_env: Any) -> None:
+    """行内检测只更新目标账号，不能把其他账号从总览里冲掉。"""
+    first = _health(1)
+    second = _health(2, skey=STATUS_INVALID)
+    session_check_card.merge_cached_healths([first, second], "12-23 10:00:00")
+    session_check_card.merge_cached_healths([_health(2)], "12-23 10:01:00")
+    healths, checked_at = session_check_card.load_cached_healths()
+    assert checked_at == "12-23 10:01:00"
+    assert [h.account_id for h in healths] == [1, 2]
+    assert session_check_card.health_status(healths[0]) == STATUS_OK
+    assert session_check_card.health_status(healths[1]) == STATUS_OK
+
+
+def test_credential_change_invalidates_only_affected_account(cache_env: Any) -> None:
+    """重登某个账号后，只有该账号变「待复检」，不会继续显示旧异常。"""
+    _, creds = cache_env
+    session_check_card.merge_cached_healths(
+        [_health(1), _health(2, skey=STATUS_INVALID)], "12-23 10:00:00"
+    )
+    creds[2] = {"uin": "10002", "skey": "skey-2-refreshed"}
+    healths, _ = session_check_card.load_cached_healths()
+    by_id = {h.account_id: h for h in healths}
+    assert by_id[1].stale is False
+    assert session_check_card.health_status(by_id[1]) == STATUS_OK
+    assert by_id[2].stale is True
+    assert by_id[2].session is None
+    assert by_id[2].needs_attention is False
+    assert session_check_card.cached_session_for(2) is None
+    assert session_check_card.overall_badge(by_id[2]) == ("待复检", "ah-muted")
+    assert session_check_card.health_to_dict(by_id[1])["stale"] is False
+    assert session_check_card.health_to_dict(by_id[2])["stale"] is True
+
+
+def test_invalidate_cached_healths_marks_stale(cache_env: Any) -> None:
+    session_check_card.merge_cached_healths([_health(1), _health(2)], "12-23 10:00:00")
+    session_check_card.invalidate_cached_healths([2])
+    healths, _ = session_check_card.load_cached_healths()
+    by_id = {h.account_id: h for h in healths}
+    assert by_id[1].stale is False
+    assert by_id[2].stale is True
+    assert by_id[2].session is None
+
+
+def test_accounts_summary_matches_shared_verdict() -> None:
+    assert accounts_page.verification_summary(None, 7, 7).endswith("登录态未验证")
+    unknown_only = _result(
+        qc=STATUS_UNKNOWN, skey=STATUS_UNKNOWN, helper=STATUS_UNKNOWN
+    )
+    assert accounts_page.verification_summary(unknown_only, 7, 7).endswith("登录态未验证")
+    assert accounts_page.verification_summary(_result(), 7, 7).endswith("登录态已验证")
+    assert "登录态失效" in accounts_page.verification_summary(
+        _result(skey=STATUS_INVALID), 7, 7
+    )
+    unknown = _health(3)
+    unknown.session = unknown_only
+    assert session_check_card.overview_summary([unknown]) == "1 个账号 · 1 未验证"
+
+
+def test_workbench_accounts_and_header_share_health_channel() -> None:
+    """两页与顶部灯都订阅登录态专用通道，账号页不再维护局部结论。"""
+    card_src = Path(session_check_card.__file__).read_text(encoding="utf-8")
+    accounts_src = Path(accounts_page.__file__).read_text(encoding="utf-8")
+    header_src = Path(ui_app.__file__).read_text(encoding="utf-8")
+    state_src = Path(state.__file__).read_text(encoding="utf-8")
+    assert "state.subscribe_session_health" in card_src
+    assert "state.subscribe_session_health" in accounts_src
+    assert "state.subscribe_session_health" in header_src
+    assert "notify_session_health_changed" in card_src
+    assert "notify_session_health_changed" in accounts_src
+    assert "verify_state" not in accounts_src
+    assert "def subscribe_session_health" in state_src

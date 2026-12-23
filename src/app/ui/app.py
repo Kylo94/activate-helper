@@ -88,28 +88,41 @@ def _build_page(settings: Settings) -> None:
                 records = ui.tab("运行记录", icon="history")
 
     def refresh_health_chip() -> None:
-        """只读状态灯：展示多账号登录态概览，点进去看明细（不做账号切换）。"""
+        """只读状态灯：与工作台/账号页共用缓存，点进去看明细（不做账号切换）。"""
         if health_chip is None:
             return
+        from app.session_verify import STATUS_INVALID, STATUS_UNKNOWN
         from app.ui import session_check_card
 
-        healths, checked_at = session_check_card.load_cached_healths()
+        healths, checked_at = session_check_card.load_cached_healths(settings)
+        css = "ah-muted"
         if not healths:
             health_chip.text = "账号健康 · 未检测"
             health_chip.tooltip("点击到工作台做一次登录态检测")
-            return
-        attention = sum(1 for h in healths if h.needs_attention)
-        health_chip.text = (
-            f"账号健康 · {len(healths)} 正常" if attention == 0
-            else f"账号健康 · {attention} 待处理"
-        )
-        health_chip.tooltip(
-            f"{len(healths)} 个账号 · {attention} 个待处理"
-            + (f"（{checked_at} 检测）" if checked_at else "")
-            + "\n点击到工作台查看登录态总览"
-        )
+        else:
+            statuses = [session_check_card.health_status(h) for h in healths]
+            attention = sum(1 for s in statuses if s == STATUS_INVALID)
+            stale = sum(1 for h in healths if h.stale)
+            unknown = sum(1 for s in statuses if s == STATUS_UNKNOWN)
+            if attention:
+                health_chip.text = f"账号健康 · {attention} 待处理"
+                css = "text-negative"
+            elif stale:
+                health_chip.text = f"账号健康 · {stale} 待复检"
+            elif unknown:
+                health_chip.text = f"账号健康 · {unknown} 未验证"
+            else:
+                health_chip.text = f"账号健康 · {len(healths)} 正常"
+                css = "text-positive"
+            health_chip.tooltip(
+                session_check_card.overview_summary(healths)
+                + (f"（{checked_at} 检测）" if checked_at else "")
+                + "\n点击到工作台查看登录态总览"
+            )
+        health_chip.classes(add=css, remove="ah-muted text-positive text-negative")
 
     state.subscribe(refresh_health_chip)
+    state.subscribe_session_health(refresh_health_chip)
     refresh_health_chip()
 
     def _prompt_activity_update() -> None:

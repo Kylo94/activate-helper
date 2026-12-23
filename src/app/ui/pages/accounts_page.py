@@ -27,7 +27,7 @@ from app.session_verify import (
     SessionCheckResult,
 )
 from app.sessions.login_cancel import LoginCancel, LoginCancelled
-from app.ui import services, share_relay, state
+from app.ui import services, session_check_card, share_relay, state
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -72,22 +72,25 @@ def verification_marks(
 
 
 def verification_summary(result: SessionCheckResult | None, ready: int, total: int) -> str:
-    """顶部摘要：配置就绪数与登录态验证结论分开写。"""
+    """顶部摘要：配置就绪数与登录态验证结论分开写，与工作台共用判定口径。"""
     base = f"配置 {ready}/{total} 就绪"
     if result is None:
-        return f"{base} · 登录态未检测"
-    if result.overall_ok:
+        return f"{base} · 登录态未验证"
+    statuses = (result.skey_status, result.qc_status, result.helper_status)
+    if STATUS_INVALID in statuses:
+        invalid = [
+            label
+            for label, status in (
+                ("QQ", result.skey_status),
+                ("道聚城", result.qc_status),
+                ("助手", result.helper_status),
+            )
+            if status == STATUS_INVALID
+        ]
+        return f"{base} · 登录态失效：{'、'.join(invalid) if invalid else '未知渠道'}"
+    if STATUS_OK in statuses:
         return f"{base} · 登录态已验证"
-    invalid = [
-        label
-        for label, status in (
-            ("QQ", result.skey_status),
-            ("道聚城", result.qc_status),
-            ("助手", result.helper_status),
-        )
-        if status == STATUS_INVALID
-    ]
-    return f"{base} · 登录态失效：{'、'.join(invalid) if invalid else '未知渠道'}"
+    return f"{base} · 登录态未验证"
 
 
 # 登录说明弹窗的文案：只描述本机行为与各码用途，给用户一个可随时查看的入口。
@@ -148,11 +151,21 @@ def render(settings: Settings) -> None:
     # 验证进度：后台线程只入队，UI 线程由 timer 消费（控件更新必须在事件循环线程）
     verify_queue: list[str] = []
     verifying = {"active": False}
-    # 最近一次三路探测结果：与「凭证填全」分开显示，切换账号即清空
-    verify_state: dict[str, SessionCheckResult | None] = {"result": None}
     # 当前活跃登录的取消器：有头登录（账密/浏览器扫码）用它中断 wait_for_* 轮询，
     # 避免用户关闭网页/取消后后台线程仍等到 300 秒超时、浏览器迟迟不关。
     active_login: dict[str, LoginCancel | None] = {"cancel": None}
+
+    def current_health() -> services.AccountHealth | None:
+        """从工作台/顶部共用的缓存取当前账号登录态，保证两页结论一致。"""
+        aid = selected["id"]
+        if aid is None:
+            return None
+        healths, _ = session_check_card.load_cached_healths(settings)
+        return next((h for h in healths if h.account_id == aid), None)
+
+    def current_verify_result() -> SessionCheckResult | None:
+        health = current_health()
+        return health.session if health is not None else None
 
     def cancel_active_login() -> None:
         cancel = active_login["cancel"]
@@ -178,7 +191,6 @@ def render(settings: Settings) -> None:
         selected["id"] = state.selected_account_id()
         verify_queue.clear()
         verifying["active"] = False
-        verify_state["result"] = None
         refresh_credentials()
         refresh_role_area()
         refresh_accounts_meta()
@@ -187,6 +199,18 @@ def render(settings: Settings) -> None:
     def sync_meta_only() -> None:
         """凭证变更后只刷新顶部就绪度提示（通过订阅者通知）。"""
         state.notify_account_changed()
+
+    def refresh_from_shared() -> None:
+        """共享缓存更新后只刷新显示，不触发新的探测（避免循环）。"""
+        refresh_accounts_meta()
+        refresh_credentials()
+        refresh_guide()
+
+    def sync_credentials_changed() -> None:
+        """凭证变更后自动作废旧结论并复检，结果回写共享缓存。"""
+        health = current_health()
+        if health is not None and health.stale:
+            asyncio.create_task(auto_verify())
 
     def refresh_accounts_meta() -> None:
         """刷新账号列表区的读信息（当前账号名 / 登录态摘要）。"""
@@ -201,14 +225,17 @@ def render(settings: Settings) -> None:
         statuses = services.channel_statuses(aid, settings)
         ready = sum(1 for s in statuses if s.ready)
         name = account.name if account else f"#{aid}"
-        result = verify_state["result"]
+        health = current_health()
+        result = health.session if health is not None else None
         area.text = f"{name} · {verification_summary(result, ready, len(statuses))}"
-        if result is None:
-            area.classes(add="ah-muted", remove="text-positive text-negative")
-        elif result.overall_ok:
-            area.classes(add="text-positive", remove="ah-muted text-negative")
-        else:
-            area.classes(add="text-negative", remove="ah-muted text-positive")
+        status = (
+            session_check_card.health_status(health) if health is not None else STATUS_UNKNOWN
+        )
+        css = {
+            STATUS_OK: "text-positive",
+            STATUS_INVALID: "text-negative",
+        }.get(status, "ah-muted")
+        area.classes(add=css, remove="ah-muted text-positive text-negative")
 
     # ---------- 渠道卡片 + 高级凭证 ----------
     def refresh_credentials() -> None:
@@ -225,7 +252,7 @@ def render(settings: Settings) -> None:
             refresh_guide()
             return
         statuses = services.channel_statuses(aid, settings)
-        marks = verification_marks(verify_state["result"])
+        marks = verification_marks(current_verify_result())
         with area:
             with ui.element("div").classes("ah-channel-grid w-full"):
                 for st in statuses:
@@ -264,6 +291,7 @@ def render(settings: Settings) -> None:
                         )
         refresh_extra_credentials()
         refresh_guide()
+        sync_credentials_changed()
 
     def refresh_extra_credentials() -> None:
         """「其他」区的云游戏票据与 COLG Cookie 输入状态。"""
@@ -1453,29 +1481,47 @@ def render(settings: Settings) -> None:
         finally:
             active_login["cancel"] = None
 
+    def apply_verify_result(aid: int, result: SessionCheckResult) -> None:
+        """探测结果写回共享缓存，并同步工作台总览与顶部状态灯。"""
+        account = next((a for a in list_accounts() if a.id == aid), None)
+        health = services.AccountHealth(
+            account_id=aid,
+            name=account.name if account else f"#{aid}",
+            session=result,
+        )
+        session_check_card.merge_cached_healths([health], settings=settings)
+        state.notify_session_health_changed()
+        refresh_from_shared()
+
     async def auto_verify() -> None:
-        """进页 / 切账号后自动做一次只读探测，让「就绪」区分于「有效」。
+        """进页 / 切账号 / 凭证变更后自动做一次只读探测，结果共享给工作台。
 
         不弹二维码、不改凭证；探测失败静默保留「未检测」。
-        本页的检测入口在「登录渠道」卡片头部，具体哪路失效由下方渠道行显示。
+        本页与工作台的检测共用同一套 verify_session 和同一份结果缓存。
         """
         aid = selected["id"]
         if aid is None or verifying["active"]:
             return
+        verifying["active"] = True
+        fp_before = session_check_card.credential_fingerprint(aid, settings)
         try:
             result = await run.io_bound(services.verify_session, aid, settings)
         except Exception:  # noqa: BLE001 - 自动探测是非关键路径
             return
+        finally:
+            verifying["active"] = False
         if selected["id"] != aid:
             return
-        verify_state["result"] = result
-        refresh_accounts_meta()
-        refresh_credentials()
+        # 探测期间用户刚扫码/导入了新凭证：旧结果作废，立刻重测
+        if session_check_card.credential_fingerprint(aid, settings) != fp_before:
+            asyncio.create_task(auto_verify())
+            return
+        apply_verify_result(aid, result)
 
     async def manual_verify() -> None:
         """「登录渠道」卡片的手动检测：三路只读探测 + 明确反馈。
 
-        与进页自动探测共用同一套 verify_session；区别是这里给出成功/失效结论，
+        与进页自动探测、工作台检测共用同一套 verify_session 和同一份缓存；
         具体哪个渠道失效由下方渠道行的图标与颜色呈现（本页才显示明细）。
         """
         aid = selected["id"]
@@ -1489,6 +1535,7 @@ def render(settings: Settings) -> None:
         btn = holder.get("verify_btn")
         if isinstance(btn, ui.button):
             btn.props("loading")
+        fp_before = session_check_card.credential_fingerprint(aid, settings)
         try:
             result = await run.io_bound(services.verify_session, aid, settings)
         except Exception as exc:  # noqa: BLE001 - 检测失败给出可读原因
@@ -1500,12 +1547,13 @@ def render(settings: Settings) -> None:
                 btn.props(remove="loading")
         if selected["id"] != aid:
             return
-        verify_state["result"] = result
-        refresh_accounts_meta()
-        refresh_credentials()
-        if result.overall_ok:
-            ui.notify("登录态已验证：三路均有效", type="positive")
-        else:
+        if session_check_card.credential_fingerprint(aid, settings) != fp_before:
+            ui.notify("凭证已更新，正在重新检测…", type="info")
+            asyncio.create_task(auto_verify())
+            return
+        apply_verify_result(aid, result)
+        statuses = (result.skey_status, result.qc_status, result.helper_status)
+        if STATUS_INVALID in statuses:
             invalid = [
                 label
                 for label, status in (
@@ -1519,6 +1567,10 @@ def render(settings: Settings) -> None:
                 f"登录态失效：{'、'.join(invalid) or '未知渠道'}，请在下方渠道重新登录",
                 type="warning",
             )
+        elif STATUS_OK in statuses:
+            ui.notify("登录态已验证，结果已同步到工作台与顶部状态灯", type="positive")
+        else:
+            ui.notify("三路均未检测到有效登录态，请按下方渠道扫码", type="warning")
 
     # ---------- 道聚城绑定角色 ----------
     def refresh_role_area(view: services.BoundRoleView | None = None) -> None:
@@ -1570,16 +1622,21 @@ def render(settings: Settings) -> None:
         )
         qr_ready = sum(1 for k in services.PRIMARY_QR_CHANNELS if ready_keys.get(k))
         qr_done = qr_ready == len(services.PRIMARY_QR_CHANNELS)
-        result = verify_state["result"]
-        verified = bool(result and result.overall_ok)
+        health = current_health()
+        verified = (
+            health is not None
+            and session_check_card.health_status(health) == STATUS_OK
+        )
         steps = [
             (1, "添加账号", has_account, "已有账号" if has_account else "先建一个账号"),
             (2, "扫三个码", qr_done, f"已就绪 {qr_ready}/3：QQ 主态 / 道聚城 / 助手"),
             (
                 3,
-                "去工作台验证",
+                "验证登录态",
                 verified,
-                "已验证" if verified else "登录态验证在工作台顶部，去那里检测",
+                "已验证 · 工作台与账号页共用结果"
+                if verified
+                else "点本页「登录态检测」或工作台「检测」，结果两处共享",
             ),
         ]
         with area:
@@ -1627,7 +1684,7 @@ def render(settings: Settings) -> None:
                 holder["verify_btn"] = ui.button(
                     "登录态检测", icon="verified_user", on_click=manual_verify
                 ).classes("ah-btn").props("color=primary size=sm").tooltip(
-                    "只读检测当前账号三路登录态；具体哪路失效在下方渠道行显示"
+                    "只读检测当前账号三路登录态；具体哪路失效在下方渠道行显示，结果同步到工作台与顶部状态灯"
                 )
                 ui.button(
                     "登录说明", icon="help_outline", on_click=open_login_guide_dialog
@@ -1702,10 +1759,12 @@ def render(settings: Settings) -> None:
             )
         holder["role_area"] = ui.column().classes("w-full q-mt-sm")
 
-    # 登录态验证已统一到工作台顶部卡片；本页仅保留进页自动只读探测用于渠道标记。
+    # 两页共用同一份登录态缓存：本页负责明细与重处理，工作台负责总览，
+    # 任一侧检测或凭证变更都会同步另一侧与顶部状态灯。
     state.subscribe(sync_selected)
+    state.subscribe_session_health(refresh_from_shared)
     refresh_accounts()
     refresh_credentials()
     refresh_accounts_meta()
-    # 进页即自动探测一次（只读），顶部「就绪」同步反映真实有效性
+    # 进页即自动探测一次（只读），结果同步到共享缓存
     ui.timer(0.3, lambda: asyncio.create_task(auto_verify()), once=True)

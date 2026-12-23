@@ -1650,16 +1650,19 @@ class AccountHealth:
     session: SessionCheckResult | None = None
     role: BoundRoleView | None = None
     error: str = ""  # 检测本身抛异常时的可读原因
+    stale: bool = False  # 凭证已变更、旧检测结论已作废，待复检（不算失效）
 
     @property
     def overall_ok(self) -> bool:
-        """三路登录态无明确失效即视为正常；未检测到的账号不算健康。"""
-        return self.session is not None and self.session.overall_ok
+        """三路登录态无明确失效即视为正常；未检测/已作废的账号不算健康。"""
+        return not self.stale and self.session is not None and self.session.overall_ok
 
     @property
     def needs_attention(self) -> bool:
-        """是否需要在总览里前置显示（失效或检测失败）。"""
-        return bool(self.error) or (self.session is not None and not self.session.overall_ok)
+        """是否需要在总览里前置显示（失效或检测失败）；待复检不算异常。"""
+        return bool(self.error) or (
+            self.session is not None and not self.session.overall_ok
+        )
 
 
 def _check_one_health(account_id: int, name: str, settings: Settings) -> AccountHealth:

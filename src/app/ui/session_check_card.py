@@ -1,6 +1,9 @@
-"""工作台顶部的多账号登录态总览卡片。
+"""多账号登录态的共享缓存与工作台总览卡片。
 
 一次看全部账号的登录态整体结论，取代原先「只查当前选中账号」的三行卡片。
+本模块是登录态结论的**单一数据源**：工作台总览、账号页渠道标记、顶部健康灯
+都读写同一份会话缓存，并通过 ``state.notify_session_health_changed()`` 同步刷新。
+
 设计要点：
 
 - 工作台只给结论：每个账号一行，账号名用颜色代表整体登录态，不再展开
@@ -8,21 +11,27 @@
 - 手动触发，保留「检测运行账号 / 一键检测全部」双按钮，每行另有单账号
   「登录态检测」按钮；进页面显示上次结果。
 - 全部账号平铺展示（问题账号前置），不再折叠；明细区 220px 封顶滚动。
-- 检测结果缓存在用户会话里，切页/刷新不丢。
+- 缓存按账号合并，单账号复检不会冲掉其他账号的结论；凭证指纹变化时旧结论
+  自动作废为「待复检」（不计异常），避免账号页重登后工作台还显示过时异常。
 - 点某账号「去处理」先把该账号设为选中再跳账号页，避免改错账号。
 
-登录态探测复用 services 层的只读封装，本模块只负责展示与交互。
+登录态探测复用 services 层的只读封装，本模块只负责缓存、展示与交互。
 """
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from typing import Any
 
 from nicegui import app, run, ui
 
-from app.accounts import list_accounts
-from app.config import Settings
+from app.accounts import (
+    list_accounts,
+    load_credentials_for_run,
+    load_session_cookies,
+)
+from app.config import Settings, get_settings
 from app.core.timeutil import now_in_tz
 from app.session_verify import (
     STATUS_INVALID,
@@ -34,6 +43,19 @@ from app.session_verify import (
 from app.ui import navigation, services, state
 
 _CACHE_KEY = "session_health_overview"
+# 参与登录态判定的凭证键；任一变化都使缓存中的检测结论失效。
+_FINGERPRINT_KEYS = (
+    "uin",
+    "p_uin",
+    "skey",
+    "p_skey",
+    "djc_skey",
+    "openid",
+    "access_token",
+    "helper_userId",
+    "helper_token",
+    "helper_roleId",
+)
 _DETAIL_MAX_HEIGHT = "220px"
 _IDLE_HINT = "点「检测选中账号」或「一键检测全部」查看登录态（只读，不改会话）"
 _CHANNELS = (
@@ -93,15 +115,64 @@ def split_healths(
     return attention, normal
 
 
+def health_status(health: services.AccountHealth) -> str:
+    """统一判定口径：invalid > ok > unknown。
+
+    工作台、账号页与顶部健康灯共用这一口径，避免「工作台正常、账号页未验证」
+    或「凭证已变却仍显示旧结论」这类互相打架的显示。
+    """
+    if health.stale or health.error or health.session is None:
+        return STATUS_UNKNOWN
+    statuses = (
+        health.session.qc_status,
+        health.session.skey_status,
+        health.session.helper_status,
+    )
+    if STATUS_INVALID in statuses:
+        return STATUS_INVALID
+    if STATUS_OK in statuses:
+        return STATUS_OK
+    return STATUS_UNKNOWN
+
+
 def overview_summary(healths: list[services.AccountHealth]) -> str:
-    """汇总条文案：账号总数 + 正常/待处理数量，不重复各路细节。"""
+    """汇总条文案：账号总数 + 正常/待处理/待复检/未验证数量，不重复各路细节。"""
     if not healths:
         return "未配置账号"
     attention = sum(1 for h in healths if h.needs_attention)
-    normal = len(healths) - attention
-    if attention == 0:
+    stale = sum(1 for h in healths if h.stale)
+    unverified = sum(
+        1
+        for h in healths
+        if not h.stale and not h.needs_attention and health_status(h) == STATUS_UNKNOWN
+    )
+    normal = len(healths) - attention - stale - unverified
+    if attention == 0 and stale == 0 and unverified == 0:
         return f"{len(healths)} 个账号 · 全部正常"
-    return f"{len(healths)} 个账号 · {normal} 正常 · {attention} 待处理"
+    parts = [f"{normal} 正常"] if normal else []
+    if attention:
+        parts.append(f"{attention} 待处理")
+    if stale:
+        parts.append(f"{stale} 待复检")
+    if unverified:
+        parts.append(f"{unverified} 未验证")
+    return f"{len(healths)} 个账号 · " + " · ".join(parts)
+
+
+def credential_fingerprint(account_id: int, settings: Settings | None = None) -> str:
+    """当前登录凭证的内容指纹；任一凭证变化都会改变结果。
+
+    只返回摘要，绝不把凭证明文写进 ``app.storage.user``。读取失败时返回空串，
+    调用方据此跳过失效判定，避免数据库瞬断误伤缓存。
+    """
+    settings = settings or get_settings()
+    try:
+        creds = load_session_cookies(account_id, settings)
+        creds.update(load_credentials_for_run(account_id, settings))
+    except Exception:  # noqa: BLE001 - 指纹只用于缓存失效，读取失败不做失效
+        return ""
+    payload = "\x1f".join(f"{key}={creds[key]}" for key in _FINGERPRINT_KEYS if creds.get(key))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
 
 
 def health_to_dict(health: services.AccountHealth) -> dict[str, Any]:
@@ -110,6 +181,7 @@ def health_to_dict(health: services.AccountHealth) -> dict[str, Any]:
         "account_id": health.account_id,
         "name": health.name,
         "error": health.error,
+        "stale": health.stale,
     }
     if health.session is not None:
         data["session"] = {
@@ -137,7 +209,10 @@ def health_from_dict(data: dict[str, Any]) -> services.AccountHealth | None:
     except (KeyError, TypeError, ValueError):
         return None
     health = services.AccountHealth(
-        account_id=account_id, name=name, error=str(data.get("error") or "")
+        account_id=account_id,
+        name=name,
+        error=str(data.get("error") or ""),
+        stale=bool(data.get("stale", False)),
     )
     raw_session = data.get("session")
     if isinstance(raw_session, dict):
@@ -162,24 +237,132 @@ def health_from_dict(data: dict[str, Any]) -> services.AccountHealth | None:
     return health
 
 
-def load_cached_healths() -> tuple[list[services.AccountHealth], str]:
-    """读取会话缓存，返回 (结果, 检测时间文案)；无缓存返回空列表。"""
+def _raw_cache() -> dict[str, Any]:
     raw = app.storage.user.get(_CACHE_KEY)
-    if not isinstance(raw, dict):
-        return [], ""
+    return raw if isinstance(raw, dict) else {}
+
+
+def _cache_fingerprints(raw: dict[str, Any]) -> dict[str, str]:
+    fps = raw.get("fingerprints")
+    if not isinstance(fps, dict):
+        return {}
+    return {str(k): str(v) for k, v in fps.items()}
+
+
+def load_cached_healths(
+    settings: Settings | None = None,
+) -> tuple[list[services.AccountHealth], str]:
+    """读取共享缓存，返回 (结果, 检测时间文案)。
+
+    自动校正两种过时情况：已删除的账号剔除；凭证指纹与当前不符的账号旧结论
+    作废为「待复检」（不计异常），避免账号页重登后工作台仍显示旧异常。
+    """
+    raw = _raw_cache()
     items = raw.get("items")
     if not isinstance(items, list):
         return [], ""
-    healths = [health_from_dict(item) for item in items if isinstance(item, dict)]
-    return [h for h in healths if h is not None], str(raw.get("checked_at") or "")
+    accounts = {a.id: a.name for a in list_accounts()}
+    fps = _cache_fingerprints(raw)
+    healths: list[services.AccountHealth] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        health = health_from_dict(item)
+        if health is None or health.account_id not in accounts:
+            continue
+        health.name = accounts[health.account_id]
+        fingerprint = credential_fingerprint(health.account_id, settings)
+        if fingerprint and fps.get(str(health.account_id)) != fingerprint:
+            health.session = None
+            health.role = None
+            health.error = ""
+            health.stale = True
+        healths.append(health)
+    return healths, str(raw.get("checked_at") or "")
 
 
-def save_cached_healths(healths: list[services.AccountHealth], checked_at: str) -> None:
-    """把本轮结果写入会话缓存，切页/刷新后可恢复。"""
+def save_cached_healths(
+    healths: list[services.AccountHealth],
+    checked_at: str,
+    settings: Settings | None = None,
+) -> None:
+    """把本轮结果写入会话缓存，并记录每个账号的凭证指纹。"""
     app.storage.user[_CACHE_KEY] = {
         "checked_at": checked_at,
         "items": [health_to_dict(h) for h in healths],
+        "fingerprints": {
+            str(h.account_id): credential_fingerprint(h.account_id, settings) for h in healths
+        },
     }
+
+
+def merge_cached_healths(
+    healths: list[services.AccountHealth],
+    checked_at: str | None = None,
+    settings: Settings | None = None,
+) -> list[services.AccountHealth]:
+    """按账号合并检测结果：只更新本次涉及的账号，保留其他账号上次结论。"""
+    settings = settings or get_settings()
+    raw = _raw_cache()
+    items = raw.get("items")
+    previous = (
+        [health_from_dict(i) for i in items if isinstance(i, dict)]
+        if isinstance(items, list)
+        else []
+    )
+    by_id = {h.account_id: h for h in previous if h is not None}
+    for health in healths:
+        health.stale = False
+        by_id[health.account_id] = health
+    valid_ids = {a.id for a in list_accounts()}
+    final = [by_id[aid] for aid in sorted(by_id) if aid in valid_ids]
+    fps = _cache_fingerprints(raw)
+    for health in healths:
+        fps[str(health.account_id)] = credential_fingerprint(health.account_id, settings)
+    app.storage.user[_CACHE_KEY] = {
+        "checked_at": checked_at
+        or now_in_tz(settings.timezone).strftime("%m-%d %H:%M:%S"),
+        "items": [health_to_dict(h) for h in final],
+        "fingerprints": {str(h.account_id): fps.get(str(h.account_id), "") for h in final},
+    }
+    return final
+
+
+def invalidate_cached_healths(
+    account_ids: list[int], settings: Settings | None = None
+) -> None:
+    """凭证变更后把受影响账号的旧结论作废为「待复检」，不误报异常。"""
+    raw = _raw_cache()
+    items = raw.get("items")
+    if not isinstance(items, list):
+        return
+    del settings  # 保留统一签名，供调用方无分支传入
+    wanted = set(account_ids)
+    changed = False
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        try:
+            aid = int(item["account_id"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if aid in wanted:
+            item["session"] = None
+            item["role"] = None
+            item["error"] = ""
+            item["stale"] = True
+            changed = True
+    if changed:
+        raw["items"] = items
+        app.storage.user[_CACHE_KEY] = raw
+
+
+def cached_session_for(
+    account_id: int, settings: Settings | None = None
+) -> SessionCheckResult | None:
+    """账号页取当前账号的共享检测结果；已作废/未检测返回 None。"""
+    healths, _ = load_cached_healths(settings)
+    return next((h.session for h in healths if h.account_id == account_id), None)
 
 
 def status_cell(health: services.AccountHealth, key: str) -> tuple[str, str, str]:
@@ -210,15 +393,17 @@ def role_cell(health: services.AccountHealth) -> tuple[str, str, str]:
 def overall_badge(health: services.AccountHealth) -> tuple[str, str]:
     """工作台单账号整体登录态徽标：(文案, 颜色类)。
 
-    工作台只展示整体结论，具体哪路失效交给账号页。未检测到的账号不算健康。
+    工作台只展示整体结论，具体哪路失效交给账号页。待复检与未检测均不算健康，
+    也不报异常。
     """
+    if health.stale:
+        return "待复检", _STATUS_CLASS[STATUS_UNKNOWN]
     if health.error:
         return "检测失败", _STATUS_CLASS[STATUS_UNKNOWN]
-    if health.session is None:
-        return "未检测", _STATUS_CLASS[STATUS_UNKNOWN]
-    if health.session.overall_ok:
-        return "正常", _STATUS_CLASS[STATUS_OK]
-    return "待处理", _STATUS_CLASS[STATUS_INVALID]
+    status = health_status(health)
+    if status == STATUS_UNKNOWN:
+        return ("未检测" if health.session is None else "未验证"), _STATUS_CLASS[STATUS_UNKNOWN]
+    return ("正常" if status == STATUS_OK else "待处理"), _STATUS_CLASS[status]
 
 
 def render(settings: Settings) -> None:
@@ -228,7 +413,9 @@ def render(settings: Settings) -> None:
     generation = {"value": 0}
 
     def summary_line(healths: list[services.AccountHealth]) -> str:
-        if healths and all(h.session is None and not h.error for h in healths):
+        if healths and all(
+            h.session is None and not h.error and not h.stale for h in healths
+        ):
             return _IDLE_HINT
         return overview_summary(healths)
 
@@ -238,19 +425,28 @@ def render(settings: Settings) -> None:
             return
         label.text = summary_line(healths)
         has_problem = any(h.needs_attention for h in healths)
+        has_uncertain = any(
+            h.stale or health_status(h) == STATUS_UNKNOWN for h in healths
+        )
+        css = (
+            "text-negative" if has_problem
+            else "ah-muted" if has_uncertain
+            else "text-positive"
+        )
         label.classes(
-            add="text-negative" if has_problem else "text-positive",
+            add=css,
             remove="ah-muted text-positive text-negative",
         )
 
     def one_row(health: services.AccountHealth) -> None:
         # 工作台只给整体结论：账号名颜色代表登录态，具体哪路失效只在账号页显示。
         badge_text, badge_css = overall_badge(health)
-        hint = (
-            relogin_hint(health.session)
-            if health.session and not health.session.overall_ok
-            else ""
-        )
+        if health.stale:
+            hint = "凭证已变更，旧结论已作废，点「检测」重新探测"
+        elif health.session and not health.session.overall_ok:
+            hint = relogin_hint(health.session)
+        else:
+            hint = ""
         with ui.row().classes("w-full items-center q-pa-xs gap-2 ah-session-row"):
             ui.label(f"#{health.account_id} {health.name}").classes(
                 f"text-caption text-weight-medium ellipsis {badge_css} flex-1"
@@ -297,11 +493,11 @@ def render(settings: Settings) -> None:
             footer.text = f"上次检测 {checked_at}" if checked_at else "尚未检测"
 
     def refresh_from_cache() -> None:
-        healths, checked_at = load_cached_healths()
+        healths, checked_at = load_cached_healths(settings)
         render_rows(healths, checked_at)
 
     def do_one(health: services.AccountHealth) -> None:
-        """行内「检测」：只重测这一个账号的登录态。"""
+        """行内「检测」：只重测这一个账号，结果合并进共享缓存。"""
         asyncio.create_task(do_check(account_ids=[health.account_id]))
 
     async def do_check(
@@ -332,11 +528,13 @@ def render(settings: Settings) -> None:
             if current_generation != generation["value"]:
                 return
             checked_at = now_in_tz(settings.timezone).strftime("%m-%d %H:%M:%S")
-            save_cached_healths(healths, checked_at)
-            render_rows(healths, checked_at)
-            attention = sum(1 for h in healths if h.needs_attention)
+            merged = merge_cached_healths(healths, checked_at, settings)
+            render_rows(merged, checked_at)
+            attention = sum(1 for h in merged if h.needs_attention)
+            # 同步顶部健康灯与已打开的账号页，避免两处结论不一致
+            state.notify_session_health_changed()
             ui.notify(
-                f"检测完成：{len(healths)} 个账号，{attention} 个待处理",
+                f"检测完成：{len(merged)} 个账号，{attention} 个待处理",
                 type="warning" if attention else "positive",
             )
         except Exception as exc:  # noqa: BLE001 - 检测失败只影响这张卡片
@@ -366,15 +564,18 @@ def render(settings: Settings) -> None:
                 icon="verified_user",
                 on_click=lambda: do_check(all_accounts=False),
             ).classes("ah-btn q-ml-auto").props("color=primary size=sm").tooltip(
-                "只检测工作台「运行账号」里选中的账号"
+                "只检测工作台「运行账号」里选中的账号；与账号页共用检测结果"
             )
             holder["check_all_btn"] = ui.button(
                 "一键检测全部",
                 icon="fact_check",
                 on_click=lambda: do_check(all_accounts=True),
-            ).classes("ah-btn").props("outline size=sm")
+            ).classes("ah-btn").props("outline size=sm").tooltip(
+                "检测全部账号；结果同步到账号页与顶部状态灯"
+            )
         holder["detail"] = ui.column().classes("w-full")
         holder["footer"] = ui.label("").classes("text-caption ah-muted q-mt-xs")
 
     refresh_from_cache()
     state.subscribe(reset)
+    state.subscribe_session_health(refresh_from_cache)
