@@ -205,6 +205,53 @@ class HttpClient:
             )
         )
 
+    def get_redirect_cookies(
+        self,
+        url: str,
+        *,
+        params: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> dict[str, str]:
+        """GET（不跟随重定向）并返回 302 响应 Set-Cookie 下发的 cookie。
+
+        用于「跳转接口由服务端下发登录态 cookie」的场景（如小酱油的
+        ``xychat_lumen_role`` 加密串）：调用方需要显式收集这些 cookie，
+        而不是等 Session 的 domain 匹配隐式带上。
+        """
+
+        last_error: Exception | None = None
+
+        session = self._get_session()
+
+        for attempt in range(self.retries):
+            try:
+                resp = session.get(
+                    url,
+                    params=params,
+                    headers=headers,
+                    allow_redirects=False,
+                    timeout=self.timeout,
+                )
+
+                if resp.status_code in (200, 302, 303, 307, 308):
+                    return dict(resp.cookies.get_dict())
+
+                if resp.status_code in (401, 504):
+                    self._retry_delay(attempt)
+
+                    last_error = HttpError(f"腾讯接口返回 {resp.status_code}，已重试")
+
+                    continue
+
+                raise HttpError(f"HTTP {resp.status_code}: {resp.text[:200]}")
+
+            except requests.RequestException as exc:
+                last_error = HttpError(f"请求异常: {exc}")
+
+                self._retry_delay(attempt)
+
+        raise HttpError(str(last_error) or "请求失败")
+
     def _do_text(self, request_fn: Callable[[requests.Session], requests.Response]) -> str:
 
         last_error: Exception | None = None

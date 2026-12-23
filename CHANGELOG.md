@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [2.14.3] - 2026-12-23
+
+### 修复
+
+- **小酱油周礼包一直领取失败却显示成功**：四层根因一并修复——① 旧适配器手工拼明文 PHP serialize 的 `xychat_lumen_role`，服务端已改为由 `user.game.qq.com/.../redirect/1/2` 的 302 `Set-Cookie` 下发加密串，旧格式恒返回 `err_code=11001 lumen api params is invalid`；② 只传 `uin/skey` 丢失完整 QQ Cookie 中的 `p_skey`/`pt4_token`，被服务端判游客 `xy_guest=1`、问答回「请登录后再试」，改为从 `ctx.cookies` 还原完整 QQ Cookie；③ 问答结构升级为 `tpl_type=="package"` + `content` 字典（旧版为 JSON 字符串），并去掉 `question`/`filter` 双重编码；④ 原代码完全不检查 `err_code` 与领取结果，所有失败都报「小酱油礼包处理完成」，现严格校验 0 成功 / 24002 已领取，其余显式归类失败或登录态失效。`HttpClient` 新增 `get_redirect_cookies()` 读取跳转下发的 Cookie。真实账号实测成功领取每周礼包（巨人之石），重复运行正确显示「已领取」跳过。
+
 ## [2.14.2] - 2026-12-21
 
 ### 修复

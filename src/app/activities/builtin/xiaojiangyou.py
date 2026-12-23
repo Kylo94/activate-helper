@@ -1,57 +1,62 @@
 """小酱油周礼包/生日礼包（Python 适配器）。
 
-走 xyapi.game.qq.com 的 JSONP 问答接口：先带角色查询 certificate，再问"每周礼包"/
-"生日礼包"，从 answer 里取 token/ams_id 等参数领取。角色通过 xychat_lumen_role
-序列化串注入 Cookie，按抓包格式原样复刻。
+走 xyapi.game.qq.com 的 JSONP 问答接口领取每周礼包与生日礼包。关键链路（2026-12 实测）：
+
+1. 用账号**完整 QQ Cookie**（含 ``p_skey`` / ``pt4_token``，仅 uin+skey 会被判游客）
+   请求 ``user.game.qq.com/php/helper/xychat/open/redirect/1/2``，从 302 的
+   ``Set-Cookie`` 取服务端下发的加密 ``xychat_lumen_role``。旧版手工拼明文 PHP
+   serialize 串已被服务端废弃，会返回 ``err_code=11001 lumen api params is invalid``。
+2. 带完整 QQ Cookie + 加密 lumen_role 调 ``/xiaoyue/service/async`` 取真实 certificate。
+3. 调 ``/xiaoyue/service/ask``，从 ``tpl_type=="package"`` 的 answer 节点解析礼包参数。
+4. 调 ``/xiaoyue/helper/package/get`` 领取，并严格校验 ``err_code``（0 成功、
+   24002 已领取），杜绝「失败也报处理完成」的假成功。
 """
 
 from __future__ import annotations
 
 import json
-import re
 import time
 from typing import Any
-from urllib.parse import quote
 
 from app.activities.base import Activity, ActivityContext, ActivityResult
 from app.activities.errors import ActivityError, ErrorKind
 from app.activities.registry import register
+from app.http.client import HttpError
 
-_CERTIFICATE_DEFAULT = "600eac0a8be98459477c30971c23f25cd63de6cc"
+_XY_ROLE_URL = "https://user.game.qq.com/php/helper/xychat/open/redirect/1/2"
+_XY_API = "https://xyapi.game.qq.com"
 _UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/92.0.4515.159 Safari/537.36 Edg/92.0.902.78"
 )
 _JSONP_CALLBACK = "jQuery171004811813596127945_{ts}"
+_ERR_ALREADY_RECEIVED = 24002
+_PACKAGE_KEYS = ("token", "ams_id", "package_group_id", "tool_id")
 
 
-def _utf8len(text: str) -> int:
-    return len(text.encode("utf-8"))
+def _qq_cookie_dict(ctx: ActivityContext) -> dict[str, str]:
+    """从 ctx.cookies（完整 QQ cookie JSON）还原字典。
+
+    若老数据缺失或非 JSON，回退到 uin/skey——此时小酱油大概率只能拿到游客态，
+    后续问答会明确报登录态失效，不再静默假装成功。
+    """
+    if ctx.cookies:
+        try:
+            data = json.loads(ctx.cookies)
+            if isinstance(data, dict):
+                return {str(k): str(v) for k, v in data.items() if v is not None}
+        except (ValueError, TypeError):
+            pass
+    return {"uin": ctx.uin, "skey": ctx.skey}
 
 
-def _encode_str(text: str) -> str:
-    return f's${_utf8len(text)}$"{text}";'
-
-
-def _build_lumen_role(role_id: str, role_name: str, partition_id: str) -> str:
-    raw = (
-        "a$10${"
-        's$6$"source";s$8$"xy_games";'
-        's$7$"game_id";s$1$"1";'
-        f's$7$"role_id";{_encode_str(role_id)}'
-        f's$9$"role_name";{_encode_str(role_name)}'
-        's$9$"system_id";s$1$"2";'
-        's$9$"region_id";s$1$"1";'
-        's$7$"area_id";s$1$"1";'
-        's$7$"plat_id";s$1$"1";'
-        f's$12$"partition_id";{_encode_str(partition_id)}'
-        's$7$"acctype";s$0$"";'
-        "}"
-    )
-    return quote(raw.replace("$", ":"))
+def _cookie_header(cookies: dict[str, str]) -> str:
+    return "; ".join(f"{k}={v}" for k, v in cookies.items())
 
 
 def _jsonp_to_dict(text: str) -> dict[str, Any]:
+    import re
+
     match = re.search(r"^[^(]+\((.*)\);?\s*$", text, re.DOTALL)
     payload = match.group(1) if match else text
     try:
@@ -61,38 +66,53 @@ def _jsonp_to_dict(text: str) -> dict[str, Any]:
         raise ActivityError(f"小酱油响应解析失败: {exc}") from exc
 
 
-def _extract_certificate(info: dict[str, Any]) -> str:
-    """从 async 响应提取凭证，兼容 result 为字符串/缺失的异常回包。
+def _check_err(data: dict[str, Any], label: str, details: list[str]) -> Any:
+    """校验 xyapi 的 err_code；0 才成功，24002 归已领取，其余一律显式失败。"""
+    code = data.get("err_code")
+    try:
+        code_int = int(code) if code is not None else -1
+    except (TypeError, ValueError):
+        code_int = -1
+    if code_int == 0:
+        return data.get("result")
+    msg = str(data.get("err_msg") or "未知错误")
+    if code_int == _ERR_ALREADY_RECEIVED:
+        raise ActivityError(f"{label}已领取", kind=ErrorKind.ALREADY_DONE, details=details)
+    kind = ErrorKind.LOGIN_INVALID if code_int in (11001, 10001) else ErrorKind.SERVER
+    raise ActivityError(
+        f"{label}失败（err_code={code_int}）：{msg}", kind=kind, details=details
+    )
 
-    小酱油在维护或风控时会把 ``result`` 返回成字符串（如「系统繁忙」），
-    直接 ``info['result'].get(...)`` 会抛 AttributeError 并被记为 internal。
-    此处统一降级为内置默认凭证，让后续问答步骤自行判定是否可领。
+
+def _extract_package(answer_result: Any) -> dict[str, str] | None:
+    """从 ask 的 result.answer 里提取礼包参数。
+
+    线上现用结构：``answer[i].tpl_type == "package"`` 且 ``content`` 是含
+    ``token`` / ``ams_id`` / ``package_group_id`` / ``tool_id`` 的 dict；
+    兼容旧版 ``content`` 为 JSON 字符串形态。
     """
-    result = info.get("result")
-    if isinstance(result, dict):
-        return str(result.get("certificate", _CERTIFICATE_DEFAULT))
-    return _CERTIFICATE_DEFAULT
-
-
-def _extract_answer_content(answer: dict[str, Any], index: int) -> str:
-    """从 ask 响应提取指定 answer 的 content，兼容异常回包。
-
-    服务端维护/风控时 ``result`` 会返回成字符串（如「系统繁忙」），直接读取
-    ``answer['result']['answer'][i]['content']`` 会抛 ``TypeError:
-    string indices must be integers``，被外层 except 吞掉后误记为「已领取」。
-    这里逐层做类型判断，任何非预期形态统一返回空串，由调用方跳过该礼包。
-    """
-    result = answer.get("result")
-    if not isinstance(result, dict):
-        return ""
-    items = result.get("answer")
-    if not isinstance(items, list) or index >= len(items):
-        return ""
-    item = items[index]
-    if not isinstance(item, dict):
-        return ""
-    content = item.get("content")
-    return content if isinstance(content, str) else ""
+    if not isinstance(answer_result, dict):
+        return None
+    items = answer_result.get("answer")
+    if not isinstance(items, list):
+        return None
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        content = item.get("content")
+        candidate: Any = None
+        if item.get("tpl_type") == "package" and isinstance(content, dict):
+            candidate = content
+        elif isinstance(content, str) and content.strip().startswith("{"):
+            try:
+                candidate = json.loads(content)
+            except json.JSONDecodeError:
+                continue
+        if isinstance(candidate, dict):
+            package = {k: str(candidate[k]) for k in _PACKAGE_KEYS if candidate.get(k) is not None}
+            if len(package) == len(_PACKAGE_KEYS):
+                return package
+    return None
 
 
 @register
@@ -126,80 +146,114 @@ class XiaojiangyouActivity(Activity):
             return ActivityResult.skip("道聚城未绑定 DNF 角色，跳过活动", details=details)
         details.append(f"使用角色：{role.service_name}-{role.role_name}")
 
-        lumen_role = _build_lumen_role(role.role_id, role.role_name, role.service_id)
-        cookie = (
-            f"uin={ctx.uin}; skey={ctx.skey}; "
-            f"xychat_login_type=qq; xychat_lumen_role={lumen_role}"
-        )
-        headers = {"Cookie": cookie, "User-Agent": _UA, "Referer": "https://tool.helper.qq.com/"}
-
-        def get(path: str, params: dict[str, str]) -> dict[str, Any]:
-            ts = str(int(time.time() * 1000))
-            query = {
-                **params,
-                "_": ts,
-                "callback": _JSONP_CALLBACK.format(ts=ts),
-            }
-            url = f"https://xyapi.game.qq.com{path}"
-            text = ctx.http.get_text(url, params=query, headers=headers)
-            return _jsonp_to_dict(text)
-
+        # 1. 完整 QQ Cookie（含 p_skey/pt4_token）+ 302 下发加密 lumen_role
+        qq_cookies = _qq_cookie_dict(ctx)
+        base_headers = {
+            "Cookie": _cookie_header(qq_cookies),
+            "User-Agent": _UA,
+            "Referer": "https://tool.helper.qq.com/",
+        }
         try:
-            info = get("/xiaoyue/service/async", {})
-            certificate = _extract_certificate(info)
-            details.append("已获取小酱油凭证")
+            xy_cookies = ctx.http.get_redirect_cookies(
+                _XY_ROLE_URL,
+                params={"areaId": role.service_id, "roleName": role.role_name},
+                headers=base_headers,
+            )
         except ActivityError as exc:
             raise ActivityError(
-                f"查询小酱油信息失败: {exc}", kind=ErrorKind.SERVER, details=details
+                f"查询小酱油角色凭证失败: {exc}", kind=ErrorKind.NETWORK, details=details
             ) from exc
+        lumen_role = xy_cookies.get("xychat_lumen_role", "")
+        if not lumen_role:
+            raise ActivityError(
+                "小酱油未下发角色凭证（xychat_lumen_role），请重新导入完整 QQ Cookie",
+                kind=ErrorKind.LOGIN_INVALID,
+                details=details,
+            )
+        headers = {**base_headers, "Cookie": _cookie_header({**qq_cookies, **xy_cookies})}
+        details.append("已获取小酱油加密角色凭证")
 
-        for label, question, question_id, robot_type, answer_index in (
-            ("每周礼包", "每周礼包", "11175574", "0", 1),
-            ("生日礼包", "生日礼包", "11090757", "0", 0),
+        def get(path: str, params: dict[str, Any] | None = None) -> Any:
+            ts = str(int(time.time() * 1000))
+            query = {**(params or {}), "_": ts, "callback": _JSONP_CALLBACK.format(ts=ts)}
+            try:
+                text = ctx.http.get_text(f"{_XY_API}{path}", params=query, headers=headers)
+            except HttpError as exc:
+                raise ActivityError(
+                    f"小酱油请求 {path} 失败: {exc}", kind=ErrorKind.NETWORK, details=details
+                ) from exc
+            return _check_err(_jsonp_to_dict(text), path, details)
+
+        # 2. async 取真实 certificate（不再使用硬编码默认值）
+        try:
+            info = get("/xiaoyue/service/async")
+        except ActivityError:
+            raise
+        certificate = str((info or {}).get("certificate") or "")
+        if not certificate:
+            raise ActivityError(
+                "小酱油未返回有效 certificate", kind=ErrorKind.SERVER, details=details
+            )
+        details.append("已获取小酱油登录凭证")
+
+        # 3. 逐个礼包问答 + 领取
+        claimed: list[str] = []
+        skipped: list[str] = []
+        for label, question, question_id in (
+            ("每周礼包", "每周礼包", "11175574"),
+            ("生日礼包", "生日礼包", "11090757"),
         ):
             try:
                 answer = get(
                     "/xiaoyue/service/ask",
                     {
-                        "question": quote(question),
+                        "question": question,
                         "question_id": question_id,
-                        "robot_type": robot_type,
+                        "robot_type": "0",
                         "option_type": "0",
-                        "filter": quote(question),
+                        "filter": question,
+                        "rec_more": "",
                         "certificate": certificate,
                     },
                 )
-                content = _extract_answer_content(answer, answer_index)
-                if not content:
-                    details.append(f"{label}礼包无有效问答内容（异常回包或已领取），跳过")
+            except ActivityError as exc:
+                if exc.kind == ErrorKind.ALREADY_DONE:
+                    skipped.append(label)
                     continue
-                try:
-                    package = json.loads(content)
-                except json.JSONDecodeError:
-                    details.append(f"{label}礼包内容非 JSON，跳过")
-                    continue
-                if not isinstance(package, dict):
-                    details.append(f"{label}礼包内容格式异常，跳过")
-                    continue
-                get(
-                    "/xiaoyue/helper/package/get",
-                    {
-                        "token": str(package.get("token", "")),
-                        "ams_id": str(package.get("ams_id", "")),
-                        "package_group_id": str(package.get("package_group_id", "")),
-                        "tool_id": str(package.get("tool_id", "")),
-                        "certificate": certificate,
-                    },
+                raise
+            if (
+                isinstance(answer, dict)
+                and answer.get("answer_need_login")
+                and answer.get("xy_guest")
+            ):
+                raise ActivityError(
+                    f"{label}需要重新登录小酱油（游客态）",
+                    kind=ErrorKind.LOGIN_INVALID,
+                    details=details,
                 )
-                details.append(f"{label}已处理")
-            except (
-                ActivityError,
-                AttributeError,
-                KeyError,
-                IndexError,
-                json.JSONDecodeError,
-                TypeError,
-            ) as exc:
-                details.append(f"{label}跳过或已领取（{type(exc).__name__}）")
+            package = _extract_package(answer)
+            if package is None:
+                skipped.append(label)
+                details.append(f"{label}：当前无礼包（已领取或不在领取期）")
+                continue
+            try:
+                get("/xiaoyue/helper/package/get", {**package, "certificate": certificate})
+            except ActivityError as exc:
+                if exc.kind == ErrorKind.ALREADY_DONE:
+                    skipped.append(label)
+                    details.append(f"{label}：已领取")
+                    continue
+                raise
+            claimed.append(label)
+            details.append(f"{label}：领取成功")
 
-        return ActivityResult(True, "小酱油礼包处理完成", details=details)
+        if claimed:
+            return ActivityResult(
+                True,
+                f"小酱油领取成功：{'、'.join(claimed)}"
+                + (f"（跳过 {'、'.join(skipped)}）" if skipped else ""),
+                details=details,
+            )
+        return ActivityResult.skip(
+            f"小酱油无可领取礼包（{'、'.join(skipped) or '无有效问答'}）", details=details
+        )
