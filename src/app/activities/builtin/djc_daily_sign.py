@@ -8,6 +8,7 @@
 流程：查询签到状态 → 执行签到 → 领取聚豆 → 查询签到记录。
 """
 
+import logging
 import random
 import time
 from collections.abc import Callable
@@ -28,6 +29,8 @@ from app.http.tencent import (
     calc_g_tk,
 )
 
+logger = logging.getLogger(__name__)
+
 # 2026-12-03 Android 模拟器抓包：appVersion=5007038、sVersionName=v5.0.7.38。
 # 该值会进入 sDjcSign 的 AES 明文参与签名，服务端按此验签。
 APP_VERSION = app_version()
@@ -40,10 +43,8 @@ _SERVICE_RECORD = "app.sign.record"
 # 腾讯服务端常用语义关键词（用于把“已达成”从失败中区分出来）
 _ALREADY_KEYWORDS = ("已领取", "领取过", "已签到", "重复", "已达", "上限")
 # 重复领取时服务端返回「获取每日签到礼包单版本new异常」：首次已领取成功，
-# 再领时找不到新的礼包单版本。实测为已领取的幂等响应，不是失败。
+# 再领时找不到新的礼包单版本。实测为已领取的幂等响应，不是失败，也不展示原始文案。
 _RECEIVE_ALREADY_KEYWORDS = ("获取每日签到礼包单版本new异常", "礼包单版本")
-# 查询签到记录是诊断步骤（只取本月天数），「非法请求」等异常不应让整个签到失败
-_RECORD_SOFT_FAIL_KEYWORDS = ("非法请求",)
 # 「登录信息已失效/请重新登录」是道聚城 QC 登录态过期的专属文案，命中即需重新导入
 _LOGIN_KEYWORDS = (
     "登录信息已失效",
@@ -211,12 +212,14 @@ class DjcDailySignActivity(Activity):
         ) -> dict[str, Any]:
             res = _post_with_busy_retry(lambda: request(service, page_name))
             msg = _message_of(res)
+            # 幂等响应与诊断步骤的原始报错只写 debug 日志，不进 details：
+            # runner 会把 details 拼进展示文案，用户只需看到最终业务结论。
             if not _is_ok(res) and any(k in msg for k in already_keywords):
-                details.append(f"{label}：{msg}")
+                logger.debug("%s 幂等响应：%s", label, msg)
                 return res
             if not _is_ok(res):
                 if soft_fail:
-                    details.append(f"{label}（诊断步骤）：{msg}")
+                    logger.debug("%s 诊断步骤失败：%s", label, msg)
                     return res
                 raise ActivityError(
                     _failure_message(label, res), kind=_classify_error(res), details=details
@@ -228,7 +231,7 @@ class DjcDailySignActivity(Activity):
             already = any(k in _message_of(query_res) for k in _ALREADY_KEYWORDS)
 
             if already:
-                details.append("今日已签到，跳过签到动作")
+                details.append("今日已签到")
             else:
                 call(_SERVICE_CHECKIN, "每日签到")
                 details.append("已签到")
@@ -240,19 +243,17 @@ class DjcDailySignActivity(Activity):
             )
             details.append("已领取签到聚豆")
 
+            # 签到记录仅用于补充「本月累计签到 N 天」；查不到就静默，
+            # 不把「非法请求」等诊断噪音暴露给正常签到结果。
             record_res = call(
                 _SERVICE_RECORD,
                 "查询签到记录",
                 page_name="bean_view",
                 soft_fail=True,
             )
-            month_days = _month_days(record_res)
-            if not _is_ok(record_res):
-                details.append("签到记录查询失败（不影响签到结果）")
-            elif month_days is not None:
+            month_days = _month_days(record_res) if _is_ok(record_res) else None
+            if month_days is not None:
                 details.append(f"本月累计签到 {month_days} 天")
-            else:
-                details.append("已查询签到记录（未返回本月天数）")
 
             return ActivityResult(True, "道聚城每日签到执行完成", details=details)
         except ActivityError:

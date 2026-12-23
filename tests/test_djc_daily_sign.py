@@ -115,7 +115,7 @@ def test_sign_request_uses_new_client_params() -> None:
 def test_already_signed_skips_checkin() -> None:
     result, http = _run(ALREADY_SIGNED, RECEIVE_OK, RECORD_OK)
     assert result.success is True
-    assert any("已签到" in d for d in result.details)
+    assert result.details == ["今日已签到", "已领取签到聚豆", "本月累计签到 3 天"]
     assert http.services == [
         "app.sign.query",
         "app.sign.receive",
@@ -123,21 +123,31 @@ def test_already_signed_skips_checkin() -> None:
     ]
 
 
-def test_receive_already_taken_is_success() -> None:
-    """重复领取返回「礼包单版本new异常」是幂等响应，不算失败。"""
+def test_receive_already_taken_is_success_without_raw_error() -> None:
+    """重复领取返回「礼包单版本new异常」是幂等响应，不展示原始异常文案。"""
     already_taken = {"ret": "-1", "modRet": {"msg": "获取每日签到礼包单版本new异常"}}
     result, _ = _run(QUERY_OK, SIGN_OK, already_taken, RECORD_OK)
     assert result.success is True
-    assert any("礼包单版本" in d for d in result.details)
-    assert "已领取签到聚豆" in result.details
+    assert result.details == ["已签到", "已领取签到聚豆", "本月累计签到 3 天"]
+    assert not any("礼包单版本" in d or "异常" in d for d in result.details)
 
 
 def test_record_soft_failure_does_not_fail_sign() -> None:
-    """查询签到记录是诊断步骤，「非法请求」不应让整个签到失败。"""
+    """查询签到记录是诊断步骤，「非法请求」不应污染正常签到结果。"""
     illegal = {"ret": "-1", "modRet": {"msg": "非法请求"}}
     result, _ = _run(QUERY_OK, SIGN_OK, RECEIVE_OK, illegal)
     assert result.success is True
-    assert any("签到记录查询失败" in d for d in result.details)
+    assert result.details == ["已签到", "已领取签到聚豆"]
+    assert not any("非法请求" in d or "诊断" in d or "查询失败" in d for d in result.details)
+
+
+def test_already_signed_and_already_taken_and_illegal_record_stay_clean() -> None:
+    """线上常见组合：已签到 + 礼包单版本幂等 + 签到记录非法请求，只留一句结论。"""
+    already_taken = {"ret": "-1", "modRet": {"msg": "获取每日签到礼包单版本new异常"}}
+    illegal = {"ret": "-1", "modRet": {"msg": "非法请求"}}
+    result, _ = _run(ALREADY_SIGNED, already_taken, illegal)
+    assert result.success is True
+    assert result.details == ["今日已签到", "已领取签到聚豆"]
 
 
 def test_login_invalid_raises_classified_error() -> None:

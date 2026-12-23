@@ -35,6 +35,30 @@ _DONE_TOKENS = (
 )
 # 需要提前结束整组循环（而不是继续下一档）的服务端提示
 _STOP_TOKENS = ("未满足领取条件", "未加入过小队", "8001")
+# 服务端限频：iRet=1004「请求过于频繁，请稍后再试」等。
+# 实测奖励可能已在服务端扣减/发放，只是响应被限频拦下，属于可重试的瞬态失败。
+_FREQUENT_CODES = {"1004"}
+_FREQUENT_WORDS = (
+    "请求过于频繁",
+    "访问频率过快",
+    "操作过于频繁",
+    "请求过快",
+    "请稍候重试",
+)
+_RATE_LIMIT_WAITS = (2.0, 4.0, 8.0)
+# 模块级 sleeper，便于测试替换而不真实等待
+sleeper = time.sleep
+
+
+def is_rate_limit(res: dict[str, Any]) -> bool:
+    """判断响应是否为服务端限频（可退避重试，不是业务条件不满足）。"""
+    code = ""
+    for key in ("iRet", "ret", "code", "ecode"):
+        if key in res:
+            code = str(res[key])
+            break
+    msg = str(res.get("sMsg") or res.get("msg") or res.get("message") or "")
+    return code in _FREQUENT_CODES or any(word in msg for word in _FREQUENT_WORDS)
 
 
 def double_quote_plus(value: str) -> str:
@@ -197,23 +221,39 @@ class IdeClient:
                 "headers": {key: "***" for key in headers},
             }
             self.trace.append(entry)
-        res = self.http.post_form(_IDE_URL, data, headers=headers)
-        if entry is not None:
-            entry["response"] = res
-        if not is_ok(res):
-            msg = res.get("sMsg") or res.get("msg") or res.get("message") or str(res)[:200]
-            code = next(
-                (f"{key}={res[key]}" for key in ("iRet", "ret", "code", "ecode") if key in res),
-                "",
-            )
-            suffix = f" [{code}]" if code else ""
-            error = f"{label}失败: {msg}{suffix}"
+        for attempt in range(len(_RATE_LIMIT_WAITS) + 1):
+            res = self.http.post_form(_IDE_URL, data, headers=headers)
             if entry is not None:
-                entry.update(ok=False, error=error)
-            raise ActivityError(error, details=self.details)
-        if entry is not None:
-            entry["ok"] = True
-        return res
+                entry["response"] = res
+            if not is_ok(res):
+                if is_rate_limit(res) and attempt < len(_RATE_LIMIT_WAITS):
+                    if entry is not None:
+                        entry["rate_limited"] = True
+                    sleeper(_RATE_LIMIT_WAITS[attempt])
+                    continue
+                msg = (
+                    res.get("sMsg")
+                    or res.get("msg")
+                    or res.get("message")
+                    or str(res)[:200]
+                )
+                code = next(
+                    (
+                        f"{key}={res[key]}"
+                        for key in ("iRet", "ret", "code", "ecode")
+                        if key in res
+                    ),
+                    "",
+                )
+                suffix = f" [{code}]" if code else ""
+                error = f"{label}失败: {msg}{suffix}"
+                if entry is not None:
+                    entry.update(ok=False, error=error)
+                raise ActivityError(error, details=self.details)
+            if entry is not None:
+                entry["ok"] = True
+            return res
+        raise ActivityError(f"{label}失败: 限频重试耗尽", details=self.details)  # pragma: no cover
 
     def op_expect_done(
         self,

@@ -34,7 +34,7 @@ def test_marks_distinguish_invalid_ok_and_unknown() -> None:
 
 
 def test_summary_separates_configured_from_verified() -> None:
-    assert accounts_page.verification_summary(None, 3, 7) == "配置 3/7 就绪 · 登录态未检测"
+    assert accounts_page.verification_summary(None, 3, 7) == "配置 3/7 就绪 · 登录态未验证"
     assert accounts_page.verification_summary(_result(), 7, 7) == (
         "配置 7/7 就绪 · 登录态已验证"
     )
