@@ -41,100 +41,6 @@ def render(settings: Settings) -> None:
     }
     account_select: ui.select | None = None
 
-    table = ui.table(
-        columns=[
-            {
-                "name": "id", "label": "#", "field": "id",
-                "align": "left", "sortable": True, "style": "width:52px",
-            },
-            {
-                "name": "name", "label": "活动", "field": "name",
-                "align": "left", "sortable": True, "style": "min-width:130px",
-            },
-            {
-                "name": "account", "label": "账号", "field": "account",
-                "align": "left", "style": "width:72px",
-            },
-            {
-                "name": "status", "label": "状态", "field": "status",
-                "align": "center", "style": "width:78px",
-            },
-            {
-                "name": "duration", "label": "耗时", "field": "duration",
-                "align": "center", "style": "width:64px",
-            },
-            {
-                "name": "started", "label": "开始时间", "field": "started",
-                "align": "left", "sortable": True, "style": "width:140px",
-            },
-            {
-                "name": "message", "label": "结果说明", "field": "message",
-                "align": "left", "style": "min-width:220px",
-            },
-            {
-                "name": "action", "label": "AI 排障", "field": "action",
-                "align": "center", "style": "width:88px",
-            },
-        ],
-        rows=[],
-        row_key="id",
-        pagination=30,
-    ).classes("w-full ah-table")
-
-    # 状态列用 Vue 模板按文本渲染彩色徽章（模板内自包含映射，不依赖外部方法）
-    table.add_slot(
-        "body-cell-status",
-        """
-        <q-td :props="props">
-          <span class="ah-badge"
-            :class="{
-              'ah-badge-positive': props.value === 'success',
-              'ah-badge-negative': props.value === 'failed' || props.value === 'error',
-              'ah-badge-warning': props.value === 'blocked' || props.value === 'skipped',
-              'ah-badge-info': props.value === 'running',
-            }">
-            {{ ({success:'✅ 成功', skipped:'⏭ 跳过', failed:'❌ 失败', running:'⏳ 执行中',
-                blocked:'🔒 未登录', error:'⚠️ 异常'})[props.value] || props.value }}
-          </span>
-        </q-td>
-        """,
-    )
-
-    table.add_slot(
-        "body-cell-message",
-        """
-        <q-td :props="props">
-          <span class="ah-record-message" :title="props.value">{{ props.value }}</span>
-        </q-td>
-        """,
-    )
-
-    def _on_ai_from_row(event: Any) -> None:
-        payload = event.args
-        if not isinstance(payload, dict):
-            return
-        row_id = payload.get("id")
-        if not isinstance(row_id, int):
-            return
-        row = next(
-            (r for r in services.recent_records(settings, limit=200) if r.id == row_id), None
-        )
-        if row is not None:
-            _show_advice_dialog(row)
-
-    # 运行记录只承载「历史台账 + AI 排障」：操作列仅保留 AI 按钮。
-    # 步骤明细看工作台执行日志，设置入口在工作台/活动设置页，故不再放齿轮。
-    # 字符串 slot 的 $emit 不会冒泡到 q-table，必须用真元素 .on('click',
-    # js_handler='() => emit(props.row)') 才能把当前行可靠送到 Python 回调。
-    with table.add_slot("body-cell-action"):
-        with table.cell("action"):
-            # 每行都显示同样宽度的「AI 排障」文字，避免有字/无字两种形态
-            # 在同一列里宽窄不一、按钮对不齐；无权查看的行仅置灰禁用。
-            ai_btn = ui.button("AI 排障", icon="auto_awesome", color="accent").props(
-                "dense size=sm :disable=\"!(props.value && props.value.ai)\""
-            ).tooltip("查看 AI 排障建议（仅授权账号可见）")
-            ai_btn.on("click", js_handler="() => emit(props.row)", handler=_on_ai_from_row)
-
     def _show_advice_dialog(row: services.RecordRow) -> None:
         with ui.dialog() as dialog, ui.card().classes("ah-card q-pa-lg").style("max-width:520px"):
             ui.label("AI 排障建议").classes("ah-title q-mb-sm")
@@ -182,6 +88,126 @@ def render(settings: Settings) -> None:
         dialog.open()
         # 打开即触发一次加载：一次性 timer 支持 async 回调，避免在同步上下文裸调
         ui.timer(0.1, load, once=True, immediate=False)
+
+    def _on_ai_from_row(event: Any) -> None:
+        payload = event.args
+        if not isinstance(payload, dict):
+            return
+        row_id = payload.get("id")
+        if not isinstance(row_id, int):
+            return
+        row = next(
+            (r for r in services.recent_records(settings, limit=200) if r.id == row_id), None
+        )
+        if row is not None:
+            _show_advice_dialog(row)
+
+    # 标题与筛选/清理栏必须排在表格之前：否则打开页面先看到 30 行长表，
+    # 要滚到最底才能筛选或清理。
+    with ui.row().classes("w-full items-center gap-3 q-mb-md flex-wrap"):
+        ui.label("🕘 运行记录").classes("ah-title")
+        ui.label("历史结果台账 · 可筛选回看、AI 排障；实时执行过程看工作台日志").classes(
+            "text-caption ah-muted"
+        )
+        ui.space()
+        ui.label("账号").classes("text-caption ah-muted")
+        account_select = ui.select(
+            {None: "全部账号", **{a.id: f"#{a.id} {a.name}" for a in accounts}},
+            value=ui_state.selected_account_id(),
+            on_change=lambda e: on_account_change(e),
+        ).classes("w-44")
+        ui.label("状态").classes("text-caption ah-muted")
+        ui.select(
+            ["全部", "success", "skipped", "failed", "running", "blocked"],
+            value="全部",
+            on_change=lambda e: on_status_change(e),
+        ).classes("w-28")
+        ui.button(icon="refresh", on_click=lambda: refresh()).classes("ah-btn").props(
+            "flat dense"
+        ).tooltip("刷新")
+        ui.button(
+            "清理记录", icon="delete_sweep", on_click=lambda: confirm_clear()
+        ).classes("ah-btn").props("outline color=negative size=sm")
+
+    table = ui.table(
+        columns=[
+            {
+                "name": "id", "label": "#", "field": "id",
+                "align": "left", "sortable": True, "style": "width:52px",
+            },
+            {
+                "name": "name", "label": "活动", "field": "name",
+                "align": "left", "sortable": True, "style": "min-width:130px",
+            },
+            {
+                "name": "account", "label": "账号", "field": "account",
+                "align": "left", "style": "width:72px",
+            },
+            {
+                "name": "status", "label": "状态", "field": "status",
+                "align": "center", "style": "width:78px",
+            },
+            {
+                "name": "duration", "label": "耗时", "field": "duration",
+                "align": "center", "style": "width:64px",
+            },
+            {
+                "name": "started", "label": "开始时间", "field": "started",
+                "align": "left", "sortable": True, "style": "width:140px",
+            },
+            {
+                "name": "message", "label": "结果说明", "field": "message",
+                "align": "left", "style": "min-width:220px",
+            },
+            {
+                "name": "action", "label": "排障", "field": "action",
+                "align": "center", "style": "width:72px",
+            },
+        ],
+        rows=[],
+        row_key="id",
+        pagination=30,
+    ).classes("w-full ah-table")
+
+    # 状态列用 Vue 模板按文本渲染彩色徽章（模板内自包含映射，不依赖外部方法）
+    table.add_slot(
+        "body-cell-status",
+        """
+        <q-td :props="props">
+          <span class="ah-badge"
+            :class="{
+              'ah-badge-positive': props.value === 'success',
+              'ah-badge-negative': props.value === 'failed' || props.value === 'error',
+              'ah-badge-warning': props.value === 'blocked' || props.value === 'skipped',
+              'ah-badge-info': props.value === 'running',
+            }">
+            {{ ({success:'✅ 成功', skipped:'⏭ 跳过', failed:'❌ 失败', running:'⏳ 执行中',
+                blocked:'🔒 未登录', error:'⚠️ 异常'})[props.value] || props.value }}
+          </span>
+        </q-td>
+        """,
+    )
+
+    table.add_slot(
+        "body-cell-message",
+        """
+        <q-td :props="props">
+          <span class="ah-record-message" :title="props.value">{{ props.value }}</span>
+        </q-td>
+        """,
+    )
+
+    # 运行记录只承载「历史台账 + AI 排障」：操作列仅保留 AI 按钮。
+    # 只在失败/异常/未登录且有建议的行显示图标按钮，成功行留空，避免整列橙色噪音。
+    # 字符串 slot 的 $emit 不会冒泡到 q-table，必须用真元素 .on('click',
+    # js_handler='() => emit(props.row)') 才能把当前行可靠送到 Python 回调。
+    with table.add_slot("body-cell-action"):
+        with table.cell("action"):
+            ui.button(icon="auto_awesome", color="accent").props(
+                'v-if="props.value && props.value.ai" dense round flat size=sm'
+            ).tooltip("查看 AI 排障建议（仅授权账号的异常记录）").on(
+                "click", js_handler="() => emit(props.row)", handler=_on_ai_from_row
+            )
 
     # 付费门控：进入页面时判定一次（离线验签，无网络）；免费用户不显示 AI 按钮。
     paid = _is_paid(settings)
@@ -240,31 +266,6 @@ def render(settings: Settings) -> None:
                 ui.button("取消", on_click=dialog.close).classes("ah-btn").props("flat")
                 ui.button("确认清理", color="negative", on_click=do_clear).classes("ah-btn")
         dialog.open()
-
-    with ui.row().classes("w-full items-center gap-3 q-mb-md flex-wrap"):
-        ui.label("🕘 运行记录").classes("ah-title")
-        ui.label("历史结果台账 · 可筛选回看、AI 排障；实时执行过程看工作台日志").classes(
-            "text-caption ah-muted"
-        )
-        ui.space()
-        ui.label("账号").classes("text-caption ah-muted")
-        account_select = ui.select(
-            {None: "全部账号", **{a.id: f"#{a.id} {a.name}" for a in accounts}},
-            value=ui_state.selected_account_id(),
-            on_change=on_account_change,
-        ).classes("w-44")
-        ui.label("状态").classes("text-caption ah-muted")
-        ui.select(
-            ["全部", "success", "skipped", "failed", "running", "blocked"],
-            value="全部",
-            on_change=on_status_change,
-        ).classes("w-28")
-        ui.button(icon="refresh", on_click=lambda: refresh()).classes("ah-btn").props(
-            "flat dense"
-        ).tooltip("刷新")
-        ui.button(
-            "清理记录", icon="delete_sweep", on_click=confirm_clear
-        ).classes("ah-btn").props("outline color=negative size=sm")
 
     ui_state.subscribe(on_global_account_change)
     ui.timer(15, refresh)

@@ -1,6 +1,6 @@
 # 活动配置编辑器使用教程
 
-「活动配置」是 Web UI「活动设置」页的核心功能，用来**不写 Python 代码新增/修改活动**。它把 `src/app/activities/definitions/*.json` 的结构画成了填表式的编辑器，改完点「保存并生效」即可热重载，不用重启 UI 或 CLI。
+「活动配置」是 Web UI「活动定义 / 调试」页的核心功能，用来**不写 Python 代码新增/修改活动**。它把 `src/app/activities/definitions/*.json` 的结构画成了填表式的编辑器，改完点「保存并生效」即可热重载，不用重启 UI 或 CLI。
 
 本文是**操作教程**，按界面从上到下讲每个区块怎么填。字段的完整语义（变量系统、完成码、新增活动等）见 [活动配置文档](activity-config.md)。
 
@@ -29,7 +29,7 @@
 
 ```bash
 uv run python -m app.cli ui
-# 浏览器打开 http://127.0.0.1:8080 ，切到「活动设置」页签
+# 浏览器打开 http://127.0.0.1:8080 ，切到「活动定义 / 调试」页签
 ```
 
 首次使用需装可选依赖 `uv sync --group qr`（扫码登录/调试取登录态用）。Docker 部署时若要让改动在容器重建后仍保留，按 README 的 `DNF_DEFINITIONS_DIR` 说明挂载 `./definitions`。

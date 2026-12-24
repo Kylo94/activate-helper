@@ -770,12 +770,16 @@ def test_workbench_gear_opens_dialog_without_navigation() -> None:
     assert "default_aid = run_ids[0] if run_ids else None" in src
 
 
-def test_records_action_button_has_uniform_label() -> None:
-    """运行记录操作列每行都显示同样文字，避免有字/无字宽窄不一。"""
+def test_records_action_button_only_on_advice_rows() -> None:
+    """运行记录操作列仅对异常且有建议的行显示图标按钮，成功行留空降噪。"""
     from app.ui.pages import records_page
 
     src = Path(records_page.__file__).read_text(encoding="utf-8")
-    assert 'ui.button("AI 排障"' in src, "按钮文案应固定，不随是否有建议而空/有字"
+    assert 'v-if="props.value && props.value.ai"' in src
+    assert 'ui.button(icon="auto_awesome"' in src
+    assert ".tooltip(" in src
+    # 标题与筛选栏必须排在表格之前，打开页面就能筛选/清理
+    assert src.index('ui.label("🕘 运行记录")') < src.index("table = ui.table(")
 
 
 def test_check_accounts_health_runs_per_account_and_isolates_failures(monkeypatch) -> None:

@@ -307,11 +307,18 @@ def render(settings: Settings) -> None:
             )
         )
 
+    def update_start_btn() -> None:
+        """开始按钮写明将执行多少个活动，避免默认展开后仍不知点了什么。"""
+        start_btn = holder.get("start_btn")
+        if isinstance(start_btn, ui.button):
+            start_btn.set_text(f"开始领取（已选 {len(checked_codes())}）")
+
     def persist_selection() -> None:
         if restoring["active"]:
             return
         state.remember_activities_shared(checked_codes())
         update_activity_drawer_label()
+        update_start_btn()
 
     def checked_codes() -> list[str]:
         # 归档 / 不可用活动即使被脚本置为勾选，也不得进入批量执行
@@ -333,6 +340,17 @@ def render(settings: Settings) -> None:
             return
         selected = codes if codes is not None else checked_codes()
         if not selected:
+            # 未勾选时自动展开并定位活动列表，减少用户来回找
+            drawer = holder.get("activity_drawer")
+            if isinstance(drawer, ui.expansion):
+                drawer.value = True
+            try:
+                await ui.run_javascript(
+                    "document.querySelector('.ah-activity-drawer')?.scrollIntoView("
+                    "{behavior:'smooth', block:'start'})"
+                )
+            except RuntimeError:
+                pass
             ui.notify("请至少勾选一个活动", type="warning")
             return
         stop_btn = holder.get("stop_btn")
@@ -658,6 +676,7 @@ def render(settings: Settings) -> None:
                             render_card(card)
         restoring["active"] = False
         update_activity_drawer_label()
+        update_start_btn()
 
     def refresh() -> None:
         # 与全局运行账号范围对齐（他页可能通过 request_run 改了范围）
@@ -709,12 +728,12 @@ def render(settings: Settings) -> None:
                 "ah-btn"
             ).props("color=negative outline disable")
             holder["start_btn"] = ui.button(
-                "开始", icon="play_arrow", on_click=lambda: start()
+                "开始领取（已选 0）", icon="play_arrow", on_click=lambda: start()
             ).classes("ah-btn").props("color=primary")
 
-    # 活动抽屉：卡片统一收进一个折叠面板，避免工作台被大量卡片撑长。
+    # 活动列表默认展开：最常用的「有哪些活动可领」直接可见；日志区已收紧高度。
     # 面板本体在 refresh() 时不会重建，只清空内部区域，展开/收起状态可保留。
-    with ui.expansion("🎴 活动列表（点击展开）", icon="unfold_more").classes(
+    with ui.expansion("🎴 活动列表", icon="unfold_more", value=True).classes(
         "ah-activity-drawer w-full"
     ) as activity_drawer:
         holder["activity_drawer"] = activity_drawer

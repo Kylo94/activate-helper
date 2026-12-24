@@ -1,6 +1,6 @@
 """NiceGUI 应用入口：单页 + 五个标签页。
 
-页面：工作台（看板+执行）、账号、活动设置、授权与更新、运行记录。
+页面：工作台（看板+执行）、账号、授权与更新、运行记录、活动定义 / 调试。
 顶部只放只读的账号健康状态灯（点击跳到工作台登录态总览），不再有全局
 账号切换器——执行账号范围由工作台的多选决定，配置账号由各页内部选择。
 """
@@ -91,9 +91,11 @@ def _build_page(settings: Settings) -> None:
             with ui.tabs().classes("ah-tabs w-full bg-transparent") as tabs:
                 workbench = ui.tab("工作台", icon="space_dashboard")
                 accounts = ui.tab("账号", icon="manage_accounts")
-                activities = ui.tab("活动设置", icon="tune")
                 license_tab = ui.tab("授权与更新", icon="verified_user")
                 records = ui.tab("运行记录", icon="history")
+                # 活动定义 JSON 编辑器 + 单步调试属进阶用途，改名并移到末位，
+                # 避免与工作台卡片上的「设置」（活动专属参数）混淆。
+                activities = ui.tab("活动定义 / 调试", icon="tune")
 
     def refresh_health_chip() -> None:
         """只读状态灯：与工作台/账号页共用缓存，点进去看明细（不做账号切换）。"""

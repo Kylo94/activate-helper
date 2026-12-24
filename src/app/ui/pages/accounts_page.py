@@ -282,13 +282,16 @@ def render(settings: Settings) -> None:
                             ui.label(name).classes("text-sm font-bold ellipsis").tooltip(purpose)
                             ui.label(sub_text).classes(sub_cls)
                         action_label, action_icon = services.channel_action(st.key)
+                        # 已就绪渠道弱化为「重新扫码」，避免和新用户首次登录混淆
+                        if st.ready and "扫码" in action_label:
+                            action_label = "重新扫码"
                         ui.button(
                             action_label,
                             icon=action_icon,
                             on_click=lambda _, k=st.key: open_channel(k),
-                        ).classes("ah-btn").props("flat size=sm color=primary").tooltip(
-                            f"{action_label}：{st.label}｜{purpose}"
-                        )
+                        ).classes("ah-btn").props(
+                            "flat size=sm" if st.ready else "flat size=sm color=primary"
+                        ).tooltip(f"{action_label}：{st.label}｜{purpose}")
         refresh_extra_credentials()
         refresh_guide()
         sync_credentials_changed()
@@ -338,6 +341,8 @@ def render(settings: Settings) -> None:
         ):
             st = statuses.get(key)
             action_label, action_icon = services.channel_action(key)
+            if st and st.ready and "扫码" in action_label:
+                action_label = "重新扫码"
             render_row(
                 services.CHANNEL_LABELS[key],
                 bool(st and st.ready),
@@ -1661,19 +1666,19 @@ def render(settings: Settings) -> None:
             "color=primary size=sm"
         )
 
-    # 账号切换条（紧凑 chips）+ 删除
-    with ui.card().classes("ah-card q-pa-sm w-full q-mb-md"):
+    # 账号切换条（紧凑 chips）+ 删除：宽度随内容收缩，单账号时不留大片空白
+    with ui.card().classes("ah-card q-pa-sm q-mb-sm self-start max-w-full"):
         holder["account_area"] = ui.row().classes(
-            "w-full items-center gap-2 flex-wrap ah-account-chips"
+            "items-center gap-2 flex-wrap ah-account-chips"
         )
 
     if _in_container():
         ui.label("🐳 容器模式：扫码走二维码投屏，账密登录不可用").classes(
-            "ah-muted text-caption q-mb-md"
+            "ah-muted text-caption q-mb-sm"
         )
 
     # 新手引导条：三步走，按当前账号实时打勾
-    with ui.card().classes("ah-card q-pa-sm w-full q-mb-md ah-guide-card"):
+    with ui.card().classes("ah-card q-pa-sm w-full q-mb-sm ah-guide-card"):
         holder["guide"] = ui.row().classes("w-full items-center justify-center gap-1")
 
     # 卡片 1：登录渠道（主码在前；其他方式收进同一卡片内的折叠区）
@@ -1744,7 +1749,7 @@ def render(settings: Settings) -> None:
                 ui.button("写入凭证", icon="add", on_click=open_set_cred_dialog).classes(
                     "ah-btn"
                 ).props("outline size=sm")
-            ui.label("编年史的搭档 / 兑换清单 / 抽奖开关已移到「活动设置」页。 ").classes(
+            ui.label("编年史的搭档 / 兑换清单 / 抽奖开关已移到工作台对应活动的「设置」里。").classes(  # noqa: E501
                 "ah-muted text-caption q-mt-sm"
             )
 

@@ -195,6 +195,18 @@ def render(settings: Settings) -> None:
             return
         select_activity(item.code)
 
+    def _reset_delete_confirm() -> None:
+        """清除删除待确认态，恢复按钮外观。"""
+        state["confirm_delete"] = ""
+        btn = holder.get("delete_btn")
+        if isinstance(btn, ui.button):
+            btn.set_text("删除")
+            btn.props("outline color=negative size=sm")
+
+    def _cancel_delete_confirm(filename: str) -> None:
+        if state["confirm_delete"] == filename:
+            _reset_delete_confirm()
+
     def select_activity(code: str) -> None:
         """统一选中：脚本活动显示 JSON 编辑区，固定活动只显示专属参数与说明。"""
         item = next(
@@ -206,7 +218,7 @@ def render(settings: Settings) -> None:
         state["filename"] = item.filename
         state["code"] = code
         state["source"] = item.source
-        state["confirm_delete"] = ""
+        _reset_delete_confirm()
         # script：可编辑可调试；remote：服务端下发的 JSON，只读但可单步调试；
         # builtin：Python 适配器，无 JSON 步骤，两者都不适用。
         editable = item.source == "script"
@@ -407,15 +419,21 @@ def render(settings: Settings) -> None:
             return
         if state["confirm_delete"] != filename:
             state["confirm_delete"] = filename
-            ui.notify("再点一次「删除」确认删除该定义文件", type="warning")
+            btn = holder.get("delete_btn")
+            if isinstance(btn, ui.button):
+                btn.set_text("再点确认删除")
+                btn.props("color=negative size=sm")
+            ui.notify("5 秒内再点一次「再点确认删除」以删除该定义文件", type="warning")
+            ui.timer(5.0, lambda: _cancel_delete_confirm(filename), once=True)
             return
         try:
             store.delete_definition(filename)
         except OSError as exc:
+            _reset_delete_confirm()
             ui.notify(f"删除失败：{exc}", type="negative")
             return
         state["filename"] = ""
-        state["confirm_delete"] = ""
+        _reset_delete_confirm()
         state["config"] = {}
         state["form_text"] = ""
         rebuild_form()
@@ -689,9 +707,9 @@ def render(settings: Settings) -> None:
                     ui.button("保存并生效", icon="save", on_click=save).classes(
                         "ah-btn"
                     ).props("color=primary size=sm")
-                    ui.button("删除", icon="delete", on_click=remove).classes(
-                        "ah-btn"
-                    ).props("color=negative outline size=sm")
+                    holder["delete_btn"] = ui.button(
+                        "删除", icon="delete", on_click=remove
+                    ).classes("ah-btn").props("color=negative outline size=sm")
                     ui.button(
                         icon="restart_alt", on_click=reload_activities
                     ).props("flat dense size=sm").tooltip("重新加载全部定义")

@@ -13,8 +13,8 @@ from __future__ import annotations
 
 from nicegui import ui
 
-# 主色板（NiceGUI/Quasar 语义色）
-PRIMARY = "#5B67F5"
+# 主色板（NiceGUI/Quasar 语义色）—— 与桌面启动器统一为同一套蓝
+PRIMARY = "#2563EB"
 SECONDARY = "#00B8A9"
 ACCENT = "#F5A524"
 POSITIVE = "#16A34A"
@@ -25,27 +25,29 @@ INFO = "#3B82F6"
 _CSS = """
 <style>
 :root {
-  --ah-primary: #5B67F5;
-  --ah-primary-soft: rgba(91,103,245,.12);
+  --ah-primary: #2563EB;
+  --ah-primary-soft: rgba(37,99,235,.12);
   --ah-secondary: #00B8A9;
   --ah-accent: #F5A524;
   --ah-positive: #16A34A;
   --ah-negative: #EF4444;
   --ah-warning: #F59E0B;
   --ah-info: #3B82F6;
-  --ah-bg: #F4F6FB;
+  --ah-bg: #F5F7FB;
   --ah-surface: #FFFFFF;
   --ah-surface-2: #F8FAFF;
-  --ah-border: #E6E9F2;
-  --ah-text: #1F2437;
-  --ah-text-dim: #717A94;
+  --ah-border: #E2E8F0;
+  --ah-text: #1E293B;
+  --ah-text-dim: #64748B;
   --ah-shadow: 0 1px 2px rgba(24,39,75,.04), 0 8px 24px rgba(24,39,75,.06);
-  --ah-shadow-hover: 0 2px 4px rgba(24,39,75,.06), 0 14px 34px rgba(91,103,245,.14);
+  --ah-shadow-hover: 0 2px 4px rgba(24,39,75,.06), 0 14px 34px rgba(37,99,235,.14);
   --ah-radius: 16px;
 }
-body.nicegui-dark-mode, .nicegui-dark-mode {
-  --ah-primary: #8B93FF;
-  --ah-primary-soft: rgba(139,147,255,.16);
+/* NiceGUI 切换暗色时 body 挂载的是 body--dark（Quasar），不是 nicegui-dark-mode；
+   同时保留旧选择器作兜底，确保 --ah-* 变量随主题一起切到暗色。 */
+body.body--dark, body.nicegui-dark-mode, .nicegui-dark-mode {
+  --ah-primary: #60A5FA;
+  --ah-primary-soft: rgba(96,165,250,.16);
   --ah-secondary: #2DD4BF;
   --ah-accent: #FBBF24;
   --ah-positive: #4ADE80;
@@ -59,7 +61,7 @@ body.nicegui-dark-mode, .nicegui-dark-mode {
   --ah-text: #E8EBF7;
   --ah-text-dim: #9AA3C0;
   --ah-shadow: 0 1px 2px rgba(0,0,0,.25), 0 10px 28px rgba(0,0,0,.28);
-  --ah-shadow-hover: 0 4px 10px rgba(0,0,0,.3), 0 18px 40px rgba(91,103,245,.22);
+  --ah-shadow-hover: 0 4px 10px rgba(0,0,0,.3), 0 18px 40px rgba(96,165,250,.22);
 }
 
 /* 全局背景与字体 */
@@ -74,9 +76,9 @@ body {
 
 /* 顶部渐变导航 */
 .ah-header {
-  background: linear-gradient(115deg, #4F46E5 0%, #5B67F5 42%, #7C5CFC 100%) !important;
+  background: linear-gradient(115deg, #1D4ED8 0%, #2563EB 48%, #3B82F6 100%) !important;
   color: #fff !important;
-  box-shadow: 0 4px 24px rgba(91,103,245,.32) !important;
+  box-shadow: 0 4px 24px rgba(37,99,235,.28) !important;
 }
 .ah-header .q-tab, .ah-header .q-btn { color: rgba(255,255,255,.92) !important; }
 .ah-brand-title { font-size: 1.25rem; font-weight: 700; letter-spacing: .3px; }
@@ -355,6 +357,8 @@ body {
   padding: 10px 12px; height: 380px; overflow: auto;
   font-size: .84rem !important; line-height: 1.6; color: var(--ah-text) !important;
 }
+/* 工作台日志默认收紧，把首屏高度让给活动列表；执行时仍可滚动查看 */
+.ah-log-card .ah-terminal { height: 220px; }
 .ah-terminal::-webkit-scrollbar { width: 8px; height: 8px; }
 .ah-terminal::-webkit-scrollbar-thumb { background: var(--ah-border); border-radius: 8px; }
 .ah-log-ok   { color: var(--ah-positive) !important; }
