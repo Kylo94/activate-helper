@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [2.17.2] - 2026-12-24
+
+### 变更
+
+- **GitHub Actions 打包收敛到大版本**：`.github/workflows/release.yml` 与 `docker.yml` 的 tag 触发条件由 `v*` 改为仅 `v[0-9]+.0.0`（如 `v3.0.0`）。小版本（`v2.18.0`、`v2.17.2` 等）不再触发三平台整包与 Docker 镜像构建，客户端改动通过服务端 `client_publish.sh` 的热更新包下发；只有内核级改动（引导器 `packaging/entrypoint.py`、依赖 / Python 版本、原生扩展、打包资源形态或热更新协议升级）才升大版本打 tag 整包发版。两个 workflow 仍保留 `workflow_dispatch` 手动触发作为临时重打整包的入口。`docs/packaging.md` 补充发布节奏约定，`docs/architecture.md`、`docs/web-ui.md` 同步更新。
+
 ## [2.17.1] - 2026-12-24
 
 ### 修复

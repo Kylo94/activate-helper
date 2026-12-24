@@ -1,4 +1,5 @@
-# 推送 vX.Y.Z tag 后，GitHub Actions 构建 Docker 镜像并推送到 Docker Hub。
+# 仅大版本（内核级改动，vX.0.0）tag 触发，GitHub Actions 构建 Docker 镜像并推送到 Docker Hub。
+# 小版本热更新内容同样可通过容器内的客户端热更新获取，不重建镜像。
 # 需先在仓库 Settings → Secrets and variables → Actions 配置：
 #   DOCKERHUB_USERNAME（Docker Hub 用户名）
 #   DOCKERHUB_TOKEN（Docker Hub Access Token，不要用账号密码）
@@ -8,7 +9,8 @@ name: 构建并推送 Docker 镜像
 on:
   push:
     tags:
-      - "v*"
+      # 只匹配 v<主版本>.0.0，如 v3.0.0；小版本 tag 不触发镜像构建。
+      - "v[0-9]+.0.0"
   workflow_dispatch:
 
 permissions:

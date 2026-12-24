@@ -1,11 +1,13 @@
-# 发布打包版本：推送 vX.Y.Z tag 后，自动为 Windows / Linux / macOS 构建单文件可执行文件。
+# 发布打包版本：仅大版本（内核级改动，vX.0.0）tag 触发，自动为 Windows / Linux / macOS 构建单文件可执行文件。
+# 小版本（vX.Y.Z，Y/Z 非 0）只走服务端客户端热更新（client_publish.sh），不再触发整包打包。
 # 日常 push master 不触发本 workflow；版本号由 pyproject.toml 与 tag 双重确认。
 name: 发布打包版本
 
 on:
   push:
     tags:
-      - "v*"
+      # 只匹配 v<主版本>.0.0，如 v3.0.0；v2.17.2 这类小版本不会触发打包。
+      - "v[0-9]+.0.0"
   workflow_dispatch:
 
 permissions:

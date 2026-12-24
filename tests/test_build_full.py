@@ -114,3 +114,13 @@ def test_release_workflow_asset_names_include_version() -> None:
     assert "matrix.asset" not in text
     for suffix in ("windows-x64.exe", "linux-x64", "macos-arm64.zip"):
         assert suffix in text
+
+
+@pytest.mark.parametrize("name", ["release.yml", "docker.yml"])
+def test_workflows_only_trigger_packaging_on_major_tags(name: str) -> None:
+    """整包与 Docker 只由大版本 tag（vX.0.0）触发；小版本改走客户端热更新，不触发打包。"""
+    workflow = Path(__file__).resolve().parents[1] / ".github" / "workflows" / name
+    text = workflow.read_text(encoding="utf-8")
+    assert '- "v[0-9]+.0.0"' in text
+    assert '- "v*"' not in text
+    assert "workflow_dispatch:" in text

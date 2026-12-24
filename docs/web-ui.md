@@ -65,7 +65,7 @@ uv run python -m app.cli ui --host 0.0.0.0 --port 9000 --show
 
 ## Docker 部署
 
-镜像由 GitHub Actions 在推送 `vX.Y.Z` tag 时构建并推送到 Docker Hub（`kylo94c/activate_helper:latest`，同时打版本号标签）；Compose 只负责拉取，部署端不需要源码，也不用 `docker build`。
+镜像由 GitHub Actions 在推送大版本 `vX.0.0` tag（内核级改动）时构建并推送到 Docker Hub（`kylo94c/activate_helper:latest`，同时打版本号标签）；小版本只走容器内客户端热更新。Compose 只负责拉取，部署端不需要源码，也不用 `docker build`。
 
 ```bash
 # 1. 准备 .env（可选；密钥留空会自动生成）与 ./data 目录

@@ -4,7 +4,7 @@
 
 ## Docker 镜像（GitHub 构建）
 
-推送 `vX.Y.Z` tag 后，`.github/workflows/docker.yml` 与 Release workflow 同时触发：前者用根目录 `Dockerfile` 构建 `linux/amd64` 镜像并推送到 Docker Hub。
+仅推送大版本 tag（`vX.0.0`，内核级改动）时，`.github/workflows/docker.yml` 与 Release workflow 同时触发：前者用根目录 `Dockerfile` 构建 `linux/amd64` 镜像并推送到 Docker Hub；小版本 `vX.Y.Z`（Y/Z 非 0）只走客户端热更新，不触发镜像构建。
 
 | 标签 | 用途 |
 | --- | --- |
@@ -24,7 +24,7 @@ docker compose up -d
 
 ## 打包版：精简版与完整版
 
-推送 `vX.Y.Z` tag 后，GitHub Actions 自动为三个平台各构建两种形态并发布 Release：
+推送大版本 tag（`vX.0.0`，内核级改动）后，GitHub Actions 自动为三个平台各构建两种形态并发布 Release：
 
 | 平台 | Runner | 精简版 | 完整版（内置浏览器） |
 | --- | --- | --- | --- |
@@ -102,6 +102,8 @@ Windows 直接双击 `dnf-helper-<版本>-windows-x64.exe`（无命令行参数�
 
 **能热更新什么**：`src/app` 下的纯 Python 源码（含 `ui/`、`activities/builtin/`、`sessions/` 等）、内置活动定义 JSON、`pyproject.toml` 版本号——绝大多数功能修复与界面调整都覆盖。**哪些仍须整包发版**：`packaging/entrypoint.py` 引导逻辑、`pyproject.toml` 依赖 / Python 版本、原生扩展与打包资源形态变更；热更新包协议不兼容时客户端会拒绝安装并提示更新整包。**注意**：热更新能力从 v2.16.0 起才内置在客户端里，更早版本的用户需先完整下载一次 v2.16.0。
 
+**发布节奏约定**：小版本（minor / patch）只发布客户端热更新包，不再触发 GitHub Actions 打包；只有内核级改动才升级大版本号（`vX.0.0`）并打 tag 整包发版。
+
 ### 数据落在哪里
 
 打包后 `__file__` 指向临时解压目录（每次启动都变），因此可写数据统一放到用户目录：
@@ -168,15 +170,23 @@ uv run pyinstaller --noconfirm --clean \
 
 ## 发布流程
 
+先判断这次改动属于哪一类：
+
+| 类型 | 判断标准 | 发布方式 |
+| --- | --- | --- |
+| **小版本**（`vX.Y.0` / `vX.Y.Z`） | 只改 `src/app` 下纯 Python / 内置定义 / 版本号；或仅活动、文档、服务端改动 | 不触发整包打包。客户端改动在服务端仓库执行 `./client_publish.sh` 发布客户端热更新包（见上文「客户端热更新」）；活动改动执行 `./publish.sh`；可按惯例打 tag 存档（不会触发 Actions） |
+| **大版本**（`vX.0.0`，内核级改动） | `packaging/entrypoint.py` 引导器、`pyproject.toml` 依赖 / Python 版本、原生扩展、打包资源形态变更，或热更新协议升级 | 打 `vX.0.0` tag 并推送，触发 CI 构建三平台整包、Release 与 Docker 镜像 |
+
+通用步骤（小版本和大版本都要做）：
+
 1. 完成改动并按项目规则推算版本，同步 `README.md` / `pyproject.toml` / `uv.lock` / `CHANGELOG.md`；
-2. 提交并推送 `master`；
-3. 打 tag 并推送：
+2. 提交并推送 `master`；按惯例打 tag 并推送（小版本 tag 只作版本存档，不触发打包）：
 
    ```bash
    git tag vX.Y.Z   # 换成实际版本号，须与 pyproject.toml 一致
    git push origin vX.Y.Z
    ```
 
-4. 打开仓库 Actions 页面确认「发布打包版本」与「构建并推送 Docker 镜像」运行状态；构建完成后 Release 自动发布、镜像推送到 Docker Hub。
+3. 小版本：在 `.dnf-license-server/` 执行 `./client_publish.sh` 发布客户端热更新；大版本：打开仓库 Actions 页面确认「发布打包版本」与「构建并推送 Docker 镜像」运行状态，构建完成后 Release 自动发布、镜像推送到 Docker Hub。
 
-发布 workflow 在 `.github/workflows/release.yml`，Docker workflow 在 `.github/workflows/docker.yml`，两者都由 `v*` tag 触发，也都支持在 Actions 页面手动触发（按 `pyproject.toml` 当前版本构建并发布）；日常 push 不会发 Release 或推镜像。
+发布 workflow 在 `.github/workflows/release.yml`，Docker workflow 在 `.github/workflows/docker.yml`，两者都只由大版本 tag（`v[0-9]+.0.0`，如 `v3.0.0`）触发，小版本 tag 不会触发整包打包或镜像构建；也都支持在 Actions 页面手动触发（`workflow_dispatch`，按 `pyproject.toml` 当前版本构建并发布，用于需要临时重打整包的场景）；日常 push 不会发 Release 或推镜像。
