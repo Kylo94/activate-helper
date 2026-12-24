@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [3.2.0] - 2026-12-25
+
+### 变更
+
+- **客户端热更新免费开放**：`/api/v1/client-bundle` 与客户端 `app_update` 不再要求 license，免费用户也可直接拉取程序代码与内置活动定义的签名热更新包；仅付费活动包（`activities-sync`）保留授权校验。完整性仍由 Ed25519 manifest 验签与逐文件 sha256 保证。
+
 ## [3.1.0] - 2026-12-25
 
 ### 新增

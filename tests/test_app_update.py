@@ -8,6 +8,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -306,3 +307,26 @@ def test_dockerfile_uses_boot_entry_and_persistent_overlay_dir() -> None:
     text = (Path(__file__).resolve().parents[1] / "Dockerfile").read_text(encoding="utf-8")
     assert "boot_main" in text
     assert "DNF_APP_UPDATE_DIR=/data/app_update" in text
+
+
+def test_client_update_is_free_without_license(monkeypatch: pytest.MonkeyPatch) -> None:
+    """客户端热更新免费开放：不校验 license、不带鉴权请求头。"""
+    settings = SimpleNamespace(http_timeout=5.0)
+    monkeypatch.setattr(license_mod, "_server_url", lambda _s: "https://example.test")
+    monkeypatch.setattr(app_update, "local_version", lambda: 0)
+    seen: dict[str, Any] = {}
+
+    def fake_get(url: str, **kwargs: Any) -> Any:
+        seen["url"] = url
+        seen["headers"] = kwargs.get("headers")
+        return SimpleNamespace(
+            status_code=200,
+            json=lambda: {"updated": False, "version": 1},
+            text="",
+        )
+
+    monkeypatch.setattr(app_update.requests, "get", fake_get)
+    assert app_update.check_update(settings).available is False
+    assert app_update.sync(settings).ok is True
+    assert seen["url"] == "https://example.test/api/v1/client-bundle"
+    assert seen["headers"] is None

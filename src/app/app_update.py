@@ -1,10 +1,11 @@
 """客户端热更新：从授权服务器拉取 app 源码覆盖包并安装到用户目录。
 
-与收费活动热更新同构：license 鉴权、Ed25519 验签、逐文件 sha256 校验、全部
-通过后才原子切换。安装完成后不会立即替换当前进程内存里的模块，需重启客户端
-由 ``app_update_boot.install_overlay()`` 在启动最早阶段加载；加载失败/文件损坏
-会自动回退到内置代码。只包含纯 Python 源码与内置定义，exe/原生依赖/引导器
-变更仍须整包发版。
+与活动包不同，客户端热更新对所有用户免费、无需 license；仅活动包
+（``app.activities.remote``）需要付费授权。包完整性由 Ed25519 manifest 验签、
+逐文件 sha256 校验保证，全部通过后才原子切换。安装完成后不会立即替换当前进程
+内存里的模块，需重启客户端由 ``app_update_boot.install_overlay()`` 在启动最早
+阶段加载；加载失败/文件损坏会自动回退到内置代码。只包含纯 Python 源码与内置
+定义，exe/原生依赖/引导器变更仍须整包发版。
 """
 
 from __future__ import annotations
@@ -24,7 +25,6 @@ import requests
 from app import license as license_mod
 from app.config import Settings
 from app.core.constants import APP_VERSION
-from app.machine_id import get_machine_id
 from app_update_boot import overlay_base_dir, valid_rel_path
 
 __all__ = [
@@ -227,109 +227,70 @@ def apply_payload(
     )
 
 
-def _server_license(
-    settings: Settings, qq: str, *, machine_id: str | None = None,
-    public_key_b64: str | None = None,
-) -> tuple[str, str, str] | None:
-    """返回 (server_url, token, mid)；授权不可用/解密失败返回 None。"""
-    try:
-        url = license_mod._server_url(settings)
-    except ValueError:
-        return None
-    mid = machine_id or get_machine_id()
-    status = license_mod.license_status(
-        qq, settings, machine_id=mid, public_key_b64=public_key_b64
-    )
-    if not status.valid:
-        return None
-    row = license_mod.load_license(qq, settings)
-    if row is None:
-        return None
-    try:
-        from app.security import decrypt_secret
-
-        token = decrypt_secret(row.token_enc, settings.secret_key)
-    except Exception:  # noqa: BLE001
-        return None
-    return url, token, mid
+def _server_url(settings: Settings) -> str:
+    """客户端热更新地址；未配置授权服务器时抛 ValueError。"""
+    return license_mod._server_url(settings)
 
 
 def check_update(
     settings: Settings, *, timeout: float | None = None
 ) -> UpdateCheck:
-    """只读检查客户端热更新版本；任何失败静默返回 available=False。"""
-    from app.accounts import list_accounts
-    from app.http.tencent import qq_plain
-
+    """只读检查客户端热更新版本；免费开放，任何失败静默返回 available=False。"""
     local = local_version()
     try:
-        url = license_mod._server_url(settings)
+        url = _server_url(settings)
     except ValueError as exc:
         return UpdateCheck(reason=str(exc), local_version=local)
-    for account in list_accounts():
-        qq = qq_plain(account.uin)
-        creds = _server_license(settings, qq)
-        if creds is None:
-            continue
-        _, token, mid = creds
-        try:
-            resp = requests.get(
-                f"{url}/api/v1/client-bundle",
-                params={"version": local},
-                headers={"X-License": token, "X-QQ": qq, "X-Machine-Id": mid},
-                timeout=timeout or settings.http_timeout,
-            )
-        except requests.RequestException as exc:
-            return UpdateCheck(reason=f"连接授权服务器失败：{exc}", local_version=local)
-        if resp.status_code == 404:
-            return UpdateCheck(reason="服务端尚未发布客户端热更新", local_version=local)
-        if resp.status_code != 200:
-            return UpdateCheck(reason=f"服务端返回 {resp.status_code}", local_version=local)
-        try:
-            data = resp.json()
-        except ValueError:
-            return UpdateCheck(reason="服务端响应不是合法 JSON", local_version=local)
-        if not data.get("updated"):
-            return UpdateCheck(reason="已是最新版本", local_version=local)
-        manifest = data.get("manifest") if isinstance(data.get("manifest"), dict) else {}
-        return UpdateCheck(
-            available=True,
-            version=int(manifest.get("version", 0)),
-            local_version=local,
-            reason="发现新版本",
+    try:
+        resp = requests.get(
+            f"{url}/api/v1/client-bundle",
+            params={"version": local},
+            timeout=timeout or settings.http_timeout,
         )
-    return UpdateCheck(reason="无已激活账号", local_version=local)
+    except requests.RequestException as exc:
+        return UpdateCheck(reason=f"连接授权服务器失败：{exc}", local_version=local)
+    if resp.status_code == 404:
+        return UpdateCheck(reason="服务端尚未发布客户端热更新", local_version=local)
+    if resp.status_code != 200:
+        return UpdateCheck(reason=f"服务端返回 {resp.status_code}", local_version=local)
+    try:
+        data = resp.json()
+    except ValueError:
+        return UpdateCheck(reason="服务端响应不是合法 JSON", local_version=local)
+    if not data.get("updated"):
+        return UpdateCheck(reason="已是最新版本", local_version=local)
+    manifest = data.get("manifest") if isinstance(data.get("manifest"), dict) else {}
+    return UpdateCheck(
+        available=True,
+        version=int(manifest.get("version", 0)),
+        local_version=local,
+        reason="发现新版本",
+    )
 
 
 def sync(
     settings: Settings,
-    qq: str,
     *,
-    machine_id: str | None = None,
     timeout: float | None = None,
     public_key_b64: str | None = None,
     on_progress: Callable[[str], None] | None = None,
 ) -> SyncResult:
-    """拉取并安装客户端热更新；失败不改本地已激活版本。"""
+    """拉取并安装客户端热更新；对所有用户免费，失败不改本地已激活版本。"""
 
     def progress(text: str) -> None:
         if on_progress is not None:
             on_progress(text)
 
-    progress("校验本机授权…")
-    creds = _server_license(
-        settings, qq, machine_id=machine_id, public_key_b64=public_key_b64
-    )
-    if creds is None:
-        return SyncResult(ok=False, reason="未获得拉取授权")
-    url, token, mid = creds
+    try:
+        url = _server_url(settings)
+    except ValueError as exc:
+        return SyncResult(ok=False, reason=str(exc))
     version = local_version()
     progress(f"连接授权服务器（本地热更新 v{version}）…")
     try:
         resp = requests.get(
             f"{url}/api/v1/client-bundle",
             params={"version": version},
-            headers={"X-License": token, "X-QQ": qq, "X-Machine-Id": mid},
             timeout=timeout or settings.http_timeout,
         )
     except requests.RequestException as exc:
@@ -337,10 +298,6 @@ def sync(
     if resp.status_code == 404:
         return SyncResult(
             ok=True, updated=False, version=version, reason="服务端尚未发布客户端热更新"
-        )
-    if resp.status_code in (401, 403):
-        return SyncResult(
-            ok=False, reason=f"服务端拒绝拉取（{resp.status_code}）：{resp.text[:120]}"
         )
     if resp.status_code != 200:
         return SyncResult(ok=False, reason=f"服务端返回 {resp.status_code}：{resp.text[:120]}")
@@ -364,23 +321,5 @@ def sync_on_start(
     timeout: float | None = None,
     on_progress: Callable[[str], None] | None = None,
 ) -> SyncResult:
-    """遍历已保存 license 的账号，取第一个可用的同步一次。"""
-    from app.accounts import list_accounts
-    from app.http.tencent import qq_plain
-
-    try:
-        license_mod._server_url(settings)
-    except ValueError:
-        return SyncResult(ok=False, reason="未配置授权服务器")
-    failures: list[str] = []
-    for account in list_accounts():
-        qq = qq_plain(account.uin)
-        if license_mod.load_license(qq, settings) is None:
-            continue
-        result = sync(settings, qq, timeout=timeout, on_progress=on_progress)
-        if result.ok:
-            return result
-        failures.append(f"QQ {qq}：{result.reason}")
-    if failures:
-        return SyncResult(ok=False, reason="；".join(failures))
-    return SyncResult(ok=False, reason="无已激活账号")
+    """同步客户端热更新（免费开放）；保留别名供启动与 UI 调用。"""
+    return sync(settings, timeout=timeout, on_progress=on_progress)
