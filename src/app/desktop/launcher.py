@@ -66,6 +66,11 @@ class Launcher:
         self._service_status = tk.StringVar(value="主服务：未启动")
         self._service = service.MainService()
         self._service_was_running = False
+        # 勾选「后台运行」时，退出面板会询问是否同时关闭后台服务；
+        # 不勾选则退出时直接关闭后台服务并彻底退出，不再弹窗。
+        self._background_var = tk.BooleanVar(value=service.load_background_pref())
+        # 退出停服务是异步的：等 service 队列回传后才结束主循环，避免卡住 UI。
+        self._quit_on_stop = False
         # 用户主动点「启动服务」后置位：本次启动成功时弹一次引导，避免找不到入口。
         self._notice_on_start = False
         self._browser_action_button: ttk.Button | None = None
@@ -208,6 +213,12 @@ class Launcher:
             variable=self._autostart,
             command=self._toggle_autostart,
         ).pack(side=tk.LEFT)
+        ttk.Checkbutton(
+            footer,
+            text="后台运行",
+            variable=self._background_var,
+            command=self._toggle_background,
+        ).pack(side=tk.LEFT, padx=(16, 0))
         ttk.Button(footer, text="退出", command=self._on_close).pack(side=tk.RIGHT)
 
     # ---- 队列与线程 ----
@@ -236,7 +247,11 @@ class Launcher:
                     self._refresh_service_state()
                     if not payload.ok:
                         self._notice_on_start = False
+                        self._quit_on_stop = False
                         messagebox.showerror("主服务", payload.message)
+                    elif self._quit_on_stop:
+                        self._quit_on_stop = False
+                        self.root.quit()
                     elif self._notice_on_start:
                         # 刚点过「启动服务」且成功：弹一次引导，直接告诉用户去点
                         # 已变成「打开应用主页」的按钮，解决「看不到状态变化」。
@@ -245,7 +260,7 @@ class Launcher:
                             "服务已启动",
                             "主服务已在后台运行。\n\n"
                             "请点击面板上绿色的「打开应用主页」按钮进入界面；"
-                            "关闭本面板不会停止服务。",
+                            "退出时会询问是否同时关闭后台服务。",
                         )
         except queue.Empty:
             pass
@@ -340,6 +355,15 @@ class Launcher:
             self._autostart.set(not enabled)
             messagebox.showerror("开机自启", result.message)
 
+    def _toggle_background(self) -> None:
+        enabled = self._background_var.get()
+        service.save_background_pref(enabled)
+        self._status.set(
+            "勾选后台运行：退出时可保留服务并最小化到任务栏"
+            if enabled
+            else "未勾选后台运行：退出时将直接关闭后台服务并彻底退出"
+        )
+
     # ---- 主服务 ----
 
     def _refresh_service_state(self) -> None:
@@ -387,10 +411,44 @@ class Launcher:
         webbrowser.open(url)
         self._status.set(f"已打开应用主页：{url}")
 
+    def _stop_and_quit(self) -> None:
+        """异步关闭后台服务，完成后由 _poll_queue 结束主循环。"""
+        self._quit_on_stop = True
+        self._run_in_thread(self._service.stop, "service")
+
     def _on_close(self) -> None:
-        # 后台运行模式：关闭面板只关 UI，服务继续在后台跑；
-        # 需要停止时重新打开面板点「关闭服务」，或用定时任务/任务管理器。
-        self.root.quit()
+        """处理「退出」与窗口关闭按钮。
+
+        - 服务未运行：直接退出；
+        - 未勾选「后台运行」：直接停止服务并彻底退出，不弹窗；
+        - 勾选「后台运行」：询问是否同时关闭后台服务；选「是」彻底退出，
+          选「否」最小化到任务栏（服务继续后台运行，点任务栏图标可恢复面板），
+          选「取消」返回面板。
+        """
+        if not self._service.is_running():
+            self.root.quit()
+            return
+        if not self._background_var.get():
+            self._status.set("正在关闭主服务并退出…")
+            self._stop_and_quit()
+            return
+        answer = messagebox.askyesnocancel(
+            "退出",
+            "后台服务仍在运行，是否同时关闭后台服务？\n\n"
+            "「是」：关闭后台服务并彻底退出\n"
+            "「否」：最小化到任务栏，服务继续后台运行\n"
+            "「取消」：返回面板",
+            icon=messagebox.QUESTION,
+            default=messagebox.NO,
+        )
+        if answer is None:
+            return
+        if answer:
+            self._status.set("正在关闭主服务并退出…")
+            self._stop_and_quit()
+        else:
+            self.root.iconify()
+            self._status.set("已最小化到任务栏，后台服务继续运行")
 
     def run(self) -> None:
         """显示面板；主服务由面板自己管理，退出面板后返回。"""

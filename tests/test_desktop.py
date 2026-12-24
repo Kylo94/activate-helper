@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import queue
 import socket
 import subprocess
 import sys
@@ -436,18 +437,147 @@ def test_service_url_parses_drifting_port(
     assert service.service_url() == "http://127.0.0.1:8093"
 
 
-def test_launcher_close_keeps_service_and_button_switches(
+class _FakeVar:
+    def __init__(self, value: object) -> None:
+        self.value = value
+
+    def get(self) -> object:
+        return self.value
+
+    def set(self, value: object) -> None:
+        self.value = value
+
+
+def _fake_launcher(*, running: bool, background: bool) -> tuple[object, list[str], list[object]]:
+    """构造不启动真实 tkinter 窗口的 Launcher 替身，验证退出分支。"""
+    obj = object.__new__(launcher.Launcher)
+    events: list[str] = []
+    actions: list[object] = []
+    obj.root = SimpleNamespace(  # type: ignore[attr-defined]
+        quit=lambda: events.append("quit"),
+        iconify=lambda: events.append("iconify"),
+        after=lambda *_args: None,
+    )
+    obj._service = SimpleNamespace(  # type: ignore[attr-defined]
+        is_running=lambda: running,
+        stop=lambda: service.ServiceStatus(True, "主服务已关闭"),
+    )
+    obj._background_var = _FakeVar(background)  # type: ignore[attr-defined]
+    obj._status = _FakeVar("")  # type: ignore[attr-defined]
+    obj._service_status = _FakeVar("")  # type: ignore[attr-defined]
+    obj._queue = queue.Queue()  # type: ignore[attr-defined]
+    obj._service_was_running = running  # type: ignore[attr-defined]
+    obj._service_label = None  # type: ignore[attr-defined]
+    obj._start_button = None  # type: ignore[attr-defined]
+    obj._stop_button = None  # type: ignore[attr-defined]
+    obj._quit_on_stop = False  # type: ignore[attr-defined]
+    obj._notice_on_start = False  # type: ignore[attr-defined]
+    obj._run_in_thread = lambda action, kind: actions.append(action)  # type: ignore[attr-defined]
+    return obj, events, actions
+
+
+def test_launcher_close_no_service_quits_directly(monkeypatch: pytest.MonkeyPatch) -> None:
+    """服务未运行时点退出直接关闭面板，不弹窗询问。"""
+    dialogs: list[object] = []
+    monkeypatch.setattr(
+        launcher.messagebox,
+        "askyesnocancel",
+        lambda *_a, **_k: dialogs.append(True),
+    )
+    obj, events, actions = _fake_launcher(running=False, background=True)
+    obj._on_close()  # type: ignore[attr-defined]
+    assert dialogs == []
+    assert actions == []
+    assert events == ["quit"]
+
+
+def test_launcher_close_unchecked_background_stops_directly(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """关闭面板不停服务；服务运行时启动按钮切换为「打开应用主页」。"""
+    """未勾选「后台运行」：点退出直接停止服务并彻底退出，不弹窗。"""
+    dialogs: list[object] = []
+    monkeypatch.setattr(
+        launcher.messagebox,
+        "askyesnocancel",
+        lambda *_a, **_k: dialogs.append(True),
+    )
+    obj, events, actions = _fake_launcher(running=True, background=False)
+    obj._on_close()  # type: ignore[attr-defined]
+    assert dialogs == []
+    assert len(actions) == 1
+    assert obj._quit_on_stop is True  # type: ignore[attr-defined]
+    assert events == []
+    # 服务停完后由 _poll_queue 结束主循环
+    obj._queue.put(("service", service.ServiceStatus(True, "主服务已关闭")))  # type: ignore[attr-defined]
+    obj._poll_queue()  # type: ignore[attr-defined]
+    assert events == ["quit"]
+    assert obj._quit_on_stop is False  # type: ignore[attr-defined]
+
+
+def test_launcher_close_checked_background_yes_stops_service(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """勾选「后台运行」且选「是」：关闭后台服务并彻底退出。"""
+    answers: list[bool | None] = [True]
+    monkeypatch.setattr(
+        launcher.messagebox, "askyesnocancel", lambda *_a, **_k: answers.pop(0)
+    )
+    obj, events, actions = _fake_launcher(running=True, background=True)
+    obj._on_close()  # type: ignore[attr-defined]
+    assert len(actions) == 1
+    assert obj._quit_on_stop is True  # type: ignore[attr-defined]
+    obj._queue.put(("service", service.ServiceStatus(True, "主服务已关闭")))  # type: ignore[attr-defined]
+    obj._poll_queue()  # type: ignore[attr-defined]
+    assert events == ["quit"]
+
+
+def test_launcher_close_checked_background_no_minimizes_to_taskbar(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """勾选「后台运行」且选「否」：最小化到任务栏，服务继续后台运行。"""
+    answers: list[bool | None] = [False]
+    monkeypatch.setattr(
+        launcher.messagebox, "askyesnocancel", lambda *_a, **_k: answers.pop(0)
+    )
+    obj, events, actions = _fake_launcher(running=True, background=True)
+    obj._on_close()  # type: ignore[attr-defined]
+    assert events == ["iconify"]
+    assert actions == []
+    assert obj._quit_on_stop is False  # type: ignore[attr-defined]
+    assert "任务栏" in obj._status.value  # type: ignore[attr-defined]
+
+
+def test_launcher_close_checked_background_cancel_returns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """点「取消」返回面板，既不退出也不动服务。"""
+    answers: list[bool | None] = [None]
+    monkeypatch.setattr(
+        launcher.messagebox, "askyesnocancel", lambda *_a, **_k: answers.pop(0)
+    )
+    obj, events, actions = _fake_launcher(running=True, background=True)
+    obj._on_close()  # type: ignore[attr-defined]
+    assert events == []
+    assert actions == []
+
+
+def test_launcher_background_pref_persists(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """「后台运行」勾选持久化到用户目录，损坏文件回退默认开启。"""
+    monkeypatch.setattr(service, "user_data_dir", lambda: tmp_path)
+    assert service.load_background_pref() is True
+    service.save_background_pref(False)
+    assert service.load_background_pref() is False
+    service.save_background_pref(True)
+    assert service.load_background_pref() is True
+    (tmp_path / service.LAUNCHER_PREF_FILE).write_text("not json", encoding="utf-8")
+    assert service.load_background_pref() is True
+
+
+def test_launcher_button_switches_when_service_running() -> None:
+    """服务运行时启动按钮切换为「打开应用主页」。"""
     import inspect
 
     src = inspect.getsource(launcher.Launcher)
-    # _on_close 只 quit，不再 stop 服务
-    close_src = inspect.getsource(launcher.Launcher._on_close)
-    assert ".stop(" not in close_src
-    assert "quit()" in close_src
-    # 按钮文案随运行状态切换，且运行中 command 指向打开主页
     assert "打开应用主页" in src
     assert "command=self._open_homepage if running" in src
     assert "webbrowser.open" in inspect.getsource(launcher.Launcher._open_homepage)

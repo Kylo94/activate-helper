@@ -26,6 +26,8 @@ SERVICE_LOG = "desktop-service.log"
 # 后台服务状态文件：面板关闭后服务仍在跑，新面板据此识别 pid 与真实访问地址，
 # 不再依赖内存里的 Popen 对象（它随面板进程退出而消失）。
 SERVICE_STATE_FILE = "desktop-service.state.json"
+# 启动器偏好（目前只有「后台运行」勾选），持久化到用户目录。
+LAUNCHER_PREF_FILE = "launcher-prefs.json"
 DEFAULT_URL = "http://127.0.0.1:8080"
 
 
@@ -87,6 +89,28 @@ def _write_state(pid: int) -> None:
 def _clear_state() -> None:
     try:
         _state_path().unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def load_background_pref() -> bool:
+    """读取「后台运行」勾选；文件缺失或损坏时默认开启。"""
+    try:
+        raw = (user_data_dir() / LAUNCHER_PREF_FILE).read_text(encoding="utf-8")
+        data = json.loads(raw)
+    except (OSError, ValueError):
+        return True
+    if isinstance(data, dict) and isinstance(data.get("background"), bool):
+        return bool(data["background"])
+    return True
+
+
+def save_background_pref(enabled: bool) -> None:
+    """保存「后台运行」勾选；偏好文件非关键路径，写失败不影响使用。"""
+    path = user_data_dir() / LAUNCHER_PREF_FILE
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"background": bool(enabled)}), encoding="utf-8")
     except OSError:
         pass
 
