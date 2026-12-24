@@ -472,6 +472,14 @@ def _fake_launcher(*, running: bool, background: bool) -> tuple[object, list[str
     obj._stop_button = None  # type: ignore[attr-defined]
     obj._quit_on_stop = False  # type: ignore[attr-defined]
     obj._notice_on_start = False  # type: ignore[attr-defined]
+    obj._update_status = _FakeVar("")  # type: ignore[attr-defined]
+    obj._update_progress = SimpleNamespace(  # type: ignore[attr-defined]
+        configure=lambda **_k: None, start=lambda *_a: None, stop=lambda: None
+    )
+    obj._update_check_button = SimpleNamespace(state=lambda *_a: None)  # type: ignore[attr-defined]
+    obj._update_apply_button = SimpleNamespace(state=lambda *_a: None)  # type: ignore[attr-defined]
+    obj._update_busy = False  # type: ignore[attr-defined]
+    obj._pending_updates = {}  # type: ignore[attr-defined]
     obj._run_in_thread = lambda action, kind: actions.append(action)  # type: ignore[attr-defined]
     return obj, events, actions
 
@@ -596,3 +604,198 @@ def test_launcher_running_state_is_visually_prominent() -> None:
     poll_src = inspect.getsource(launcher.Launcher._poll_queue)
     assert "服务已启动" in poll_src
     assert "打开应用主页" in poll_src
+
+
+# ---- 启动器更新检测与进度条 ----
+
+
+def test_launcher_checkbutton_uses_checkmark_not_cross() -> None:
+    """「后台运行」勾选显示对号 ✓，不用 ttk 默认的 × 叉号。"""
+    import inspect
+
+    src = inspect.getsource(launcher._checkbutton)
+    assert 'text="✓" if checked else ""' in src
+    assert "ttk.Checkbutton" not in inspect.getsource(launcher.Launcher._build_widgets)
+    assert '"后台运行"' in inspect.getsource(launcher.Launcher._build_widgets)
+
+
+def test_launcher_checks_both_client_and_activity_updates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """启动器一次检查同时覆盖客户端热更新与活动脚本包，结果显示在面板上。"""
+    from app import app_update
+    from app.activities import remote
+
+    monkeypatch.setattr(
+        launcher.Launcher,
+        "_update_settings",
+        staticmethod(lambda: SimpleNamespace(license_sync_on_start=True)),
+    )
+    monkeypatch.setattr(app_update, "boot_supported", lambda: True)
+    monkeypatch.setattr(
+        app_update,
+        "check_update",
+        lambda *_a, **_k: app_update.UpdateCheck(available=True, version=6),
+    )
+    monkeypatch.setattr(
+        remote,
+        "check_update",
+        lambda *_a, **_k: remote.UpdateCheck(available=True, version=19),
+    )
+    obj, _events, _actions = _fake_launcher(running=False, background=True)
+    monkeypatch.setattr(
+        obj, "_run_in_thread", lambda action, kind: obj._queue.put((kind, action()))
+    )
+    obj._check_updates_async()  # type: ignore[attr-defined]
+    obj._poll_queue()  # type: ignore[attr-defined]
+    assert obj._pending_updates == {"client": 6, "activity": 19}  # type: ignore[attr-defined]
+    assert "客户端 v6" in obj._update_status.value  # type: ignore[attr-defined]
+    assert "活动脚本 v19" in obj._update_status.value  # type: ignore[attr-defined]
+    assert obj._update_busy is False  # type: ignore[attr-defined]
+
+
+def test_launcher_apply_updates_shows_progress_and_success(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """两类更新都显示进度条，完成后进度 100% 并弹窗告知成功。"""
+    from app import app_update
+    from app.activities import remote
+
+    progress_values: list[int] = []
+    obj, _events, _actions = _fake_launcher(running=False, background=True)
+    obj._pending_updates = {"client": 6, "activity": 19}  # type: ignore[attr-defined]
+    obj._update_progress = SimpleNamespace(  # type: ignore[attr-defined]
+        configure=lambda **k: progress_values.append(k.get("value", -1))
+        if "value" in k
+        else None,
+        start=lambda *_a: None,
+        stop=lambda: None,
+    )
+    monkeypatch.setattr(
+        obj, "_run_in_thread", lambda action, kind: obj._queue.put((kind, action()))
+    )
+    monkeypatch.setattr(
+        launcher.Launcher,
+        "_update_settings",
+        staticmethod(lambda: SimpleNamespace(license_sync_on_start=True)),
+    )
+    monkeypatch.setattr(
+        app_update,
+        "sync_on_start",
+        lambda *_a, **k: (
+            k["on_progress"]("校验签名…"),
+            app_update.SyncResult(ok=True, updated=True, version=6, files=117),
+        )[1],
+    )
+    monkeypatch.setattr(
+        remote,
+        "sync_on_start",
+        lambda *_a, **k: (
+            k["on_progress"]("写入活动文件…"),
+            remote.SyncResult(ok=True, updated=True, version=19, files=8),
+        )[1],
+    )
+    infos: list[str] = []
+    errors: list[str] = []
+    monkeypatch.setattr(launcher.messagebox, "showinfo", lambda *_a: infos.append("ok"))
+    monkeypatch.setattr(launcher.messagebox, "showerror", lambda *_a: errors.append("err"))
+
+    obj._apply_updates_async()  # type: ignore[attr-defined]
+    # 先消费阶段消息，再消费最终结果
+    obj._poll_queue()  # type: ignore[attr-defined]
+    assert 100 in progress_values
+    assert infos == ["ok"]
+    assert errors == []
+    assert "客户端热更新 v6" in obj._update_status.value  # type: ignore[attr-defined]
+    assert "活动脚本 v19" in obj._update_status.value  # type: ignore[attr-defined]
+    assert obj._pending_updates == {}  # type: ignore[attr-defined]
+
+
+def test_launcher_apply_update_failure_resets_progress_and_keeps_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """更新失败时进度条归零、弹错误，且保留待更新项便于重试。"""
+    from app import app_update
+    from app.activities import remote
+
+    progress_values: list[int] = []
+    obj, _events, _actions = _fake_launcher(running=False, background=True)
+    obj._pending_updates = {"client": 6}  # type: ignore[attr-defined]
+    obj._update_progress = SimpleNamespace(  # type: ignore[attr-defined]
+        configure=lambda **k: progress_values.append(k["value"]) if "value" in k else None,
+        start=lambda *_a: None,
+        stop=lambda: None,
+    )
+    monkeypatch.setattr(
+        obj, "_run_in_thread", lambda action, kind: obj._queue.put((kind, action()))
+    )
+    monkeypatch.setattr(
+        launcher.Launcher,
+        "_update_settings",
+        staticmethod(lambda: SimpleNamespace(license_sync_on_start=True)),
+    )
+    monkeypatch.setattr(
+        app_update,
+        "sync_on_start",
+        lambda *_a, **_k: app_update.SyncResult(ok=False, reason="验签失败"),
+    )
+    monkeypatch.setattr(remote, "sync_on_start", lambda *_a, **_k: None)
+    errors: list[str] = []
+    monkeypatch.setattr(launcher.messagebox, "showinfo", lambda *_a: None)
+    monkeypatch.setattr(launcher.messagebox, "showerror", lambda *_a: errors.append("err"))
+
+    obj._apply_updates_async()  # type: ignore[attr-defined]
+    obj._poll_queue()  # type: ignore[attr-defined]
+    assert progress_values == [0, 0]  # 启动时置 0 + 失败归零
+    assert errors == ["err"]
+    assert obj._pending_updates == {"client": 6}  # type: ignore[attr-defined]
+
+
+def test_service_environment_marks_launcher_managed() -> None:
+    """启动器拉起的子进程带标记，Web 首页不再重复弹更新提示。"""
+    env = service.service_environment()
+    assert env["DNF_LAUNCHER_UPDATE_CHECKED"] == "1"
+    import inspect
+
+    from app.ui import app as web_app
+
+    src = inspect.getsource(web_app.build)
+    assert 'DNF_LAUNCHER_UPDATE_CHECKED' in src
+    assert "ui.linear_progress" in inspect.getsource(web_app)
+
+
+def test_environment_lines_show_version_and_update_times() -> None:
+    """环境信息展示当前版本号、客户端最后更新时间、活动最后更新时间。"""
+    info = environment.EnvironmentInfo(
+        python_version="3.12.0",
+        frozen=True,
+        app_version="2.19.0",
+        data_dir="/tmp/dnf",
+        database_exists=True,
+        secret_key_exists=True,
+        browser_installed=False,
+        browser_path="",
+        platform="win32",
+        client_hot_update_version=6,
+        client_code_version="2.19.0",
+        client_updated_at="2026-12-24T10:30:00+00:00",
+        activity_updated_at="2026-12-24T09:15:00+00:00",
+    )
+    lines = info.lines()
+    assert "应用版本：2.19.0（热更新 v6 · 代码 2.19.0）" in lines
+    assert any("客户端最后更新：2026-12-24" in line for line in lines)
+    assert any("活动最后更新：2026-12-24" in line for line in lines)
+    assert "—" not in next(line for line in lines if "客户端最后更新" in line)
+    assert "浏览器内核：未安装（可选下载）" in lines
+    assert "需下载" not in "\n".join(lines)
+    assert environment._display_time("") == "—"
+    assert environment._display_time("bad-time") == "—"
+
+
+def test_launcher_uses_hierarchical_tabs() -> None:
+    """低频内容收进二级标签，主页面只保留常用操作与退出。"""
+    src = __import__("inspect").getsource(launcher.Launcher._build_widgets)
+    assert "ttk.Notebook" in src
+    for tab in ("服务与更新", "环境信息", "定时与设置"):
+        assert f'text="{tab}"' in src
+    assert 'text="退出"' in src

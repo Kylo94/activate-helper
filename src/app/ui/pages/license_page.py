@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from nicegui import run, ui
 
 from app.accounts import get_account, list_accounts
@@ -206,6 +208,7 @@ def render(settings: Settings) -> None:
 
         ui.separator()
         sync_hint = ui.label("").classes("text-caption text-grey")
+        sync_progress = ui.linear_progress(value=0, show_value=False).classes("w-full")
         sync_queue: list[str] = []
         syncing = {"active": False}
 
@@ -225,6 +228,8 @@ def render(settings: Settings) -> None:
             sync_button.disable()
             sync_queue.clear()
             sync_hint.text = "准备同步…"
+            sync_progress.props("indeterminate")
+            result: Any = None
 
             def on_progress(message: str) -> None:
                 sync_queue.append(message)
@@ -251,6 +256,8 @@ def render(settings: Settings) -> None:
                     # 否则要等工作台 30 秒定时刷新才会出现新同步的活动。
                     ui_state.notify_account_changed()
             finally:
+                sync_progress.props(remove="indeterminate")
+                sync_progress.value = 1 if result is not None and result.ok else 0
                 syncing["active"] = False
                 sync_button.enable()
 
@@ -265,6 +272,7 @@ def render(settings: Settings) -> None:
 
         client_status = ui.label(app_update.status_text()).classes("text-caption text-grey")
         client_hint = ui.label("").classes("text-caption text-grey")
+        client_progress = ui.linear_progress(value=0, show_value=False).classes("w-full")
         client_queue: list[str] = []
         client_syncing = {"active": False}
 
@@ -281,14 +289,17 @@ def render(settings: Settings) -> None:
             client_button.disable()
             client_queue.clear()
             client_hint.text = "准备检查客户端热更新…"
+            client_progress.props("indeterminate")
+            client_result: Any = None
 
             def on_client_progress(message: str) -> None:
                 client_queue.append(message)
 
             try:
-                result = await run.io_bound(
+                client_result = await run.io_bound(
                     app_update.sync_on_start, settings, on_progress=on_client_progress
                 )
+                result = client_result
                 if result.updated:
                     cv = (
                         f"（代码版本 {result.client_version}）"
@@ -307,6 +318,8 @@ def render(settings: Settings) -> None:
                         type="positive" if result.ok else "warning",
                     )
             finally:
+                client_progress.props(remove="indeterminate")
+                client_progress.value = 1 if client_result is not None and client_result.ok else 0
                 client_syncing["active"] = False
                 client_button.enable()
 

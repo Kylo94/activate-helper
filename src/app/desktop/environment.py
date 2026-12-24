@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import datetime as dt
+import json
 import socket
 import sys
 from dataclasses import dataclass
@@ -32,6 +34,10 @@ class EnvironmentInfo:
     service_port: int = DEFAULT_PORT
     service_port_free: bool = True
     service_port_suggested: int = DEFAULT_PORT
+    client_hot_update_version: int = 0
+    client_code_version: str = ""
+    client_updated_at: str = ""
+    activity_updated_at: str = ""
 
     def lines(self) -> list[str]:
         """转成逐行文本，GUI 与 CLI 都能直接用。"""
@@ -42,18 +48,68 @@ class EnvironmentInfo:
                 f"服务端口：{self.service_port} 被占用，"
                 f"启动时将自动改用 {self.service_port_suggested}"
             )
+        version_line = f"应用版本：{self.app_version}"
+        if self.client_hot_update_version > 0:
+            extra = (
+                f"（热更新 v{self.client_hot_update_version}"
+                + (f" · 代码 {self.client_code_version}" if self.client_code_version else "")
+                + "）"
+            )
+            version_line += extra
         return [
             f"运行形态：{'打包版' if self.frozen else '源码版'}",
-            f"应用版本：{self.app_version}",
+            version_line,
+            f"客户端最后更新：{_display_time(self.client_updated_at)}",
+            f"活动最后更新：{_display_time(self.activity_updated_at)}",
             f"Python：{self.python_version}",
             f"操作系统：{self.platform}",
             f"数据目录：{self.data_dir}",
             f"数据库：{'已初始化' if self.database_exists else '未初始化'}",
             f"加密密钥：{'已就绪' if self.secret_key_exists else '首次启动自动生成'}",
-            f"浏览器内核：{'已安装' if self.browser_installed else '未安装（需下载）'}",
+            f"浏览器内核：{'已安装' if self.browser_installed else '未安装（可选下载）'}",
             f"浏览器路径：{self.browser_path or '—'}",
             port_line,
         ]
+
+
+def _display_time(raw: str) -> str:
+    """把 ISO UTC 时间戳转成用户本地时间；缺失或非法显示「—」。"""
+    if not raw:
+        return "—"
+    try:
+        parsed = dt.datetime.fromisoformat(raw)
+        if parsed.tzinfo is not None:
+            parsed = parsed.astimezone()
+        return parsed.strftime("%Y-%m-%d %H:%M")
+    except ValueError:
+        return "—"
+
+
+def _update_timestamps() -> tuple[int, str, str, str]:
+    """读取客户端热更新与活动包的最近同步时间；任一异常都降级为空。"""
+    hot_version = 0
+    client_code = ""
+    client_at = ""
+    activity_at = ""
+    try:
+        from app import app_update
+
+        info = app_update.local_info()
+        hot_version = int(info.get("version", 0) or 0)
+        client_code = str(info.get("client_version") or "")
+        client_at = str(info.get("synced_at") or "")
+    except Exception:  # noqa: BLE001 - 环境检测不因读取失败而中断
+        pass
+    try:
+        from app.activities import remote
+
+        meta = remote.cache_dir() / "paid_meta.json"
+        data = json.loads(meta.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            activity_at = str(data.get("synced_at") or "")
+    except Exception:  # noqa: BLE001
+        pass
+    return hot_version, client_code, client_at, activity_at
 
 
 def _app_version() -> str:
@@ -113,6 +169,7 @@ def detect_environment() -> EnvironmentInfo:
 
     executable = _chromium_executable()
     port_free_now = port_free(DEFAULT_PORT)
+    hot_version, client_code, client_at, activity_at = _update_timestamps()
     return EnvironmentInfo(
         python_version=sys.version.split()[0],
         frozen=is_frozen(),
@@ -128,4 +185,8 @@ def detect_environment() -> EnvironmentInfo:
         service_port_suggested=(
             DEFAULT_PORT if port_free_now else find_available_port(DEFAULT_PORT)
         ),
+        client_hot_update_version=hot_version,
+        client_code_version=client_code,
+        client_updated_at=client_at,
+        activity_updated_at=activity_at,
     )

@@ -85,3 +85,17 @@ def test_usage_notice_gate_precedes_activity_update() -> None:
     assert "免责" in src and "数据敏感性" in src
     assert "persistent" in src  # 不可点外部关闭
     assert "app.shutdown" in src  # 不同意则退出、不可使用
+
+
+def test_web_startup_checks_skipped_for_launcher_managed_service() -> None:
+    """启动器负责检测时，Web 首页不再重复检查/弹窗；Docker/CLI 直接起 ui 仍保留。"""
+    source = Path(app.__file__).read_text(encoding="utf-8")
+    build_src = source.split("def build(")[1].split("@ui.page")[0]
+    assert 'os.environ.get("DNF_LAUNCHER_UPDATE_CHECKED") != "1"' in build_src
+    # 活动更新与客户端更新弹窗都要有进度条
+    assert source.count("ui.linear_progress") >= 2
+    assert source.count('progress.props("indeterminate")') >= 2
+    license_src = Path(
+        Path(app.__file__).parent / "pages" / "license_page.py"
+    ).read_text(encoding="utf-8")
+    assert license_src.count("ui.linear_progress") >= 2

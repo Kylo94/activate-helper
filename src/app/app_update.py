@@ -100,6 +100,7 @@ def local_info() -> dict[str, Any]:
         "version": version if version > 0 else 0,
         "client_version": str(data.get("client_version") or manifest.get("client_version") or ""),
         "files": len(manifest.get("files", {})) if isinstance(manifest.get("files"), dict) else 0,
+        "synced_at": str(data.get("synced_at") or ""),
     }
 
 

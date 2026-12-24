@@ -164,6 +164,7 @@ def _build_page(settings: Settings) -> None:
                 "授权仅用于拉取新活动；已下载的活动照常可用，不受授权到期影响。"
             ).classes("text-caption ah-muted q-mt-sm")
             status = ui.label("").classes("text-caption ah-muted q-mt-xs")
+            progress = ui.linear_progress(value=0, show_value=False).classes("w-full q-mt-xs")
             busy = {"active": False}
 
             async def do_update() -> None:
@@ -174,13 +175,16 @@ def _build_page(settings: Settings) -> None:
                 busy["active"] = True
                 update_btn.disable()
                 status.text = "正在更新…"
+                progress.props("indeterminate")
                 try:
                     from nicegui import run as ng_run
 
                     result = await ng_run.io_bound(
                         remote.sync_on_start, settings, timeout=15.0
                     )
+                    progress.props(remove="indeterminate")
                     if result.updated:
+                        progress.value = 1
                         status.text = f"已更新到 v{result.version}（{result.files} 个活动）"
                         _PENDING_UPDATE["version"] = 0
                         state.notify_account_changed()
@@ -188,9 +192,12 @@ def _build_page(settings: Settings) -> None:
                         dlg.close()
                         _prompt_client_update()
                     else:
+                        progress.value = 0
                         status.text = result.reason or "更新未完成，请稍后重试"
                         ui.notify(status.text, type="warning")
                 except Exception as exc:  # noqa: BLE001 - 更新失败只提示，不打断使用
+                    progress.props(remove="indeterminate")
+                    progress.value = 0
                     status.text = f"更新失败：{type(exc).__name__}"
                     ui.notify(status.text, type="negative")
                 finally:
@@ -236,6 +243,7 @@ def _build_page(settings: Settings) -> None:
                 "更新只覆盖程序代码与内置活动定义，不影响账号、登录态与授权。"
             ).classes("text-caption ah-muted q-mt-sm")
             status = ui.label("").classes("text-caption ah-muted q-mt-xs")
+            progress = ui.linear_progress(value=0, show_value=False).classes("w-full q-mt-xs")
             busy = {"active": False}
 
             async def do_update() -> None:
@@ -246,13 +254,16 @@ def _build_page(settings: Settings) -> None:
                 busy["active"] = True
                 update_btn.disable()
                 status.text = "正在下载并校验客户端热更新…"
+                progress.props("indeterminate")
                 try:
                     from nicegui import run as ng_run
 
                     result = await ng_run.io_bound(
                         app_update.sync_on_start, settings, timeout=15.0
                     )
+                    progress.props(remove="indeterminate")
                     if result.updated:
+                        progress.value = 1
                         _PENDING_CLIENT_UPDATE["available"] = False
                         status.text = (
                             f"已下载热更新 v{result.version}，重启客户端后生效"
@@ -260,9 +271,12 @@ def _build_page(settings: Settings) -> None:
                         ui.notify("客户端热更新已下载，重启客户端后生效", type="positive")
                         dlg.close()
                     else:
+                        progress.value = 0
                         status.text = result.reason or "更新未完成，请稍后重试"
                         ui.notify(status.text, type="warning")
                 except Exception as exc:  # noqa: BLE001 - 更新失败只提示，不打断使用
+                    progress.props(remove="indeterminate")
+                    progress.value = 0
                     status.text = f"更新失败：{type(exc).__name__}"
                     ui.notify(status.text, type="negative")
                 finally:
@@ -321,7 +335,9 @@ def build(settings: Settings | None = None) -> None:
     from app.activities import remote
 
     remote.register_cached_activities()
-    if settings.license_sync_on_start:
+    # 桌面启动器拉起的服务已由启动器完成更新检测，Web 首页不再重复弹窗；
+    # Docker / 直接 `python -m app.cli ui` 缺少该标记，仍保留 Web 启动检测。
+    if settings.license_sync_on_start and os.environ.get("DNF_LAUNCHER_UPDATE_CHECKED") != "1":
         # 只读检查云端是否有新版本；有更新由首页弹窗引导用户点击更新，
         # 不再静默下载，避免用户不知道活动何时/为何变化。
         try:

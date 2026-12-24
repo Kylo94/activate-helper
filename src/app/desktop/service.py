@@ -53,6 +53,9 @@ def service_command() -> list[str]:
 def service_environment() -> dict[str, str]:
     """源码运行时把 ``src/`` 注入 PYTHONPATH，打包版沿用当前环境。"""
     env = os.environ.copy()
+    # 标记 Web 服务由桌面启动器拉起：启动更新检测已由启动器完成，
+    # Web 首页不再重复弹更新提示（Docker / CLI 直接起 ui 时仍保留）。
+    env["DNF_LAUNCHER_UPDATE_CHECKED"] = "1"
     if is_frozen():
         return env
     src = str(SOURCE_SRC_DIR)

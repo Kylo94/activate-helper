@@ -23,9 +23,8 @@ from app.desktop import browser_manager, environment, service, system_tasks
 
 WINDOW_TITLE = "DNF 蚊子腿助手"
 WINDOW_SUBTITLE = "轻量后台 · 定时领取 · 活动更新"
-# 高度必须容纳全部控件（含 10 行环境信息与底部「开机自启 / 退出」）：
-# 早期 620x560 会把底部两个按钮裁到窗口外。窗口禁止缩放，尺寸取一次静态值。
-WINDOW_SIZE = "680x780"
+# 窗口禁止缩放，尺寸取一次静态值；分级标签页后各页内容都在高度内完整可见。
+WINDOW_SIZE = "680x660"
 PAD = 12
 
 # 统一配色（浅色卡片式）。ttk 在 clam 主题下支持控件级配色，tk 原生状态条单独着色。
@@ -45,6 +44,52 @@ def configure_window(root: Any, geometry: str = WINDOW_SIZE) -> None:
     """固定窗口尺寸并禁用缩放；root 可为真实 tk.Tk 或测试用替身。"""
     root.geometry(geometry)
     root.resizable(False, False)
+
+
+def _checkbutton(
+    parent: Any, text: str, variable: Any, command: Callable[[], None]
+) -> Any:
+    """带「✓」对号的勾选控件（ttk 默认主题画的是 × 叉号，这里自绘对号）。"""
+    frame = tk.Frame(parent, background=_COLOR_CARD)
+    box = tk.Label(
+        frame,
+        text="",
+        width=2,
+        relief="solid",
+        bd=1,
+        background="#ffffff",
+        foreground=_COLOR_SUCCESS,
+        font=(_FONT, 9, "bold"),
+        cursor="hand2",
+    )
+    caption = tk.Label(
+        frame,
+        text=text,
+        background=_COLOR_CARD,
+        foreground=_COLOR_TEXT,
+        font=(_FONT, 10),
+        cursor="hand2",
+    )
+    box.pack(side=tk.LEFT)
+    caption.pack(side=tk.LEFT, padx=(4, 0))
+
+    def sync(*_args: Any) -> None:
+        checked = bool(variable.get())
+        box.configure(
+            text="✓" if checked else "",
+            background=_COLOR_SUCCESS_BG if checked else "#ffffff",
+            foreground=_COLOR_SUCCESS if checked else _COLOR_MUTED,
+        )
+
+    def toggle(_event: Any = None) -> None:
+        variable.set(not bool(variable.get()))
+        command()
+
+    variable.trace_add("write", sync)
+    sync()
+    for widget in (frame, box, caption):
+        widget.bind("<Button-1>", toggle)
+    return frame
 
 
 class Launcher:
@@ -77,10 +122,18 @@ class Launcher:
         self._start_button: ttk.Button | None = None
         self._stop_button: ttk.Button | None = None
         self._service_label: ttk.Label | None = None
+        # 更新检测与下载（客户端热更新 + 活动脚本包），全部在后台线程执行。
+        self._update_status = tk.StringVar(value="尚未检查更新")
+        self._update_check_button: ttk.Button | None = None
+        self._update_apply_button: ttk.Button | None = None
+        self._update_progress: ttk.Progressbar | None = None
+        self._update_busy = False
+        self._pending_updates: dict[str, int] = {}
 
         self._build_widgets()
         self._poll_queue()
         self._refresh_environment_async()
+        self._check_updates_async()
 
     # ---- 界面构建 ----
 
@@ -118,7 +171,7 @@ class Launcher:
 
         # 顶部标题区（标题 + 副标题），与状态条分开，信息层级更清晰。
         title_box = ttk.Frame(main, style="Quiet.TFrame")
-        title_box.pack(fill=tk.X, pady=(0, 10))
+        title_box.pack(fill=tk.X, pady=(0, 8))
         ttk.Label(title_box, text=WINDOW_TITLE, style="Title.TLabel").pack(anchor=tk.W)
         ttk.Label(title_box, text=WINDOW_SUBTITLE, style="Sub.TLabel").pack(
             anchor=tk.W, pady=(2, 0)
@@ -128,8 +181,20 @@ class Launcher:
         status = ttk.Label(main, textvariable=self._status, style="Hint.TLabel")
         status.pack(anchor=tk.W, pady=(0, PAD))
 
-        # 主服务卡片：状态条 + 两个主按钮，运行中主按钮变绿并改文案。
-        service_frame = ttk.LabelFrame(main, text="主服务", padding=PAD, style="Card.TLabelframe")
+        # 分级目录：常用操作放首页，低频/只读内容收进二级标签，避免主页面堆砌。
+        notebook = ttk.Notebook(main)
+        notebook.pack(fill=tk.BOTH, expand=True, pady=(0, PAD))
+        tab_service = ttk.Frame(notebook, padding=PAD, style="Quiet.TFrame")
+        tab_env = ttk.Frame(notebook, padding=PAD, style="Quiet.TFrame")
+        tab_settings = ttk.Frame(notebook, padding=PAD, style="Quiet.TFrame")
+        notebook.add(tab_service, text="服务与更新")
+        notebook.add(tab_env, text="环境信息")
+        notebook.add(tab_settings, text="定时与设置")
+
+        # 一级标签：主服务卡片 + 更新卡片（常用操作）。
+        service_frame = ttk.LabelFrame(
+            tab_service, text="主服务", padding=PAD, style="Card.TLabelframe"
+        )
         service_frame.pack(fill=tk.X, pady=(0, PAD))
         self._service_label = ttk.Label(
             service_frame, textvariable=self._service_status, style="Idle.TLabel"
@@ -150,8 +215,34 @@ class Launcher:
         service_frame.columnconfigure(0, weight=1)
         service_frame.columnconfigure(1, weight=1)
 
+        # 更新卡片：客户端热更新与活动脚本包统一在这里检测、显示进度并更新。
+        update_frame = ttk.LabelFrame(
+            tab_service, text="更新", padding=PAD, style="Card.TLabelframe"
+        )
+        update_frame.pack(fill=tk.X, pady=(0, PAD))
+        self._update_check_button = ttk.Button(
+            update_frame, text="检查更新", command=self._check_updates_async
+        )
+        self._update_check_button.grid(row=0, column=0, sticky=tk.W)
+        self._update_apply_button = ttk.Button(
+            update_frame, text="立即更新", command=self._apply_updates_async
+        )
+        self._update_apply_button.grid(row=0, column=1, sticky=tk.W, padx=(6, 0))
+        self._update_apply_button.state(["disabled"])
+        ttk.Label(
+            update_frame, textvariable=self._update_status, style="Hint.TLabel"
+        ).grid(row=0, column=2, sticky=tk.EW, padx=(10, 0))
+        self._update_progress = ttk.Progressbar(
+            update_frame, mode="determinate", maximum=100, value=0
+        )
+        self._update_progress.grid(
+            row=1, column=0, columnspan=3, sticky=tk.EW, pady=(8, 0)
+        )
+        update_frame.columnconfigure(2, weight=1)
+
+        # 二级标签：环境信息（含版本号、客户端/活动最后更新时间）+ 浏览器内核动作。
         env_frame = ttk.LabelFrame(
-            main, text="环境信息", padding=PAD, style="Card.TLabelframe"
+            tab_env, text="环境信息", padding=PAD, style="Card.TLabelframe"
         )
         env_frame.pack(fill=tk.BOTH, expand=True)
         self._info_label = ttk.Label(
@@ -159,14 +250,12 @@ class Launcher:
         )
         self._info_label.pack(fill=tk.BOTH, expand=True)
 
-        actions = ttk.Frame(main, style="Quiet.TFrame")
+        actions = ttk.Frame(tab_env, style="Quiet.TFrame")
         actions.pack(fill=tk.X, pady=(PAD, 0))
-
         ttk.Button(actions, text="检测环境", command=self._refresh_environment_async).grid(
             row=0, column=0, sticky=tk.EW, padx=(0, 6), pady=4
         )
         # 浏览器动作区由检测结果驱动：已安装显示就绪文案，未安装才出现下载按钮。
-        # 不在检测前常驻「下载浏览器」，避免用户误点重复下载。
         browser_action = ttk.Frame(actions, style="Quiet.TFrame")
         browser_action.grid(row=0, column=1, columnspan=2, sticky=tk.EW, padx=(6, 0), pady=4)
         ttk.Label(browser_action, textvariable=self._browser_action_text).pack(
@@ -183,10 +272,11 @@ class Launcher:
         actions.columnconfigure(0, weight=1)
         actions.columnconfigure(1, weight=2)
 
+        # 二级标签：定时领取、开机自启与后台运行（低频设置）。
         schedule = ttk.LabelFrame(
-            main, text="定时领取", padding=PAD, style="Card.TLabelframe"
+            tab_settings, text="定时领取", padding=PAD, style="Card.TLabelframe"
         )
-        schedule.pack(fill=tk.X, pady=(PAD, 0))
+        schedule.pack(fill=tk.X, pady=(0, PAD))
         ttk.Label(schedule, text="每天").grid(row=0, column=0, padx=(0, 4))
         ttk.Spinbox(
             schedule, from_=0, to=23, width=4, textvariable=self._hour
@@ -205,20 +295,19 @@ class Launcher:
             row=0, column=6, padx=(6, 0)
         )
 
+        options = ttk.LabelFrame(
+            tab_settings, text="启动选项", padding=PAD, style="Card.TLabelframe"
+        )
+        options.pack(fill=tk.X)
+        _checkbutton(
+            options, "开机自动启动", self._autostart, self._toggle_autostart
+        ).pack(side=tk.LEFT, pady=4)
+        _checkbutton(
+            options, "后台运行", self._background_var, self._toggle_background
+        ).pack(side=tk.LEFT, padx=(24, 0), pady=4)
+
         footer = ttk.Frame(main, style="Quiet.TFrame")
-        footer.pack(fill=tk.X, pady=(PAD, 0))
-        ttk.Checkbutton(
-            footer,
-            text="开机自动启动",
-            variable=self._autostart,
-            command=self._toggle_autostart,
-        ).pack(side=tk.LEFT)
-        ttk.Checkbutton(
-            footer,
-            text="后台运行",
-            variable=self._background_var,
-            command=self._toggle_background,
-        ).pack(side=tk.LEFT, padx=(16, 0))
+        footer.pack(fill=tk.X)
         ttk.Button(footer, text="退出", command=self._on_close).pack(side=tk.RIGHT)
 
     # ---- 队列与线程 ----
@@ -262,6 +351,10 @@ class Launcher:
                             "请点击面板上绿色的「打开应用主页」按钮进入界面；"
                             "退出时会询问是否同时关闭后台服务。",
                         )
+                elif kind == "update_stage":
+                    self._update_status.set(str(payload))
+                elif kind in ("update_check", "update_apply"):
+                    self._finish_update(dict(payload), checking=kind == "update_check")
         except queue.Empty:
             pass
         self._refresh_service_state()
@@ -290,7 +383,7 @@ class Launcher:
             self._browser_action_text.set("浏览器内核：已就绪")
             self._browser_action_button.pack_forget()
         else:
-            self._browser_action_text.set("浏览器内核：未安装")
+            self._browser_action_text.set("浏览器内核：未安装（可选下载）")
             # 下载按钮放在说明按钮左侧（before），保证两者相邻且顺序稳定。
             self._browser_action_button.pack(side=tk.LEFT, before=self._browser_help_button)
 
@@ -410,6 +503,154 @@ class Launcher:
         url = service.service_url()
         webbrowser.open(url)
         self._status.set(f"已打开应用主页：{url}")
+
+    # ---- 更新检测与下载（客户端热更新 + 活动脚本包） ----
+
+    def _start_update_progress(self, text: str) -> None:
+        self._update_busy = True
+        self._update_status.set(text)
+        if self._update_check_button is not None:
+            self._update_check_button.state(["disabled"])
+        if self._update_apply_button is not None:
+            self._update_apply_button.state(["disabled"])
+        if self._update_progress is not None:
+            self._update_progress.configure(mode="indeterminate", value=0)
+            self._update_progress.start(8)
+
+    @staticmethod
+    def _update_settings() -> Any:
+        """初始化更新检查所需的最小运行环境（不导入 NiceGUI）。"""
+        from app.config import get_settings, validate_for_runtime
+        from app.db import ensure_schema, init_db
+
+        settings = get_settings()
+        validate_for_runtime(settings)
+        init_db(settings.database_url, debug=settings.debug)
+        ensure_schema()
+        return settings
+
+    def _check_updates_async(self) -> None:
+        """后台只读检查客户端热更新与活动脚本包，不下载、不写盘。"""
+        if self._update_busy:
+            return
+        self._start_update_progress("正在检查更新…")
+
+        def job() -> dict[str, Any]:
+            try:
+                from app import app_update
+                from app.activities import remote
+
+                settings = self._update_settings()
+                pending: dict[str, int] = {}
+                if settings.license_sync_on_start:
+                    if app_update.boot_supported():
+                        self._queue.put(("update_stage", "正在检查客户端热更新…"))
+                        check = app_update.check_update(settings, timeout=3.0)
+                        if check.available:
+                            pending["client"] = check.version
+                    self._queue.put(("update_stage", "正在检查活动脚本包…"))
+                    activity_check = remote.check_update(settings, timeout=3.0)
+                    if activity_check.available:
+                        pending["activity"] = activity_check.version
+                return {"ok": True, "pending": pending}
+            except Exception as exc:  # noqa: BLE001 - 检查失败不阻塞面板
+                return {"ok": False, "message": f"检查更新失败：{exc}", "pending": {}}
+
+        self._run_in_thread(job, "update_check")
+
+    def _apply_updates_async(self) -> None:
+        """后台下载并校验客户端热更新与活动脚本包，逐阶段回传进度。"""
+        if self._update_busy or not self._pending_updates:
+            return
+        self._start_update_progress("正在下载更新…")
+        pending = dict(self._pending_updates)
+
+        def job() -> dict[str, Any]:
+            try:
+                from app import app_update
+                from app.activities import remote
+
+                settings = self._update_settings()
+                done: list[str] = []
+                if "client" in pending:
+                    client_result = app_update.sync_on_start(
+                        settings,
+                        timeout=15.0,
+                        on_progress=lambda text: self._queue.put(
+                            ("update_stage", f"客户端更新：{text}")
+                        ),
+                    )
+                    if not client_result.ok:
+                        return {
+                            "ok": False,
+                            "message": f"客户端更新失败：{client_result.reason}",
+                            "pending": pending,
+                        }
+                    if client_result.updated:
+                        done.append(f"客户端热更新 v{client_result.version}（重启启动器后生效）")
+                    else:
+                        done.append("客户端已是最新版本")
+                if "activity" in pending:
+                    activity_result = remote.sync_on_start(
+                        settings,
+                        timeout=15.0,
+                        on_progress=lambda text: self._queue.put(
+                            ("update_stage", f"活动脚本更新：{text}")
+                        ),
+                    )
+                    if not activity_result.ok:
+                        return {
+                            "ok": False,
+                            "message": f"活动脚本更新失败：{activity_result.reason}",
+                            "pending": pending,
+                        }
+                    if activity_result.updated:
+                        done.append(
+                            f"活动脚本 v{activity_result.version}（{activity_result.files} 个活动）"
+                        )
+                    else:
+                        done.append("活动脚本已是最新版本")
+                return {"ok": True, "message": "；".join(done), "pending": {}}
+            except Exception as exc:  # noqa: BLE001
+                return {
+                    "ok": False,
+                    "message": f"更新失败：{exc}",
+                    "pending": pending,
+                }
+
+        self._run_in_thread(job, "update_apply")
+
+    def _finish_update(self, payload: dict[str, Any], *, checking: bool) -> None:
+        """更新线程收尾：停进度条、置 100%/0%、刷新状态并提示结果。"""
+        ok = bool(payload.get("ok"))
+        if self._update_progress is not None:
+            self._update_progress.stop()
+            self._update_progress.configure(mode="determinate", value=100 if ok else 0)
+        self._update_busy = False
+        if self._update_check_button is not None:
+            self._update_check_button.state(["!disabled"])
+        self._pending_updates = dict(payload.get("pending") or {})
+        if checking:
+            if self._pending_updates:
+                parts: list[str] = []
+                if "client" in self._pending_updates:
+                    parts.append(f"客户端 v{self._pending_updates['client']}")
+                if "activity" in self._pending_updates:
+                    parts.append(f"活动脚本 v{self._pending_updates['activity']}")
+                self._update_status.set("发现更新：" + "、".join(parts) + "，点「立即更新」")
+            else:
+                self._update_status.set(payload.get("message") or "已是最新版本")
+        else:
+            message = payload.get("message") or ("更新完成" if ok else "更新失败")
+            self._update_status.set(message)
+            if ok:
+                messagebox.showinfo("更新完成", message)
+            else:
+                messagebox.showerror("更新失败", message)
+        if self._update_apply_button is not None:
+            self._update_apply_button.state(
+                ["!disabled"] if self._pending_updates else ["disabled"]
+            )
 
     def _stop_and_quit(self) -> None:
         """异步关闭后台服务，完成后由 _poll_queue 结束主循环。"""
