@@ -20,7 +20,6 @@ import sys
 import threading
 import tkinter as tk
 from collections.abc import Callable
-from tkinter import font as tkfont
 from tkinter import messagebox, ttk
 from typing import Any
 
@@ -62,6 +61,19 @@ _BTN_HEIGHT = 32
 
 def _font(size: int = 10, weight: str = "normal") -> tuple[str, int, str]:
     return (_FONT_FAMILY, size, weight)
+
+
+def _estimate_text_width(text: str, size: int = 9) -> int:
+    """估算胶囊文本像素宽度，不依赖 ``tkinter.font``。
+
+    PyInstaller 打包版只收了 ``tkinter`` / ``ttk`` / ``messagebox``，没有
+    ``tkinter.font`` 子模块；热更新后的启动器不能直接导入它，否则打包版
+    启动即报 ``cannot import name 'font' from 'tkinter'``。这里按 pt→px
+    与全角/半角字符宽度保守估算，宁可略宽也不裁字。
+    """
+    px = size * 4 / 3
+    width = sum(px * (1.0 if ord(ch) > 0x2E80 else 0.65) for ch in text)
+    return int(width) + 24
 
 
 def _round_rect(
@@ -210,7 +222,7 @@ class _Pill(tk.Canvas):
 
     def set(self, *, text: str, fg: str = _COLOR_MUTED, bg: str = _COLOR_IDLE_BG) -> None:
         self._text, self._fg, self._bg = text, fg, bg
-        width = tkfont.Font(font=_font(9, "bold")).measure(text) + 20
+        width = _estimate_text_width(text, 9)
         self.configure(width=max(60, width))
         self._draw()
 

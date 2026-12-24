@@ -827,3 +827,21 @@ def test_launcher_modern_controls() -> None:
     assert "def _round_rect" in src
     assert "def _font" in src
     assert "_FONT_FAMILY" in src
+
+
+def test_launcher_does_not_import_tkinter_font() -> None:
+    """打包版 PyInstaller 未收集 tkinter.font，启动器不得依赖该子模块。"""
+    import ast
+
+    source = Path(launcher.__file__).read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    imports = [
+        ast.dump(node) for node in ast.walk(tree)
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+    ]
+    assert not any("tkfont" in item or "'font'" in item for item in imports)
+    assert "tkfont" not in source
+    assert "tk.font" not in source
+    # 胶囊宽度用纯 Python 估算，中文/ASCII 都有合理宽度且预留内边距
+    assert launcher._estimate_text_width("● 主服务运行中", 9) > 80
+    assert launcher._estimate_text_width("v2.21.1", 9) > 40

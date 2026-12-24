@@ -47,6 +47,7 @@ a = Analysis(
         "tkinter",
         "tkinter.ttk",
         "tkinter.messagebox",
+        "tkinter.font",
         # 启动引导器：在任何 app 模块导入前挂载客户端热更新覆盖层。
         "app_update_boot",
     ],

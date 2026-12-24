@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [2.21.1] - 2026-12-24
+
+### 修复
+
+- **修复打包版热更新后启动失败**：v2.21.0 的启动器引用了 `tkinter.font` 子模块，而 PyInstaller 打包配置只收集了 `tkinter` / `ttk` / `messagebox`，导致打包版加载热更新包后报 `cannot import name 'font' from 'tkinter'`。改为纯标准库文本宽度估算，不再依赖 `tkinter.font`；打包 spec 同步补入 `tkinter.font` 作为后续整包防御。新增 AST 级回归测试与屏蔽 `tkinter.font` 的真实 GUI 冒烟验证。
+
 ## [2.21.0] - 2026-12-24
 
 ### 变更
