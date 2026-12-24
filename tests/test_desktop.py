@@ -167,10 +167,10 @@ def test_browser_ready_text(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_window_size_tall_enough_and_resize_disabled() -> None:
-    """默认窗口要容纳底部「开机自启/退出」，且禁止用户缩放。"""
+    """分级导航布局下默认窗口要容纳最长的「运行环境」页，且禁止用户缩放。"""
     width, height = (int(part) for part in launcher.WINDOW_SIZE.split("x"))
-    assert width >= 600
-    assert height >= 640  # 560 时底部按钮被裁出可视区
+    assert width >= 640
+    assert height >= 460  # 环境明细 12 行 + 状态带/页脚约 436px
 
     calls: list[tuple[str, object]] = []
 
@@ -596,9 +596,10 @@ def test_launcher_running_state_is_visually_prominent() -> None:
     import inspect
 
     src = inspect.getsource(launcher.Launcher)
-    # 运行中主按钮切到绿色高亮样式，状态条文案明确提示去点按钮
+    # 运行中主按钮切到绿色高亮样式，常驻状态胶囊与卡片提示明确引导去点按钮
     assert 'style="Success.TButton" if running else "Primary.TButton"' in src
-    assert "后台运行中 — 点下方按钮打开主页" in src
+    assert "● 主服务运行中" in src
+    assert "点「打开应用主页」进入 Web 界面" in src
     # 用户主动启动且成功后弹一次引导，避免「看不到按钮变了」
     assert "_notice_on_start" in src
     poll_src = inspect.getsource(launcher.Launcher._poll_queue)
@@ -792,10 +793,18 @@ def test_environment_lines_show_version_and_update_times() -> None:
     assert environment._display_time("bad-time") == "—"
 
 
-def test_launcher_uses_hierarchical_tabs() -> None:
-    """低频内容收进二级标签，主页面只保留常用操作与退出。"""
-    src = __import__("inspect").getsource(launcher.Launcher._build_widgets)
-    assert "ttk.Notebook" in src
-    for tab in ("服务与更新", "环境信息", "定时与设置"):
-        assert f'text="{tab}"' in src
+def test_launcher_uses_hierarchical_sidebar_navigation() -> None:
+    """按使用频次分级：常驻状态带 + 侧栏分级目录，低频内容收进二级页。"""
+    import inspect
+
+    src = inspect.getsource(launcher.Launcher._build_widgets)
+    assert "ttk.Notebook" not in src
+    assert "_NAV_GROUPS" in src
+    assert [group for group, _items in launcher._NAV_GROUPS] == ["常用", "计划任务", "诊断"]
+    labels = [label for _group, items in launcher._NAV_GROUPS for label, _key in items]
+    assert labels == ["服务与更新", "定时领取", "启动选项", "运行环境", "浏览器内核"]
+    # 常驻版本徽章与最近更新时间摘要，无需切换页面即可看到
+    assert "textvariable=self._version_badge" in src
+    assert "textvariable=self._sidebar_summary" in src
     assert 'text="退出"' in src
+    assert "def _select_page" in inspect.getsource(launcher.Launcher)

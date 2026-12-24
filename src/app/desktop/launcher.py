@@ -6,8 +6,10 @@
 - Web UI 是阻塞服务，必须在独立子进程里运行；tkinter 主页面保持可响应，
   并提供启动、状态显示与关闭服务。
 
-视觉：统一的浅色卡片式布局 + 醒目状态条。服务从「未启动」切到「后台运行中」
-时，状态条变色、主按钮高亮为「打开应用主页」，并弹一次引导，避免用户找不到入口。
+视觉（设计系统）：
+- 三层表面：画布 #f4f6fb → 卡片 #ffffff → 边框 #dbe2ea；语义色均满足 WCAG AA 对比度；
+- 三层信息架构：常驻状态带（版本/服务状态）→ 一级操作（服务与更新）→ 分级目录（计划任务 / 诊断）；
+- 服务从「未启动」切到「运行中」时，状态胶囊变色、主按钮高亮为「打开应用主页」，并弹一次引导。
 """
 
 from __future__ import annotations
@@ -23,21 +25,32 @@ from app.desktop import browser_manager, environment, service, system_tasks
 
 WINDOW_TITLE = "DNF 蚊子腿助手"
 WINDOW_SUBTITLE = "轻量后台 · 定时领取 · 活动更新"
-# 窗口禁止缩放，尺寸取一次静态值；分级标签页后各页内容都在高度内完整可见。
-WINDOW_SIZE = "680x660"
+# 窗口禁止缩放；侧栏分级导航 + 右侧内容区后，680×480 可完整容纳各页且无大片空白。
+WINDOW_SIZE = "680x480"
 PAD = 12
+SIDEBAR_WIDTH = 150
 
-# 统一配色（浅色卡片式）。ttk 在 clam 主题下支持控件级配色，tk 原生状态条单独着色。
-_COLOR_BG = "#f4f6fb"
-_COLOR_CARD = "#ffffff"
-_COLOR_PRIMARY = "#2563eb"
+# ---- Design Tokens：配色（浅色卡片式，语义色满足 WCAG AA 4.5:1）----
+_COLOR_BG = "#f4f6fb"          # 画布
+_COLOR_CARD = "#ffffff"        # 卡片 / 顶栏
+_COLOR_SIDEBAR = "#f8fafc"     # 侧栏表面
+_COLOR_BORDER = "#dbe2ea"      # 描边
+_COLOR_PRIMARY = "#2563eb"     # 主操作（5.17:1 on white）
 _COLOR_PRIMARY_DARK = "#1d4ed8"
-_COLOR_SUCCESS = "#15803d"
+_COLOR_PRIMARY_BG = "#e8f0fe"  # 选中态背景
+_COLOR_SUCCESS = "#15803d"     # 成功 / 运行中（5.02:1 on white）
 _COLOR_SUCCESS_BG = "#e7f6ec"
-_COLOR_MUTED = "#64748b"
-_COLOR_TEXT = "#1f2937"
-_COLOR_IDLE_BG = "#eaeef5"
+_COLOR_MUTED = "#64748b"       # 次要文字（4.76:1 on white）
+_COLOR_TEXT = "#1f2937"        # 正文
+_COLOR_IDLE_BG = "#eaeef5"     # 未启动胶囊
 _FONT = "TkDefaultFont"
+
+# 侧栏分级目录：按用户使用频次由高到低分组，低频/只读内容收进二级层级。
+_NAV_GROUPS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
+    ("常用", (("服务与更新", "overview"),)),
+    ("计划任务", (("定时领取", "schedule"), ("启动选项", "options"))),
+    ("诊断", (("运行环境", "environment"), ("浏览器内核", "browser"))),
+)
 
 
 def configure_window(root: Any, geometry: str = WINDOW_SIZE) -> None:
@@ -121,7 +134,7 @@ class Launcher:
         self._browser_action_button: ttk.Button | None = None
         self._start_button: ttk.Button | None = None
         self._stop_button: ttk.Button | None = None
-        self._service_label: ttk.Label | None = None
+        self._service_label: tk.Label | None = None
         # 更新检测与下载（客户端热更新 + 活动脚本包），全部在后台线程执行。
         self._update_status = tk.StringVar(value="尚未检查更新")
         self._update_check_button: ttk.Button | None = None
@@ -129,6 +142,14 @@ class Launcher:
         self._update_progress: ttk.Progressbar | None = None
         self._update_busy = False
         self._pending_updates: dict[str, int] = {}
+        # 常驻状态带：当前版本徽章与服务状态胶囊，无需切换页面即可查看。
+        self._version_badge = tk.StringVar(value="")
+        self._version_badge_label: tk.Label | None = None
+        self._sidebar_summary = tk.StringVar(value="客户端：—\n活动包：—")
+        self._service_hint = tk.StringVar(value="启动后可打开 Web 界面领取活动")
+        self._pages: dict[str, ttk.Frame] = {}
+        self._nav_items: dict[str, tuple[tk.Frame, tk.Label, tk.Frame]] = {}
+        self._active_page = "overview"
 
         self._build_widgets()
         self._poll_queue()
@@ -143,83 +164,149 @@ class Launcher:
             style.theme_use("clam")
         # 全局配色与字体：clam 主题下 ttk 控件配色生效，统一观感。
         style.configure(".", font=(_FONT, 10), background=_COLOR_CARD, foreground=_COLOR_TEXT)
-        style.configure("Card.TLabelframe", background=_COLOR_CARD, bordercolor="#dbe2ea")
+        style.configure("Canvas.TFrame", background=_COLOR_BG)
+        style.configure("Sidebar.TFrame", background=_COLOR_SIDEBAR)
+        style.configure("Header.TFrame", background=_COLOR_CARD)
+        style.configure("Quiet.TFrame", background=_COLOR_CARD)
+        style.configure("Card.TLabelframe", background=_COLOR_CARD, bordercolor=_COLOR_BORDER)
         style.configure(
             "Card.TLabelframe.Label",
             background=_COLOR_CARD,
-            foreground=_COLOR_PRIMARY,
+            foreground=_COLOR_PRIMARY_DARK,
             font=(_FONT, 10, "bold"),
         )
-        style.configure("Title.TLabel", font=(_FONT, 19, "bold"), foreground=_COLOR_TEXT)
+        style.configure("Title.TLabel", font=(_FONT, 17, "bold"), foreground=_COLOR_TEXT)
         style.configure("Sub.TLabel", font=(_FONT, 9), foreground=_COLOR_MUTED)
         style.configure("Hint.TLabel", font=(_FONT, 9), foreground=_COLOR_MUTED)
-        style.configure("Idle.TLabel", font=(_FONT, 10, "bold"), foreground=_COLOR_MUTED)
+        style.configure("Idle.TLabel", font=(_FONT, 9, "bold"), foreground=_COLOR_MUTED)
         style.configure(
-            "Running.TLabel", font=(_FONT, 11, "bold"), foreground=_COLOR_SUCCESS
+            "Running.TLabel", font=(_FONT, 9, "bold"), foreground=_COLOR_SUCCESS
         )
+        style.configure("Badge.TLabel", font=(_FONT, 9), foreground=_COLOR_PRIMARY_DARK)
         style.configure("Primary.TButton", font=(_FONT, 10, "bold"), foreground="#ffffff")
         style.map("Primary.TButton", background=[("!disabled", _COLOR_PRIMARY)])
         style.configure(
             "Success.TButton", font=(_FONT, 10, "bold"), foreground="#ffffff"
         )
         style.map("Success.TButton", background=[("!disabled", _COLOR_SUCCESS)])
-        style.configure("Quiet.TFrame", background=_COLOR_CARD)
 
         self.root.configure(background=_COLOR_BG)
-        main = ttk.Frame(self.root, padding=PAD, style="Quiet.TFrame")
+        main = ttk.Frame(self.root, padding=0, style="Canvas.TFrame")
         main.pack(fill=tk.BOTH, expand=True)
 
-        # 顶部标题区（标题 + 副标题），与状态条分开，信息层级更清晰。
-        title_box = ttk.Frame(main, style="Quiet.TFrame")
-        title_box.pack(fill=tk.X, pady=(0, 8))
-        ttk.Label(title_box, text=WINDOW_TITLE, style="Title.TLabel").pack(anchor=tk.W)
-        ttk.Label(title_box, text=WINDOW_SUBTITLE, style="Sub.TLabel").pack(
-            anchor=tk.W, pady=(2, 0)
+        # ---- L0 常驻状态带：版本、服务状态、一句话反馈始终可见 ----
+        header = tk.Frame(main, background=_COLOR_CARD, highlightbackground=_COLOR_BORDER,
+                          highlightthickness=1, bd=0)
+        header.pack(fill=tk.X)
+        head_top = tk.Frame(header, background=_COLOR_CARD)
+        head_top.pack(fill=tk.X, padx=PAD, pady=(10, 0))
+        tk.Label(
+            head_top, text=WINDOW_TITLE, background=_COLOR_CARD,
+            foreground=_COLOR_TEXT, font=(_FONT, 17, "bold"),
+        ).pack(side=tk.LEFT)
+        self._version_badge_label = tk.Label(
+            head_top, textvariable=self._version_badge, background=_COLOR_PRIMARY_BG,
+            foreground=_COLOR_PRIMARY_DARK, font=(_FONT, 9, "bold"), padx=8, pady=2,
         )
+        self._service_label = tk.Label(
+            head_top, textvariable=self._service_status, background=_COLOR_IDLE_BG,
+            foreground=_COLOR_MUTED, font=(_FONT, 9, "bold"), padx=8, pady=2,
+        )
+        self._service_label.pack(side=tk.RIGHT, padx=(0, 6))
+        tk.Label(
+            head_top, text=WINDOW_SUBTITLE, background=_COLOR_CARD,
+            foreground=_COLOR_MUTED, font=(_FONT, 9),
+        ).pack(side=tk.LEFT, padx=(10, 0), pady=(5, 0))
+        tk.Label(
+            header, textvariable=self._status, background=_COLOR_CARD,
+            foreground=_COLOR_MUTED, font=(_FONT, 9), anchor=tk.W,
+        ).pack(fill=tk.X, padx=PAD, pady=(4, 8))
 
-        # 全局状态条：所有异步动作的一句话反馈。
-        status = ttk.Label(main, textvariable=self._status, style="Hint.TLabel")
-        status.pack(anchor=tk.W, pady=(0, PAD))
+        # ---- L1/L2 主体：左侧分级导航 + 右侧内容页 ----
+        body = ttk.Frame(main, style="Canvas.TFrame")
+        body.pack(fill=tk.BOTH, expand=True)
+        sidebar = tk.Frame(
+            body, background=_COLOR_SIDEBAR, width=SIDEBAR_WIDTH,
+            highlightbackground=_COLOR_BORDER, highlightthickness=1, bd=0,
+        )
+        sidebar.pack(side=tk.LEFT, fill=tk.Y)
+        sidebar.pack_propagate(False)
+        content = ttk.Frame(body, padding=PAD, style="Canvas.TFrame")
+        content.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
-        # 分级目录：常用操作放首页，低频/只读内容收进二级标签，避免主页面堆砌。
-        notebook = ttk.Notebook(main)
-        notebook.pack(fill=tk.BOTH, expand=True, pady=(0, PAD))
-        tab_service = ttk.Frame(notebook, padding=PAD, style="Quiet.TFrame")
-        tab_env = ttk.Frame(notebook, padding=PAD, style="Quiet.TFrame")
-        tab_settings = ttk.Frame(notebook, padding=PAD, style="Quiet.TFrame")
-        notebook.add(tab_service, text="服务与更新")
-        notebook.add(tab_env, text="环境信息")
-        notebook.add(tab_settings, text="定时与设置")
+        # 侧栏底部：最近更新时间常驻摘要，不必切进「运行环境」即可看到。
+        summary_box = tk.Frame(
+            sidebar, background=_COLOR_CARD, highlightbackground=_COLOR_BORDER,
+            highlightthickness=1, bd=0,
+        )
+        summary_box.pack(side=tk.BOTTOM, fill=tk.X, padx=8, pady=(0, 10))
+        tk.Label(
+            summary_box, text="最近更新", background=_COLOR_CARD,
+            foreground=_COLOR_PRIMARY_DARK, font=(_FONT, 8, "bold"), anchor=tk.W,
+        ).pack(fill=tk.X, padx=8, pady=(6, 2))
+        tk.Label(
+            summary_box, textvariable=self._sidebar_summary, background=_COLOR_CARD,
+            foreground=_COLOR_MUTED, font=(_FONT, 8), justify=tk.LEFT, anchor=tk.W,
+        ).pack(fill=tk.X, padx=8, pady=(0, 6))
 
-        # 一级标签：主服务卡片 + 更新卡片（常用操作）。
+        for group, items in _NAV_GROUPS:
+            tk.Label(
+                sidebar, text=group, background=_COLOR_SIDEBAR,
+                foreground=_COLOR_MUTED, font=(_FONT, 8, "bold"), anchor=tk.W,
+            ).pack(fill=tk.X, padx=(12, 0), pady=(12, 4))
+            for label, key in items:
+                item = tk.Frame(sidebar, background=_COLOR_SIDEBAR, cursor="hand2")
+                item.pack(fill=tk.X, padx=6, pady=1)
+                bar = tk.Frame(item, background=_COLOR_SIDEBAR, width=3)
+                bar.pack(side=tk.LEFT, fill=tk.Y)
+                caption = tk.Label(
+                    item, text=label, background=_COLOR_SIDEBAR,
+                    foreground=_COLOR_TEXT, font=(_FONT, 10), anchor=tk.W, padx=8, pady=5,
+                )
+                caption.pack(side=tk.LEFT, fill=tk.X, expand=True)
+                self._nav_items[key] = (item, caption, bar)
+
+                def _nav_handler(_event: Any, page_key: str = key) -> None:
+                    self._select_page(page_key)
+
+                for widget in (item, caption, bar):
+                    widget.bind("<Button-1>", _nav_handler)
+
+        for key in ("overview", "schedule", "options", "environment", "browser"):
+            page = ttk.Frame(content, style="Canvas.TFrame")
+            page.grid(row=0, column=0, sticky="nsew")
+            self._pages[key] = page
+        content.rowconfigure(0, weight=1)
+        content.columnconfigure(0, weight=1)
+
+        # ---- 页面 1：服务与更新（一级常用操作）----
+        overview = self._pages["overview"]
         service_frame = ttk.LabelFrame(
-            tab_service, text="主服务", padding=PAD, style="Card.TLabelframe"
+            overview, text="主服务", padding=PAD, style="Card.TLabelframe"
         )
         service_frame.pack(fill=tk.X, pady=(0, PAD))
-        self._service_label = ttk.Label(
-            service_frame, textvariable=self._service_status, style="Idle.TLabel"
-        )
-        self._service_label.grid(row=0, column=0, columnspan=2, sticky=tk.W)
+        ttk.Label(
+            service_frame, textvariable=self._service_hint, style="Hint.TLabel"
+        ).grid(row=0, column=0, columnspan=2, sticky=tk.W)
         self._start_button = ttk.Button(
             service_frame,
             text="启动服务",
             command=self._start_main_app,
             style="Primary.TButton",
         )
-        self._start_button.grid(row=1, column=0, sticky=tk.EW, padx=(0, 6), pady=(10, 0))
+        self._start_button.grid(row=1, column=0, sticky=tk.EW, padx=(0, 8), pady=(10, 0))
         self._stop_button = ttk.Button(
             service_frame, text="关闭服务", command=self._stop_main_app
         )
         self._stop_button.grid(row=1, column=1, sticky=tk.EW, pady=(10, 0))
         self._stop_button.state(["disabled"])
-        service_frame.columnconfigure(0, weight=1)
+        service_frame.columnconfigure(0, weight=3)
         service_frame.columnconfigure(1, weight=1)
 
-        # 更新卡片：客户端热更新与活动脚本包统一在这里检测、显示进度并更新。
         update_frame = ttk.LabelFrame(
-            tab_service, text="更新", padding=PAD, style="Card.TLabelframe"
+            overview, text="更新", padding=PAD, style="Card.TLabelframe"
         )
-        update_frame.pack(fill=tk.X, pady=(0, PAD))
+        update_frame.pack(fill=tk.X)
         self._update_check_button = ttk.Button(
             update_frame, text="检查更新", command=self._check_updates_async
         )
@@ -240,43 +327,11 @@ class Launcher:
         )
         update_frame.columnconfigure(2, weight=1)
 
-        # 二级标签：环境信息（含版本号、客户端/活动最后更新时间）+ 浏览器内核动作。
-        env_frame = ttk.LabelFrame(
-            tab_env, text="环境信息", padding=PAD, style="Card.TLabelframe"
-        )
-        env_frame.pack(fill=tk.BOTH, expand=True)
-        self._info_label = ttk.Label(
-            env_frame, textvariable=self._info, justify=tk.LEFT, anchor=tk.NW
-        )
-        self._info_label.pack(fill=tk.BOTH, expand=True)
-
-        actions = ttk.Frame(tab_env, style="Quiet.TFrame")
-        actions.pack(fill=tk.X, pady=(PAD, 0))
-        ttk.Button(actions, text="检测环境", command=self._refresh_environment_async).grid(
-            row=0, column=0, sticky=tk.EW, padx=(0, 6), pady=4
-        )
-        # 浏览器动作区由检测结果驱动：已安装显示就绪文案，未安装才出现下载按钮。
-        browser_action = ttk.Frame(actions, style="Quiet.TFrame")
-        browser_action.grid(row=0, column=1, columnspan=2, sticky=tk.EW, padx=(6, 0), pady=4)
-        ttk.Label(browser_action, textvariable=self._browser_action_text).pack(
-            side=tk.LEFT, padx=(0, 6)
-        )
-        self._browser_action_button = ttk.Button(
-            browser_action, text="下载浏览器", command=self._download_browser_async
-        )
-        # 说明常驻显示（不随安装状态隐藏）：回答「到底要不要下载」。
-        self._browser_help_button = ttk.Button(
-            browser_action, text="浏览器内核说明", command=self._show_browser_help
-        )
-        self._browser_help_button.pack(side=tk.LEFT, padx=(12, 0))
-        actions.columnconfigure(0, weight=1)
-        actions.columnconfigure(1, weight=2)
-
-        # 二级标签：定时领取、开机自启与后台运行（低频设置）。
+        # ---- 页面 2：定时领取（低频计划任务）----
         schedule = ttk.LabelFrame(
-            tab_settings, text="定时领取", padding=PAD, style="Card.TLabelframe"
+            self._pages["schedule"], text="定时领取", padding=PAD, style="Card.TLabelframe"
         )
-        schedule.pack(fill=tk.X, pady=(0, PAD))
+        schedule.pack(fill=tk.X)
         ttk.Label(schedule, text="每天").grid(row=0, column=0, padx=(0, 4))
         ttk.Spinbox(
             schedule, from_=0, to=23, width=4, textvariable=self._hour
@@ -286,17 +341,24 @@ class Launcher:
             schedule, from_=0, to=59, width=4, textvariable=self._minute
         ).grid(row=0, column=3)
         ttk.Button(schedule, text="设置定时任务", command=self._set_schedule).grid(
-            row=0, column=4, padx=(12, 6)
+            row=0, column=4, sticky=tk.E, padx=(12, 6)
         )
         ttk.Button(schedule, text="取消", command=self._remove_schedule).grid(
-            row=0, column=5
+            row=0, column=5, sticky=tk.E
         )
+        ttk.Label(
+            schedule,
+            text="由系统计划任务执行，不依赖本面板；详细说明见「说明」。",
+            style="Hint.TLabel",
+        ).grid(row=1, column=0, columnspan=5, sticky=tk.W, pady=(10, 0))
         ttk.Button(schedule, text="说明", command=self._show_schedule_help).grid(
-            row=0, column=6, padx=(6, 0)
+            row=1, column=5, sticky=tk.E, pady=(10, 0)
         )
+        schedule.columnconfigure(4, weight=1)
 
+        # ---- 页面 3：启动选项（低频设置）----
         options = ttk.LabelFrame(
-            tab_settings, text="启动选项", padding=PAD, style="Card.TLabelframe"
+            self._pages["options"], text="启动选项", padding=PAD, style="Card.TLabelframe"
         )
         options.pack(fill=tk.X)
         _checkbutton(
@@ -306,9 +368,72 @@ class Launcher:
             options, "后台运行", self._background_var, self._toggle_background
         ).pack(side=tk.LEFT, padx=(24, 0), pady=4)
 
-        footer = ttk.Frame(main, style="Quiet.TFrame")
+        # ---- 页面 4：运行环境（只读诊断）----
+        env_page = self._pages["environment"]
+        env_frame = ttk.LabelFrame(
+            env_page, text="环境信息", padding=PAD, style="Card.TLabelframe"
+        )
+        env_frame.pack(fill=tk.BOTH, expand=True)
+        self._info_label = ttk.Label(
+            env_frame, textvariable=self._info, justify=tk.LEFT, anchor=tk.NW
+        )
+        self._info_label.pack(fill=tk.BOTH, expand=True)
+        ttk.Button(
+            env_page, text="重新检测环境", command=self._refresh_environment_async
+        ).pack(anchor=tk.E, pady=(PAD, 0))
+
+        # ---- 页面 5：浏览器内核（按需诊断/下载）----
+        browser_page = self._pages["browser"]
+        browser_frame = ttk.LabelFrame(
+            browser_page, text="浏览器内核", padding=PAD, style="Card.TLabelframe"
+        )
+        browser_frame.pack(fill=tk.X)
+        ttk.Label(
+            browser_frame,
+            text="日常领取不需要下载；仅扫码登录、验证码等特殊场景才需要。",
+            style="Hint.TLabel",
+        ).pack(anchor=tk.W, pady=(0, 8))
+        browser_action = ttk.Frame(browser_frame, style="Quiet.TFrame")
+        browser_action.pack(fill=tk.X)
+        ttk.Label(browser_action, textvariable=self._browser_action_text).pack(
+            side=tk.LEFT, padx=(0, 6)
+        )
+        self._browser_action_button = ttk.Button(
+            browser_action, text="下载浏览器", command=self._download_browser_async
+        )
+        self._browser_help_button = ttk.Button(
+            browser_action, text="浏览器内核说明", command=self._show_browser_help
+        )
+        self._browser_help_button.pack(side=tk.LEFT, padx=(12, 0))
+        ttk.Button(
+            browser_page, text="重新检测环境", command=self._refresh_environment_async
+        ).pack(anchor=tk.E, pady=(PAD, 0))
+
+        footer = ttk.Frame(main, padding=(0, 6, PAD, 8), style="Canvas.TFrame")
         footer.pack(fill=tk.X)
         ttk.Button(footer, text="退出", command=self._on_close).pack(side=tk.RIGHT)
+
+        self._select_page("overview")
+
+    def _select_page(self, key: str) -> None:
+        """切换侧栏分级目录的当前页，并同步导航选中态。"""
+        if key not in self._pages:
+            return
+        self._active_page = key
+        for page_key, page in self._pages.items():
+            if page_key == key:
+                page.grid()
+                page.tkraise()
+            else:
+                page.grid_remove()
+        for nav_key, (item, caption, bar) in self._nav_items.items():
+            active = nav_key == key
+            bg = _COLOR_PRIMARY_BG if active else _COLOR_SIDEBAR
+            fg = _COLOR_PRIMARY_DARK if active else _COLOR_TEXT
+            item.configure(background=bg)
+            caption.configure(background=bg, foreground=fg,
+                              font=(_FONT, 10, "bold" if active else "normal"))
+            bar.configure(background=_COLOR_PRIMARY if active else bg)
 
     # ---- 队列与线程 ----
 
@@ -319,6 +444,23 @@ class Launcher:
                 if kind == "env":
                     self._info.set("\n".join(payload.lines()))
                     self._status.set("环境检测完成")
+                    badge = payload.app_version or ""
+                    if payload.client_hot_update_version > 0:
+                        badge += f" · 热更新 v{payload.client_hot_update_version}"
+                    self._version_badge.set(f"v{badge}" if badge else "")
+                    if badge and self._version_badge_label is not None:
+                        self._version_badge_label.pack(side=tk.RIGHT)
+                    client_at = (
+                        environment._display_time(payload.client_updated_at)[5:]
+                        if payload.client_updated_at
+                        else "未热更新"
+                    )
+                    activity_at = (
+                        environment._display_time(payload.activity_updated_at)[5:]
+                        if payload.activity_updated_at
+                        else "未同步"
+                    )
+                    self._sidebar_summary.set(f"客户端：{client_at}\n活动包：{activity_at}")
                     self._render_browser_action(payload.browser_installed)
                 elif kind == "download":
                     self._status.set(payload.message)
@@ -468,13 +610,19 @@ class Launcher:
         if running != self._service_was_running:
             self._service_was_running = running
             if running:
-                self._service_status.set("● 主服务：后台运行中 — 点下方按钮打开主页")
+                self._service_status.set("● 主服务运行中")
+                self._service_hint.set("主服务已在后台运行，点「打开应用主页」进入 Web 界面")
                 if self._service_label is not None:
-                    self._service_label.configure(style="Running.TLabel")
+                    self._service_label.configure(
+                        background=_COLOR_SUCCESS_BG, foreground=_COLOR_SUCCESS
+                    )
             else:
-                self._service_status.set("○ 主服务：未启动")
+                self._service_status.set("○ 主服务未启动")
+                self._service_hint.set("启动后可打开 Web 界面领取活动")
                 if self._service_label is not None:
-                    self._service_label.configure(style="Idle.TLabel")
+                    self._service_label.configure(
+                        background=_COLOR_IDLE_BG, foreground=_COLOR_MUTED
+                    )
         if self._start_button is not None:
             # 未运行=启动服务；后台运行中=打开应用主页（同一个按钮就地切换）。
             # 运行中改用绿色高亮，让「按钮已变为打开主页」一眼可见。
