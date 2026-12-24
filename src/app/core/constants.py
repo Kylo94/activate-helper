@@ -1,6 +1,7 @@
 """全局常量。"""
 
 from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
 
 APP_NAME = "dnf-helper"
 
@@ -21,15 +22,22 @@ def _detect_version() -> str:
     3. 兜底 "unknown"，绝不显示一个看似真实实则过时的版本号。
     """
     try:
-        from app.paths import is_frozen, resource_root
+        import tomllib
 
+        from app.paths import app_overlay_root, is_frozen, resource_root
+
+        candidates: list[Path] = []
+        overlay = app_overlay_root()
+        if overlay is not None:
+            candidates.append(overlay / "app" / "pyproject.toml")
         if is_frozen():
-            packaged = resource_root() / "app" / "pyproject.toml"
+            candidates.append(resource_root() / "app" / "pyproject.toml")
+        for packaged in candidates:
             if packaged.is_file():
-                import tomllib
-
                 with packaged.open("rb") as file:
-                    return str(tomllib.load(file)["project"]["version"])
+                    value = tomllib.load(file)["project"]["version"]
+                if value:
+                    return str(value)
     except (ImportError, KeyError, OSError, ValueError):
         pass  # 资源缺失/损坏时继续走元数据路径
 

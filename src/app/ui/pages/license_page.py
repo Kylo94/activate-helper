@@ -260,6 +260,62 @@ def render(settings: Settings) -> None:
                 "outline"
             )
 
+        ui.separator()
+        from app import app_update
+
+        client_status = ui.label(app_update.status_text()).classes("text-caption text-grey")
+        client_hint = ui.label("").classes("text-caption text-grey")
+        client_queue: list[str] = []
+        client_syncing = {"active": False}
+
+        def drain_client_progress() -> None:
+            if not client_queue:
+                return
+            client_hint.text = " → ".join(client_queue[-3:])
+            client_queue.clear()
+
+        async def do_client_update() -> None:
+            if client_syncing["active"]:
+                return
+            client_syncing["active"] = True
+            client_button.disable()
+            client_queue.clear()
+            client_hint.text = "准备检查客户端热更新…"
+
+            def on_client_progress(message: str) -> None:
+                client_queue.append(message)
+
+            try:
+                result = await run.io_bound(
+                    app_update.sync_on_start, settings, on_progress=on_client_progress
+                )
+                if result.updated:
+                    cv = (
+                        f"（代码版本 {result.client_version}）"
+                        if result.client_version
+                        else ""
+                    )
+                    client_hint.text = (
+                        f"已下载热更新 v{result.version}{cv}，重启客户端后生效"
+                    )
+                    client_status.text = app_update.status_text()
+                    ui.notify("客户端热更新已下载，重启客户端后生效", type="positive")
+                else:
+                    client_hint.text = result.reason
+                    ui.notify(
+                        result.reason,
+                        type="positive" if result.ok else "warning",
+                    )
+            finally:
+                client_syncing["active"] = False
+                client_button.enable()
+
+        with ui.row().classes("items-center gap-2"):
+            ui.label("客户端热更新：").classes("text-body2")
+            client_button = ui.button(
+                "检查并更新", icon="system_update_alt", on_click=do_client_update
+            ).props("outline")
+
         def on_accounts_changed() -> None:
             # 账号增删时同步选项；选中的账号若已删除则回退到默认，避免悬空。
             current = list_accounts()
@@ -277,5 +333,6 @@ def render(settings: Settings) -> None:
             refresh()
 
         ui.timer(0.1, drain_sync_progress)
+        ui.timer(0.1, drain_client_progress)
         ui_state.subscribe(on_accounts_changed)
         refresh()

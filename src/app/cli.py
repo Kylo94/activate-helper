@@ -202,6 +202,13 @@ def _build_parser() -> argparse.ArgumentParser:
         "--account", type=int, help="账号 ID；不填则取第一个有有效授权、且已缓存 license 的账号"
     )
 
+    client_update = sub.add_parser(
+        "client-update", help="从授权服务器下载客户端热更新（无需重装客户端）"
+    )
+    client_update.add_argument(
+        "--account", type=int, help="账号 ID；不填则取第一个有有效授权、且已缓存 license 的账号"
+    )
+
     sub.add_parser(
         "desktop", help="启动桌面设置面板（tkinter，与打包版双击一致）"
     )
@@ -306,6 +313,43 @@ def _cmd_activities_sync(args: argparse.Namespace, settings: Settings) -> int:
         last_reason = result.reason
 
     print(f"未找到可同步的有效授权：{last_reason}")
+    return 1
+
+
+def _cmd_client_update(args: argparse.Namespace, settings: Settings) -> int:
+    """下载并安装客户端热更新包；重启后由启动引导器加载。"""
+    from app import app_update
+    from app import license as license_mod
+    from app.http.tencent import qq_plain
+    from app.machine_id import get_machine_id
+
+    mid = get_machine_id()
+    accounts = list_accounts()
+    if args.account is not None:
+        accounts = [a for a in accounts if a.id == args.account]
+        if not accounts:
+            print(f"账号 #{args.account} 不存在")
+            return 1
+
+    last_reason = "无已激活账号"
+    for account in accounts:
+        qq = qq_plain(account.uin)
+        if license_mod.load_license(qq, settings) is None:
+            continue
+        result = app_update.sync(settings, qq, machine_id=mid, on_progress=print)
+        if result.ok:
+            if result.updated:
+                cv = f"，代码版本 {result.client_version}" if result.client_version else ""
+                print(
+                    f"客户端热更新已下载：v{result.version}（{result.files} 个文件{cv}），"
+                    "重启客户端后生效"
+                )
+            else:
+                print(f"无需更新：{result.reason}")
+            return 0
+        last_reason = result.reason
+
+    print(f"未找到可更新的有效授权：{last_reason}")
     return 1
 
 
@@ -544,6 +588,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _cmd_license_status(args, settings)
         elif args.command == "activities-sync":
             return _cmd_activities_sync(args, settings)
+        elif args.command == "client-update":
+            return _cmd_client_update(args, settings)
         elif args.command == "activities":
             return _cmd_activities()
         elif args.command == "activity-enable":

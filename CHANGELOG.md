@@ -2,6 +2,15 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [2.16.0] - 2026-12-24
+
+### 新增
+
+- **客户端热更新**：客户端自身代码也可通过授权服务器热更新，不必每次让用户重新下载整包。服务端新增「客户端热更新包」（`client_bundle.py`、`/api/v1/client-bundle`、管理后台「发布客户端热更新」与 `client_publish.sh`）：把 `src/app` 下的 `.py` / 内置定义 `.json` / `pyproject.toml` 打成带 Ed25519 签名的清单，按 license 下发。
+- 客户端新增启动引导器 `src/app_update_boot.py`：在任何 `app` 模块导入前读取 `~/.dnf-helper/app_update/active.json`，离线验签 + 逐文件 sha256 校验通过后把覆盖层挂到 `sys.meta_path` 最前；覆盖层缺失、损坏或协议不兼容时自动回退内置代码。入口 `packaging/entrypoint.py` 已接入，子进程（桌面服务 / 定时任务）重新执行入口同样生效。
+- 客户端新增 `src/app/app_update.py` 与 CLI `client-update`；「授权与更新」页新增「客户端热更新：检查并更新」，下载并校验完成后提示重启客户端生效；支持覆盖内置活动定义与版本号显示。
+- 边界：热更新只覆盖 `app/` 下的纯 Python 源码、内置定义与版本号；`exe` / 原生依赖 / 引导器 `entrypoint.py` 的变更仍需整包发版。本版本是首个带引导器的客户端，老版本用户需先完整下载一次 **v2.16.0**，之后才可享受热更新。
+
 ## [2.15.1] - 2026-12-24
 
 ### 改进

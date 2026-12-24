@@ -63,8 +63,22 @@ def secret_key_path(database_url: str) -> Path:
     return user_data_dir() / SECRET_KEY_FILENAME
 
 
+def app_overlay_root() -> Path | None:
+    """当前生效的客户端热更新覆盖层根目录（由启动引导器写入环境变量）。"""
+    raw = os.environ.get("DNF_APP_OVERLAY_ROOT", "").strip()
+    if not raw:
+        return None
+    root = Path(raw)
+    return root if (root / "app").is_dir() else None
+
+
 def default_definitions_dir() -> Path:
-    """内置活动定义目录（只读基线）。"""
+    """内置活动定义目录（只读基线）；热更新包带了定义时优先用覆盖层。"""
+    overlay = app_overlay_root()
+    if overlay is not None:
+        candidate = overlay / "app" / "activities" / "definitions"
+        if candidate.is_dir():
+            return candidate
     return resource_root() / "app" / "activities" / "definitions"
 
 

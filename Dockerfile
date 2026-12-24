@@ -10,6 +10,7 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     DNF_IN_DOCKER=1 \
     DNF_DATABASE_URL=sqlite:////data/dnf_helper_local.db \
+    DNF_APP_UPDATE_DIR=/data/app_update \
     PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
 
 WORKDIR /app
@@ -54,4 +55,4 @@ EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)" || exit 1
 
-CMD ["uv", "run", "--no-sync", "python", "-m", "app.cli", "ui", "--host", "0.0.0.0", "--port", "8080"]
+CMD ["uv", "run", "--no-sync", "python", "-m", "boot_main", "ui", "--host", "0.0.0.0", "--port", "8080"]

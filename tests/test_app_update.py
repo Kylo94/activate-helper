@@ -1,0 +1,290 @@
+"""客户端热更新测试：覆盖层验签加载、落盘安装、版本/定义覆盖与安全校验。"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+import app_update_boot as boot
+from app import app_update
+from app import license as license_mod
+
+
+def _b64url(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+@pytest.fixture
+def keypair() -> tuple[str, Ed25519PrivateKey]:
+    private = Ed25519PrivateKey.generate()
+    der = private.public_key().public_bytes(
+        encoding=serialization.Encoding.DER,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    return _b64url(der), private
+
+
+def _sign(manifest: dict[str, Any], private: Ed25519PrivateKey) -> str:
+    canonical = json.dumps(
+        manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+    return _b64url(private.sign(canonical))
+
+
+def _manifest(files: dict[str, str], *, version: int = 1, bootstrap: int = 1) -> dict[str, Any]:
+    return {
+        "schema": 1,
+        "bootstrap": bootstrap,
+        "version": version,
+        "client_version": "2.16.1",
+        "files": {
+            rel: {
+                "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                "size": len(text.encode("utf-8")),
+            }
+            for rel, text in files.items()
+        },
+    }
+
+
+def _payload(
+    files: dict[str, str],
+    private: Ed25519PrivateKey,
+    *,
+    version: int = 1,
+    bootstrap: int = 1,
+) -> dict[str, Any]:
+    manifest = _manifest(files, version=version, bootstrap=bootstrap)
+    return {
+        "updated": True,
+        "manifest": manifest,
+        "signature": _sign(manifest, private),
+        "files": files,
+    }
+
+
+def _write_overlay(
+    base: Path,
+    files: dict[str, str],
+    private: Ed25519PrivateKey,
+    *,
+    version: int = 1,
+    bootstrap: int = 1,
+) -> None:
+    root = base / f"v{version}"
+    for rel, text in files.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    manifest = _manifest(files, version=version, bootstrap=bootstrap)
+    (base / "active.json").write_text(
+        json.dumps(
+            {
+                "version": version,
+                "dir": f"v{version}",
+                "manifest": manifest,
+                "signature": _sign(manifest, private),
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_boot_public_key_matches_license() -> None:
+    assert boot.DEFAULT_PUBLIC_KEY_B64 == license_mod.DEFAULT_PUBLIC_KEY_B64
+    assert boot.BUNDLE_SCHEMA == 1
+
+
+def test_overlay_boot_loads_verified_code_and_falls_back_on_tamper(
+    tmp_path: Path, keypair: tuple[str, Ed25519PrivateKey]
+) -> None:
+    pub, private = keypair
+    base = tmp_path / "app_update"
+    files = {
+        "app/__init__.py": "MARK = 'overlay'\n",
+        "app/probe.py": "def value() -> str:\n    return 'from-overlay'\n",
+    }
+    _write_overlay(base, files, private)
+
+    root = boot.install_overlay(base_dir=base, public_key_b64=pub)
+    assert root == (base / "v1").resolve()
+
+    # 篡改文件 → 校验失败，拒绝安装且不设置环境变量
+    (root / "app" / "probe.py").write_text("hacked = True\n", encoding="utf-8")
+    assert boot.find_verified_overlay(public_key_b64=pub) is None
+    for key in (
+        "DNF_APP_OVERLAY_ROOT",
+        "DNF_APP_OVERLAY_VERSION",
+        "DNF_APP_OVERLAY_CLIENT_VERSION",
+    ):
+        os.environ.pop(key, None)
+    assert boot.install_overlay(base_dir=base, public_key_b64=pub) is None
+
+
+def test_overlay_boot_rejects_incompatible_bootstrap_and_bad_paths(
+    tmp_path: Path, keypair: tuple[str, Ed25519PrivateKey]
+) -> None:
+    pub, private = keypair
+    base = tmp_path / "app_update"
+    files = {"app/__init__.py": "MARK = 1\n"}
+    _write_overlay(base, files, private, bootstrap=2)
+    assert boot.install_overlay(base_dir=base, public_key_b64=pub) is None
+
+    manifest = _manifest({"app/__init__.py": "x", "../evil.py": "bad"})
+    assert (
+        boot.verify_overlay_dir(
+            base / "v1", manifest, _sign(manifest, private), public_key_b64=pub
+        )
+        is False
+    )
+    assert boot.valid_rel_path("../evil.py") is False
+    assert boot.valid_rel_path("app/../x.py") is False
+    assert boot.valid_rel_path("app/x.exe") is False
+    assert boot.valid_rel_path("app/cli.py") is True
+
+
+def test_overlay_finder_prefers_overlay_package(tmp_path: Path) -> None:
+    root = tmp_path / "overlay"
+    pkg = root / "demo_pkg"
+    (pkg / "sub").mkdir(parents=True)
+    (pkg / "__init__.py").write_text("SOURCE = 'overlay'\n", encoding="utf-8")
+    (pkg / "sub" / "mod.py").write_text("VALUE = 42\n", encoding="utf-8")
+
+    boot.install_finder(root, package="demo_pkg")
+    try:
+        import demo_pkg  # type: ignore[import-not-found]
+        from demo_pkg.sub import mod  # type: ignore[import-not-found]
+
+        assert demo_pkg.SOURCE == "overlay"
+        assert mod.VALUE == 42
+        assert Path(str(demo_pkg.__file__)).resolve() == (pkg / "__init__.py").resolve()
+    finally:
+        if boot._installed_finder is not None:
+            try:
+                sys.meta_path.remove(boot._installed_finder)
+            except ValueError:
+                pass
+            boot._installed_finder = None
+        for name in list(sys.modules):
+            if name == "demo_pkg" or name.startswith("demo_pkg."):
+                sys.modules.pop(name, None)
+
+
+def test_apply_payload_installs_atomically_and_is_idempotent_on_version(
+    tmp_path: Path, keypair: tuple[str, Ed25519PrivateKey], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pub, private = keypair
+    base = tmp_path / "app_update"
+    monkeypatch.setattr(app_update, "overlay_base_dir", lambda: base)
+    files = {
+        "app/__init__.py": "__version__ = '2.16.1'\n",
+        "app/feature.py": "ANSWER = 42\n",
+        "app/activities/definitions/demo.json": '{"code":"demo"}',
+    }
+    result = app_update.apply_payload(
+        _payload(files, private, version=1), base_dir=base, public_key_b64=pub
+    )
+    assert result.ok and result.updated
+    assert result.version == 1 and result.files == 3
+    assert result.client_version == "2.16.1"
+    assert (base / "v1" / "app" / "feature.py").read_text(encoding="utf-8") == "ANSWER = 42\n"
+    active = json.loads((base / "active.json").read_text(encoding="utf-8"))
+    assert active["version"] == 1 and active["dir"] == "v1"
+    assert app_update.local_info()["version"] == 1
+
+    # 相同版本再次应用必须拒绝（避免重复下载/回退）
+    again = app_update.apply_payload(
+        _payload(files, private, version=1), base_dir=base, public_key_b64=pub
+    )
+    assert again.ok is False and "版本" in again.reason
+
+
+def test_apply_payload_rejects_tamper_unsafe_path_and_bootstrap(
+    tmp_path: Path, keypair: tuple[str, Ed25519PrivateKey]
+) -> None:
+    pub, private = keypair
+    base = tmp_path / "app_update"
+    files = {"app/__init__.py": "MARK = 1\n"}
+    payload = _payload(files, private, version=1)
+    payload["files"]["app/__init__.py"] = "MARK = 2\n"
+    bad_hash = app_update.apply_payload(payload, base_dir=base, public_key_b64=pub)
+    assert bad_hash.ok is False and "校验失败" in bad_hash.reason
+    assert not (base / "active.json").exists()
+
+    bad_path_files = {"app/__init__.py": "x", "../evil.py": "bad"}
+    bad_path = app_update.apply_payload(
+        _payload(bad_path_files, private, version=1), base_dir=base, public_key_b64=pub
+    )
+    assert bad_path.ok is False and "非法文件路径" in bad_path.reason
+
+    future = app_update.apply_payload(
+        _payload(files, private, version=1, bootstrap=2),
+        base_dir=base,
+        public_key_b64=pub,
+    )
+    assert future.ok is False and "需要更新客户端" in future.reason
+
+    # 签名被篡改
+    payload = _payload(files, private, version=1)
+    payload["signature"] = "AAAA"
+    bad_sig = app_update.apply_payload(payload, base_dir=base, public_key_b64=pub)
+    assert bad_sig.ok is False
+
+
+def test_overlay_definitions_and_version_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import paths
+    from app.core import constants
+
+    root = tmp_path / "overlay"
+    defs = root / "app" / "activities" / "definitions"
+    defs.mkdir(parents=True)
+    (root / "app" / "pyproject.toml").write_text(
+        '[project]\nversion = "2.16.9"\n', encoding="utf-8"
+    )
+    monkeypatch.setenv("DNF_APP_OVERLAY_ROOT", str(root))
+    assert paths.app_overlay_root() == root
+    assert paths.default_definitions_dir() == defs
+    assert constants._detect_version() == "2.16.9"
+
+
+def test_entrypoint_installs_overlay_before_importing_app() -> None:
+    source = Path(__file__).resolve().parents[1] / "packaging" / "entrypoint.py"
+    text = source.read_text(encoding="utf-8")
+    assert "install_overlay()" in text
+    assert text.index("install_overlay()") < text.index("from app.cli import main")
+
+
+def test_license_page_has_client_hot_update_entry() -> None:
+    import inspect
+
+    from app.ui.pages import license_page
+
+    source = inspect.getsource(license_page.render)
+    assert "客户端热更新" in source
+    assert "检查并更新" in source
+    assert "重启客户端后生效" in source
+
+
+def test_boot_main_installs_overlay_before_importing_app() -> None:
+    source = Path(__file__).resolve().parents[1] / "src" / "boot_main.py"
+    text = source.read_text(encoding="utf-8")
+    assert "install_overlay()" in text
+    assert text.index("install_overlay()") < text.index("from app.cli import main")
+
+
+def test_dockerfile_uses_boot_entry_and_persistent_overlay_dir() -> None:
+    text = (Path(__file__).resolve().parents[1] / "Dockerfile").read_text(encoding="utf-8")
+    assert "boot_main" in text
+    assert "DNF_APP_UPDATE_DIR=/data/app_update" in text

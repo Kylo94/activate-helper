@@ -31,8 +31,27 @@ def test_frozen_reads_packaged_pyproject(
     fake_paths = ModuleType("app.paths")
     fake_paths.is_frozen = lambda: True  # type: ignore[attr-defined]
     fake_paths.resource_root = lambda: tmp_path  # type: ignore[attr-defined]
+    fake_paths.app_overlay_root = lambda: None  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "app.paths", fake_paths)
     assert mod._detect_version() == "9.8.7"
+
+
+def test_overlay_pyproject_takes_precedence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """存在热更新覆盖层时版本号优先读覆盖层的 pyproject。"""
+    mod = _load_constants()
+    overlay = tmp_path / "overlay"
+    (overlay / "app").mkdir(parents=True)
+    (overlay / "app" / "pyproject.toml").write_text(
+        '[project]\nname = "dnf-helper"\nversion = "2.16.9"\n', encoding="utf-8"
+    )
+    fake_paths = ModuleType("app.paths")
+    fake_paths.is_frozen = lambda: True  # type: ignore[attr-defined]
+    fake_paths.resource_root = lambda: tmp_path  # type: ignore[attr-defined]
+    fake_paths.app_overlay_root = lambda: overlay  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "app.paths", fake_paths)
+    assert mod._detect_version() == "2.16.9"
 
 
 def test_source_falls_back_to_metadata(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -41,6 +60,7 @@ def test_source_falls_back_to_metadata(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_paths = ModuleType("app.paths")
     fake_paths.is_frozen = lambda: False  # type: ignore[attr-defined]
     fake_paths.resource_root = lambda: Path("/nowhere")  # type: ignore[attr-defined]
+    fake_paths.app_overlay_root = lambda: None  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "app.paths", fake_paths)
     monkeypatch.setattr(mod, "version", lambda name: "1.30.1")
     assert mod._detect_version() == "1.30.1"
@@ -52,6 +72,7 @@ def test_no_metadata_falls_back_to_unknown(monkeypatch: pytest.MonkeyPatch) -> N
     fake_paths = ModuleType("app.paths")
     fake_paths.is_frozen = lambda: False  # type: ignore[attr-defined]
     fake_paths.resource_root = lambda: Path("/nowhere")  # type: ignore[attr-defined]
+    fake_paths.app_overlay_root = lambda: None  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "app.paths", fake_paths)
 
     def raise_pnf(name: str) -> str:
