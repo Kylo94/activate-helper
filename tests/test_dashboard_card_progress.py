@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from app.ui import services
 from app.ui.pages import dashboard_page
 
 
@@ -84,3 +85,44 @@ def test_detail_rendering_still_reuses_task_card_html() -> None:
     assert "明细 1" in html_out
     assert "点赞动态 1 次" in html_out
     assert "https://example.com" not in html_out
+
+
+def _card(code: str, *, tier: str = "free") -> services.ActivityCard:
+    return services.ActivityCard(
+        code=code,
+        name=code,
+        engine="python",
+        available=True,
+        unavailable_reason="",
+        description="",
+        homepage="",
+        window_status="长期有效",
+        enabled=False,
+        last_status="",
+        last_message="",
+        last_time="",
+        tier=tier,
+    )
+
+
+def test_activity_list_groups_by_enabled_state() -> None:
+    """工作台活动分区按勾选（启用）状态拆分，不再按免费/更新（tier）拆分。"""
+    cards = [
+        _card("a_free", tier="free"),
+        _card("b_paid", tier="paid"),
+        _card("c_free", tier="free"),
+        _card("d_paid", tier="paid"),
+    ]
+    enabled, disabled = dashboard_page.split_enabled_groups(
+        cards, {"b_paid", "d_paid"}
+    )
+    assert [c.code for c in enabled] == ["b_paid", "d_paid"]
+    assert [c.code for c in disabled] == ["a_free", "c_free"]
+
+    src = Path(dashboard_page.__file__).read_text(encoding="utf-8")
+    assert 'render_card_group("已启用", enabled_cards)' in src
+    assert 'render_card_group("未启用", disabled_cards)' in src
+    assert "长期有效 · 免费脚本" not in src
+    assert '"更新脚本"' not in src
+    assert "schedule_regroup()" in src
+

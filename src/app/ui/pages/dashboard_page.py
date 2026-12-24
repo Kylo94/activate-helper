@@ -66,6 +66,16 @@ def run_progress(status: str, steps: list[dict[str, Any]]) -> int:
     return min(90, 12 + settled * 16)
 
 
+def split_enabled_groups(
+    cards: list[services.ActivityCard], checked: set[str]
+) -> tuple[list[services.ActivityCard], list[services.ActivityCard]]:
+    """按当前启用（勾选）状态拆分活动列表：已启用在前、未启用在后。"""
+    return (
+        [c for c in cards if c.code in checked],
+        [c for c in cards if c.code not in checked],
+    )
+
+
 def scroll_to_card_js(code: str) -> str:
     """浏览器端滚动到指定活动卡片（后台任务无 client 上下文时的通用写法）。"""
     safe = html.escape(code, quote=True)
@@ -402,12 +412,30 @@ def render(settings: Settings) -> None:
         if isinstance(start_btn, ui.button):
             start_btn.set_text(f"开始领取（已选 {len(checked_codes())}）")
 
+    regroup_pending = {"value": False}
+
+    def schedule_regroup() -> None:
+        """勾选变化后合并重绘一次，让卡片在「已启用 / 未启用」两组间归位。"""
+        if regroup_pending["value"]:
+            return
+        regroup_pending["value"] = True
+
+        def do_regroup() -> None:
+            # 执行中不重建卡片 DOM，避免打断进度条与滚动跟随；结束后补一次归位
+            if running["active"]:
+                return
+            regroup_pending["value"] = False
+            render_grid()
+
+        ui.timer(0.05, do_regroup, once=True)
+
     def persist_selection() -> None:
         if restoring["active"]:
             return
         state.remember_activities_shared(checked_codes())
         update_activity_drawer_label()
         update_start_btn()
+        schedule_regroup()
 
     def checked_codes() -> list[str]:
         # 归档 / 不可用活动即使被脚本置为勾选，也不得进入批量执行
@@ -477,6 +505,9 @@ def render(settings: Settings) -> None:
         for code in list(run_state):
             _sync_card(code)
         running["active"] = False
+        if regroup_pending["value"]:
+            regroup_pending["value"] = False
+            render_grid()
         if isinstance(start_btn, ui.button):
             start_btn.enable()
         if isinstance(stop_btn, ui.button):
@@ -623,7 +654,16 @@ def render(settings: Settings) -> None:
         archived = [c for c in cards_all if c.archived]
         cards[:] = cards_all
 
-        enabled_n = sum(1 for c in active if c.enabled)
+        remembered = state.remembered_activities_shared()
+        has_selection = state.has_shared_selection()
+        # 分组与勾选严格同源：勾选即启用，取消勾选即归入未启用；
+        # 用户主动全不选时 remembered=[] 必须尊重，只有首次进入才用活动默认启用状态。
+        checked_map = {
+            c.code: ((c.code in remembered) if has_selection else c.enabled)
+            and not c.archived
+            for c in active
+        }
+        enabled_n = sum(1 for v in checked_map.values() if v)
         ok_n = sum(1 for c in active if c.last_status == "success")
         fail_n = sum(1 for c in active if c.last_status == "failed")
         with stats_row:
@@ -638,9 +678,6 @@ def render(settings: Settings) -> None:
                     ui.label(str(value)).classes("ah-stat-value")
                     ui.label(label).classes("ah-stat-label")
 
-        remembered = state.remembered_activities_shared()
-        has_selection = state.has_shared_selection()
-
         def render_card(card: services.ActivityCard) -> None:
             tag_text, tag_cls = _STATUS_TAG.get(card.last_status, ("— 未运行", "ah-badge"))
             state_cls = (
@@ -650,9 +687,6 @@ def render(settings: Settings) -> None:
             )
             grey = " ah-archived" if card.archived else ""
             base_cls = f"ah-card ah-activity-card{grey}"
-            # 用户主动全不选时 remembered=[]，必须尊重（不回退到全选）；
-            # 只有从未保存过勾选（首次进入）才用活动的默认启用状态。
-            default_checked = (card.code in remembered) if has_selection else card.enabled
             with ui.card().classes(f"{base_cls} {state_cls}") as card_el:
                 # 进度覆盖层：从左到右扫满卡片即本活动执行结束；兼作滚动跟随锚点
                 run_host = ui.html("").classes("ah-card-run-host")
@@ -660,7 +694,7 @@ def render(settings: Settings) -> None:
                 # 上次结果与原址都收进「详情」弹窗，避免不同活动的卡片高度不一致。
                 with ui.row().classes("ah-activity-head"):
                     chk = ui.checkbox(
-                        "", value=default_checked and not card.archived,
+                        "", value=checked_map.get(card.code, False),
                         on_change=lambda e: persist_selection(),
                     ).props("dense").tooltip("勾选后点「开始执行」批量领取")
                     if card.archived:
@@ -742,10 +776,11 @@ def render(settings: Settings) -> None:
                 }
                 _sync_card(card.code)
 
-        # 分上下两段：免费长期版（tier=free）在上，付费更新版（tier=paid）在下，
-        # 中间一条横向淡分隔线。标记只用一行淡色小字，避免破坏卡片整体观感。
-        free_cards = [c for c in active if c.tier != "paid"]
-        update_cards = [c for c in active if c.tier == "paid"]
+        # 分上下两段：已启用（勾选）在上、未启用在下，中间一条横向淡分隔线；
+        # 标记只用一行淡色小字，避免破坏卡片整体观感。分组与「开始领取」范围一致。
+        enabled_cards, disabled_cards = split_enabled_groups(
+            active, {code for code, checked in checked_map.items() if checked}
+        )
 
         def render_card_group(caption: str, group: list[services.ActivityCard]) -> None:
             if not group:
@@ -757,10 +792,10 @@ def render(settings: Settings) -> None:
                         render_card(card)
 
         with area:
-            render_card_group("长期有效 · 免费脚本", free_cards)
-            if free_cards and update_cards:
+            render_card_group("已启用", enabled_cards)
+            if enabled_cards and disabled_cards:
                 ui.element("div").classes("ah-activity-col-sep")
-            render_card_group("更新脚本", update_cards)
+            render_card_group("未启用", disabled_cards)
         selectable_codes.extend(card.code for card in active)
         # 归档区独立于活动网格渲染：展开时不会再撑高正常卡片
         with archive_area:
@@ -836,7 +871,7 @@ def render(settings: Settings) -> None:
         holder["activity_drawer"] = activity_drawer
         with ui.column().classes("w-full q-pa-sm gap-3"):
             holder["stats"] = ui.row().classes("w-full gap-3 flex-wrap")
-            # 活动卡片按「免费长期版」（上）与「付费更新版」（下）纵向分区，中间横线分隔
+            # 活动卡片按「已启用」（上）与「未启用」（下）纵向分区，中间横线分隔
             holder["area"] = ui.element("div").classes("ah-activity-columns w-full")
             holder["archive_area"] = ui.element("div").classes("w-full")
 

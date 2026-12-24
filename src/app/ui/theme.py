@@ -185,7 +185,7 @@ body {
   font-size: .92rem;
 }
 
-/* 工作台活动分区：免费长期版在上、付费更新版在下，中间一条横向分隔线；标记极淡，不抢卡片视觉 */
+/* 工作台活动分区：已启用在上、未启用在下，中间一条横向分隔线；标记极淡，不抢卡片视觉 */
 .ah-activity-columns { display: flex; flex-direction: column; align-items: stretch; gap: 16px; }
 .ah-activity-col { display: flex; flex-direction: column; gap: 8px; width: 100%; }
 .ah-activity-col-caption {

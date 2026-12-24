@@ -264,6 +264,6 @@ def test_dashboard_honors_empty_selection(monkeypatch: pytest.MonkeyPatch) -> No
 
     src = inspect.getsource(dashboard_page.render)
     assert "state.has_shared_selection()" in src
-    # default_checked 必须以「是否保存过」为条件，而非以 remembered 列表真假为条件
-    assert "(card.code in remembered) if has_selection else card.enabled" in src
+    # 勾选（即启用分组）必须以「是否保存过」为条件，而非以 remembered 列表真假为条件
+    assert "(c.code in remembered) if has_selection else c.enabled" in src
     assert "if remembered else card.enabled" not in src

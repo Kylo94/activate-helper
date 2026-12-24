@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [2.24.0] - 2026-12-24
+
+### 变更
+
+- **工作台活动列表改按启用状态分组**：由「长期有效 · 免费脚本 / 更新脚本」（按 `tier`）改为「已启用 / 未启用」两段，分组与勾选框及「开始领取」范围严格同源；勾选或全选/全不选后合并重绘自动归位（执行中不重建卡片 DOM，避免打断进度条与跟随滚动，结束后补一次归位），统计行「已启用」与分组数量一致。docs/web-ui.md 同步，新增 `tests/test_dashboard_card_progress.py` 分组回归测试。
+
 ## [2.23.0] - 2026-12-24
 
 ### 变更
