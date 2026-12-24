@@ -2,6 +2,13 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [2.15.0] - 2026-12-24
+
+### 新增
+
+- **活动专属设置改为「活动插件声明 schema，客户端通用渲染」**：活动基类新增 `settings_schema` / `settings_meta` 类属性，服务端下发插件（或后续新活动）只要在类上声明字段（支持 `select` / `switch` / `checkboxes` / `number` / `text`，支持 `enabled_when` 联动启用与 `default` 默认值），客户端工作台齿轮与「活动设置 → 活动专属参数」自动出现「设置」入口并渲染通用弹窗（`ui/activity_settings_dialog.py`），值统一写账号凭证 `activity_extra.<key>`；**改设置项或新增设置只需发布活动包，无需发新版客户端**。存量内置活动（编年史 / 镖局 / 百宝库）的静态专属设置继续保留、静态优先。
+- 服务端「登仙录·鉴宝」插件随包声明 `SETTINGS_SCHEMA`：兑换模式（`exchange_mode` = `auto` 自动全部 / `picked` 只兑勾选档位 / `off` 不自动兑换）与 8 档兑换档位清单（`exchange_ids`，档位表随插件下发，不再写死在客户端），并兼容旧 `auto_exchange` / `exchange_ids` 凭证。
+
 ## [2.14.5] - 2026-12-23
 
 ### 修复

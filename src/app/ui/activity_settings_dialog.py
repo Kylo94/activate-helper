@@ -1,0 +1,411 @@
+"""通用活动专属设置弹窗：按活动声明的 ``settings_schema`` 自动渲染表单。
+
+设计目的：新活动（尤其服务端下发的付费插件）只需在活动类上声明
+``settings_schema`` / ``settings_meta``，客户端即可自动出现「设置」入口并渲染
+对应控件，**改设置项或新增设置只发布活动包，不用发新版客户端**。字段值统一
+写账号凭证 ``activity_extra.<key>``，活动运行时从 ``ctx.credentials`` 读取。
+
+支持字段类型：
+
+- ``select``：下拉单选，``options=[{"value","label"}]``，``default`` 为默认值；
+- ``switch``：开关，保存为 ``"1"`` / ``"0"``；
+- ``checkboxes``：多选，保存为逗号分隔的选中值（按 options 顺序），全不选清除凭证；
+- ``number``：整数输入；
+- ``text``：单行文本。
+
+可选 ``enabled_when={"key": "另一字段 key", "equals": "值"}``：仅当条件满足时控件可用。
+
+存量内置活动（编年史/镖局/百宝库）的设置弹窗仍由静态 opener 注册，
+本模块与之并存；静态注册优先。
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from nicegui import ui
+
+from app.config import Settings
+from app.ui import services
+
+FIELD_TYPES = frozenset({"select", "switch", "checkboxes", "number", "text"})
+_OFF_VALUES = frozenset({"0", "false", "no", "off", ""})
+KNOWN_OPTION_SELECT = frozenset({"select", "checkboxes"})
+
+
+def credential_key(key: str) -> str:
+    """字段 key → 账号凭证键（活动运行时读取的同一命名）。"""
+    return f"activity_extra.{key}"
+
+
+def normalize_schema(raw: object) -> list[dict[str, Any]]:
+    """清洗外部声明的 schema：丢弃非法字段，保证渲染层拿到统一结构。"""
+    if not isinstance(raw, (list, tuple)):
+        return []
+    result: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        key = str(item.get("key") or "").strip()
+        kind = str(item.get("type") or "").strip()
+        if not key or kind not in FIELD_TYPES or key in seen:
+            continue
+        options: list[dict[str, str]] = []
+        raw_options = item.get("options")
+        if isinstance(raw_options, (list, tuple)):
+            for opt in raw_options:
+                if not isinstance(opt, dict):
+                    continue
+                value = str(opt.get("value", "") or "").strip()
+                if value:
+                    options.append(
+                        {
+                            "value": value,
+                            "label": str(opt.get("label") or value),
+                        }
+                    )
+        if kind in KNOWN_OPTION_SELECT and not options:
+            continue
+        entry: dict[str, Any] = {
+            "key": key,
+            "type": kind,
+            "label": str(item.get("label") or key),
+            "hint": str(item.get("hint") or ""),
+            "default": item.get("default"),
+            "options": options,
+        }
+        cond = item.get("enabled_when")
+        if isinstance(cond, dict) and str(cond.get("key") or "").strip():
+            entry["enabled_when"] = {
+                "key": str(cond["key"]).strip(),
+                "equals": str(cond.get("equals", "")),
+            }
+        seen.add(key)
+        result.append(entry)
+    return result
+
+
+def _parse_bool_text(raw: object, default: bool) -> bool:
+    if raw is None:
+        return default
+    if isinstance(raw, bool):
+        return raw
+    text = str(raw).strip().lower()
+    if not text:
+        return default
+    return text not in _OFF_VALUES
+
+
+def _parse_ids(raw: object) -> list[str]:
+    text = str(raw or "")
+    result: list[str] = []
+    for part in text.replace("，", ",").split(","):
+        value = part.strip()
+        if value and value not in result:
+            result.append(value)
+    return result
+
+
+def initial_values(
+    schema: list[dict[str, Any]], creds: dict[str, str]
+) -> dict[str, Any]:
+    """从账号凭证还原表单初值；凭证缺省时回落到 schema 声明的 default。"""
+    values: dict[str, Any] = {}
+    for field in schema:
+        key = str(field["key"])
+        kind = str(field["type"])
+        stored = creds.get(credential_key(key), "")
+        default = field.get("default")
+        if kind == "select":
+            option_values = [str(o["value"]) for o in field["options"]]
+            candidate = str(stored or "").strip()
+            if candidate in option_values:
+                values[key] = candidate
+            elif str(default or "").strip() in option_values:
+                values[key] = str(default).strip()
+            else:
+                values[key] = option_values[0]
+        elif kind == "switch":
+            values[key] = _parse_bool_text(
+                stored if str(stored).strip() else None, bool(default)
+            )
+        elif kind == "checkboxes":
+            known = [str(o["value"]) for o in field["options"]]
+            picked = [v for v in _parse_ids(stored) if v in known]
+            if not picked and not str(stored).strip() and isinstance(default, list):
+                picked = [str(v) for v in default if str(v) in known]
+            values[key] = picked
+        elif kind == "number":
+            raw = str(stored).strip() or str(default if default is not None else "0")
+            try:
+                values[key] = int(float(raw))
+            except ValueError:
+                values[key] = 0
+        else:  # text
+            values[key] = str(stored) if str(stored).strip() else str(default or "")
+    return values
+
+
+def values_to_fields(
+    schema: list[dict[str, Any]], values: dict[str, Any]
+) -> dict[str, str | None]:
+    """表单值 → 凭证写入表；值为 None 表示清除该凭证（回落活动默认行为）。"""
+    fields: dict[str, str | None] = {}
+    for field in schema:
+        key = str(field["key"])
+        kind = str(field["type"])
+        value = values.get(key)
+        if kind == "select":
+            text = str(value or "").strip()
+            fields[credential_key(key)] = text or None
+        elif kind == "switch":
+            fields[credential_key(key)] = "1" if bool(value) else "0"
+        elif kind == "checkboxes":
+            chosen = {str(v) for v in (value or [])}
+            ordered = [
+                str(o["value"])
+                for o in field["options"]
+                if str(o["value"]) in chosen
+            ]
+            fields[credential_key(key)] = ",".join(ordered) or None
+        elif kind == "number":
+            try:
+                number = int(float(str(value)))
+            except (TypeError, ValueError):
+                number = 0
+            fields[credential_key(key)] = str(number)
+        else:  # text
+            text = str(value or "").strip()
+            fields[credential_key(key)] = text or None
+    return fields
+
+
+def field_enabled(field: dict[str, Any], values: dict[str, Any]) -> bool:
+    """按 enabled_when 判断控件当前是否可用；无条件的字段恒可用。"""
+    cond = field.get("enabled_when")
+    if not isinstance(cond, dict):
+        return True
+    dep_key = str(cond.get("key") or "")
+    expected = str(cond.get("equals", ""))
+    current = values.get(dep_key)
+    if isinstance(current, bool):
+        current_text = "1" if current else "0"
+    elif isinstance(current, list):
+        current_text = ",".join(str(v) for v in current)
+    else:
+        current_text = str(current if current is not None else "")
+    return current_text == expected
+
+
+def validate_values(schema: list[dict[str, Any]], values: dict[str, Any]) -> str | None:
+    """保存前校验：当前启用的多选字段至少选一项，否则返回提示文案。"""
+    for field in schema:
+        if not field_enabled(field, values):
+            continue
+        if field["type"] == "checkboxes" and not (values.get(field["key"]) or []):
+            return f"「{field['label']}」至少勾选一项"
+    return None
+
+
+def _activity_class(code: str) -> type[Any] | None:
+    from app.activities.registry import get_activity
+
+    try:
+        return type(get_activity(code))
+    except ValueError:
+        return None
+
+
+def schema_for_code(code: str) -> list[dict[str, Any]]:
+    """读取活动类声明的 settings_schema（无声明返回空列表）。"""
+    cls = _activity_class(code)
+    if cls is None:
+        return []
+    return normalize_schema(getattr(cls, "settings_schema", None))
+
+
+def meta_for_code(code: str) -> dict[str, str]:
+    """读取设置弹窗文案（settings_meta），缺省按活动名生成。"""
+    cls = _activity_class(code)
+    activity_name = str(getattr(cls, "name", "") or code) if cls is not None else code
+    raw_meta = getattr(cls, "settings_meta", None) if cls is not None else None
+    meta = raw_meta if isinstance(raw_meta, dict) else {}
+    label = str(meta.get("label") or "").strip() or f"{activity_name}设置"
+    description = str(meta.get("description") or "").strip() or str(
+        getattr(cls, "description", "") or ""
+    )
+    hint = str(meta.get("hint") or "").strip() or f"打开「{label}」"
+    return {
+        "label": label,
+        "description": description,
+        "hint": hint,
+        "activity_name": activity_name,
+    }
+
+
+def _bind_select(widget: Any) -> tuple[Callable[[], Any], Callable[[bool], None]]:
+    return (lambda: str(widget.value or "")), (lambda ok: widget.set_enabled(ok))
+
+
+def _bind_switch(widget: Any) -> tuple[Callable[[], Any], Callable[[bool], None]]:
+    return (lambda: bool(widget.value)), (lambda ok: widget.set_enabled(ok))
+
+
+def _bind_boxes(
+    boxes: list[tuple[str, Any]],
+) -> tuple[Callable[[], Any], Callable[[bool], None]]:
+    def getter() -> Any:
+        return [value for value, box in boxes if box.value]
+
+    def enabler(ok: bool) -> None:
+        for _, box in boxes:
+            box.set_enabled(ok)
+
+    return getter, enabler
+
+
+def _bind_number(widget: Any) -> tuple[Callable[[], Any], Callable[[bool], None]]:
+    return (
+        lambda: int(round(float(str(widget.value or 0)))),
+        lambda ok: widget.set_enabled(ok),
+    )
+
+
+def _bind_text(widget: Any) -> tuple[Callable[[], Any], Callable[[bool], None]]:
+    return (lambda: str(widget.value or "")), (lambda ok: widget.set_enabled(ok))
+
+
+def open_activity_settings_dialog(
+    code: str,
+    account_id: int,
+    settings: Settings,
+    on_saved: Callable[[], None] | None = None,
+    account_options: dict[int, str] | None = None,
+) -> None:
+    """按活动声明的 schema 渲染通用设置弹窗；保存写入账号凭证。"""
+    schema = schema_for_code(code)
+    if not schema:
+        ui.notify("该活动没有声明可配置项", type="warning")
+        return
+    meta = meta_for_code(code)
+    creds = services.list_credential_values(account_id, settings)
+    values = initial_values(schema, creds)
+
+    with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:640px"):
+        ui.label(f"{meta['activity_name']} · {meta['label']}").classes("ah-title q-mb-sm")
+        if account_options and len(account_options) > 1:
+            def switch_account(e: object) -> None:
+                new_id = getattr(e, "value", None)
+                if new_id is None or int(new_id) == account_id:
+                    return
+                dlg.close()
+                open_activity_settings_dialog(
+                    code, int(new_id), settings, on_saved, account_options
+                )
+
+            ui.select(
+                account_options, value=account_id, label="配置账号",
+                on_change=switch_account,
+            ).classes("w-full")
+        if meta["description"]:
+            ui.label(meta["description"]).classes("ah-muted text-caption q-mb-md")
+
+        # 控件注册表：field key → 读值/写值/启用函数
+        getters: dict[str, Callable[[], Any]] = {}
+        enablers: dict[str, Callable[[bool], None]] = {}
+        change_widgets: list[Any] = []
+        with ui.column().classes("w-full gap-2"):
+            for field in schema:
+                key = str(field["key"])
+                kind = str(field["type"])
+                label = str(field["label"])
+                if kind == "select":
+                    option_map = {
+                        str(o["value"]): str(o["label"]) for o in field["options"]
+                    }
+                    select_widget = ui.select(
+                        option_map, value=values[key], label=label
+                    ).classes("w-full")
+                    getters[key], enablers[key] = _bind_select(select_widget)
+                    change_widgets.append(select_widget)
+                elif kind == "switch":
+                    switch_widget = ui.switch(label, value=bool(values[key]))
+                    getters[key], enablers[key] = _bind_switch(switch_widget)
+                    change_widgets.append(switch_widget)
+                elif kind == "checkboxes":
+                    ui.label(label).classes("text-caption ah-muted q-mt-sm")
+                    chosen = set(values[key])
+                    boxes: list[tuple[str, Any]] = []
+                    with ui.column().classes("w-full ah-scroll-area").style(
+                        "max-height:220px"
+                    ):
+                        for opt in field["options"]:
+                            opt_value = str(opt["value"])
+                            box = ui.checkbox(
+                                str(opt["label"]), value=opt_value in chosen
+                            ).classes("text-caption w-full")
+                            boxes.append((opt_value, box))
+                    getters[key], enablers[key] = _bind_boxes(boxes)
+                    change_widgets.extend(box for _, box in boxes)
+                elif kind == "number":
+                    number_widget = ui.number(
+                        label, value=values[key], precision=0
+                    ).classes("w-full")
+                    getters[key], enablers[key] = _bind_number(number_widget)
+                    change_widgets.append(number_widget)
+                else:  # text
+                    input_widget = ui.input(label, value=str(values[key])).classes(
+                        "w-full"
+                    )
+                    getters[key], enablers[key] = _bind_text(input_widget)
+                    change_widgets.append(input_widget)
+                if str(field.get("hint") or ""):
+                    ui.label(str(field["hint"])).classes("ah-muted text-caption")
+
+        def collect() -> dict[str, Any]:
+            return {key: getter() for key, getter in getters.items()}
+
+        def refresh_enabled() -> None:
+            current = collect()
+            for field in schema:
+                key = str(field["key"])
+                enabler = enablers.get(key)
+                if enabler is not None:
+                    enabler(field_enabled(field, current))
+
+        # 任一字段变化都重算启用状态（如选择「只兑勾选档位」后档位列表才可勾）
+        for widget in change_widgets:
+            widget.on_value_change(lambda _e: refresh_enabled())
+        refresh_enabled()
+
+        def do_save() -> None:
+            current = collect()
+            error = validate_values(schema, current)
+            if error:
+                ui.notify(error, type="warning")
+                refresh_enabled()
+                return
+            fields = values_to_fields(schema, current)
+            try:
+                for cred_key, value in fields.items():
+                    if value is None:
+                        services.clear_credential_value(account_id, cred_key)
+                    else:
+                        services.set_credential_value(
+                            account_id, cred_key, value, settings
+                        )
+                ui.notify(f"{meta['label']}已保存", type="positive")
+                dlg.close()
+                if on_saved is not None:
+                    on_saved()
+            except Exception as exc:  # noqa: BLE001
+                ui.notify(f"保存失败：{exc}", type="negative")
+
+        with ui.row().classes("w-full justify-end q-mt-md gap-2"):
+            ui.button("取消", on_click=dlg.close).classes("ah-btn").props("flat")
+            ui.button("保存", icon="save", on_click=do_save).classes("ah-btn").props(
+                "color=primary"
+            )
+    dlg.open()

@@ -488,7 +488,7 @@ def render(settings: Settings) -> None:
                         "设置", icon="settings",
                         on_click=lambda _, c=card.code: open_settings(c),
                     ).classes("ah-btn").props("flat dense").tooltip(
-                        f"打开「{services.ACTIVITY_OWN_SETTINGS[card.code].label}」"
+                        f"打开「{services.own_setting_label(card.code)}」"
                     )
                 ui.space()
                 ui.button("关闭", on_click=dialog.close).classes("ah-btn").props("flat dense")
@@ -624,7 +624,7 @@ def render(settings: Settings) -> None:
                             "设置", icon="settings",
                             on_click=lambda _, c=card.code: open_settings(c),
                         ).classes("ah-btn").props("flat dense").tooltip(
-                            f"打开「{services.ACTIVITY_OWN_SETTINGS[card.code].label}」"
+                            f"打开「{services.own_setting_label(card.code)}」"
                         )
 
         # 分上下两段：免费长期版（tier=free）在上，付费更新版（tier=paid）在下，

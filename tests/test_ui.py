@@ -616,7 +616,7 @@ def test_own_setting_registry_drives_activity_page_detail() -> None:
     for spec in registry.values():
         assert spec.label and spec.description and spec.hint
     src = Path(activities_page.__file__).read_text(encoding="utf-8")
-    assert "services.ACTIVITY_OWN_SETTINGS.get(code" in src
+    assert "services.activity_settings_spec(code" in src
     assert "_OWN_SETTING_OPENERS.get(code" in src
 
 
@@ -738,10 +738,20 @@ def test_theme_supports_wrapped_badges_and_channel_grid() -> None:
 
 
 def test_own_setting_openers_all_open_dialog() -> None:
-    """三个专属设置弹窗都必须真正 open()，否则齿轮点了没反应。"""
-    from app.ui import bind_phone_settings, chronicle_settings, escort_settings
+    """专属设置弹窗都必须真正 open()，否则齿轮点了没反应。"""
+    from app.ui import (
+        activity_settings_dialog,
+        bind_phone_settings,
+        chronicle_settings,
+        escort_settings,
+    )
 
-    for mod in (chronicle_settings, escort_settings, bind_phone_settings):
+    for mod in (
+        chronicle_settings,
+        escort_settings,
+        bind_phone_settings,
+        activity_settings_dialog,
+    ):
         source = Path(mod.__file__).read_text(encoding="utf-8")
         assert "dlg.open()" in source, f"{mod.__name__} 的弹窗缺少 open() 调用"
 

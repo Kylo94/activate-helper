@@ -30,6 +30,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from types import TracebackType
+from typing import Any
 
 from app.core.timeutil import DEFAULT_TIMEZONE
 from app.http.client import HttpClient
@@ -127,6 +128,14 @@ class Activity(ABC):
     # 非空表示该活动当前不可用（服务端已不接受我们的登录态/接口已变），
     # 界面据此置灰并禁止运行，避免每天刷失败记录。修复后清空该字段即可恢复。
     unavailable_reason: str = ""
+    # 活动专属设置声明（服务端下发插件可带）：非空时客户端自动显示「设置」入口并按
+    # schema 渲染通用弹窗（见 ui/activity_settings_dialog.py），改设置项只发活动包即可，
+    # 不用发新版客户端。字段格式：{"key","type"(select|switch|checkboxes|number|text),
+    # "label","default","options":[{"value","label"}],"enabled_when":{"key","equals"}}，
+    # 值统一存账号凭证 activity_extra.<key>，活动运行时从 ctx.credentials 读取。
+    settings_schema: list[dict[str, Any]] = []
+    # 设置弹窗文案：{"label","description","hint"}；缺省按活动名自动生成。
+    settings_meta: dict[str, str] = {}
     # 奖励只需领一次的活动（见面礼/里程碑/预约礼包等），工作台卡片标注「一次完成」。
     # 混合型活动（首次奖励 + 每月任务）不要设 True，避免误导用户不必再跑。
     one_time: bool = False

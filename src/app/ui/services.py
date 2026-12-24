@@ -304,11 +304,11 @@ class OwnSettingSpec:
     hint: str = ""  # 工作台「设置」按钮的悬浮提示
 
 
-# 活动专属设置注册表：key 是 activity code，value 是展示文案。
-# 判定「某活动有没有设置」只认这张表，与 script/builtin/remote 来源无关，
-# 也与有没有本地 JSON 定义无关——只看它是否提供了专属设置能力。
-# 新增带专属设置的活动：在这里加一行 + 在 activities_page 的 _OWN_SETTING_OPENERS
-# 映射里加 opener 即可，工作台按钮会自动出现。
+# 活动专属设置静态注册表（存量内置活动）：key 是 activity code，value 是展示文案。
+# 新活动不要往这里加——直接在服务端活动插件类上声明 settings_schema / settings_meta，
+# 客户端会按 schema 自动渲染通用设置弹窗（见 ui/activity_settings_dialog.py），
+# 改设置项只发活动包、无需发客户端版本。静态表里的活动仍走各自的自定义弹窗，
+# 判定「有没有设置」统一走 activity_settings_spec（静态优先 + schema 兜底）。
 ACTIVITY_OWN_SETTINGS: dict[str, OwnSettingSpec] = {
     "dnf_chronicle": OwnSettingSpec(
         label="编年史设置",
@@ -328,9 +328,34 @@ ACTIVITY_OWN_SETTINGS: dict[str, OwnSettingSpec] = {
 }
 
 
+def activity_settings_spec(code: str) -> OwnSettingSpec | None:
+    """活动的设置入口文案：静态专属设置优先，其次由活动插件声明的 schema 动态生成。
+
+    新活动（尤其服务端下发插件）只要在活动类上声明 ``settings_schema``，
+    就自动拥有「设置」入口与通用设置弹窗，无需发客户端版本。
+    """
+    spec = ACTIVITY_OWN_SETTINGS.get(code)
+    if spec is not None:
+        return spec
+    from app.ui.activity_settings_dialog import meta_for_code, schema_for_code
+
+    if not schema_for_code(code):
+        return None
+    meta = meta_for_code(code)
+    return OwnSettingSpec(
+        label=meta["label"], description=meta["description"], hint=meta["hint"]
+    )
+
+
+def own_setting_label(code: str, default: str = "设置") -> str:
+    """设置入口的按钮/提示文案；无设置时返回默认值。"""
+    spec = activity_settings_spec(code)
+    return spec.label if spec is not None else default
+
+
 def has_own_settings(code: str) -> bool:
     """该活动是否有专属设置弹窗（工作台「设置」按钮的唯一判定依据）。"""
-    return code in ACTIVITY_OWN_SETTINGS
+    return activity_settings_spec(code) is not None
 
 
 @dataclass
@@ -447,7 +472,7 @@ class ActivityCard:
     one_time: bool = False  # 一次性奖励：卡片标注「一次完成」
     manual_notes: str = ""  # 脚本无法代替用户完成的前置条件
     tier: str = "free"  # paid=服务端下发的收费活动，卡片标注「PRO」
-    has_settings: bool = False  # 有专属设置弹窗（见 ACTIVITY_OWN_SETTINGS），才显示「设置」按钮
+    has_settings: bool = False  # 有设置入口（静态专属设置或活动插件声明的 settings_schema）
     run_summary: str = ""  # 多账号聚合时的结果统计（如「成功 3 · 失败 1」），单账号为空
 
 

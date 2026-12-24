@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from typing import Any
 
 from nicegui import run, ui
@@ -16,6 +17,7 @@ from app.config import Settings
 from app.db import create_session
 from app.runner import RunnerError, build_activity_context
 from app.ui import (
+    activity_settings_dialog,
     bind_phone_settings,
     chronicle_settings,
     escort_settings,
@@ -52,6 +54,27 @@ _OWN_SETTING_OPENERS = {
     "dnf_bind_phone": bind_phone_settings.open_bind_phone_dialog,
 }
 
+
+def _opener_for(code: str) -> Any | None:
+    """取活动的设置弹窗 opener：静态注册优先，否则用 schema 驱动的通用弹窗。"""
+    static = _OWN_SETTING_OPENERS.get(code)
+    if static is not None:
+        return static
+    if services.activity_settings_spec(code) is None:
+        return None
+
+    def open_dynamic(
+        account_id: int,
+        settings: Settings,
+        on_saved: Callable[[], None] | None = None,
+        account_options: dict[int, str] | None = None,
+    ) -> None:
+        activity_settings_dialog.open_activity_settings_dialog(
+            code, account_id, settings, on_saved, account_options
+        )
+
+    return open_dynamic
+
 # 活动设置分组图标；顺序与默认展开状态由 services.SETTING_GROUPS 统一定义
 _GROUP_ICONS = {"script": "edit_note", "builtin": "lock", "disabled": "archive"}
 
@@ -75,7 +98,7 @@ def open_own_settings(
     ``run_account_ids`` 提供时作为弹窗内账号选择器的候选，让配置账号
     与执行账号解耦（仍按账号独立保存）。返回是否成功打开。
     """
-    opener = _OWN_SETTING_OPENERS.get(code)
+    opener = _opener_for(code)
     if opener is None or account_id is None:
         return False
     from app.accounts import list_accounts
@@ -613,8 +636,8 @@ def render(settings: Settings) -> None:
             ui.label(f"配置账号：#{aid} · 活动：{code or '未选择'}").classes(
                 "ah-muted text-caption q-mb-sm"
             )
-            spec = services.ACTIVITY_OWN_SETTINGS.get(code or "")
-            opener = _OWN_SETTING_OPENERS.get(code or "")
+            spec = services.activity_settings_spec(code or "")
+            opener = _opener_for(code or "")
             if spec is not None and opener is not None:
                 ui.label(spec.description).classes("ah-muted text-caption")
                 ui.button(
