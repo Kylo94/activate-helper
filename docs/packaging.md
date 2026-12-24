@@ -9,7 +9,7 @@
 | 标签 | 用途 |
 | --- | --- |
 | `kylo94c/activate_helper:latest` | Compose 默认拉取，始终指向最近一次成功构建 |
-| `kylo94c/activate_helper:X.Y.Z` | 固定版本，回滚或复现时改用此标签（如 `1.26.0`） |
+| `kylo94c/activate_helper:X.Y.Z` | 固定版本，回滚或复现时改用此标签（如 `3.0.0`） |
 
 前置条件：仓库 Settings → Secrets and variables → Actions 配置 `DOCKERHUB_USERNAME`（用户名）与 `DOCKERHUB_TOKEN`（Access Token，勿用账号密码）。tag 版本必须与 `pyproject.toml` 的 `version` 一致，否则 workflow 主动失败；手动触发（workflow_dispatch）按当前 pyproject 版本构建推送。
 
@@ -32,12 +32,12 @@ docker compose up -d
 | Linux x64 | `ubuntu-22.04` | `dnf-helper-<版本>-linux-x64` | `dnf-helper-<版本>-linux-x64-full.zip` |
 | macOS arm64 | `macos-15` | `dnf-helper-<版本>-macos-arm64.zip`（内含 `.app`） | `dnf-helper-<版本>-macos-arm64-full.zip` |
 
-产物文件名会带上版本号（如 `dnf-helper-2.15.1-windows-x64.exe`），下载后能直接分辨版本；包内可执行文件仍叫 `dnf-helper` / `dnf-helper.exe` / `dnf-helper.app`，不随版本变化。
+产物文件名会带上版本号（如 `dnf-helper-3.0.0-windows-x64.exe`），下载后能直接分辨版本；包内可执行文件仍叫 `dnf-helper` / `dnf-helper.exe` / `dnf-helper.app`，不随版本变化。
 
 - **精简版**：Windows / Linux 是 PyInstaller 单文件，macOS 是 `.app` 应用包（均为 `packaging/dnf-helper.spec` 产出）。不含浏览器内核；双击显示原生设置面板，首次用到浏览器功能时按需下载浏览器（约 130MB）。
 - **完整版**：CI 预下载 Chromium 一起打进包——Windows / Linux 用 `packaging/build_full.py` 把 exe 与 `browsers/` 平铺成 zip；macOS 用 `packaging/build_app.py` 把浏览器放进 `.app/Contents/MacOS/browsers/` 再压缩。入口 `configure_bundled_browser()` 自动设置 `PLAYWRIGHT_BROWSERS_PATH` 指向它，无需联网下载。
 
-**怎么选**：日常只用手机 QQ 扫码登录（QQ 主态 / 道聚城 / 助手凭证均为纯 HTTP）+ 论坛心悦自动补齐的话，**精简版**足够，体积最小；若要用账密自动登录、浏览器扫码，或网络不便下载 130MB 浏览器，选**完整版**开箱即用。两版本的活动领取逻辑、数据库格式与登录态加密完全一致，差别仅在浏览器内核是否随包附带。
+**怎么选**：日常只用手机 QQ 扫码登录（QQ 主态 / 道聚城 / 助手凭证均为纯 HTTP）+ 论坛心悦自动补齐的话，**精简版**足够，体积最小；若常用「备用：浏览器扫码」或论坛/心悦浏览器兜底，或网络不便下载 130MB 浏览器，选**完整版**开箱即用。两版本的活动领取逻辑、数据库格式与登录态加密完全一致，差别仅在浏览器内核是否随包附带。
 
 **内置浏览器（Playwright Chromium）的作用**——只用于登录态获取，活动领取本身不依赖它：
 
@@ -51,23 +51,23 @@ docker compose up -d
 
 浏览器 profile 固定在 `~/.dnf-helper/browser-profile/`（持久化），删除该目录可清除头像等浏览器登录态，不影响数据库凭证。容器内无图形界面，所有需要浏览器的能力都不可用，会提示改用纯 HTTP 扫码；详见 [无头环境的登录](#无头环境的登录) 与 [登录流程速查](login-guide.md)。
 
-双击 exe（无命令行参数）显示的是 tkinter 桌面设置面板（终端默认隐藏）。面板按使用频次分三层：顶部常驻状态带显示当前版本号、热更新版本与服务状态胶囊，侧栏底部常驻「最近更新」摘要（客户端 / 活动包最后更新时间）；中间为左侧分级目录 + 右侧内容页——「常用」组的「服务与更新」放主服务与更新卡片（首屏默认），「计划任务」组收「定时领取」「启动选项」（开机自启与「后台运行」，勾选显示「✓」对号），「诊断」组收「运行环境」（完整环境检测，浏览器内核未安装时提示「可选下载」）与「浏览器内核」；底部常驻「退出」。「更新」卡片会在启动器打开时自动只读检查客户端热更新与活动脚本包，也可随时点「检查更新」/「立即更新」；下载与校验全程显示进度条，完成后进度条置满并弹窗告知结果（客户端热更新需重启启动器生效，活动脚本包需重启主服务生效）。启动器拉起的 Web 服务带 `DNF_LAUNCHER_UPDATE_CHECKED=1` 标记，首页不再重复弹更新提示；Docker / 直接 `python -m app.cli ui` 仍保留 Web 启动检测与进度条。点「启动服务」后 Web UI 在**独立后台子进程**里启动，面板主线程不阻塞，**不自动弹浏览器、也不弹引导弹窗**；启动后主按钮就地变绿并切换为「打开应用主页」，状态胶囊同步转绿，点击才打开浏览器（端口漂移会从日志解析真实地址）。窗口启动时居中显示，按钮/卡片/胶囊均采用圆角现代样式与系统无衬线字体。面板实时显示「● 主服务运行中 / ○ 主服务未启动」，底部有「后台运行」勾选（默认开启，持久化在 `launcher-prefs.json`）：**勾选时点「退出」或关窗口会询问是否同时关闭后台服务**，选「是」彻底关闭服务与程序，选「否」最小化到任务栏（服务继续后台运行，点任务栏图标可恢复面板），选「取消」返回面板；**不勾选时点退出直接关闭后台服务并彻底退出，不再询问**。重新打开面板能识别后台服务并提供「打开应用主页」或「关闭服务」。环境检测会检查服务端口（默认 8080），被占用时自动向上改用空闲端口，启动日志写入用户数据目录的 `desktop-service.log`，pid 记在 `desktop-service.state.json`，不会因端口冲突失败；浏览器内核检测后才显示动作——已安装显示就绪，未安装才出现「下载浏览器」按钮。带参数时仍走原 CLI（定时任务用 `run --all`）。入口在 `packaging/entrypoint.py`，桌面模块在 `src/app/desktop/`。图标由 `packaging/render_icon.py` 纯标准库渲染（SVG 源在 `src/app/assets/icon.svg`），spec 用 `app.ico`、Web UI 用 `icon.png`。
+双击 exe（无命令行参数）显示的是 tkinter 桌面设置面板（终端默认隐藏，窗口固定 680×520 并居中）。面板按使用频次分三层：顶部常驻状态带显示当前版本号、热更新版本与服务状态胶囊，侧栏底部常驻「最近更新」摘要（客户端 / 活动包最后更新时间，导航项优先布局不会被摘要挤出）；中间为左侧分级目录 + 右侧内容页——「常用」组的「服务与更新」放主服务与更新卡片（首屏默认），「计划任务」组收「定时领取」「启动选项」（开机自启与「后台运行」，勾选显示「✓」对号），「诊断」组收「运行环境」（完整环境检测，浏览器内核未安装时提示「可选下载」）与「浏览器内核」；底部常驻「退出」。「更新」卡片会在启动器打开时自动只读检查客户端热更新与活动脚本包，也可随时点「检查更新」/「立即更新」；下载与校验全程显示进度条，完成后进度条置满并弹窗告知结果（客户端热更新需重启启动器生效，活动脚本包需重启主服务生效）。启动器拉起的 Web 服务带 `DNF_LAUNCHER_UPDATE_CHECKED=1` 标记，首页不再重复弹更新提示；Docker / 直接 `python -m app.cli ui` 仍保留 Web 启动检测与进度条。点「启动服务」后 Web UI 在**独立后台子进程**里启动，面板主线程不阻塞，**不自动弹浏览器、也不弹引导弹窗**；启动后主按钮就地变绿并切换为「打开应用主页」，状态胶囊同步转绿，点击才打开浏览器（端口漂移会从日志解析真实地址）。窗口启动时居中显示，按钮/卡片/胶囊均采用圆角现代样式与系统无衬线字体。面板实时显示「● 主服务运行中 / ○ 主服务未启动」，底部有「后台运行」勾选（默认开启，持久化在 `launcher-prefs.json`）：**勾选时点「退出」或关窗口会询问是否同时关闭后台服务**，选「是」彻底关闭服务与程序，选「否」最小化到任务栏（服务继续后台运行，点任务栏图标可恢复面板），选「取消」返回面板；**不勾选时点退出直接关闭后台服务并彻底退出，不再询问**。重新打开面板能识别后台服务并提供「打开应用主页」或「关闭服务」。环境检测会检查服务端口（默认 8080），被占用时自动向上改用空闲端口，启动日志写入用户数据目录的 `desktop-service.log`，pid 记在 `desktop-service.state.json`，不会因端口冲突失败；浏览器内核检测后才显示动作——已安装显示就绪，未安装才出现「下载浏览器」按钮。带参数时仍走原 CLI（定时任务用 `run --all`）。入口在 `packaging/entrypoint.py`，桌面模块在 `src/app/desktop/`。图标由 `packaging/render_icon.py` 纯标准库渲染（SVG 源在 `src/app/assets/icon.svg`），spec 用 `app.ico`、Web UI 用 `icon.png`。
 
 Release 还附带 `SHA256SUMS.txt`，下载后可核对完整性。tag 版本必须与 `pyproject.toml` 的 `version` 一致，否则 workflow 会主动失败，避免发错版本。
 
 打包版无需 Python 或 uv，下载后直接运行：
 
 ```bash
-# 以下以 2.15.1 为例，实际文件名中的版本号与下载的 Release 版本一致。
+# 以下以 3.0.0 为例，实际文件名中的版本号与下载的 Release 版本一致。
 
 # Linux（裸可执行文件）
-chmod +x dnf-helper-2.15.1-linux-x64
-./dnf-helper-2.15.1-linux-x64 --help
-./dnf-helper-2.15.1-linux-x64 ui
+chmod +x dnf-helper-3.0.0-linux-x64
+./dnf-helper-3.0.0-linux-x64 --help
+./dnf-helper-3.0.0-linux-x64 ui
 
 # Windows（PowerShell）
-.\dnf-helper-2.15.1-windows-x64.exe --help
-.\dnf-helper-2.15.1-windows-x64.exe ui
+.\dnf-helper-3.0.0-windows-x64.exe --help
+.\dnf-helper-3.0.0-windows-x64.exe ui
 
 # macOS（zip 解压得到 dnf-helper.app，双击即可；命令行走包内可执行文件）
 ./dnf-helper.app/Contents/MacOS/dnf-helper --help
@@ -102,7 +102,7 @@ Windows 直接双击 `dnf-helper-<版本>-windows-x64.exe`（无命令行参数�
 
 **能热更新什么**：`src/app` 下的纯 Python 源码（含 `ui/`、`activities/builtin/`、`sessions/` 等）、内置活动定义 JSON、`pyproject.toml` 版本号——绝大多数功能修复与界面调整都覆盖。**哪些仍须整包发版**：`packaging/entrypoint.py` 引导逻辑、`pyproject.toml` 依赖 / Python 版本、原生扩展与打包资源形态变更；热更新包协议不兼容时客户端会拒绝安装并提示更新整包。**注意**：热更新能力从 v2.16.0 起才内置在客户端里，更早版本的用户需先完整下载一次 v2.16.0。
 
-**发布节奏约定**：小版本（minor / patch）只发布客户端热更新包，不再触发 GitHub Actions 打包；只有内核级改动才升级大版本号（`vX.0.0`）并打 tag 整包发版。
+**发布节奏约定**：小版本（minor / patch）只发布客户端热更新包，不再触发 GitHub Actions 打包；只有内核级改动才升级大版本号（`vX.0.0`）并打 tag 整包发版。大版本整包会把此前小版本热更新的全部客户端代码固化进安装包，同时触发 Docker 镜像构建；`v3.0.0` 即首个整合全部热更新成果并重建三平台整包与镜像的大版本。
 
 ### 数据落在哪里
 
