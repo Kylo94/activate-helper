@@ -1,10 +1,12 @@
 """桌面启动器服务层测试：环境检测、浏览器管理、定时与自启。
 
-不启动真实 tkinter 窗口、不修改真实系统计划任务；通过 mock 隔离外部副作用。
+默认不启动真实 tkinter 窗口、不修改真实系统计划任务；通过 mock 隔离外部副作用。
+仅侧栏可见性回归在图形环境下创建一次真实窗口并检查导航项布局。
 """
 
 from __future__ import annotations
 
+import os
 import queue
 import socket
 import subprocess
@@ -190,6 +192,24 @@ def test_window_size_tall_enough_and_resize_disabled() -> None:
     launcher.configure_window(FakeRoot())
     assert ("geometry", f"{width}x{height}+{(1920 - width) // 2}+{(1080 - height) // 2}") in calls
     assert ("resizable", (False, False)) in calls
+
+
+@pytest.mark.skipif(
+    sys.platform not in ("darwin", "win32") and not os.environ.get("DISPLAY"),
+    reason="需要图形环境才能布局真实 Tk 窗口",
+)
+def test_all_sidebar_nav_items_visible(monkeypatch: pytest.MonkeyPatch) -> None:
+    """侧栏底部「最近更新」卡片不能把「浏览器内核」等导航入口挤出可视区。"""
+    monkeypatch.setattr(launcher.Launcher, "_refresh_environment_async", lambda self: None)
+    monkeypatch.setattr(launcher.Launcher, "_check_updates_async", lambda self: None)
+    win = launcher.Launcher()
+    try:
+        win.root.update_idletasks()
+        win.root.update()
+        for key in ("overview", "schedule", "options", "environment", "browser"):
+            assert win._nav_items[key][0].winfo_ismapped(), f"侧栏导航项 {key} 不可见"
+    finally:
+        win.root.destroy()
 
 
 def test_browser_help_explains_when_needed() -> None:

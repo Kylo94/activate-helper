@@ -27,8 +27,8 @@ from app.desktop import browser_manager, environment, service, system_tasks
 
 WINDOW_TITLE = "DNF 蚊子腿助手"
 WINDOW_SUBTITLE = "轻量后台 · 定时领取 · 活动更新"
-# 窗口禁止缩放；侧栏分级导航 + 右侧内容区后，680×480 可完整容纳各页且无大片空白。
-WINDOW_SIZE = "680x480"
+# 窗口禁止缩放；侧栏分级导航（含底部最近更新摘要）+ 右侧内容区后，680×520 可完整容纳。
+WINDOW_SIZE = "680x520"
 PAD = 12
 SIDEBAR_WIDTH = 168
 
@@ -422,15 +422,8 @@ class Launcher:
         content = tk.Frame(body, background=_COLOR_BG)
         content.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
-        # 侧栏底部：最近更新时间常驻摘要，不必切进「运行环境」即可看到。
-        summary_card = _card(
-            sidebar, "最近更新", side=tk.BOTTOM, fill=tk.X, padx=8, pady=(0, 10)
-        )
-        tk.Label(
-            summary_card, textvariable=self._sidebar_summary, background=_COLOR_CARD,
-            foreground=_COLOR_MUTED, font=_font(8), justify=tk.LEFT, anchor=tk.W,
-        ).pack(fill=tk.X)
-
+        # 先 pack 导航项，再 pack 侧栏底部摘要：Tk pack 空间不足时会丢弃后 pack 的
+        # 控件，若摘要先占位会把最后一项「浏览器内核」挤出可视区，导致入口点不到。
         for group, items in _NAV_GROUPS:
             tk.Label(
                 sidebar, text=group, background=_COLOR_SIDEBAR,
@@ -453,6 +446,15 @@ class Launcher:
 
                 for widget in (item, caption, bar):
                     widget.bind("<Button-1>", _nav_handler)
+
+        # 侧栏底部：最近更新时间常驻摘要，不必切进「运行环境」即可看到。
+        summary_card = _card(
+            sidebar, "最近更新", side=tk.BOTTOM, fill=tk.X, padx=8, pady=(0, 10)
+        )
+        tk.Label(
+            summary_card, textvariable=self._sidebar_summary, background=_COLOR_CARD,
+            foreground=_COLOR_MUTED, font=_font(8), justify=tk.LEFT, anchor=tk.W,
+        ).pack(fill=tk.X)
 
         for key in ("overview", "schedule", "options", "environment", "browser"):
             page = tk.Frame(content, background=_COLOR_BG)
