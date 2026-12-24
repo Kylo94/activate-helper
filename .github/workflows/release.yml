@@ -26,18 +26,22 @@ jobs:
         include:
           - os: windows-latest
             label: Windows x64
-            asset: dnf-helper-windows-x64.exe
+            slug: windows-x64
+            # 产物名统一为 dnf-helper-<版本>-<平台>，版本号由 pyproject.toml 注入。
+            suffix: windows-x64.exe
             binary: dnf-helper.exe
             app: false
           - os: ubuntu-22.04
             label: Linux x64
-            asset: dnf-helper-linux-x64
+            slug: linux-x64
+            suffix: linux-x64
             binary: dnf-helper
             app: false
           - os: macos-15
             label: macOS arm64
             # PyInstaller 产出 .app 目录，必须打成 zip 才能作为 Release asset。
-            asset: dnf-helper-macos-arm64.zip
+            slug: macos-arm64
+            suffix: macos-arm64.zip
             binary: dnf-helper
             app: true
     steps:
@@ -59,6 +63,7 @@ jobs:
         run: uv sync --frozen --no-dev --group build --group qr
 
       - name: 校验 tag 与 pyproject 版本一致
+        id: version
         shell: bash
         run: |
           VERSION=$(grep -m1 '^version = ' pyproject.toml | cut -d'"' -f2)
@@ -70,6 +75,7 @@ jobs:
           fi
           echo "tag=$TAG pyproject=$VERSION"
           test "$TAG" = "$VERSION" || { echo "tag 与 pyproject 版本不一致"; exit 1; }
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: 构建单文件
         shell: bash
@@ -79,21 +85,23 @@ jobs:
 
       - name: 整理精简版产物
         shell: bash
-        # GHA 表达式只注入 matrix 值；分支与后缀截断都在 bash 内完成。
+        # GHA 表达式只注入 matrix 值；版本号从校验步骤的 output 注入，产物名带版本。
         run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          ASSET="dnf-helper-${VERSION}-${{ matrix.suffix }}"
+          echo "ASSET=${ASSET}" >> "$GITHUB_ENV"
           mkdir -p release
           if [ "${{ matrix.app }}" = "true" ]; then
-            uv run --no-sync python packaging/build_app.py --app "dist/${{ matrix.binary }}.app" --out "release/${{ matrix.asset }}"
+            uv run --no-sync python packaging/build_app.py --app "dist/${{ matrix.binary }}.app" --out "release/${ASSET}"
           else
-            cp "dist/${{ matrix.binary }}" "release/${{ matrix.asset }}"
+            cp "dist/${{ matrix.binary }}" "release/${ASSET}"
           fi
           ls -lh release/
 
       - name: 构建完整版（内置浏览器 zip）
         shell: bash
         run: |
-          asset="${{ matrix.asset }}"
-          base="${asset%.*}"
+          base="${ASSET%.*}"
           if [ "${{ matrix.app }}" = "true" ]; then
             uv run --no-sync python packaging/build_app.py --app "dist/${{ matrix.binary }}.app" --out "release/${base}-full.zip" --with-browser
           else
@@ -103,7 +111,7 @@ jobs:
       - name: 上传构建产物
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: ${{ matrix.asset }}
+          name: ${{ matrix.slug }}
           path: release/*
           if-no-files-found: error
 

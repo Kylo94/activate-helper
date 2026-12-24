@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [2.15.1] - 2026-12-24
+
+### 改进
+
+- **打包产物文件名加入版本号**：Release 资产统一为 `dnf-helper-<版本>-<平台>[-full].<ext>`（如 `dnf-helper-2.15.1-windows-x64.exe`、`dnf-helper-2.15.1-macos-arm64-full.zip`），下载后可直接分辨版本；包内可执行文件仍为 `dnf-helper` / `dnf-helper.exe` / `dnf-helper.app`，不影响启动与文档命令。版本号取自 `pyproject.toml`，与 tag 校验共用同一步骤，`workflow_dispatch` 手动触发同样带版本。
+
 ## [2.15.0] - 2026-12-24
 
 ### 新增

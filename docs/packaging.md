@@ -28,9 +28,11 @@ docker compose up -d
 
 | 平台 | Runner | 精简版 | 完整版（内置浏览器） |
 | --- | --- | --- | --- |
-| Windows x64 | `windows-latest` | `dnf-helper-windows-x64.exe` | `dnf-helper-windows-x64-full.zip` |
-| Linux x64 | `ubuntu-22.04` | `dnf-helper-linux-x64` | `dnf-helper-linux-x64-full.zip` |
-| macOS arm64 | `macos-15` | `dnf-helper-macos-arm64.zip`（内含 `.app`） | `dnf-helper-macos-arm64-full.zip` |
+| Windows x64 | `windows-latest` | `dnf-helper-<版本>-windows-x64.exe` | `dnf-helper-<版本>-windows-x64-full.zip` |
+| Linux x64 | `ubuntu-22.04` | `dnf-helper-<版本>-linux-x64` | `dnf-helper-<版本>-linux-x64-full.zip` |
+| macOS arm64 | `macos-15` | `dnf-helper-<版本>-macos-arm64.zip`（内含 `.app`） | `dnf-helper-<版本>-macos-arm64-full.zip` |
+
+产物文件名会带上版本号（如 `dnf-helper-2.15.1-windows-x64.exe`），下载后能直接分辨版本；包内可执行文件仍叫 `dnf-helper` / `dnf-helper.exe` / `dnf-helper.app`，不随版本变化。
 
 - **精简版**：Windows / Linux 是 PyInstaller 单文件，macOS 是 `.app` 应用包（均为 `packaging/dnf-helper.spec` 产出）。不含浏览器内核；双击显示原生设置面板，首次用到浏览器功能时按需下载浏览器（约 130MB）。
 - **完整版**：CI 预下载 Chromium 一起打进包——Windows / Linux 用 `packaging/build_full.py` 把 exe 与 `browsers/` 平铺成 zip；macOS 用 `packaging/build_app.py` 把浏览器放进 `.app/Contents/MacOS/browsers/` 再压缩。入口 `configure_bundled_browser()` 自动设置 `PLAYWRIGHT_BROWSERS_PATH` 指向它，无需联网下载。
@@ -56,14 +58,16 @@ Release 还附带 `SHA256SUMS.txt`，下载后可核对完整性。tag 版本必
 打包版无需 Python 或 uv，下载后直接运行：
 
 ```bash
+# 以下以 2.15.1 为例，实际文件名中的版本号与下载的 Release 版本一致。
+
 # Linux（裸可执行文件）
-chmod +x dnf-helper-linux-x64
-./dnf-helper-linux-x64 --help
-./dnf-helper-linux-x64 ui
+chmod +x dnf-helper-2.15.1-linux-x64
+./dnf-helper-2.15.1-linux-x64 --help
+./dnf-helper-2.15.1-linux-x64 ui
 
 # Windows（PowerShell）
-.\dnf-helper-windows-x64.exe --help
-.\dnf-helper-windows-x64.exe ui
+.\dnf-helper-2.15.1-windows-x64.exe --help
+.\dnf-helper-2.15.1-windows-x64.exe ui
 
 # macOS（zip 解压得到 dnf-helper.app，双击即可；命令行走包内可执行文件）
 ./dnf-helper.app/Contents/MacOS/dnf-helper --help
@@ -86,7 +90,7 @@ open dnf-helper.app
 
 去掉隔离后双击 `dnf-helper.app` 会弹出与 Windows 相同的 TK 设置面板；点「启动服务」后在后台启动，再点「打开应用主页」访问 `http://127.0.0.1:8080`（端口被占用会自动上移，按钮会从日志解析真实地址）。未签名/未公证的 `.app` 每次换机器首次打开都要做一次上述放行，这是 macOS 的常态，不是程序故障。
 
-Windows 直接双击 `dnf-helper-windows-x64.exe`（无命令行参数）先打开原生桌面设置面板，可检测环境、安装内置浏览器、配置定时领取与开机自启；点面板里的「启动服务」后，Web UI 在后台启动并显示「主服务：后台运行中」，按钮变成「打开应用主页」（点击才开浏览器）；关闭面板服务仍在后台跑，重开面板点「关闭服务」即可停止。打包版终端默认隐藏，启动失败时用错误弹窗显示原因；从终端带参数运行则打印完整 traceback，交互终端下停在「按回车键关闭窗口...」方便复制报错，正常退出或非交互终端（后台任务 / CI）不会停留——这类场景请显式传子命令。源码环境没有桌面面板，用 `uv run python -m app.cli desktop` 打开同一面板（见 [CLI 参考](cli-reference.md)）。
+Windows 直接双击 `dnf-helper-<版本>-windows-x64.exe`（无命令行参数）先打开原生桌面设置面板，可检测环境、安装内置浏览器、配置定时领取与开机自启；点面板里的「启动服务」后，Web UI 在后台启动并显示「主服务：后台运行中」，按钮变成「打开应用主页」（点击才开浏览器）；关闭面板服务仍在后台跑，重开面板点「关闭服务」即可停止。打包版终端默认隐藏，启动失败时用错误弹窗显示原因；从终端带参数运行则打印完整 traceback，交互终端下停在「按回车键关闭窗口...」方便复制报错，正常退出或非交互终端（后台任务 / CI）不会停留——这类场景请显式传子命令。源码环境没有桌面面板，用 `uv run python -m app.cli desktop` 打开同一面板（见 [CLI 参考](cli-reference.md)）。
 
 ### 数据落在哪里
 

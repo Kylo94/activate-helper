@@ -102,3 +102,15 @@ def test_driver_node_name_matches_platform(
     monkeypatch.setattr(mod, "os", SimpleNamespace(name="posix"))
     node, cli = mod._driver()
     assert node.name == "node"
+
+
+def test_release_workflow_asset_names_include_version() -> None:
+    """Release 产物文件名必须带版本号（dnf-helper-<版本>-<平台>），防止回退成固定名。"""
+    workflow = (
+        Path(__file__).resolve().parents[1] / ".github" / "workflows" / "release.yml"
+    )
+    text = workflow.read_text(encoding="utf-8")
+    assert 'ASSET="dnf-helper-${VERSION}-${{ matrix.suffix }}"' in text
+    assert "matrix.asset" not in text
+    for suffix in ("windows-x64.exe", "linux-x64", "macos-arm64.zip"):
+        assert suffix in text
