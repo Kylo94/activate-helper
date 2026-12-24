@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [3.3.0] - 2026-12-25
+
+### 变更
+
+- **COLG 扫码改为客户端页面内投屏二维码**：与 QQ 主态登录一致，点开 COLG 论坛 Cookie 弹窗即显示 QQ 登录二维码，手机 QQ 扫码确认后自动写入 `colg_cookie`，不再弹外部浏览器窗口；由无头 Chromium 驱动（COLG 的 EdgeOne 拦截纯 requests，最终回调仍需真实浏览器），支持刷新二维码与「备用：打开浏览器扫码」。
+
 ## [3.2.0] - 2026-12-25
 
 ### 变更

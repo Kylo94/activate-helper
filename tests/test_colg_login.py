@@ -1,6 +1,14 @@
 """COLG QQ 扫码登录的离线测试。"""
 
-from app.sessions.colg_login import COLG_LOGIN_URL, _allowed_cookie, _has_auth
+from types import SimpleNamespace
+
+from app.sessions.colg_login import (
+    COLG_LOGIN_URL,
+    ColgQrSession,
+    _allowed_cookie,
+    _capture_qr,
+    _has_auth,
+)
 
 
 def test_colg_login_url_uses_pc_login_page() -> None:
@@ -20,3 +28,22 @@ def test_has_auth_requires_nonempty_auth_cookie() -> None:
     assert _has_auth({"6KaR_be18_auth": "f2c***"}) is True
     assert _has_auth({"6KaR_be18_auth": ""}) is False
     assert _has_auth({"Hm_lvt_38d78842": "179***"}) is False
+
+
+def test_capture_qr_extracts_ptqrshow_from_iframe() -> None:
+    png = b"\x89PNG\r\n\x1a\n"
+    first = SimpleNamespace(is_visible=lambda: True, screenshot=lambda timeout=5000: png)
+    locator = SimpleNamespace(count=lambda: 1, first=first)
+    empty = SimpleNamespace(count=lambda: 0)
+    frame = SimpleNamespace(locator=lambda _sel: locator)
+    page = SimpleNamespace(frames=[SimpleNamespace(locator=lambda _sel: empty), frame])
+    assert _capture_qr(page) == png
+
+
+def test_colg_qr_session_stop_closes_cleanly() -> None:
+    session = ColgQrSession(timeout=1)
+    png, _age = session.get_qr()
+    assert png is None
+    session.stop()
+    done, cookie, error = session.get_result()
+    assert done is True and cookie is None and error == ""

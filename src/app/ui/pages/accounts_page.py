@@ -515,29 +515,117 @@ def render(settings: Settings) -> None:
                 )
         dlg.open()
 
-    # ---------- 弹窗：COLG 论坛 Cookie 导入 ----------
+    # ---------- 弹窗：COLG 论坛 QQ 扫码（与 QQ 主态一致，页面内投屏二维码） ----------
     def open_colg_cookie_dialog() -> None:
         aid = selected["id"]
         if not aid:
             ui.notify("请先在左侧选择账号", type="warning")
             return
         cached = services.list_credential_values(aid, settings).get(services.COLG_COOKIE_KEY, "")
-        with root_dialog(), ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style(
-            "min-width:600px"
-        ):
+        account = next((a for a in list_accounts() if a.id == aid), None)
+        name = account.name if account else f"#{aid}"
+        colg_qr: dict[str, Any] = {"session": None, "timer": None}
+
+        def stop_qr() -> None:
+            timer = colg_qr["timer"]
+            if timer:
+                timer.deactivate()
+                colg_qr["timer"] = None
+            session = colg_qr["session"]
+            if session:
+                session.stop()
+                colg_qr["session"] = None
+
+        def poll_qr() -> None:
+            session = colg_qr["session"]
+            if session is None:
+                return
+            image, age = session.get_qr()
+            if image:
+                qr_image.set_source(
+                    f"data:image/png;base64,{base64.b64encode(image).decode()}"
+                )
+                status_label.text = (
+                    f"二维码已加载（{age:.0f} 秒前刷新），手机 QQ 扫码并在手机上确认"
+                )
+            done, cookie, error = session.get_result()
+            if error:
+                status_label.text = f"错误：{error}"
+                timer = colg_qr["timer"]
+                if timer:
+                    timer.deactivate()
+            elif done and cookie:
+                try:
+                    services.set_credential_value(
+                        aid, services.COLG_COOKIE_KEY, cookie, settings
+                    )
+                    cookie_input.value = cookie
+                    ui.notify("COLG 登录态已保存", type="positive")
+                    stop_qr()
+                    dlg.close()
+                    refresh_credentials()
+                    sync_meta_only()
+                except Exception as exc:  # noqa: BLE001
+                    ui.notify(f"保存失败：{exc}", type="negative")
+
+        def start_qr() -> None:
+            from app.sessions.colg_login import ColgQrSession
+
+            stop_qr()
+            qr_image.set_source("")
+            status_label.text = "正在获取 COLG 的 QQ 登录二维码…"
+            session = ColgQrSession(timeout=180)
+            colg_qr["session"] = session
+            session.start()
+            colg_qr["timer"] = ui.timer(0.5, poll_qr)
+
+        with root_dialog(), ui.dialog() as dlg, ui.card().classes(
+            "ah-card q-pa-lg items-center"
+        ).style("min-width:520px"):
+
+            async def do_qr_browser() -> None:
+                stop_qr()
+                dlg.close()
+                cancel = LoginCancel()
+                active_login["cancel"] = cancel
+                ui.notify("已在后台打开浏览器，请用手机 QQ 扫码…", type="info")
+                try:
+                    await run.io_bound(
+                        lambda: services.do_colg_login(aid, 300.0, settings, cancel)
+                    )
+                    ui.notify("COLG 登录态已保存", type="positive")
+                    sync_meta_only()
+                except LoginCancelled as exc:
+                    ui.notify(exc.reason, type="warning")
+                except Exception as exc:  # noqa: BLE001
+                    ui.notify(f"COLG 扫码失败：{exc}", type="negative")
+                finally:
+                    active_login["cancel"] = None
+
             ui.label("COLG 论坛登录态（QQ 扫码）").classes("ah-title q-mb-sm")
             ui.label(
-                "推荐点「QQ 扫码获取」：自动打开浏览器进入 COLG 的 QQ 登录，"
-                "手机 QQ 扫码后自动写入登录态，无需手工复制 Cookie。"
-                "也可在浏览器登录 https://bbs.colg.cn/ 后，从开发者工具 Network 复制 Cookie "
-                "请求头（k=v; k2=v2）或 Application → Cookies 表格粘贴到下方。"
-            ).classes("ah-muted text-caption")
+                f"账号：{name}。用手机 QQ 扫描下方二维码并在手机上确认，"
+                "colg_cookie 会自动写入当前账号（无需打开浏览器、无需复制 Cookie）。"
+            ).classes("ah-muted text-caption text-center")
+            qr_image = (
+                ui.image()
+                .classes("w-64 h-64 rounded q-my-sm")
+                .style("border:1px solid var(--ah-border)")
+            )
+            status_label = ui.label("正在获取二维码…").classes("ah-muted text-caption")
+            with ui.row().classes("gap-2 q-mt-sm"):
+                ui.button("刷新二维码", icon="refresh", on_click=start_qr).classes(
+                    "ah-btn"
+                ).props("flat size=sm")
+                ui.button(
+                    "备用：打开浏览器扫码", icon="open_in_browser", on_click=do_qr_browser
+                ).classes("ah-btn").props("flat size=sm")
             ui.label(
                 "这份 Cookie 仅用于读取 COLG 活动与活动汇总帖；与 DNF 论坛的 bbs_cookie "
-                "分开存放，不会覆盖游戏内论坛登录态。Cookie 失效后重新扫码即可。"
-            ).classes("text-caption text-warning")
+                "分开存放，不会覆盖游戏内论坛登录态。也可手工粘贴 Cookie 作备用："
+            ).classes("text-caption text-warning q-mt-md self-start")
             cookie_input = ui.textarea("Cookie 原文", value=cached).classes("w-full").props(
-                "rows=4"
+                "rows=3"
             )
 
             def do_import() -> None:
@@ -558,6 +646,7 @@ def render(settings: Settings) -> None:
                     f"COLG 论坛 Cookie 已保存（{len(normalized.split('; '))} 项）",
                     type="positive",
                 )
+                stop_qr()
                 dlg.close()
                 refresh_credentials()
                 sync_meta_only()
@@ -567,42 +656,22 @@ def render(settings: Settings) -> None:
                     ui.notify("COLG 论坛 Cookie 已删除", type="positive")
                 else:
                     ui.notify("当前没有已保存的 COLG Cookie", type="info")
+                stop_qr()
                 dlg.close()
                 refresh_credentials()
                 sync_meta_only()
 
-            async def do_qr_colg() -> None:
-                cancel = LoginCancel()
-                active_login["cancel"] = cancel
-                ui.notify("已在后台打开浏览器，请用手机 QQ 扫码…", type="info")
-                try:
-                    await run.io_bound(
-                        lambda: services.do_colg_login(aid, 300.0, settings, cancel)
-                    )
-                    cookie_input.value = services.list_credential_values(aid, settings).get(
-                        services.COLG_COOKIE_KEY, ""
-                    )
-                    ui.notify("COLG 登录态已保存", type="positive")
-                    sync_meta_only()
-                except LoginCancelled as exc:
-                    ui.notify(exc.reason, type="warning")
-                except Exception as exc:  # noqa: BLE001
-                    ui.notify(f"COLG 扫码失败：{exc}", type="negative")
-                finally:
-                    active_login["cancel"] = None
-
             with ui.row().classes("w-full justify-between q-mt-md gap-2"):
                 with ui.row().classes("gap-2"):
-                    ui.button("QQ 扫码获取", icon="qr_code", on_click=do_qr_colg).classes(
+                    ui.button("清除", icon="delete", on_click=do_clear).classes(
                         "ah-btn"
-                    ).props("color=primary")
-                    ui.button("清除", icon="delete", on_click=do_clear).classes("ah-btn").props(
-                        "flat color=negative"
-                    )
+                    ).props("flat color=negative")
                     ui.button("关闭", on_click=dlg.close).classes("ah-btn").props("flat")
                 ui.button("保存", icon="save", on_click=do_import).classes("ah-btn").props(
                     "color=primary"
                 )
+        dlg.on("close", lambda: stop_qr())
+        start_qr()
         dlg.open()
 
     async def open_channel(key: str) -> None:
