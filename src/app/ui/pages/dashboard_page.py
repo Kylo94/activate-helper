@@ -1,11 +1,12 @@
-"""工作台：活动卡片 + 勾选执行 + 实时日志，三合一。
+"""工作台：活动卡片即进度载体 + 勾选执行 + 卡片明细，三合一。
 
 执行账号范围由本页「运行账号」多选决定（默认全部），勾选是一份共享清单，
 作用于所有运行账号；一次执行 = 每个运行账号 × 每个勾选活动，不同账号并行、
 同账号内串行。卡片按活动聚合多账号结果，状态显示成功/失败份数。
 卡片上的运行按钮对该活动在所有运行账号上跑；底部「开始」批量跑勾选活动。
-卡片收进默认折叠的活动抽屉，标题给出可运行/已勾选/已归档数量，
-避免活动多时工作台被撑得过长；抽屉展开状态在自动刷新时保留。
+执行进度与状态直接画在活动卡片上（从左到右扫满 = 结束），顶部「明细」按钮
+查看本次执行的步骤结论；下方不再有独立滚动日志区。批量执行时视口自动跟随
+当前正在领取的卡片滚动。
 """
 
 from __future__ import annotations
@@ -35,12 +36,62 @@ _STATUS_LOG_CLS = {
     "stopped": "ah-log-warn",
     "running": "ah-log-info",
 }
-# 浏览器端直接滚动到日志区。卡片「运行」走 asyncio.create_task 后台任务，
-# 后台协程没有客户端上下文，ui.run_javascript 会失败，故用 js_handler 绑定。
-_SCROLL_LOG_JS = (
-    "() => document.querySelector('.ah-log-card')"
-    "?.scrollIntoView({behavior: 'smooth', block: 'start'})"
-)
+# 卡片运行状态 → 视觉配色与徽章
+_RUN_STATE_CLS = {
+    "running": "is-running",
+    "success": "is-success",
+    "skipped": "is-skipped",
+    "failed": "is-failed",
+    "error": "is-failed",
+    "blocked": "is-skipped",
+    "stopped": "is-skipped",
+}
+_RUN_STATE_TAG = {
+    "running": ("⏳ 领取中", "ah-badge-info"),
+    "success": ("✅ 已完成", "ah-badge-positive"),
+    "skipped": ("⏭ 已跳过", "ah-badge-warning"),
+    "failed": ("❌ 失败", "ah-badge-negative"),
+    "error": ("❌ 失败", "ah-badge-negative"),
+    "blocked": ("🔒 未登录", "ah-badge-warning"),
+    "stopped": ("⏹ 已中止", "ah-badge-warning"),
+}
+_SETTLED_RUN_STATUSES = frozenset({"success", "skipped", "failed", "error", "blocked", "stopped"})
+
+
+def run_progress(status: str, steps: list[dict[str, Any]]) -> int:
+    """卡片进度：终态扫满 100%，执行中按已结算步骤推进并封顶 90%。"""
+    if status in _SETTLED_RUN_STATUSES:
+        return 100
+    settled = sum(1 for s in steps if str(s.get("status", "")) in _SETTLED_STEP_STATUSES)
+    return min(90, 12 + settled * 16)
+
+
+def scroll_to_card_js(code: str) -> str:
+    """浏览器端滚动到指定活动卡片（后台任务无 client 上下文时的通用写法）。"""
+    safe = html.escape(code, quote=True)
+    return (
+        "() => document.querySelector("
+        f"'.ah-card-run[data-run-code=\"{safe}\"]'"
+        ")?.closest('.ah-activity-card')"
+        "?.scrollIntoView({behavior:'smooth', block:'center'})"
+    )
+
+
+def card_run_html(code: str, status: str, progress: int, active: bool) -> str:
+    """卡片内进度覆盖层：浅色填充层 + 底部进度条，供前端跟随滚动读取。"""
+    safe_code = html.escape(code, quote=True)
+    inner = (
+        f'<div class="ah-card-fill" style="width:{progress}%"></div>'
+        f'<div class="ah-card-bar"><div style="width:{progress}%"></div></div>'
+        if status != "idle"
+        else ""
+    )
+    return (
+        f'<div class="ah-card-run" data-run-code="{safe_code}" '
+        f'data-status="{html.escape(status)}" data-active="{1 if active else 0}" '
+        f'data-progress="{progress}">{inner}</div>'
+    )
+
 
 def brief_task_message(message: str, has_steps: bool) -> str:
     """有子步骤时父节点只保留「｜」前的结论，避免与子步骤重复打印。"""
@@ -183,54 +234,87 @@ def render(settings: Settings) -> None:
     # 并发执行时多个账号 worker 线程同时 on_event，drain 在 UI 线程 copy+clear，
     # 需要同一把锁保护，避免事件在 copy 与 clear 之间落入队列后被误清丢失。
     event_queue_lock = threading.Lock()
-    log_items: list[str | dict[str, Any]] = []
-    tasks: dict[str, dict[str, Any]] = {}
+    # 按活动聚合本轮运行状态：进度条、颜色与「明细」按钮都从这里同步
+    run_state: dict[str, dict[str, Any]] = {}
+    card_els: dict[str, dict[str, Any]] = {}
+    active_code = ""
 
-    # ---------- 日志渲染（沿用原执行控制页） ----------
+    def _sync_card(code: str) -> None:
+        """把某活动的最新运行态同步到卡片 DOM（进度、配色、徽章、明细按钮）。"""
+        refs = card_els.get(code)
+        if refs is None:
+            return
+        st = run_state.get(code)
+        status = str(st["status"]) if st else "idle"
+        runs: list[dict[str, Any]] = st["runs"] if st else []
+        last_steps = runs[-1].get("steps", []) if runs else []
+        progress = run_progress(status, last_steps)
+        active = bool(st and status == "running" and code == active_code)
+        refs["run"].content = card_run_html(code, status, progress, active)
+        state_cls = _RUN_STATE_CLS.get(status, "is-off")
+        refs["card"].classes(replace=f"{refs['base']} {state_cls}")
+        tag_text, tag_cls = _RUN_STATE_TAG.get(status, ("— 未运行", "ah-badge"))
+        refs["badge"].set_text(tag_text)
+        refs["badge"].classes(replace=f"ah-badge {tag_cls} ah-activity-status")
+        visible_n = sum(len(user_visible_steps(r.get("steps", []))) for r in runs)
+        refs["detail_btn"].set_text(f"明细 {visible_n}" if visible_n else "明细")
+        refs["detail_btn"].classes(
+            replace="ah-btn ah-activity-detail-btn"
+            + (" ah-detail-ready" if visible_n else "")
+        )
 
-    def task_html(task: dict[str, Any]) -> str:
-        """委托顶层纯函数：卡片结论即折叠开关，明细在卡内展开。"""
-        return task_card_html(task)
-
-    def render_log() -> None:
-        log_el = holder.get("log")
-        if isinstance(log_el, ui.html):
-            log_el.content = "".join(
-                item if isinstance(item, str) else task_html(item) for item in log_items
-            )
-            # 滚动到末尾由 theme 注入的前端 MutationObserver 统一处理：
-            # 服务端 ui.run_javascript 在 timer/后台任务里没有 client 上下文会静默失败。
-
-    def log(text: str, cls: str = "") -> None:
-        safe = html.escape(text)
-        line = f'<div class="{cls}">{safe}</div>' if cls else f"<div>{safe}</div>"
-        log_items.append(line)
-        if len(log_items) > 300:
-            del log_items[:-300]
-        render_log()
-
-    def clear_log() -> None:
-        log_items.clear()
-        tasks.clear()
-        render_log()
+    def open_run_detail(code: str) -> None:
+        """卡片顶部「明细」按钮：展示该活动本轮各账号的执行结论与步骤。"""
+        body = holder.get("run_detail_body")
+        dialog = holder.get("run_detail_dialog")
+        if not isinstance(body, ui.column) or not isinstance(dialog, ui.dialog):
+            return
+        body.clear()
+        st = run_state.get(code, {})
+        runs: list[dict[str, Any]] = st.get("runs", [])
+        with body:
+            ui.label(f"📋 {services.activity_name(code)} · 本次执行明细").classes("ah-title")
+            if not runs:
+                ui.label("尚未执行；点击卡片「运行」或顶部「开始领取」后，这里会显示步骤明细。").classes(
+                    "ah-muted"
+                )
+            else:
+                for run in runs:
+                    ui.html(task_card_html(run)).classes("w-full")
+            with ui.row().classes("w-full justify-end q-mt-sm"):
+                ui.button("关闭", on_click=dialog.close).classes("ah-btn").props("flat dense")
+        dialog.open()
 
     def on_event(event: services.RunEvent) -> None:
         with event_queue_lock:
             event_queue.append(event)
 
     def drain() -> None:
+        nonlocal active_code
         with event_queue_lock:
             if not event_queue:
                 return
             batch = list(event_queue)
             event_queue.clear()
-        changed = False
+        prev_active = active_code
+        changed_codes: set[str] = set()
         for event in batch:
+            if (
+                event.kind == "system"
+                or not event.task_id
+                or not event.code
+                or event.code == "全部活动"
+            ):
+                continue
+            code = event.code
+            st = run_state.setdefault(
+                code, {"status": "idle", "runs": [], "active_task_id": ""}
+            )
             if event.kind == "step":
-                task = tasks.get(event.task_id)
-                if task is None:
+                run = next((r for r in st["runs"] if r["id"] == event.task_id), None)
+                if run is None:
                     continue
-                steps: list[dict[str, Any]] = task["steps"]
+                steps: list[dict[str, Any]] = run["steps"]
                 row = next((s for s in steps if s["label"] == event.step), None)
                 if row is None:
                     steps.append(
@@ -246,47 +330,52 @@ def render(settings: Settings) -> None:
                     if event.message:
                         row["detail"] = event.message
                     row["elapsed"] = event.elapsed
-                changed = True
+                changed_codes.add(code)
                 continue
-            if event.kind == "system" or not event.task_id:
-                name = event.name or services.activity_name(event.code)
-                cls = _STATUS_LOG_CLS.get(event.status, "")
-                name_cls = cls or "ah-log-name"
-                safe_msg = html.escape(event.message)
-                log_items.append(
-                    f'<div><span class="ah-log-time">[{event.elapsed}]</span> '
-                    f'<span class="{name_cls}">{event.icon} {html.escape(name)}</span>'
-                    f'<span class="ah-log-time"> · {html.escape(event.account)}</span> '
-                    f'<span class="{cls}">{safe_msg}</span></div>'
+            if event.status == "running":
+                st["runs"].append(
+                    {
+                        "id": event.task_id,
+                        "name": event.name or services.activity_name(code),
+                        "account": event.account,
+                        "status": "running",
+                        "message": event.message,
+                        "elapsed": event.elapsed,
+                        "steps": [],
+                    }
                 )
-                changed = True
-                continue
-            task = tasks.get(event.task_id)
-            if task is None:
-                task = {
-                    "id": event.task_id,
-                    "name": event.name or services.activity_name(event.code),
-                    "account": event.account,
-                    "icon": event.icon,
-                    "status": event.status,
-                    "message": event.message,
-                    "elapsed": event.elapsed,
-                    "steps": [],
-                }
-                tasks[event.task_id] = task
-                log_items.append(task)
+                st["active_task_id"] = event.task_id
+                st["status"] = "running"
+                active_code = code
             else:
-                task.update(
-                    icon=event.icon, status=event.status,
-                    message=event.message, elapsed=event.elapsed,
-                )
-                if event.name:
-                    task["name"] = event.name
-            changed = True
-        if len(log_items) > 300:
-            del log_items[:-300]
-        if changed:
-            render_log()
+                run = next((r for r in st["runs"] if r["id"] == event.task_id), None)
+                if run is None:
+                    run = {
+                        "id": event.task_id,
+                        "name": event.name or services.activity_name(code),
+                        "account": event.account,
+                        "status": event.status,
+                        "message": event.message,
+                        "elapsed": event.elapsed,
+                        "steps": [],
+                    }
+                    st["runs"].append(run)
+                else:
+                    run.update(
+                        status=event.status, message=event.message, elapsed=event.elapsed
+                    )
+                    if event.name:
+                        run["name"] = event.name
+                if st["active_task_id"] == event.task_id:
+                    st["active_task_id"] = ""
+                still_running = any(r["status"] == "running" for r in st["runs"])
+                st["status"] = "running" if still_running else event.status
+                if not still_running and active_code == code:
+                    active_code = ""
+            changed_codes.add(code)
+        for code in changed_codes | {prev_active, active_code}:
+            if code:
+                _sync_card(code)
 
     # ---------- 勾选记忆 ----------
 
@@ -332,6 +421,7 @@ def render(settings: Settings) -> None:
         ui.notify("已请求中止，当前活动结束后停止", type="warning")
 
     async def start(codes: list[str] | None = None) -> None:
+        nonlocal active_code
         if running["active"]:
             ui.notify("正在执行中", type="warning")
             return
@@ -361,28 +451,16 @@ def render(settings: Settings) -> None:
             start_btn.disable()
         if isinstance(stop_btn, ui.button):
             stop_btn.enable()
-        clear_log()
-        # 开始执行后自动把执行日志滚动到视野内，省得手动往下翻
+        # 清空上一轮卡片进度与明细，让本轮从 0 开始逐张扫过
+        run_state.clear()
+        active_code = ""
+        for code in selected:
+            _sync_card(code)
+        # 先把首张待执行卡片带到视野中央，之后由前端 observer 跟随当前卡片
         try:
-            await ui.run_javascript(
-                "document.querySelector('.ah-log-card')?.scrollIntoView("
-                "{behavior:'smooth', block:'start'})"
-            )
+            await ui.run_javascript(f"({scroll_to_card_js(selected[0])})()")
         except RuntimeError:
-            pass  # 后台任务可能没有客户端上下文，滚动失败不影响执行
-        acct_names = {a.id: a.name for a in services_list_accounts()}
-        acct_desc = "、".join(f"#{aid} {acct_names.get(aid, '')}".strip() for aid in run_ids)
-        mode = (
-            "单账号串行" if len(run_ids) == 1
-            else f"多账号并行（并发 {services.ACCOUNT_CONCURRENCY}）"
-        )
-        total = len(run_ids) * len(selected)
-        log(
-            f"▶ 开始执行：{len(run_ids)} 个账号 × {len(selected)} 个活动 = {total} 项 · {mode}",
-            "ah-log-info",
-        )
-        log(f"  账号：{acct_desc}", "ah-log-info")
-        log(f"  活动：{'、'.join(services.activity_name(c) for c in selected)}", "ah-log-info")
+            pass
         # 每个运行账号 × 每个勾选活动；run_batch 按账号分组，同账号串行、跨账号并行
         task_pairs = [(aid, code) for aid in run_ids for code in selected]
         workers = services.ACCOUNT_CONCURRENCY if len(run_ids) > 1 else 1
@@ -395,12 +473,14 @@ def render(settings: Settings) -> None:
             workers,
         )
         drain()
+        active_code = ""
+        for code in list(run_state):
+            _sync_card(code)
         running["active"] = False
         if isinstance(start_btn, ui.button):
             start_btn.enable()
         if isinstance(stop_btn, ui.button):
             stop_btn.disable()
-        log("✔ 执行完成", "ah-log-info")
 
     def services_list_accounts() -> list[Any]:
         from app.accounts import list_accounts
@@ -498,7 +578,7 @@ def render(settings: Settings) -> None:
                     "运行", icon="play_arrow",
                     on_click=lambda _, c=card.code: run_one(c),
                 ).classes("ah-btn ah-activity-run").props("flat dense color=primary")
-                run_btn.on("click", js_handler=_SCROLL_LOG_JS)
+                run_btn.on("click", js_handler=scroll_to_card_js(card.code))
                 if card.archived or not card.available:
                     run_btn.disable()
                 if card.has_settings:
@@ -528,6 +608,7 @@ def render(settings: Settings) -> None:
         if isinstance(archive_area, ui.element):
             archive_area.clear()
         checks.clear()
+        card_els.clear()
         selectable_codes.clear()
         if not run_ids:
             with area:
@@ -568,10 +649,13 @@ def render(settings: Settings) -> None:
                 else "is-off"
             )
             grey = " ah-archived" if card.archived else ""
+            base_cls = f"ah-card ah-activity-card{grey}"
             # 用户主动全不选时 remembered=[]，必须尊重（不回退到全选）；
             # 只有从未保存过勾选（首次进入）才用活动的默认启用状态。
             default_checked = (card.code in remembered) if has_selection else card.enabled
-            with ui.card().classes(f"ah-card ah-activity-card {state_cls}{grey}"):
+            with ui.card().classes(f"{base_cls} {state_cls}") as card_el:
+                # 进度覆盖层：从左到右扫满卡片即本活动执行结束；兼作滚动跟随锚点
+                run_host = ui.html("").classes("ah-card-run-host")
                 # 统一紧凑卡片：勾选 + 名称/状态 + 说明一行；说明全文、人工条件、
                 # 上次结果与原址都收进「详情」弹窗，避免不同活动的卡片高度不一致。
                 with ui.row().classes("ah-activity-head"):
@@ -608,9 +692,16 @@ def render(settings: Settings) -> None:
                                     ui.label("窗口外").classes("ah-badge ah-badge-warning")
                                 if card.window_status == "已结束":
                                     ui.label("已过期").classes("ah-badge ah-badge-negative")
-                    ui.label(tag_text).classes(
-                        f"ah-badge {tag_cls} ah-activity-status"
-                    ).tooltip("点击查看上次领取详情")
+                    with ui.column().classes("ah-activity-head-right"):
+                        status_badge = ui.label(tag_text).classes(
+                            f"ah-badge {tag_cls} ah-activity-status"
+                        ).tooltip("点击查看上次领取详情")
+                        detail_btn = ui.button(
+                            "明细", icon="list_alt",
+                            on_click=lambda _, c=card.code: open_run_detail(c),
+                        ).classes("ah-btn ah-activity-detail-btn").props(
+                            "flat dense size=sm"
+                        ).tooltip("查看本次执行的步骤明细")
 
                 with ui.row().classes("ah-activity-meta"):
                     ui.icon("event", size="14px")
@@ -633,8 +724,6 @@ def render(settings: Settings) -> None:
                         "运行", icon="play_arrow",
                         on_click=lambda _, c=card.code: run_one(c),
                     ).classes("ah-btn ah-activity-run").props("flat dense color=primary")
-                    # 浏览器端滚动日志，不依赖后台任务的客户端上下文
-                    run_btn.on("click", js_handler=_SCROLL_LOG_JS)
                     if card.archived or not card.available:
                         run_btn.disable()
                     if card.has_settings:
@@ -644,6 +733,14 @@ def render(settings: Settings) -> None:
                         ).classes("ah-btn").props("flat dense").tooltip(
                             f"打开「{services.own_setting_label(card.code)}」"
                         )
+                card_els[card.code] = {
+                    "card": card_el,
+                    "run": run_host,
+                    "badge": status_badge,
+                    "detail_btn": detail_btn,
+                    "base": base_cls,
+                }
+                _sync_card(card.code)
 
         # 分上下两段：免费长期版（tier=free）在上，付费更新版（tier=paid）在下，
         # 中间一条横向淡分隔线。标记只用一行淡色小字，避免破坏卡片整体观感。
@@ -731,7 +828,7 @@ def render(settings: Settings) -> None:
                 "开始领取（已选 0）", icon="play_arrow", on_click=lambda: start()
             ).classes("ah-btn").props("color=primary")
 
-    # 活动列表默认展开：最常用的「有哪些活动可领」直接可见；日志区已收紧高度。
+    # 活动列表默认展开：最常用的「有哪些活动可领」直接可见；进度与结果都在卡片上。
     # 面板本体在 refresh() 时不会重建，只清空内部区域，展开/收起状态可保留。
     with ui.expansion("🎴 活动列表", icon="unfold_more", value=True).classes(
         "ah-activity-drawer w-full"
@@ -748,17 +845,12 @@ def render(settings: Settings) -> None:
         holder["detail_body"] = ui.column().classes("w-full gap-3")
     holder["detail_dialog"] = detail_dialog
 
-    with ui.card().classes("ah-card ah-log-card q-pa-md w-full q-mt-md"):
-        with ui.row().classes("w-full items-center flex-wrap gap-2"):
-            ui.label("📜 执行日志").classes("ah-section-title q-mb-sm")
-            ui.label("本次执行：成功/失败、领到什么、跳过与失败原因；明细可展开").classes(
-                "text-caption ah-muted q-mb-sm"
-            )
-            ui.space()
-            ui.button(
-                icon="delete_sweep", on_click=clear_log
-            ).props("flat dense size=sm").tooltip("清空日志")
-        holder["log"] = ui.html("").classes("ah-terminal w-full")
+    # 明细弹窗：卡片顶部「明细」按钮按需打开，取代原来的全局日志区
+    with ui.dialog() as run_detail_dialog, ui.card().classes(
+        "ah-card ah-detail-card q-pa-lg"
+    ).style("max-width:760px"):
+        holder["run_detail_body"] = ui.column().classes("w-full gap-2")
+    holder["run_detail_dialog"] = run_detail_dialog
 
     def set_all(value: bool) -> None:
         # 只切换可运行活动；归档 / 不可用活动的勾选框保持禁用与未勾选

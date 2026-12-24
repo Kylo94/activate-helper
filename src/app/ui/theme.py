@@ -204,19 +204,63 @@ body {
   grid-auto-rows: minmax(150px, auto);
 }
 .ah-activity-card {
+  position: relative; overflow: hidden;
   height: 100%; box-sizing: border-box; min-width: 0;
   border-left: 4px solid var(--ah-border);
   padding: 10px 12px;
   display: flex; flex-direction: column; gap: 6px;
 }
 .ah-activity-card.is-success { border-left-color: var(--ah-positive); }
+.ah-activity-card.is-skipped { border-left-color: var(--ah-warning); }
 .ah-activity-card.is-failed  { border-left-color: var(--ah-negative); }
 .ah-activity-card.is-off     { border-left-color: var(--ah-text-dim); }
+.ah-activity-card.is-running {
+  border-color: var(--ah-info) !important;
+  border-left-color: var(--ah-info) !important;
+  box-shadow: 0 0 0 2px var(--ah-primary-soft), var(--ah-shadow) !important;
+}
 .ah-activity-card.ah-archived {
   border-left-color: var(--ah-text-dim);
   opacity: .58;
   filter: grayscale(.9);
 }
+/* 执行进度：浅色填充从左到右扫满卡片 + 底部进度条，终态颜色即任务结果 */
+.ah-card-run-host { position: absolute; inset: 0; pointer-events: none; z-index: 0; }
+.ah-card-run { position: absolute; inset: 0; pointer-events: none; }
+.ah-card-fill {
+  position: absolute; inset: 0 auto 0 0; opacity: .16;
+  background: var(--ah-info);
+  transition: width .38s ease, background-color .25s ease;
+}
+.ah-card-bar {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 4px;
+  background: transparent;
+}
+.ah-card-bar > div {
+  height: 100%; background: var(--ah-info);
+  transition: width .38s ease, background-color .25s ease;
+}
+.ah-card-run[data-status="success"] .ah-card-fill,
+.ah-card-run[data-status="success"] .ah-card-bar > div { background: var(--ah-positive); }
+.ah-card-run[data-status="skipped"] .ah-card-fill,
+.ah-card-run[data-status="skipped"] .ah-card-bar > div,
+.ah-card-run[data-status="blocked"] .ah-card-fill,
+.ah-card-run[data-status="blocked"] .ah-card-bar > div,
+.ah-card-run[data-status="stopped"] .ah-card-fill,
+.ah-card-run[data-status="stopped"] .ah-card-bar > div { background: var(--ah-warning); }
+.ah-card-run[data-status="failed"] .ah-card-fill,
+.ah-card-run[data-status="failed"] .ah-card-bar > div,
+.ah-card-run[data-status="error"] .ah-card-fill,
+.ah-card-run[data-status="error"] .ah-card-bar > div { background: var(--ah-negative); }
+.ah-activity-card > .ah-activity-head,
+.ah-activity-card > .ah-activity-meta,
+.ah-activity-card > .ah-activity-actions { position: relative; z-index: 1; }
+.ah-activity-head-right {
+  flex: 0 0 auto; align-items: flex-end; gap: 4px; margin-left: auto;
+}
+.ah-activity-head-right .ah-badge { margin-left: 0; }
+.ah-activity-head-right .ah-btn { min-height: 24px; padding: 0 6px; }
+.ah-detail-ready { color: var(--ah-primary) !important; font-weight: 600; }
 .ah-activity-head {
   display: flex; align-items: flex-start; gap: 8px; width: 100%;
   flex: 1 1 auto; min-height: 0; flex-wrap: nowrap !important;
@@ -501,31 +545,32 @@ body {
 </style>
 """
 
-# 执行日志自动跟随末尾：内容由服务端整体替换 innerHTML，用 MutationObserver
-# 在浏览器端监听变化后把滚动条拉到底，始终显示最后一行。纯前端实现，不依赖
-# ui.run_javascript 的客户端上下文（后台任务/timer 里调用会静默失败）。
-# watchdog 定时巡检并补绑新出现的日志容器（Tab 切换会重建 DOM）。
-_LOG_FOLLOW_JS = """
+# 执行进度跟随当前卡片：服务端在当前活动切换时把对应卡片的
+# .ah-card-run[data-active="1"] 置位，浏览器端 MutationObserver 检测到后
+# 把该卡片滚到视口中央。只在新卡片成为「当前」时滚一次，不随每个步骤抖动；
+# 纯前端实现，不依赖 ui.run_javascript 的客户端上下文（后台任务/timer 里会静默失败）。
+_RUN_FOLLOW_JS = """
 <script>
 (function () {
-  function bind() {
-    document.querySelectorAll('.ah-terminal').forEach(function (el) {
-      if (el.__ahLogTailBound) return;
-      el.__ahLogTailBound = true;
-      function tail() { el.scrollTop = el.scrollHeight; }
-      if (window.MutationObserver) {
-        var obs = new MutationObserver(tail);
-        obs.observe(el, { childList: true, subtree: true, characterData: true });
-      }
-      tail();
+  if (window.__ahRunFollowLoaded) return;
+  window.__ahRunFollowLoaded = true;
+  function follow() {
+    var active = document.querySelector('.ah-card-run[data-active="1"]');
+    if (!active) { window.__ahFollowCode = null; return; }
+    var code = active.getAttribute('data-run-code');
+    if (!code || code === window.__ahFollowCode) return;
+    var card = active.closest('.ah-activity-card');
+    if (!card) return;
+    window.__ahFollowCode = code;
+    card.scrollIntoView({behavior: 'smooth', block: 'center'});
+  }
+  if (window.MutationObserver) {
+    new MutationObserver(follow).observe(document.documentElement, {
+      childList: true, subtree: true, attributes: true,
+      attributeFilter: ['data-active', 'data-run-code']
     });
   }
-  bind();
-  if (window.MutationObserver) {
-    var watcher = new MutationObserver(bind);
-    watcher.observe(document.documentElement, { childList: true, subtree: true });
-  }
-  setInterval(bind, 1000);
+  setInterval(follow, 300);
 })();
 </script>
 """
@@ -533,9 +578,9 @@ _LOG_FOLLOW_JS = """
 
 # 工作台每 30 秒自动刷新会 clear+重建活动卡片网格，页面高度瞬间塌缩，浏览器
 # 把窗口滚回顶部。纯前端记住用户最后的滚动位置，检测到活动网格被重建、且当前
-# 位置被顶掉时恢复，避免每隔 30 秒跳一次。与 _LOG_FOLLOW_JS 同一套模式：不依赖
-# ui.run_javascript 的客户端上下文（timer 里调用会静默失败）。只观察 childList，
-# 卡片状态文字更新（characterData）不触发，"开始执行"滚到日志区的主动滚动不受影响。
+# 位置被顶掉时恢复，避免每隔 30 秒跳一次。与 _RUN_FOLLOW_JS 同一套模式：不依赖
+# ui.run_javascript 的客户端上下文（timer 里调用会静默失败）。只观察网格直接子节点的
+# childList，卡片内进度条更新（subtree）不触发，避免干扰执行时的跟随滚动。
 _SCROLL_KEEP_JS = """
 <script>
 (function () {
@@ -565,7 +610,7 @@ _SCROLL_KEEP_JS = """
         }
       }, 60);
     });
-    obs.observe(area, { childList: true, subtree: true });
+    obs.observe(area, { childList: true });
   }
   bind();
   setInterval(bind, 800);   // 抽屉延迟展开 / 页面切换后补绑
@@ -586,5 +631,5 @@ def inject() -> None:
         info=INFO,
     )
     ui.add_head_html(_CSS)
-    ui.add_head_html(_LOG_FOLLOW_JS)
+    ui.add_head_html(_RUN_FOLLOW_JS)
     ui.add_head_html(_SCROLL_KEEP_JS)

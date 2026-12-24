@@ -62,18 +62,21 @@ def test_accounts_page_has_manual_verify_button_in_login_channel() -> None:
     assert "def verification_marks" in source
 
 
-def test_log_follows_tail_via_frontend_observer() -> None:
-    """日志跟随末尾走前端 MutationObserver，不依赖服务端的 client 上下文。"""
+def test_run_follows_active_card_via_frontend_observer() -> None:
+    """执行跟随当前活动卡片走前端 MutationObserver，不依赖服务端 client 上下文。"""
     from app.ui import theme
 
     theme_src = Path(theme.__file__).read_text(encoding="utf-8")
-    assert "_LOG_FOLLOW_JS" in theme_src
-    assert "MutationObserver" in theme._LOG_FOLLOW_JS
-    assert ".ah-terminal" in theme._LOG_FOLLOW_JS
-    assert "el.scrollTop = el.scrollHeight" in theme._LOG_FOLLOW_JS
-    assert "ui.add_head_html(_LOG_FOLLOW_JS)" in theme_src
+    assert "_RUN_FOLLOW_JS" in theme_src
+    assert "MutationObserver" in theme._RUN_FOLLOW_JS
+    assert '.ah-card-run[data-active="1"]' in theme._RUN_FOLLOW_JS
+    assert "scrollIntoView" in theme._RUN_FOLLOW_JS
+    assert "block: 'center'" in theme._RUN_FOLLOW_JS
+    assert "ui.add_head_html(_RUN_FOLLOW_JS)" in theme_src
+    # 滚动位置保持只观察网格直接子节点，避免卡片内进度更新干扰跟随
+    assert "obs.observe(area, { childList: true });" in theme._SCROLL_KEEP_JS
 
     # dashboard 不应再保留失效的服务端滚动兜底（后台任务里 run_javascript 会静默失败）
     dash_src = Path(dashboard_page.__file__).read_text(encoding="utf-8")
-    assert "_SCROLL_LOG_BOTTOM_JS" not in dash_src
+    assert "_SCROLL_LOG_JS" not in dash_src
     assert "follow_log_tail" not in dash_src
