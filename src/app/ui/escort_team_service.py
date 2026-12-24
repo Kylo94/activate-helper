@@ -46,6 +46,7 @@ class EscortPartnerCandidate:
     name: str
     ready: bool
     reason: str
+    same_team: bool = False
 
 
 class EscortTeamBindError(Exception):
@@ -115,8 +116,14 @@ def query_escort_team_status(account_id: int, settings: Settings) -> EscortTeamS
 def escort_partner_candidates(
     account_id: int, settings: Settings
 ) -> list[EscortPartnerCandidate]:
-    """列出本地可作为队友的账号：登录态正常 + 心悦票据齐备 + 未组队。"""
+    """列出本地可作为队友的账号：登录态正常 + 心悦票据齐备 + 未组队。
+
+    同时对比当前设置队长账号的队伍 ID：候选已在队伍且与队长同队时，
+    标记为 ``same_team`` 并用「已加入队伍」话术（而非「已有队伍」）。
+    """
     accounts = [a for a in list_accounts() if a.id != account_id]
+    leader_status = query_escort_team_status(account_id, settings)
+    leader_team_code = leader_status.team_code if leader_status.in_team else ""
 
     def check_one(candidate) -> EscortPartnerCandidate:  # type: ignore[no-untyped-def]
         ok, reason = _readiness(candidate.id, settings)
@@ -124,8 +131,15 @@ def escort_partner_candidates(
             return EscortPartnerCandidate(candidate.id, candidate.name, False, reason)
         status = query_escort_team_status(candidate.id, settings)
         if status.in_team:
+            same_team = bool(leader_team_code and status.team_code == leader_team_code)
+            if same_team:
+                detail = f"已加入队伍 {status.team_code}"
+            elif leader_team_code:
+                detail = f"已有队伍 {status.team_code}（与当前队长队伍不同）"
+            else:
+                detail = f"已有队伍 {status.team_code}"
             return EscortPartnerCandidate(
-                candidate.id, candidate.name, False, status.detail
+                candidate.id, candidate.name, False, detail, same_team=same_team
             )
         if not status.detail or "失败" in status.detail or "未绑定" in status.detail:
             return EscortPartnerCandidate(

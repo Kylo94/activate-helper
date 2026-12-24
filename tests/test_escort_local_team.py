@@ -148,15 +148,36 @@ def test_candidates_filter_login_tickets_and_team(env: dict[str, Any]) -> None:
     assert by_id[2].ready is True
     assert by_id[3].ready is False and "心悦票据" in by_id[3].reason
 
-    # 队友已在队伍中时排除
+    # 队长无队伍、队友已在其他队伍时排除，文案用「已有队伍」
     env["http"][2]._responses[131104] = _ok(code="DNFOTHER")
     by_id = {c.account_id: c for c in svc.escort_partner_candidates(1, settings)}
-    assert by_id[2].ready is False and "已加入队伍" in by_id[2].reason
+    assert by_id[2].ready is False and "已有队伍 DNFOTHER" in by_id[2].reason
+    assert by_id[2].same_team is False
 
     # 登录态失效时排除
     env["readiness"][2] = (False, "QQ 主态登录态已失效，请重新扫码")
     by_id = {c.account_id: c for c in svc.escort_partner_candidates(1, settings)}
     assert by_id[2].ready is False and "登录态已失效" in by_id[2].reason
+
+
+def test_candidates_same_team_as_leader_uses_joined_wording(
+    env: dict[str, Any]
+) -> None:
+    settings = env["settings"]
+    env["http"][1]._responses[131104] = _ok(code="DNFLEADER")
+    env["http"][2]._responses[131104] = _ok(code="DNFLEADER")
+    by_id = {c.account_id: c for c in svc.escort_partner_candidates(1, settings)}
+    assert by_id[2].ready is False
+    assert by_id[2].same_team is True
+    assert "已加入队伍 DNFLEADER" in by_id[2].reason
+    assert "已有队伍" not in by_id[2].reason
+
+    # 与队长队伍不同时仍用「已有队伍」并提示不一致
+    env["http"][2]._responses[131104] = _ok(code="DNFOTHER")
+    by_id = {c.account_id: c for c in svc.escort_partner_candidates(1, settings)}
+    assert by_id[2].same_team is False
+    assert "已有队伍 DNFOTHER" in by_id[2].reason
+    assert "与当前队长队伍不同" in by_id[2].reason
 
 
 def test_bind_local_team_creates_and_joins_by_cache(env: dict[str, Any]) -> None:

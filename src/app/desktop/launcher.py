@@ -222,7 +222,8 @@ class _Pill(tk.Canvas):
 
     def set(self, *, text: str, fg: str = _COLOR_MUTED, bg: str = _COLOR_IDLE_BG) -> None:
         self._text, self._fg, self._bg = text, fg, bg
-        width = _estimate_text_width(text, 9)
+        # 额外留出边距，避免 Windows DPI / 字体差异下胶囊文字溢出压到相邻控件
+        width = _estimate_text_width(text, 9) + 18
         self.configure(width=max(60, width))
         self._draw()
 
@@ -403,7 +404,7 @@ class Launcher:
         self._version_badge_label = _Pill(
             head_top, text="", fg=_COLOR_PRIMARY, bg=_COLOR_PRIMARY_SOFT
         )
-        # 环境检测完成后才 pack，避免空胶囊占位
+        # 环境检测完成后才 pack，避免空胶囊占位；与右侧状态胶囊留出间距
         tk.Label(
             header, textvariable=self._status, background=_COLOR_CARD,
             foreground=_COLOR_MUTED, font=_font(9), anchor=tk.W,
@@ -567,16 +568,20 @@ class Launcher:
         ).pack(anchor=tk.W, pady=(0, 10))
         browser_action = tk.Frame(browser_frame, background=_COLOR_CARD)
         browser_action.pack(fill=tk.X)
+        # 状态文案与操作按钮分行，避免窄窗口/高 DPI 下文案挤压或遮住下载按钮
         tk.Label(
             browser_action, textvariable=self._browser_action_text,
             background=_COLOR_CARD, foreground=_COLOR_TEXT, font=_font(10),
-        ).pack(side=tk.LEFT, padx=(0, 8))
+            anchor=tk.W,
+        ).pack(fill=tk.X, pady=(0, 8))
+        browser_buttons = tk.Frame(browser_action, background=_COLOR_CARD)
+        browser_buttons.pack(fill=tk.X)
         self._browser_action_button = _RoundButton(
-            browser_action, text="下载浏览器", command=self._download_browser_async,
+            browser_buttons, text="下载浏览器", command=self._download_browser_async,
             variant="primary", width=100,
         )
         self._browser_help_button = _RoundButton(
-            browser_action, text="浏览器内核说明", command=self._show_browser_help,
+            browser_buttons, text="浏览器内核说明", command=self._show_browser_help,
             variant="ghost", width=118,
         )
         self._browser_help_button.pack(side=tk.LEFT)
@@ -631,7 +636,7 @@ class Launcher:
                         badge_label.set(
                             text=f"v{badge}", fg=_COLOR_PRIMARY, bg=_COLOR_PRIMARY_SOFT
                         )
-                        badge_label.pack(side=tk.RIGHT)
+                        badge_label.pack(side=tk.RIGHT, padx=(0, 8))
                     client_at = (
                         environment._display_time(payload.client_updated_at)[5:]
                         if payload.client_updated_at

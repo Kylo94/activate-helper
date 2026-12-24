@@ -119,8 +119,14 @@ def open_escort_dialog(
                     ui.label(
                         "暂无可组队的本地账号（需登录态正常、心悦票据齐备且未加入队伍）"
                     ).classes("ah-badge ah-badge-warning text-caption")
-                if blocked:
-                    reasons = "；".join(f"{c.name}：{c.reason}" for c in blocked)
+                joined = [c for c in blocked if c.same_team]
+                for c in joined:
+                    ui.label(f"✅ {c.name}{c.reason}（与当前队长同队）").classes(
+                        "ah-badge ah-badge-positive text-caption"
+                    )
+                unavailable = [c for c in blocked if not c.same_team]
+                if unavailable:
+                    reasons = "；".join(f"{c.name}：{c.reason}" for c in unavailable)
                     ui.label(f"其他账号暂不可用：{reasons}").classes(
                         "ah-muted text-caption"
                     )
