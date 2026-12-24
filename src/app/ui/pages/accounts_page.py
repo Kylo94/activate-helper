@@ -18,7 +18,7 @@ from typing import Any
 
 from nicegui import context, run, ui
 
-from app.accounts import list_accounts
+from app.accounts import default_config_account_id, list_accounts
 from app.config import Settings
 from app.session_verify import (
     STATUS_INVALID,
@@ -620,8 +620,7 @@ def render(settings: Settings) -> None:
                 return
             ui.notify(f"账号「{name}」（#{aid}）已删除", type="positive")
             if selected["id"] == aid:
-                remaining = list_accounts()
-                state.set_selected_account_id(remaining[0].id if remaining else None)
+                state.set_selected_account_id(default_config_account_id())
             else:
                 # 删除非当前账号也要刷新顶部选择器与就绪度
                 state.notify_account_changed()

@@ -767,7 +767,7 @@ def test_workbench_gear_opens_dialog_without_navigation() -> None:
     )
     src = Path(dashboard_page.__file__).read_text(encoding="utf-8")
     assert "activities_page.open_own_settings(" in src, "工作台齿轮未直弹设置窗"
-    assert "default_aid = run_ids[0] if run_ids else None" in src
+    assert "大号优先" in src
 
 
 def test_records_action_button_only_on_advice_rows() -> None:

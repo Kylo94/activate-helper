@@ -120,7 +120,7 @@ uv run python -m app.cli qc-clear --account 1     # 填错了清掉重来
 | `helper_partner_userId` / `helper_partner_name` | 编年史固定搭档 | 手动填入搭档 userId（可选，昵称仅用于日志） |
 | `helper_exchange_items` | 编年史兑换清单 | 在「编年史设置」里勾选道具即可，执行时按余额/额度尽量兑换到不能换为止；CLI 可写 JSON 数组如 `[{"sLbcode":"ex_0001"}]`（旧配置里的 `count` 会被忽略） |
 | `activity_extra.bind_phone_exchange_index` / `activity_extra.bind_phone_exchange_count` | 绑定手机百宝库自动兑换 | 活动设置页「百宝库设置」选择道具（0–6）与次数；不自动兑换时留空，默认仅自动兑换装备提升礼盒 1 次 |
-| `activity_extra.exchange_mode` / `activity_extra.exchange_ids` | 登仙录·鉴宝灵石兑换 | 由服务端活动插件声明的 `SETTINGS_SCHEMA` 生成设置弹窗：在「鉴宝兑换设置」里选模式（`auto` 自动全部 / `picked` 只兑勾选档位 / `off` 不自动兑换），勾选档位写 `exchange_ids`；仍兼容旧凭证 `auto_exchange=0` / `exchange_ids` |
+| `activity_extra.exchange_mode` / `activity_extra.exchange_ids` | 登仙录·鉴宝灵石兑换 | 由服务端活动插件声明的 `SETTINGS_SCHEMA` 生成设置弹窗：在「鉴宝兑换设置」里选模式（默认 `picked` 只兑勾选档位；`auto` 自动全部 / `off` 不自动兑换由用户自选），默认勾选 50Q币 与 +10装备增幅券，勾选档位写 `exchange_ids`；仍兼容旧凭证 `auto_exchange=0` / `exchange_ids` |
 | `helper_lottery` | 编年史碎片抽奖 | `1` / `true` 开启，默认关闭 |
 | `bbs_cookie` | 论坛签到 | QQ 主态登录后用 skey 静默写入；`bbs-login` 浏览器扫码兜底 |
 | `xy_openid` / `xy_token` | 心悦特权专区、荣耀镖局 | 道聚城登录后自动复用；`xinyue-login` 浏览器扫码兜底 |

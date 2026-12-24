@@ -9,7 +9,11 @@ from typing import Any
 
 from nicegui import run, ui
 
-from app.accounts import list_accounts
+from app.accounts import (
+    default_config_account_id,
+    list_accounts,
+    sort_accounts_by_priority,
+)
 from app.activities import definition_store as store
 from app.activities.config_loader import parse_config_text
 from app.activities.debugger import ActivityDebugger, StepTrace, public_variables
@@ -99,27 +103,35 @@ def open_own_settings(
     与执行账号解耦（仍按账号独立保存）。返回是否成功打开。
     """
     opener = _opener_for(code)
-    if opener is None or account_id is None:
+    if opener is None:
         return False
-    from app.accounts import list_accounts
-
-    ids = run_account_ids if run_account_ids else [account_id]
-    names = {a.id: a.name for a in list_accounts()}
-    options = {aid: f"#{aid} {names.get(aid, '')}".strip() for aid in ids}
-    opener(account_id, settings, on_saved, account_options=options)
+    allowed = run_account_ids if run_account_ids else None
+    ordered = sort_accounts_by_priority(list_accounts())
+    if allowed is not None:
+        allowed_set = set(allowed)
+        ordered = [a for a in ordered if a.id in allowed_set]
+    options = {a.id: f"#{a.id} {a.name}" for a in ordered}
+    default_id = (
+        account_id
+        if account_id in options
+        else default_config_account_id(ordered)
+    )
+    if default_id is None:
+        return False
+    opener(default_id, settings, on_saved, account_options=options)
     return True
 
 
 def render(settings: Settings) -> None:
     """构建活动配置页；函数先行定义、UI 元素用 holder 承载。"""
     accounts = list_accounts()
-    account_options = {a.id: f"#{a.id} {a.name}" for a in accounts}
+    account_options = ui_state.account_options()
     state: dict[str, Any] = {
         "filename": "",
         "code": "",
         "source": "script",
         "confirm_delete": "",
-        "account_id": accounts[0].id if accounts else None,
+        "account_id": default_config_account_id(accounts),
         "busy": False,
         "mode": "form",
         "config": {},

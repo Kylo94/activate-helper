@@ -533,10 +533,9 @@ def render(settings: Settings) -> None:
         """
         from app.ui.pages import activities_page
 
-        # 弹窗内部提供账号选择器，默认取运行账号里的第一个
-        default_aid = run_ids[0] if run_ids else None
-        if default_aid is not None and activities_page.open_own_settings(
-            code, default_aid, settings, run_account_ids=run_ids
+        # 弹窗账号选择器按「大号优先、否则创建顺序」排序并取首个作为默认配置账号
+        if activities_page.open_own_settings(
+            code, None, settings, run_account_ids=run_ids
         ):
             return
         activities_page.request_focus(code)

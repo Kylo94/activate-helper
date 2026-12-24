@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from typing import Any
 
 from sqlalchemy import delete, select
@@ -42,6 +43,38 @@ def parse_cookie_string(raw: str) -> dict[str, str]:
 def list_accounts() -> list[GameAccount]:
     with create_session() as db:
         return list(db.execute(select(GameAccount).order_by(GameAccount.id)).scalars())
+
+
+_MAIN_ACCOUNT_WORDS = ("大号", "主号", "主力", "主账号")
+_SUB_ACCOUNT_WORDS = ("小号", "副号", "副账号", "马甲")
+
+
+def account_priority(account: GameAccount) -> int:
+    """账号名体现的主次关系：大号/主号 2，未标明 1，小号/副号 0。"""
+    name = account.name or ""
+    if any(word in name for word in _MAIN_ACCOUNT_WORDS):
+        return 2
+    if any(word in name for word in _SUB_ACCOUNT_WORDS):
+        return 0
+    return 1
+
+
+def sort_accounts_by_priority(accounts: Iterable[GameAccount]) -> list[GameAccount]:
+    """配置账号默认顺序：大号/主号优先，同级按创建先后顺序（id 升序）。"""
+    return sorted(accounts, key=lambda a: (-account_priority(a), a.id))
+
+
+def default_config_account_id(
+    accounts: Iterable[GameAccount] | None = None,
+    allowed_ids: Iterable[int] | None = None,
+) -> int | None:
+    """默认配置账号：有大号/主号时优先，否则按创建先后顺序取第一个。"""
+    pool = list(accounts) if accounts is not None else list_accounts()
+    if allowed_ids is not None:
+        allowed = {int(i) for i in allowed_ids}
+        pool = [a for a in pool if a.id in allowed]
+    ordered = sort_accounts_by_priority(pool)
+    return ordered[0].id if ordered else None
 
 
 def get_account(account_id: int) -> GameAccount | None:

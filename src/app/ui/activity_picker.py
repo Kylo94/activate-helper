@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from nicegui import ui
 
+from app.accounts import default_config_account_id
 from app.config import Settings
 from app.models import GameAccount
 from app.ui import services
@@ -50,7 +51,8 @@ class ActivityPicker:
         self.accounts = accounts
         self.multiple = multiple
         self.on_account_change = on_account_change
-        self.selected_ids: list[int] = [accounts[0].id] if accounts else []
+        default_id = default_config_account_id(accounts)
+        self.selected_ids: list[int] = [default_id] if default_id is not None else []
         self.checks: dict[str, ui.checkbox] = {}
         self.names: dict[str, str] = {}
         self.account_select: ui.select | None = None

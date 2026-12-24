@@ -16,12 +16,17 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 from nicegui import app, context
 from nicegui.client import Client
 
-from app.accounts import list_accounts, list_credentials
+from app.accounts import (
+    default_config_account_id,
+    list_accounts,
+    list_credentials,
+    sort_accounts_by_priority,
+)
 from app.config import Settings, get_settings
 
 _LOGGER = logging.getLogger(__name__)
@@ -45,8 +50,7 @@ def selected_account_id() -> int | None:
         candidate = None
     if candidate is not None and any(a.id == candidate for a in list_accounts()):
         return candidate
-    accounts = list_accounts()
-    return accounts[0].id if accounts else None
+    return default_config_account_id(list_accounts())
 
 
 def set_selected_account_id(account_id: int | str | None) -> None:
@@ -198,8 +202,13 @@ def notify_credential_updated(message: str) -> None:
         client.safe_invoke(show_notice)
 
 
-def account_options() -> dict[int, str]:
-    return {a.id: f"#{a.id} {a.name}" for a in list_accounts()}
+def account_options(allowed_ids: Iterable[int] | None = None) -> dict[int, str]:
+    """设置/筛选用的账号下拉：大号优先、同级按创建顺序，与默认账号一致。"""
+    accounts = sort_accounts_by_priority(list_accounts())
+    if allowed_ids is not None:
+        allowed = {int(i) for i in allowed_ids}
+        accounts = [a for a in accounts if a.id in allowed]
+    return {a.id: f"#{a.id} {a.name}" for a in accounts}
 
 
 # ---------- 按账号记忆活动勾选 ----------

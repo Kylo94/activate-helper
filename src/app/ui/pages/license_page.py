@@ -12,7 +12,7 @@ from typing import Any
 
 from nicegui import run, ui
 
-from app.accounts import get_account, list_accounts
+from app.accounts import get_account, list_accounts, sort_accounts_by_priority
 from app.config import Settings
 from app.core.constants import SUPPORT_QQ_GROUP
 from app.core.timeutil import resolve_tz
@@ -66,12 +66,13 @@ def _account_qq(account: GameAccount | None) -> str:
 def pick_default_account(settings: Settings) -> int | None:
     """默认选中「有 QQ 且已授权」的账号，让已有授权立刻可见。
 
-    没有已授权账号时退到第一个有 QQ 的账号；全都没 QQ 才退到第一个账号
-    （此时页面给出「请先补录 QQ」提示，不会拿空号去查/激活）。
+    同级按「大号优先、否则创建顺序」排序；没有已授权账号时退到第一个
+    有 QQ 的账号；全都没 QQ 才退到第一个账号（此时页面给出「请先补录 QQ」
+    提示，不会拿空号去查/激活）。
     """
     from app.license import license_status
 
-    accounts = list_accounts()
+    accounts = sort_accounts_by_priority(list_accounts())
     if not accounts:
         return None
     mid = get_machine_id()
@@ -103,7 +104,7 @@ def render(settings: Settings) -> None:
 
             # 授权账号只在本页选，与全局「配置账号」解耦：新增账号不会再顶掉当前
             # 正在查看的授权状态。默认优先落在「有 QQ 且已授权」的号上。
-            accounts = list_accounts()
+            accounts = sort_accounts_by_priority(list_accounts())
             account_options = {
                 a.id: f"#{a.id} {a.name}"
                 + (f"（QQ {qq_plain(a.uin)}）" if _account_qq(a) else "（未填 QQ）")
