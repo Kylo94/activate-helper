@@ -97,7 +97,7 @@ Windows 直接双击 `dnf-helper-<版本>-windows-x64.exe`（无命令行参数�
 打包版内置启动引导器，可在不重新下载整包的情况下更新客户端自身的 `app` 代码：
 
 1. 服务端上传并发布热更新包：在服务端仓库执行 `./client_publish.sh`（脚本会把客户端 `src/app` 下的 `.py` / 内置活动定义 `.json` 与 `pyproject.toml` 上传到服务器 `data/client_app`，再生成签名清单并递增版本；也可在管理后台「活动包 → 客户端热更新包」看到版本并手动发布）。
-2. 客户端在「授权与更新 → 客户端热更新」点「检查并更新」，或执行 `client-update`。下载包经 Ed25519 验签与逐文件 sha256 校验后原子写入用户目录 `~/.dnf-helper/app_update/`，提示重启后生效。
+2. 客户端启动时会只读检查是否有新热更新，发现新版本首页弹窗提示（与活动包提示先后衔接，每次启动最多一次），也可在「授权与更新 → 客户端热更新」点「检查并更新」，或执行 `client-update`。下载包经 Ed25519 验签与逐文件 sha256 校验后原子写入用户目录 `~/.dnf-helper/app_update/`，提示重启后生效。仅通过引导器启动的进程（打包版 / `boot_main` / Docker）会自动检查，直接 `python -m app.cli` 源码开发运行不加载覆盖层、不提示。
 3. 启动时 `src/app_update_boot.py` 会在任何 `app` 模块导入前校验并挂载覆盖层（`sys.meta_path` 优先加载）；覆盖层缺失/损坏/不兼容自动回退内置代码，不影响启动。
 
 **能热更新什么**：`src/app` 下的纯 Python 源码（含 `ui/`、`activities/builtin/`、`sessions/` 等）、内置活动定义 JSON、`pyproject.toml` 版本号——绝大多数功能修复与界面调整都覆盖。**哪些仍须整包发版**：`packaging/entrypoint.py` 引导逻辑、`pyproject.toml` 依赖 / Python 版本、原生扩展与打包资源形态变更；热更新包协议不兼容时客户端会拒绝安装并提示更新整包。**注意**：热更新能力从 v2.16.0 起才内置在客户端里，更早版本的用户需先完整下载一次 v2.16.0。

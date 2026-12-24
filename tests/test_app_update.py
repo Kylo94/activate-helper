@@ -259,6 +259,24 @@ def test_overlay_definitions_and_version_override(
     assert constants._detect_version() == "2.16.9"
 
 
+def test_boot_supported_detects_launcher(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    monkeypatch.delitem(sys.modules, "boot_main", raising=False)
+    monkeypatch.setattr(sys, "argv", ["/usr/bin/python3", "pytest"])
+    assert app_update.boot_supported() is False
+
+    monkeypatch.setattr(sys, "argv", ["/x/src/boot_main.py"])
+    assert app_update.boot_supported() is True
+
+    monkeypatch.setattr(sys, "argv", ["pytest"])
+    monkeypatch.setitem(sys.modules, "boot_main", object())
+    assert app_update.boot_supported() is True
+
+    monkeypatch.delitem(sys.modules, "boot_main", raising=False)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    assert app_update.boot_supported() is True
+
+
 def test_entrypoint_installs_overlay_before_importing_app() -> None:
     source = Path(__file__).resolve().parents[1] / "packaging" / "entrypoint.py"
     text = source.read_text(encoding="utf-8")

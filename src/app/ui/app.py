@@ -36,6 +36,14 @@ _PENDING_UPDATE: dict[str, int | bool] = {
 # 进程级标记：每次服务启动后，活动更新弹窗最多弹一次（首个打开的 client 消费）。
 # 用模块变量而非 app.storage.user，避免持久化后重启服务也不再弹。
 _UPDATE_PROMPTED = False
+# 启动时只读检查得到的客户端热更新；有新版才在首页弹「发现客户端更新」。
+_PENDING_CLIENT_UPDATE: dict[str, int | bool] = {
+    "available": False,
+    "version": 0,
+    "local_version": 0,
+}
+# 进程级标记：每次服务启动后，客户端热更新弹窗最多弹一次。
+_CLIENT_UPDATE_PROMPTED = False
 
 
 def _detect_container() -> bool:
@@ -130,14 +138,18 @@ def _build_page(settings: Settings) -> None:
 
         时机：每次服务启动后首次打开弹一次（进程级 ``_UPDATE_PROMPTED``）；
         前提：必须有激活账户（``licensed``，由 check_update 验证 license 后置位）。
+        无论是否弹窗，结束后都接着走客户端热更新提示（活动优先、客户端其次）。
         """
         global _UPDATE_PROMPTED
         if _UPDATE_PROMPTED:
+            _prompt_client_update()
             return
         if not _PENDING_UPDATE.get("licensed"):
+            _prompt_client_update()
             return
         pending_version = _PENDING_UPDATE.get("version", 0)
         if not isinstance(pending_version, int) or pending_version <= 0:
+            _prompt_client_update()
             return
         _UPDATE_PROMPTED = True
         local_v = _PENDING_UPDATE.get("local_version", 0)
@@ -174,6 +186,79 @@ def _build_page(settings: Settings) -> None:
                         state.notify_account_changed()
                         ui.notify("活动已更新到最新版本", type="positive")
                         dlg.close()
+                        _prompt_client_update()
+                    else:
+                        status.text = result.reason or "更新未完成，请稍后重试"
+                        ui.notify(status.text, type="warning")
+                except Exception as exc:  # noqa: BLE001 - 更新失败只提示，不打断使用
+                    status.text = f"更新失败：{type(exc).__name__}"
+                    ui.notify(status.text, type="negative")
+                finally:
+                    busy["active"] = False
+                    update_btn.enable()
+
+            def _later() -> None:
+                dlg.close()
+                _prompt_client_update()
+
+            with ui.row().classes("w-full justify-end gap-2 q-mt-md"):
+                ui.button("稍后", on_click=_later).classes("ah-btn").props("flat")
+                update_btn = ui.button(
+                    "立即更新", icon="sync", on_click=do_update
+                ).classes("ah-btn").props("color=primary")
+        dlg.open()
+
+    def _prompt_client_update() -> None:
+        """首页弹窗引导：客户端热更新有新版时提示点击更新（下载校验后重启生效）。
+
+        只读检查结果来自 build() 启动时的 ``app_update.check_update``，已由
+        ``boot_supported()`` 确认当前进程走引导器、覆盖层能生效；每次服务启动
+        后最多弹一次（进程级 ``_CLIENT_UPDATE_PROMPTED``），不自动静默下载。
+        """
+        global _CLIENT_UPDATE_PROMPTED
+        if _CLIENT_UPDATE_PROMPTED:
+            return
+        if not _PENDING_CLIENT_UPDATE.get("available"):
+            return
+        pending_version = _PENDING_CLIENT_UPDATE.get("version", 0)
+        if not isinstance(pending_version, int) or pending_version <= 0:
+            return
+        _CLIENT_UPDATE_PROMPTED = True
+        local_v = _PENDING_CLIENT_UPDATE.get("local_version", 0)
+
+        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:420px"):
+            ui.label("🆕 发现客户端更新").classes("ah-title q-mb-sm")
+            ui.label(
+                f"客户端热更新已发布 v{pending_version}（当前 v{local_v}）。"
+                "下载校验后重启客户端即可生效，无需重新下载整包。"
+            ).classes("text-body2")
+            ui.label(
+                "更新只覆盖程序代码与内置活动定义，不影响账号、登录态与授权。"
+            ).classes("text-caption ah-muted q-mt-sm")
+            status = ui.label("").classes("text-caption ah-muted q-mt-xs")
+            busy = {"active": False}
+
+            async def do_update() -> None:
+                from app import app_update
+
+                if busy["active"]:
+                    return
+                busy["active"] = True
+                update_btn.disable()
+                status.text = "正在下载并校验客户端热更新…"
+                try:
+                    from nicegui import run as ng_run
+
+                    result = await ng_run.io_bound(
+                        app_update.sync_on_start, settings, timeout=15.0
+                    )
+                    if result.updated:
+                        _PENDING_CLIENT_UPDATE["available"] = False
+                        status.text = (
+                            f"已下载热更新 v{result.version}，重启客户端后生效"
+                        )
+                        ui.notify("客户端热更新已下载，重启客户端后生效", type="positive")
+                        dlg.close()
                     else:
                         status.text = result.reason or "更新未完成，请稍后重试"
                         ui.notify(status.text, type="warning")
@@ -187,7 +272,7 @@ def _build_page(settings: Settings) -> None:
             with ui.row().classes("w-full justify-end gap-2 q-mt-md"):
                 ui.button("稍后", on_click=dlg.close).classes("ah-btn").props("flat")
                 update_btn = ui.button(
-                    "立即更新", icon="sync", on_click=do_update
+                    "立即更新", icon="system_update_alt", on_click=do_update
                 ).classes("ah-btn").props("color=primary")
         dlg.open()
 
@@ -253,6 +338,24 @@ def build(settings: Settings | None = None) -> None:
                 )
         except Exception as exc:  # noqa: BLE001 - 检查失败不影响 UI 启动
             logger.warning("启动检查云端活动更新失败：%s", exc)
+
+        # 同步角检测客户端热更新（只读，不自动下载）；仅引导器启动的进程支持覆盖层，
+        # 开发时直接 python -m app.cli 不检查，避免误提示无法生效的更新。
+        try:
+            from app import app_update
+
+            if app_update.boot_supported():
+                client_check = app_update.check_update(settings, timeout=3.0)
+                if client_check.available:
+                    _PENDING_CLIENT_UPDATE["available"] = True
+                    _PENDING_CLIENT_UPDATE["version"] = client_check.version
+                    _PENDING_CLIENT_UPDATE["local_version"] = client_check.local_version
+                    logger.info(
+                        "发现客户端热更新：本地 v%s → 云端 v%s",
+                        client_check.local_version, client_check.version,
+                    )
+        except Exception as exc:  # noqa: BLE001 - 检查失败不影响 UI 启动
+            logger.warning("启动检查客户端热更新失败：%s", exc)
 
     @ui.page("/")
     def _index() -> None:

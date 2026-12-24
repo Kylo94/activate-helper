@@ -53,6 +53,26 @@ def test_startup_checks_activity_update_and_prompts() -> None:
     assert "ui.timer(0.6, _bootstrap_dialogs, once=True)" in source
 
 
+def test_startup_checks_client_update_and_prompts() -> None:
+    """启动只读检查客户端热更新；首页在活动提示之后弹客户端更新弹窗。
+
+    仅在引导器启动的进程（打包版 / boot_main）才检查，直接源码运行不误报；
+    检查不下载，用户点「立即更新」才拉取，下载后提示重启生效。
+    """
+    source = Path(app.__file__).read_text(encoding="utf-8")
+    build_src = source.split("def build(")[1].split("@ui.page")[0]
+    assert "app_update.boot_supported()" in build_src
+    assert "app_update.check_update(settings, timeout=3.0)" in build_src
+    assert "app_update.sync_on_start" not in build_src
+    assert "发现客户端更新" in source
+    assert "重启客户端即可生效" in source
+    assert "_CLIENT_UPDATE_PROMPTED = False" in source
+    assert 'if not _PENDING_CLIENT_UPDATE.get("available"):' in source
+    # 活动提示结束后（无论是否弹窗/是否更新）都接着提示客户端更新
+    assert "usage_notice.render_gate(on_accepted=_prompt_activity_update)" in source
+    assert source.count("_prompt_client_update()") >= 4
+
+
 def test_usage_notice_gate_precedes_activity_update() -> None:
     """使用须知门槛模块必须存在且导出 render_gate / 倒计时 / 持久化同意。"""
     from app.ui import usage_notice

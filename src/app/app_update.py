@@ -13,6 +13,7 @@ import datetime as dt
 import hashlib
 import json
 import shutil
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,6 +31,7 @@ __all__ = [
     "SyncResult",
     "UpdateCheck",
     "apply_payload",
+    "boot_supported",
     "check_update",
     "local_info",
     "local_version",
@@ -67,6 +69,20 @@ def _read_active(base_dir: Path) -> dict[str, Any] | None:
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) else None
+
+
+def boot_supported() -> bool:
+    """当前进程是否走启动引导器（热更新覆盖层能生效）。
+
+    打包版始终由 ``packaging/entrypoint.py`` 搭载引导器；源码/Docker 必须经
+    ``python -m boot_main`` 启动才会加载覆盖层。直接 ``python -m app.cli``
+    开发运行时覆盖层不会被读取，因此不提示也不应自动检查客户端热更新。
+    """
+    if getattr(sys, "frozen", False):
+        return True
+    if "boot_main" in sys.modules:
+        return True
+    return bool(sys.argv) and Path(sys.argv[0]).stem == "boot_main"
 
 
 def local_info() -> dict[str, Any]:
