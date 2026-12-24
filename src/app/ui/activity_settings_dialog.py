@@ -28,6 +28,7 @@ from nicegui import ui
 
 from app.config import Settings
 from app.ui import services
+from app.ui.dialogs import root_dialog
 
 FIELD_TYPES = frozenset({"select", "switch", "checkboxes", "number", "text"})
 _OFF_VALUES = frozenset({"0", "false", "no", "off", ""})
@@ -293,7 +294,7 @@ def open_activity_settings_dialog(
     creds = services.list_credential_values(account_id, settings)
     values = initial_values(schema, creds)
 
-    with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:640px"):
+    with root_dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:640px"):
         ui.label(f"{meta['activity_name']} · {meta['label']}").classes("ah-title q-mb-sm")
         if account_options and len(account_options) > 1:
             def switch_account(e: object) -> None:

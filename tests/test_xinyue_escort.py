@@ -391,3 +391,52 @@ def test_local_member_skips_when_already_in_team(_cache_path: Path) -> None:
 
     assert 131113 not in fake.calls
     assert any("已加入队伍 DNFALREADY" in d for d in result.details)
+
+
+def test_real_server_messages_are_skipped_not_failed() -> None:
+    """龙神实测文案：当日运镖已用完 / 加成次数不足 / 无心悦资格，均非脚本失败。"""
+    daily_limit = {"ret": 0, "msg": "", "data": '{"ret":40006,"msg":"每日只能完成一个任务哦"}'}
+    bonus_not_ready = {
+        "ret": 0, "msg": "", "data": '{"ret":40006,"msg":"运镖任务没有完成，不能领取"}'
+    }
+    responses = _base_responses_with(
+        131323, daily_limit,
+        131322, daily_limit,
+        131305, daily_limit,
+        131432, bonus_not_ready,
+    )
+    fake = FakeHttp(responses)
+    steps: list[tuple[str, str, str]] = []
+    result = escort.XinyueEscortActivity().run(_ctx(fake, steps))
+
+    assert result.success is True
+    status_by_label = {label: status for label, status, _ in steps}
+    assert status_by_label["高级运镖"] == "skipped"
+    assert status_by_label["中级运镖"] == "skipped"
+    assert status_by_label["初级运镖"] == "skipped"
+    assert status_by_label["队伍幸运加成"] == "skipped"
+    assert not any(status == "failed" for status in status_by_label.values())
+    assert any("累计完成 3 次运镖" in d for d in result.details)
+
+
+def test_no_qualification_is_skipped() -> None:
+    """小号无心悦等级：服务端「仅限特邀或者心悦会员参与」按跳过处理。"""
+    no_qual = {
+        "ret": 0, "msg": "", "data": '{"ret":40006,"msg":"仅限特邀或者心悦会员参与"}'
+    }
+    fake = FakeHttp(_base_responses_with(131323, no_qual, 131432, no_qual))
+    steps: list[tuple[str, str, str]] = []
+    escort.XinyueEscortActivity().run(_ctx(fake, steps))
+
+    status_by_label = {label: status for label, status, _ in steps}
+    assert status_by_label["高级运镖"] == "skipped"
+    assert status_by_label["队伍幸运加成"] == "skipped"
+
+
+def test_build_role_dict_strips_leading_zero() -> None:
+    """心悦战场绑定角色 game_open_id 无前导 0，WPE role 必须一致。"""
+    role = DnfRole(
+        role_id="48100914", role_name="Kylo一LS", service_id="13",
+        service_name="东北一区", area_id="13", area_name="东北",
+    )
+    assert escort_team.build_role_dict(role, "o0903467977")["game_open_id"] == "903467977"

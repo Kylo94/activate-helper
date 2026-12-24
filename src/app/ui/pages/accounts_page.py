@@ -187,10 +187,11 @@ def render(settings: Settings) -> None:
     )
 
     def sync_selected() -> None:
-        """顶部账号切换后同步本页状态并刷新各区。"""
+        """顶部或账号芯片切换后同步本页状态并刷新各区（含对号位置）。"""
         selected["id"] = state.selected_account_id()
         verify_queue.clear()
         verifying["active"] = False
+        refresh_accounts()
         refresh_credentials()
         refresh_role_area()
         refresh_accounts_meta()
@@ -227,15 +228,21 @@ def render(settings: Settings) -> None:
         name = account.name if account else f"#{aid}"
         health = current_health()
         result = health.session if health is not None else None
-        area.text = f"{name} · {verification_summary(result, ready, len(statuses))}"
+        area.text = (
+            f"🎯 当前配置账号：#{aid} {name} · "
+            f"{verification_summary(result, ready, len(statuses))}"
+        )
+        area.tooltip(
+            "下方凭证、登录与登录态检测都作用于这个账号；点上方账号芯片可切换"
+        )
         status = (
             session_check_card.health_status(health) if health is not None else STATUS_UNKNOWN
         )
         css = {
-            STATUS_OK: "text-positive",
-            STATUS_INVALID: "text-negative",
-        }.get(status, "ah-muted")
-        area.classes(add=css, remove="ah-muted text-positive text-negative")
+            STATUS_OK: "ah-badge-positive",
+            STATUS_INVALID: "ah-badge-negative",
+        }.get(status, "")
+        area.classes(add=css, remove="ah-badge-positive ah-badge-negative")
 
     # ---------- 渠道卡片 + 高级凭证 ----------
     def refresh_credentials() -> None:
@@ -1660,13 +1667,18 @@ def render(settings: Settings) -> None:
     with ui.row().classes("w-full items-center gap-3 q-mb-md flex-wrap"):
         ui.label("👤 账号与登录态").classes("ah-title")
         ui.space()
-        holder["account_meta"] = ui.label("").classes("text-caption ah-muted")
+        holder["account_meta"] = ui.label("").classes(
+            "text-caption ah-badge ah-badge-primary"
+        ).style("white-space:normal")
         ui.button("添加账号", icon="add", on_click=open_add_dialog).classes("ah-btn").props(
             "color=primary size=sm"
         )
 
     # 账号切换条（紧凑 chips）+ 删除：宽度随内容收缩，单账号时不留大片空白
     with ui.card().classes("ah-card q-pa-sm q-mb-sm self-start max-w-full"):
+        ui.label("当前配置账号（✓ 为当前，点账号切换）").classes(
+            "text-caption ah-muted q-px-xs"
+        )
         holder["account_area"] = ui.row().classes(
             "items-center gap-2 flex-wrap ah-account-chips"
         )

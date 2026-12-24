@@ -14,6 +14,7 @@ from nicegui import run, ui
 
 from app.config import Settings
 from app.ui import services
+from app.ui.dialogs import root_dialog
 
 
 def open_chronicle_dialog(
@@ -44,7 +45,7 @@ def open_chronicle_dialog(
     except (ValueError, TypeError):
         pass
 
-    with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:620px"):
+    with root_dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:620px"):
         ui.label("DNF 助手编年史设置").classes("ah-title q-mb-sm")
         if account_options and len(account_options) > 1:
             def switch_account(e: object) -> None:

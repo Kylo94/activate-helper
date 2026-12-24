@@ -52,7 +52,12 @@ _ESCORTS = (
 )
 
 _SPEED_LIMIT_WORDS = ("操作过于频繁", "请求过快")
-_NO_TEAM_WORDS = ("请先组队", "没有队伍", "未加入队伍", "队伍不存在")
+_NO_TEAM_WORDS = ("请先组队", "请先完成组队", "没有队伍", "未加入队伍", "队伍不存在")
+# 服务端真实文案（龙神实测 2026-12-24）：当天已用过一次运镖 / 加成需完成 3 次 / 无 WonYue 等级。
+# 这些都不是脚本失败，按 skipped 呈现，避免卡片误报红色「未成功」。
+_ESCORT_DONE_WORDS = ("每日只能完成一个任务", "今日已完成", "今日已")
+_BONUS_NOT_READY_WORDS = ("运镖任务没有完成", "运镖次数不足")
+_NO_QUALIFICATION_WORDS = ("仅限特邀或者心悦会员参与", "心悦等级不足")
 
 
 def _emit(ctx: ActivityContext, label: str, status: str, detail: str = "") -> None:
@@ -199,8 +204,11 @@ class XinyueEscortActivity(Activity):
                 status = "success"
             except ActivityError as exc:
                 text = str(exc)
-                if any(word in text for word in WPE_DONE_WORDS):
-                    detail = f"{label}今日已完成，跳过"
+                if any(word in text for word in WPE_DONE_WORDS + _ESCORT_DONE_WORDS):
+                    detail = f"{label}今日已完成或次数已用完，跳过（{text[:60]}）"
+                    status = "skipped"
+                elif any(word in text for word in _NO_QUALIFICATION_WORDS):
+                    detail = f"{label}无参与资格（需心悦等级/特邀），跳过（{text[:60]}）"
                     status = "skipped"
                 elif any(word in text for word in _NO_TEAM_WORDS):
                     detail = f"{label}未满足组队条件，跳过（{text[:60]}）"
@@ -219,8 +227,19 @@ class XinyueEscortActivity(Activity):
             bonus_status = "success"
         except ActivityError as exc:
             text = str(exc)
-            if any(word in text for word in WPE_DONE_WORDS + _NO_TEAM_WORDS):
-                bonus_detail = f"队伍幸运加成跳过（{text[:60]}）"
+            skip_words = (
+                WPE_DONE_WORDS
+                + _NO_TEAM_WORDS
+                + _BONUS_NOT_READY_WORDS
+                + _NO_QUALIFICATION_WORDS
+            )
+            if any(word in text for word in skip_words):
+                suffix = (
+                    "；需队伍累计完成 3 次运镖后领取"
+                    if any(word in text for word in _BONUS_NOT_READY_WORDS)
+                    else ""
+                )
+                bonus_detail = f"队伍幸运加成跳过（{text[:60]}{suffix}）"
                 bonus_status = "skipped"
             else:
                 bonus_detail = f"队伍幸运加成未成功（{text[:60]}）"

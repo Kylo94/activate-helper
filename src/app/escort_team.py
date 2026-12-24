@@ -24,6 +24,7 @@ from app.activities.xinyue_wpe_common import (
     parse_wpe_data,
     post_wpe,
 )
+from app.http.tencent import qq_plain
 from app.paths import user_data_dir
 from app.services.role_binding import DnfRole
 
@@ -115,7 +116,8 @@ def clear_team_cache(leader_account_id: int) -> None:
 def build_role_dict(role: DnfRole, uin: str) -> dict[str, Any]:
     """构造 WPE 请求里的 role 结构（账号比较统一去字母前缀与前导 0）。"""
     return {
-        "game_open_id": uin.lstrip("oOdD"),
+        # 与心悦战场绑定角色 / xinyue_wpe 统一用去前导 0 的纯 QQ 号
+        "game_open_id": qq_plain(uin),
         "game_app_id": "",
         "area_id": int(role.service_id or 0),
         "plat_id": 2,

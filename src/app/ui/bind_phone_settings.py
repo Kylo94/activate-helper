@@ -12,6 +12,7 @@ from nicegui import ui
 
 from app.config import Settings
 from app.ui import services
+from app.ui.dialogs import root_dialog
 
 # 与前端 packConfig.js 的 exchangePackMap2 下标一致：0..6 对应七个兑换按钮。
 EXCHANGE_ITEMS: tuple[tuple[int, str, int], ...] = (
@@ -50,7 +51,7 @@ def open_bind_phone_dialog(
         {str(index): f"{name}（{req} 积分）" for index, name, req in EXCHANGE_ITEMS}
     )
 
-    with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:520px"):
+    with root_dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:520px"):
         ui.label("绑定手机百宝库兑换设置").classes("ah-title q-mb-sm")
         if account_options and len(account_options) > 1:
             def switch_account(e: object) -> None:

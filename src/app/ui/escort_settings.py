@@ -14,6 +14,7 @@ from nicegui import run, ui
 from app import escort_team
 from app.config import Settings
 from app.ui import services
+from app.ui.dialogs import root_dialog
 from app.ui.escort_team_service import (
     EscortPartnerCandidate,
     EscortTeamBindError,
@@ -55,7 +56,7 @@ def open_escort_dialog(
         if on_saved:
             on_saved()
 
-    with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style(
+    with root_dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style(
         "min-width:640px;max-width:760px"
     ):
         ui.label("荣耀镖局设置").classes("ah-title q-mb-sm")
