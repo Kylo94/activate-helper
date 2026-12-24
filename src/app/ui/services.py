@@ -1510,6 +1510,19 @@ def do_bbs_login(
     set_credential(account_id, "bbs_cookie", cookie, settings)
 
 
+def do_colg_login(
+    account_id: int,
+    timeout: float,
+    settings: Settings,
+    cancel: LoginCancel | None = None,
+) -> None:
+    """打开本机浏览器走 COLG QQ 扫码登录，写入独立 ``colg_cookie``。"""
+    from app.sessions.colg_login import collect_colg_cookie
+
+    cookie = collect_colg_cookie(timeout=timeout, cancel=cancel)
+    set_credential(account_id, COLG_COOKIE_KEY, cookie, settings)
+
+
 def do_qc_login(
     account_id: int,
     timeout: float,

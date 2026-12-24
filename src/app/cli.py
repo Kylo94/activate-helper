@@ -46,6 +46,7 @@ from app.sessions import (
     collect_qc_cookies,
     collect_xinyue_tickets,
 )
+from app.sessions.colg_login import collect_colg_cookie
 from app.sessions.helper_cdp import (
     CDPTargetNotFound,
     CDPUnavailable,
@@ -149,6 +150,10 @@ def _build_parser() -> argparse.ArgumentParser:
     bbs = sub.add_parser("bbs-login", help="浏览器登录 DNF 论坛并写入 bbs_cookie")
     bbs.add_argument("--account", type=int, required=True)
     bbs.add_argument("--timeout", type=float, default=300)
+
+    colg = sub.add_parser("colg-login", help="QQ 扫码登录 COLG 并写入 colg_cookie")
+    colg.add_argument("--account", type=int, required=True)
+    colg.add_argument("--timeout", type=float, default=300)
 
     xinyue = sub.add_parser(
         "xinyue-login", help="浏览器扫码心悦特权专区并写入心悦票据"
@@ -572,6 +577,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             cookie = collect_bbs_cookies(timeout=args.timeout)
             set_credential(args.account, "bbs_cookie", cookie, settings)
             print(f"账号 #{args.account} 的 bbs_cookie 已保存")
+        elif args.command == "colg-login":
+            cookie = collect_colg_cookie(timeout=args.timeout)
+            set_credential(args.account, "colg_cookie", cookie, settings)
+            print(f"账号 #{args.account} 的 colg_cookie 已保存")
         elif args.command == "xinyue-login":
             account = get_account(args.account)
             if account is None:

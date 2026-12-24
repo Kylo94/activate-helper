@@ -28,6 +28,7 @@ from app.session_verify import (
 )
 from app.sessions.login_cancel import LoginCancel, LoginCancelled
 from app.ui import services, session_check_card, share_relay, state
+from app.ui.dialogs import root_dialog
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -521,16 +522,19 @@ def render(settings: Settings) -> None:
             ui.notify("请先在左侧选择账号", type="warning")
             return
         cached = services.list_credential_values(aid, settings).get(services.COLG_COOKIE_KEY, "")
-        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:600px"):
-            ui.label("导入 COLG 论坛 Cookie").classes("ah-title q-mb-sm")
+        with root_dialog(), ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style(
+            "min-width:600px"
+        ):
+            ui.label("COLG 论坛登录态（QQ 扫码）").classes("ah-title q-mb-sm")
             ui.label(
-                "在浏览器登录 https://bbs.colg.cn/ 后，从开发者工具 Network 复制 Cookie "
-                "请求头（k=v; k2=v2），或直接从 Application → Cookies 复制整张表格；"
-                "表格会自动转成请求头并过滤非 colg/qq 域名。"
+                "推荐点「QQ 扫码获取」：自动打开浏览器进入 COLG 的 QQ 登录，"
+                "手机 QQ 扫码后自动写入登录态，无需手工复制 Cookie。"
+                "也可在浏览器登录 https://bbs.colg.cn/ 后，从开发者工具 Network 复制 Cookie "
+                "请求头（k=v; k2=v2）或 Application → Cookies 表格粘贴到下方。"
             ).classes("ah-muted text-caption")
             ui.label(
-                "这份 Cookie 仅用于读取活动汇总帖；与 DNF 论坛的 bbs_cookie 分开存放，"
-                "不会覆盖游戏内论坛登录态。Cookie 失效后重新导入即可。"
+                "这份 Cookie 仅用于读取 COLG 活动与活动汇总帖；与 DNF 论坛的 bbs_cookie "
+                "分开存放，不会覆盖游戏内论坛登录态。Cookie 失效后重新扫码即可。"
             ).classes("text-caption text-warning")
             cookie_input = ui.textarea("Cookie 原文", value=cached).classes("w-full").props(
                 "rows=4"
@@ -567,8 +571,31 @@ def render(settings: Settings) -> None:
                 refresh_credentials()
                 sync_meta_only()
 
+            async def do_qr_colg() -> None:
+                cancel = LoginCancel()
+                active_login["cancel"] = cancel
+                ui.notify("已在后台打开浏览器，请用手机 QQ 扫码…", type="info")
+                try:
+                    await run.io_bound(
+                        lambda: services.do_colg_login(aid, 300.0, settings, cancel)
+                    )
+                    cookie_input.value = services.list_credential_values(aid, settings).get(
+                        services.COLG_COOKIE_KEY, ""
+                    )
+                    ui.notify("COLG 登录态已保存", type="positive")
+                    sync_meta_only()
+                except LoginCancelled as exc:
+                    ui.notify(exc.reason, type="warning")
+                except Exception as exc:  # noqa: BLE001
+                    ui.notify(f"COLG 扫码失败：{exc}", type="negative")
+                finally:
+                    active_login["cancel"] = None
+
             with ui.row().classes("w-full justify-between q-mt-md gap-2"):
                 with ui.row().classes("gap-2"):
+                    ui.button("QQ 扫码获取", icon="qr_code", on_click=do_qr_colg).classes(
+                        "ah-btn"
+                    ).props("color=primary")
                     ui.button("清除", icon="delete", on_click=do_clear).classes("ah-btn").props(
                         "flat color=negative"
                     )

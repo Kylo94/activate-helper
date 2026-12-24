@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [3.1.0] - 2026-12-25
+
+### 新增
+
+- **COLG 论坛 QQ 扫码登录**：账号页 COLG 论坛 Cookie 弹窗新增「QQ 扫码获取」，自动打开本机浏览器走 COLG 的 QQ Connect 登录，扫码后自动写入 `colg_cookie`（含 Discuz `*_auth`），用于 COLG 年度大选与活动汇总帖监控；不需要 USB 调试、助手 WebView 或手工复制 Cookie。命令行提供 `colg-login --account N`，手工导入仍作备用。
+
 ## [3.0.0] - 2026-12-25
 
 ### 说明

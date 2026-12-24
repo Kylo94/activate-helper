@@ -129,7 +129,7 @@ uv run python -m app.cli qc-clear --account 1     # 填错了清掉重来
 | `xy_team_code` | 荣耀镖局手动互组的队伍 ID | 仅 `manual` 模式使用：填队友创建的队伍 ID；在「镖局设置」里保存 |
 | `wechat_game_url` | 微信游戏圈签到有礼 | **Web UI「账号 → 其他登录 / 导入方式 → 云游戏 / 论坛凭证输入 → 微信云游戏票据」**（扫码回填为主，手机端直接写库；旁侧「链接回填」手动粘贴备用）；也可在微信内打开活动 H5（带 `realnameversion=1`），右上角「… → 复制链接」复制含 `uin/key/pass_ticket` 的当前页 URL；「发送给文件传输助手」的 `openlink` 链接也能识别。票据失效需重新导入，无需 ADB |
 | `start_token` | START 云游戏 DNF 福利 | **Web UI「账号 → 其他登录 / 导入方式 → 云游戏 / 论坛凭证输入 → START 云游戏 Token → 导入 Token」**；在电脑浏览器登录 `https://my.start.qq.com/`，从开发者工具 Cookie 里复制 `start_token` 的值（也支持粘贴整段 Cookie，导入时会自动提取）。QQ 主态 skey 不能替代；Token 失效后重新导入即可 |
-| `colg_cookie` | COLG 活动汇总帖监控 | **Web UI「账号 → 其他登录 / 导入方式 → 云游戏 / 论坛凭证输入 → COLG 论坛 Cookie → 导入 Cookie」**；浏览器登录 `https://bbs.colg.cn/` 后从开发者工具 Network 复制 Cookie 请求头，或直接复制 Application → Cookies 表格（自动转成请求头并过滤非 colg/qq 域名；表格里若只有统计项、没有登录态，帖子仍会返回 `LOGIN_REQUIRED`）。与 `bbs_cookie`（DNF 论坛）分开存放，不可混用；随后用 `--account-id` 让监控脚本直接读取，无需落盘 Cookie 文件 |
+| `colg_cookie` | COLG 活动汇总帖监控 | **Web UI「账号 → 其他登录 / 导入方式 → 云游戏 / 论坛凭证输入 → COLG 论坛 Cookie → QQ 扫码获取」**：自动打开本机浏览器进入 `bbs.colg.cn` 的 QQ 登录，手机 QQ 扫码后自动写入 `*_auth` 登录态，无需手工复制 Cookie；也可点「导入 Cookie」手工粘贴请求头或 Application → Cookies 表格作备用（自动过滤非 colg/qq 域名）。命令行等价命令 `colg-login --account 1`。与 `bbs_cookie`（DNF 论坛）分开存放，不可混用；随后用 `--account-id` 让监控脚本直接读取，无需落盘 Cookie 文件 |
 
 ```bash
 uv run python -m app.cli credentials --account 1       # 值脱敏显示

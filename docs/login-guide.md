@@ -40,7 +40,7 @@
 | --- | --- | --- |
 | 微信游戏 | `wechat_game_url` | 手机微信扫中间页二维码，在页面里打开签到有礼并提交带票据链接；手动粘贴作备用 |
 | START 云游戏 | `start_token` | 浏览器登录 `my.start.qq.com`，从 Cookie 复制 `start_token`；仅用于 START 云游戏活动 |
-| COLG 论坛 | `colg_cookie` | 浏览器登录 `bbs.colg.cn` 后导入 Cookie；仅用于 COLG 活动汇总帖监控，与 `bbs_cookie` 分开 |
+| COLG 论坛 | `colg_cookie` | 点「QQ 扫码获取」自动打开浏览器完成 COLG QQ 登录并写入 Cookie；也可手工粘贴作备用。仅用于 COLG 活动汇总帖监控，与 `bbs_cookie` 分开 |
 
 ## 最短上手路径（Web UI）
 
