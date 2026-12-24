@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -23,20 +24,159 @@ DEFINITIONS_DIR = Path(
 
 _STEP_KINDS = {"op", "query", "skip", "repeat", "foreach", "branch", "set"}
 
+# 用户目录里记录「由客户端复制来的内置定义种子」的清单（非 .json，避免被当作定义加载）。
+_SEED_MANIFEST = ".builtin_seed"
+
+# 历史版本内置定义文件的 sha256（git 历史中所有曾位于 definitions/ 的 JSON）。
+# 旧版客户端把内置定义复制到用户目录后从不清理，升级后这些旧副本会变成
+# 「已下架 / 已过期 / 已不可用」的幽灵活动；只有当用户文件与历史副本逐字节
+# 一致（说明用户没改过）时才清理，用户改过的定义绝不动。
+_LEGACY_SEED_HASHES = frozenset(
+    {
+        "bf4ee4a20aca3538a6c263860bbfe58e81f78945d90d7bb269a881fe0cec9322",
+        "3f38d6dbac370779a2b737aad646ea918af645ed89f4aade5f8704376319b150",
+        "44cb52c88f965901642b1b518d41f54b9d861b3af0834c63d6456ec01e8766e8",
+        "dfe2af98f329a9856acd1f4ed5fa4e201012913ed2c2e72a15628c76bd289fba",
+        "dbf2f6aa9ba786cfe96011429e4526ce7d00156ae28240436e0d9e95f72916bc",
+        "066961f5d7c34e2c1af40316feac151c3282dfa4505e2d8f767814dfe20a9f1c",
+        "f5f19acea0aa5ef2875024a3520eaffe2304edd7e38e296b799050d8810ab5cd",
+        "50d787594adf81f81b3cf0b03ac8c754492fb057a5cd5f8ac0739c58dbe8c810",
+        "9f82e18d927265dcb7ad43e1bb18bffc606414611faf5ad84e1a9a8a9dc814a0",
+        "25481c66bff0b39c12ddaf4ee96bfdbab125845710cb6cb954996e7a0c38899c",
+        "778b86152311bf4b4cc25c3bf370b7e7baaa0a460dec8172366d8ea8774cb691",
+        "945702e19a992d948e868c4b9fc30a3654e649bf6679b664bcad54e3e53f6686",
+        "22ef17a3bbec63f6f8fddf78fd27c64e22841892b370a76ec58f7124fe748a7d",
+        "7129457c4d0e53004b8c401f872e3fe82630ff79f486ddb39eb812f45fb72253",
+        "a55bcb3a54f91a3699bf801f26c6a5fde14b200641f607bb333946185e487fcb",
+        "d9cb819fdf6f43ffbb0500ddf0f7a3d93fa3f242f8db7749cacce92edce9c11c",
+        "617fc159de246e71b835406894d4ab5050409de9b4af734dd2533871ea090f84",
+        "b87dea577c23d390daaa424cb636615b93d1c9a279e96f91aa346b33cbe9edce",
+        "7619ce7576b0148c26bb32cd52c456ac45655ea5093e5a80476c96136e87323b",
+        "465aa0a2d790a44d65b2c0913b6316de319513b95ec5fcb6056d6ef09a405aa0",
+        "90259f5f7b396e7b17236742da13682f4e88e9a239f09b78ba4bd6396a538ccf",
+        "e0edb4016e7c0c52bd0f016e9518885134a377c03ac878abe1824c8c3e808f9a",
+        "bb74ad0de95de62d3ac7ccc4f99be46650203bba2c69ca8c85f566a91165d455",
+        "4ce8e714d287fd6782cdaffa906d07ce1a7e74bc38c26e284d3831cf1211e725",
+        "2a8b7a938d3c1b85f8a217e57736358587e13e411af0b2b51a67071b37dc02f5",
+        "33adb2ada948ee96f8ee181ee03fa5f4137e1c80b5bea83933e521839fb96876",
+        "6e1c1f0601504568eb7bcbd1d0649c32ed9bdbf9576d7481ae29017f75a1c7bf",
+        "fd8f920ed8c943d65e6da128a3dcdc8eac3d09a915081d0bec642aea0c6c5241",
+        "a378ea8d463bd2c10be30243ac7c030b27419dd00f03bc6de83456b3e6818f1b",
+        "04fbf6490eb118140d3fa5daaf1489df016fcfddeec842ae174055ebe7e9659c",
+        "8d6596edef57d159d0a6344d0143d66087d7ac3c64407b09706a87e7a254455e",
+    }
+)
+
+
+def _file_sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _read_seed_manifest(target: Path) -> tuple[dict[str, str], set[str]]:
+    try:
+        raw = (target / _SEED_MANIFEST).read_text(encoding="utf-8")
+        data = json.loads(raw)
+    except (OSError, ValueError):
+        return {}, set()
+    if not isinstance(data, dict):
+        return {}, set()
+    raw_files = data.get("files")
+    files: dict[str, str] = {}
+    if isinstance(raw_files, dict):
+        files = {
+            str(name): str(digest)
+            for name, digest in raw_files.items()
+            if isinstance(name, str) and isinstance(digest, str)
+        }
+    raw_removed = data.get("removed")
+    removed = (
+        {str(item) for item in raw_removed if isinstance(item, str)}
+        if isinstance(raw_removed, list)
+        else set()
+    )
+    return files, removed
+
+
+def _write_seed_manifest(
+    target: Path, files: dict[str, str], removed: set[str]
+) -> None:
+    payload = {"files": files, "removed": sorted(removed)}
+    temporary = target / f"{_SEED_MANIFEST}.tmp"
+    temporary.write_text(
+        json.dumps(payload, ensure_ascii=False, sort_keys=True), encoding="utf-8"
+    )
+    temporary.replace(target / _SEED_MANIFEST)
+
 
 def ensure_definitions_dir() -> Path:
-    """首次使用自定义目录时，复制内置定义作为可编辑基线。
+    """准备用户可写的定义目录，并让客户端复制的内置种子跟随版本更新。
 
-    只复制目标目录里尚不存在的文件；用户删掉的活动不会被重建。
-    内置目录（默认）不做任何复制。
+    - 首次使用自定义目录时复制内置定义作为可编辑基线；
+    - 客户端复制过的种子登记在清单里：用户没改过的随新内置更新或清理
+      （内置删除即删掉旧种子，内置更新即覆盖为新内容）；用户改过的永久保留、
+      不再受管；用户主动删掉的不会被重建；
+    - 旧版客户端没有清单，按历史内置定义哈希识别未改动的旧种子副本并清理；
+    - 用户自建的定义文件不受影响。内置目录（默认）不做任何复制。
     """
     target = DEFINITIONS_DIR
-    if target != BUILTIN_DEFINITIONS_DIR:
-        target.mkdir(parents=True, exist_ok=True)
-        for source in sorted(BUILTIN_DEFINITIONS_DIR.glob("*.json")):
-            destination = target / source.name
-            if not destination.exists():
-                shutil.copy2(source, destination)
+    builtin_dir = BUILTIN_DEFINITIONS_DIR
+    if target == builtin_dir:
+        return target
+    target.mkdir(parents=True, exist_ok=True)
+    builtin = {p.name: p for p in sorted(builtin_dir.glob("*.json"))}
+    builtin_hashes = {name: _file_sha256(path) for name, path in builtin.items()}
+    manifest, removed = _read_seed_manifest(target)
+
+    # 1) 受管种子：未改动的跟随内置更新/移除；改动过的脱离管理、保留用户文件
+    for name in sorted(manifest):
+        destination = target / name
+        if not destination.is_file():
+            manifest.pop(name, None)
+            if name in builtin:
+                removed.add(name)
+            continue
+        current = _file_sha256(destination)
+        if current != manifest[name]:
+            manifest.pop(name, None)
+            removed.discard(name)
+            continue
+        if name in builtin:
+            target_hash = builtin_hashes[name]
+            if current != target_hash:
+                shutil.copy2(builtin[name], destination)
+                manifest[name] = target_hash
+        else:
+            destination.unlink()
+            manifest.pop(name, None)
+
+    # 2) 旧版残留：按历史内置哈希识别未改动的旧种子副本并清理
+    for path in sorted(target.glob("*.json")):
+        name = path.name
+        if name in manifest:
+            continue
+        current = _file_sha256(path)
+        if current not in _LEGACY_SEED_HASHES:
+            continue
+        if name in builtin and current == builtin_hashes[name]:
+            manifest[name] = current
+            removed.discard(name)
+            continue
+        path.unlink()
+        manifest.pop(name, None)
+
+    # 3) 补齐缺失的内置定义；用户删掉过的种子不重建
+    for name, source in builtin.items():
+        destination = target / name
+        if not destination.exists():
+            if name in removed:
+                continue
+            shutil.copy2(source, destination)
+            manifest[name] = builtin_hashes[name]
+        elif name not in manifest and _file_sha256(destination) == builtin_hashes[name]:
+            manifest[name] = builtin_hashes[name]
+            removed.discard(name)
+
+    _write_seed_manifest(target, manifest, removed)
     return target
 
 

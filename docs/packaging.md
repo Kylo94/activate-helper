@@ -109,7 +109,7 @@ Windows 直接双击 `dnf-helper-<版本>-windows-x64.exe`（无命令行参数�
 | 数据 | 路径 |
 | --- | --- |
 | SQLite 数据库 | `~/.dnf-helper/dnf_helper_local.db` |
-| 可编辑活动定义 | `~/.dnf-helper/definitions/`（首次启动自动复制内置定义作为基线） |
+| 可编辑活动定义 | `~/.dnf-helper/definitions/`（首次启动自动复制内置定义作为基线；用户未改动的内置种子会随版本更新/清理，改过的与自建文件保留） |
 | 浏览器 profile | `~/.dnf-helper/browser-profile/` |
 | 桌面主服务日志 | `~/.dnf-helper/desktop-service.log` |
 | 后台服务状态（pid） | `~/.dnf-helper/desktop-service.state.json`（面板重开据此识别后台服务） |
