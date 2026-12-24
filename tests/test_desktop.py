@@ -175,6 +175,12 @@ def test_window_size_tall_enough_and_resize_disabled() -> None:
     calls: list[tuple[str, object]] = []
 
     class FakeRoot:
+        def winfo_screenwidth(self) -> int:
+            return 1920
+
+        def winfo_screenheight(self) -> int:
+            return 1080
+
         def geometry(self, value: str) -> None:
             calls.append(("geometry", value))
 
@@ -182,7 +188,7 @@ def test_window_size_tall_enough_and_resize_disabled() -> None:
             calls.append(("resizable", (w, h)))
 
     launcher.configure_window(FakeRoot())
-    assert ("geometry", launcher.WINDOW_SIZE) in calls
+    assert ("geometry", f"{width}x{height}+{(1920 - width) // 2}+{(1080 - height) // 2}") in calls
     assert ("resizable", (False, False)) in calls
 
 
@@ -591,20 +597,19 @@ def test_launcher_button_switches_when_service_running() -> None:
     assert "webbrowser.open" in inspect.getsource(launcher.Launcher._open_homepage)
 
 
-def test_launcher_running_state_is_visually_prominent() -> None:
-    """启动后状态变化要醒目：状态条变色+按钮变绿+一次性弹窗引导。"""
+def test_launcher_running_state_is_visually_prominent_without_dialog() -> None:
+    """启动后按钮就地变绿 + 状态胶囊变绿 + 卡片提示，不再弹窗多一步操作。"""
     import inspect
 
     src = inspect.getsource(launcher.Launcher)
-    # 运行中主按钮切到绿色高亮样式，常驻状态胶囊与卡片提示明确引导去点按钮
-    assert 'style="Success.TButton" if running else "Primary.TButton"' in src
+    assert 'variant="success" if running else "primary"' in src
     assert "● 主服务运行中" in src
     assert "点「打开应用主页」进入 Web 界面" in src
-    # 用户主动启动且成功后弹一次引导，避免「看不到按钮变了」
-    assert "_notice_on_start" in src
+    # 启动成功不弹引导弹窗
+    assert "_notice_on_start" not in src
     poll_src = inspect.getsource(launcher.Launcher._poll_queue)
-    assert "服务已启动" in poll_src
-    assert "打开应用主页" in poll_src
+    assert "服务已启动" not in poll_src
+    assert 'messagebox.showinfo("服务已启动"' not in poll_src
 
 
 # ---- 启动器更新检测与进度条 ----
@@ -615,7 +620,8 @@ def test_launcher_checkbutton_uses_checkmark_not_cross() -> None:
     import inspect
 
     src = inspect.getsource(launcher._checkbutton)
-    assert 'text="✓" if checked else ""' in src
+    assert 'text="✓"' in src
+    assert "_round_rect" in src
     assert "ttk.Checkbutton" not in inspect.getsource(launcher.Launcher._build_widgets)
     assert '"后台运行"' in inspect.getsource(launcher.Launcher._build_widgets)
 
@@ -804,7 +810,20 @@ def test_launcher_uses_hierarchical_sidebar_navigation() -> None:
     labels = [label for _group, items in launcher._NAV_GROUPS for label, _key in items]
     assert labels == ["服务与更新", "定时领取", "启动选项", "运行环境", "浏览器内核"]
     # 常驻版本徽章与最近更新时间摘要，无需切换页面即可看到
-    assert "textvariable=self._version_badge" in src
+    assert "self._version_badge_label = _Pill" in src
     assert "textvariable=self._sidebar_summary" in src
     assert 'text="退出"' in src
     assert "def _select_page" in inspect.getsource(launcher.Launcher)
+
+
+def test_launcher_modern_controls() -> None:
+    """按钮/卡片/胶囊统一为自绘圆角组件与系统无衬线字体，去除古旧 ttk 按钮观感。"""
+    import inspect
+
+    src = inspect.getsource(launcher)
+    assert "class _RoundButton" in src
+    assert "class _Pill" in src
+    assert "def _card" in src
+    assert "def _round_rect" in src
+    assert "def _font" in src
+    assert "_FONT_FAMILY" in src

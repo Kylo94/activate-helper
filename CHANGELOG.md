@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [2.21.0] - 2026-12-24
+
+### 变更
+
+- **启动器视觉现代化与交互精简**：卡片、按钮、状态胶囊、勾选框统一改为自绘圆角组件（双层圆角描边、无锯齿），采用平台无衬线字体（PingFang SC / Microsoft YaHei UI / Noto Sans CJK SC），补齐主色/成功/次级/幽灵按钮变体与悬停、禁用反馈；窗口启动时居中显示。点击「启动服务」后不再弹引导弹窗，主按钮就地变绿并切换为「打开应用主页」，状态胶囊同步转绿。docs/packaging.md、docs/cli-reference.md 同步。
+
 ## [2.20.0] - 2026-12-24
 
 ### 变更
