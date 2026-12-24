@@ -1,19 +1,20 @@
 """荣耀镖局（xinyue_escort）流程测试。
 
-覆盖：三档运镖、抽奖、组队三种模式、失败分支、满勤门槛、频率控制。
+覆盖：三档运镖、抽奖、本地组队/手动组队、失败分支、频率控制。
 重点验证「无需抓包密文」——所有请求都走 WPE 明文 JSON。
 """
 
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 import app.activities.builtin.xinyue_escort as escort
 import app.services.role_binding as role_binding
+from app import escort_team
 from app.activities.base import ActivityContext
 from app.models import GameAccount
 from app.services.role_binding import DnfRole
@@ -84,9 +85,11 @@ def _ctx(
     fake: FakeHttp,
     steps: list[tuple[str, str, str]],
     credentials: dict[str, str] | None = None,
+    *,
+    account_id: int = 1,
 ) -> ActivityContext:
     return ActivityContext(
-        account=GameAccount(id=1, name="大号", uin="o123", platform="qq"),
+        account=GameAccount(id=account_id, name="大号", uin="o123", platform="qq"),
         uin="o123",
         skey="skey",
         openid="qc-openid",
@@ -281,71 +284,110 @@ def test_manual_team_creates_when_not_existing() -> None:
     assert any("已创建队伍 DNFNEW" in d for d in result.details)
 
 
-def test_count_recent_escort_awards() -> None:
-    now = datetime(2026, 12, 7, 12, 0, 0)
-    records = [
-        {"gift_id": "4748214", "gift_time": "2026-12-01 10:00:00"},
-        {"gift_id": "4748279", "gift_time": "2026-11-24 10:00:00"},
-        {"gift_id": "999", "gift_name": "高级运镖令奖励", "gift_time": "2026-11-23 10:00:00"},
-        {"gift_id": "4748280", "gift_time": "2026-12-07 10:00:00"},
-        {"gift_id": "4748280", "gift_time": "2026-11-01 10:00:00"},
-    ]
-    assert escort.count_recent_escort_awards(records, now) == 3
+@pytest.fixture
+def _cache_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = tmp_path / "escort_team_cache.json"
+    monkeypatch.setattr(escort_team, "cache_path", lambda: path)
+    return path
 
 
-def test_auto_match_requires_six_awards(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(escort, "now_in_tz", lambda _: datetime(2026, 12, 7, 12, 0, 0))
-    records = [
-        {"gift_id": "4748214", "gift_time": "2026-12-01 10:00:00"}
-        for _ in range(3)
-    ]
-    fake = FakeHttp(
-        _base_responses(),
-        extra_urls={escort.WPE_GIFT_RECORD_URL: [{"ret": 0, "records": records}]},
+def test_local_leader_creates_team_and_writes_cache(
+    _cache_path: Path,
+) -> None:
+    responses = _base_responses_with(
+        131104,
+        [
+            {"ret": 50003, "msg": "网络繁忙", "data": ""},
+            _ok(code="DNFLEADER"),
+        ],
+        131103, _ok(),
     )
-    ctx = _ctx(fake, [], {"xy_team_mode": "auto"})
+    fake = FakeHttp(responses)
+    ctx = _ctx(
+        fake,
+        [],
+        {"xy_team_mode": "local_leader", "xy_team_partner": "2"},
+    )
     result = escort.XinyueEscortActivity().run(ctx)
 
-    assert any("3/6 次" in d for d in result.details)
-    assert 131104 not in fake.calls
+    assert 131103 in fake.calls
+    assert escort_team.read_team_cache(1) == "DNFLEADER"
+    assert any("已创建队伍 DNFLEADER 并写入队伍缓存" in d for d in result.details)
 
 
-def test_auto_match_calls_third_party_when_eligible(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(escort, "now_in_tz", lambda _: datetime(2026, 12, 7, 12, 0, 0))
+def test_local_leader_reuses_existing_team(_cache_path: Path) -> None:
+    responses = _base_responses_with(131104, _ok(code="DNFEXIST"))
+    fake = FakeHttp(responses)
+    ctx = _ctx(
+        fake,
+        [],
+        {"xy_team_mode": "local_leader", "xy_team_partner": "2"},
+    )
+    result = escort.XinyueEscortActivity().run(ctx)
 
-    class FakeResp:
-        def json(self) -> dict[str, Any]:
-            return {"code": 0, "data": {"team_id": "DNFMATCH"}}
+    assert 131103 not in fake.calls
+    assert escort_team.read_team_cache(1) == "DNFEXIST"
+    assert any("已刷新队伍缓存" in d for d in result.details)
 
-    def fake_post(url: str, *, json: Any, timeout: float) -> FakeResp:
-        assert url.endswith("/req_team")
-        return FakeResp()
 
-    import requests
-
-    monkeypatch.setattr(requests, "post", fake_post)
-    records = [
-        {"gift_id": "4748214", "gift_time": "2026-12-01 10:00:00"}
-        for _ in range(6)
-    ]
+def test_local_member_joins_by_cached_team_id(_cache_path: Path) -> None:
+    escort_team.write_team_cache(1, "DNFLEADER", member_account_id=2)
     responses = _base_responses_with(
+        131104, {"ret": 50003, "msg": "网络繁忙", "data": ""},
         131114, {
             "ret": 0,
             "msg": "",
             "data": json.dumps(
-                {"ret": 0, "teamInfo": {"teamCode": "DNFMATCH"}}
+                {"ret": 0, "teamInfo": {"teamCode": "DNFLEADER"}}
             ),
         },
-        131113, {"ret": 0, "msg": "", "data": json.dumps({"ret": 0})},
+        131113, {
+            "ret": 0,
+            "msg": "",
+            "data": json.dumps({"ret": 0, "teamInfo": {"teamCode": "DNFLEADER"}}),
+        },
     )
-    fake = FakeHttp(
-        responses,
-        extra_urls={escort.WPE_GIFT_RECORD_URL: [{"ret": 0, "records": records}]},
+    fake = FakeHttp(responses)
+    ctx = _ctx(
+        fake,
+        [],
+        {"xy_team_mode": "local_member", "xy_team_partner": "1"},
+        account_id=2,
     )
-    ctx = _ctx(fake, [], {"xy_team_mode": "auto"})
     result = escort.XinyueEscortActivity().run(ctx)
 
-    assert any("已通过匹配服务加入队伍 DNFMATCH" in d for d in result.details)
-    assert 131113 in fake.calls
+    assert 131114 in fake.calls and 131113 in fake.calls
+    assert 131103 not in fake.calls
+    assert any("已按队伍缓存加入队伍 DNFLEADER" in d for d in result.details)
+
+
+def test_local_member_skips_when_cache_empty(_cache_path: Path) -> None:
+    responses = _base_responses_with(
+        131104, {"ret": 50003, "msg": "网络繁忙", "data": ""},
+    )
+    fake = FakeHttp(responses)
+    ctx = _ctx(
+        fake,
+        [],
+        {"xy_team_mode": "local_member", "xy_team_partner": "1"},
+        account_id=2,
+    )
+    result = escort.XinyueEscortActivity().run(ctx)
+
+    assert 131114 not in fake.calls
+    assert any("等待队长建队" in d for d in result.details)
+
+
+def test_local_member_skips_when_already_in_team(_cache_path: Path) -> None:
+    responses = _base_responses_with(131104, _ok(code="DNFALREADY"))
+    fake = FakeHttp(responses)
+    ctx = _ctx(
+        fake,
+        [],
+        {"xy_team_mode": "local_member", "xy_team_partner": "1"},
+        account_id=2,
+    )
+    result = escort.XinyueEscortActivity().run(ctx)
+
+    assert 131113 not in fake.calls
+    assert any("已加入队伍 DNFALREADY" in d for d in result.details)

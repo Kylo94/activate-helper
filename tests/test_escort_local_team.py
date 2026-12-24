@@ -1,0 +1,220 @@
+"""荣耀镖局本地组队服务层测试：状态识别、队友筛选、双方登录态检测与绑定。"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+import app.ui.escort_team_service as svc
+from app import escort_team
+from app.activities.base import ActivityContext
+from app.config import Settings
+from app.models import GameAccount
+from app.services.role_binding import DnfRole
+
+
+class FakeHttp:
+    def __init__(self, responses: dict[int, Any]) -> None:
+        self._responses = responses
+        self.calls: list[int] = []
+
+    def post_json(
+        self,
+        url: str,
+        *,
+        json: dict[str, Any],
+        headers: dict[str, str],
+        params: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        flow = int(json["flow_id"])
+        self.calls.append(flow)
+        value = self._responses.get(flow, {"ret": 0, "msg": "", "data": '{"ret":0}'})
+        if isinstance(value, list):
+            return value.pop(0) if len(value) > 1 else value[0]
+        return value
+
+    def close(self) -> None:
+        pass
+
+
+def _ok(**extra: Any) -> dict[str, Any]:
+    data: dict[str, Any] = {"ret": 0}
+    data.update(extra)
+    return {"ret": 0, "msg": "", "data": json.dumps(data)}
+
+
+def _no_team() -> dict[str, Any]:
+    return {"ret": 50003, "msg": "网络繁忙", "data": ""}
+
+
+def _role() -> DnfRole:
+    return DnfRole(
+        role_id="12345",
+        role_name="Kylo",
+        service_id="1",
+        service_name="东北一区",
+        area_id="1",
+        area_name="东北",
+    )
+
+
+@pytest.fixture
+def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """隔离的虚构账号/凭证/HTTP 环境，不碰真实数据库与网络。"""
+    cache = tmp_path / "escort_team_cache.json"
+    monkeypatch.setattr(escort_team, "cache_path", lambda: cache)
+    monkeypatch.setattr(escort_team.time, "sleep", lambda _: None)
+
+    creds: dict[int, dict[str, str]] = {
+        1: {"xy_openid": "oid1", "xy_token": "tok1"},
+        2: {"xy_openid": "oid2", "xy_token": "tok2"},
+        3: {},  # 心悦票据缺失
+    }
+    urls: dict[int, FakeHttp] = {
+        1: FakeHttp({}),
+        2: FakeHttp({}),
+        3: FakeHttp({}),
+    }
+    readiness: dict[int, tuple[bool, str]] = {
+        1: (True, ""),
+        2: (True, ""),
+        3: (False, "心悦票据未配置，请先完成心悦扫码登录"),
+    }
+    accounts = {
+        i: GameAccount(id=i, name=f"账号{i}", uin=f"o{i}", platform="qq")
+        for i in (1, 2, 3)
+    }
+
+    def fake_context(account_id: int, settings: Settings) -> ActivityContext:
+        return ActivityContext(
+            account=accounts[account_id],
+            uin=f"o{account_id}",
+            skey="skey",
+            openid="qc-openid",
+            access_token="qc-token",
+            credentials=dict(creds[account_id]),
+            http=urls[account_id],  # type: ignore[arg-type]
+        )
+
+    monkeypatch.setattr(svc, "_escort_context", fake_context)
+    monkeypatch.setattr(svc, "_resolve_role", lambda ctx: _role())
+    monkeypatch.setattr(svc, "_readiness", lambda aid, st: readiness[aid])
+    monkeypatch.setattr(svc, "list_credentials", lambda aid, st: dict(creds[aid]))
+    monkeypatch.setattr(svc, "get_account", lambda aid: accounts.get(aid))
+    monkeypatch.setattr(svc, "list_accounts", lambda: list(accounts.values()))
+    monkeypatch.setattr(
+        svc, "set_credential",
+        lambda aid, key, value, st: creds[aid].__setitem__(key, value),
+    )
+    monkeypatch.setattr(
+        svc, "clear_credential",
+        lambda aid, key: creds[aid].pop(key, None),
+    )
+    return {
+        "creds": creds,
+        "http": urls,
+        "readiness": readiness,
+        "accounts": accounts,
+        "cache": cache,
+        "settings": Settings(_env_file=None),  # type: ignore[call-arg]
+    }
+
+
+def test_query_team_status_in_and_out(env: dict[str, Any]) -> None:
+    settings = env["settings"]
+    env["http"][1]._responses[131104] = _ok(code="DNF123")
+    assert svc.query_escort_team_status(1, settings) == svc.EscortTeamStatus(
+        True, "DNF123", "已加入队伍 DNF123"
+    )
+
+    env["http"][1]._responses[131104] = _no_team()
+    assert svc.query_escort_team_status(1, settings) == svc.EscortTeamStatus(
+        False, "", "未加入队伍"
+    )
+
+    assert svc.query_escort_team_status(3, settings).in_team is False
+    assert "心悦票据" in svc.query_escort_team_status(3, settings).detail
+
+
+def test_candidates_filter_login_tickets_and_team(env: dict[str, Any]) -> None:
+    settings = env["settings"]
+    env["http"][2]._responses[131104] = _no_team()
+    candidates = svc.escort_partner_candidates(1, settings)
+    assert len(candidates) == 2
+    by_id = {c.account_id: c for c in candidates}
+    assert by_id[2].ready is True
+    assert by_id[3].ready is False and "心悦票据" in by_id[3].reason
+
+    # 队友已在队伍中时排除
+    env["http"][2]._responses[131104] = _ok(code="DNFOTHER")
+    by_id = {c.account_id: c for c in svc.escort_partner_candidates(1, settings)}
+    assert by_id[2].ready is False and "已加入队伍" in by_id[2].reason
+
+    # 登录态失效时排除
+    env["readiness"][2] = (False, "QQ 主态登录态已失效，请重新扫码")
+    by_id = {c.account_id: c for c in svc.escort_partner_candidates(1, settings)}
+    assert by_id[2].ready is False and "登录态已失效" in by_id[2].reason
+
+
+def test_bind_local_team_creates_and_joins_by_cache(env: dict[str, Any]) -> None:
+    settings = env["settings"]
+    env["http"][1]._responses[131104] = [
+        _no_team(),  # 绑定前查无队伍
+        _ok(code="DNFLEADER"),  # 建队后查新 ID
+    ]
+    env["http"][2]._responses.update(
+        {
+            131104: _no_team(),
+            131114: _ok(teamInfo={"teamCode": "DNFLEADER"}),
+            131113: _ok(teamInfo={"teamCode": "DNFLEADER"}),
+        }
+    )
+
+    team_code = svc.bind_local_escort_team(1, 2, settings)
+    assert team_code == "DNFLEADER"
+    assert 131103 in env["http"][1].calls
+    assert 131114 in env["http"][2].calls and 131113 in env["http"][2].calls
+    assert escort_team.read_team_cache(1) == "DNFLEADER"
+    assert env["creds"][1]["xy_team_mode"] == "local_leader"
+    assert env["creds"][1]["xy_team_partner"] == "2"
+    assert env["creds"][2]["xy_team_mode"] == "local_member"
+    assert env["creds"][2]["xy_team_partner"] == "1"
+    assert "xy_team_code" not in env["creds"][1]
+    assert "xy_team_code" not in env["creds"][2]
+
+
+def test_bind_local_team_with_manual_code_override(env: dict[str, Any]) -> None:
+    """队长已在手机端建队：手填队伍 ID 写缓存，不再重复建队。"""
+    settings = env["settings"]
+    env["http"][1]._responses[131104] = _no_team()
+    env["http"][1]._responses[131114] = _ok(teamInfo={"teamCode": "DNFMOBILE"})
+    env["http"][2]._responses.update(
+        {
+            131104: _no_team(),
+            131114: _ok(teamInfo={"teamCode": "DNFMOBILE"}),
+            131113: _ok(teamInfo={"teamCode": "DNFMOBILE"}),
+        }
+    )
+
+    team_code = svc.bind_local_escort_team(
+        1, 2, settings, team_code_override="DNFMOBILE"
+    )
+    assert team_code == "DNFMOBILE"
+    assert 131103 not in env["http"][1].calls
+    assert escort_team.read_team_cache(1) == "DNFMOBILE"
+    assert 131113 in env["http"][2].calls
+
+
+def test_bind_local_team_rejects_invalid_login_without_writes(
+    env: dict[str, Any],
+) -> None:
+    settings = env["settings"]
+    env["readiness"][2] = (False, "QQ 主态登录态已失效，请重新扫码")
+    with pytest.raises(svc.EscortTeamBindError, match="登录态已失效"):
+        svc.bind_local_escort_team(1, 2, settings)
+    assert 131103 not in env["http"][1].calls
+    assert not env["cache"].exists()
+    assert "xy_team_mode" not in env["creds"][1]

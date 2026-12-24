@@ -65,6 +65,11 @@ from app.sessions.bbs_silent_login import collect_bbs_cookie_via_skey
 from app.sessions.credential_reuse import xinyue_from_djc
 from app.sessions.helper_link import parse_helper_share_url
 from app.sessions.login_cancel import LoginCancel
+from app.ui import escort_team_service
+from app.ui.escort_team_service import (
+    EscortPartnerCandidate,
+    EscortTeamStatus,
+)
 
 _STATUS_ICON = {
     "success": "✅",
@@ -317,8 +322,8 @@ ACTIVITY_OWN_SETTINGS: dict[str, OwnSettingSpec] = {
     ),
     "xinyue_escort": OwnSettingSpec(
         label="镖局设置",
-        description="运镖/抽奖无需抓包密文，只需心悦票据与道聚城绑定角色；组队模式按账号保存。",
-        hint="设置荣耀镖局的组队模式与第三方匹配开关",
+        description="运镖/抽奖无需抓包密文；支持本地固定队与手动队伍 ID。",
+        hint="查看队伍状态、绑定本地队友或填写队伍 ID",
     ),
     "dnf_bind_phone": OwnSettingSpec(
         label="百宝库设置",
@@ -1807,6 +1812,28 @@ def clear_credential_value(account_id: int, key: str) -> bool:
 
 def list_credential_values(account_id: int, settings: Settings) -> dict[str, str]:
     return list_credentials(account_id, settings)
+
+
+def query_escort_team_status(account_id: int, settings: Settings) -> EscortTeamStatus:
+    return escort_team_service.query_escort_team_status(account_id, settings)
+
+
+def escort_partner_candidates(
+    account_id: int, settings: Settings
+) -> list[EscortPartnerCandidate]:
+    return escort_team_service.escort_partner_candidates(account_id, settings)
+
+
+def bind_local_escort_team(
+    leader_id: int,
+    member_id: int,
+    settings: Settings,
+    *,
+    team_code_override: str = "",
+) -> str:
+    return escort_team_service.bind_local_escort_team(
+        leader_id, member_id, settings, team_code_override=team_code_override
+    )
 
 
 def save_account_cookies(name: str, uin: str, cookies: dict[str, str], settings: Settings) -> int:

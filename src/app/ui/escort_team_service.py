@@ -1,0 +1,241 @@
+"""荣耀镖局本地组队的 UI 服务层。
+
+负责三件事：识别当前账号是否已加入队伍、筛选本地可组队队友、以及
+「先检测双方登录态 → 队长建队写缓存 → 队友按缓存加入」的完整绑定流程。
+所有官方 WPE 请求都通过各自的 ``ActivityContext`` 发出，互不代持登录态。
+"""
+
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+
+from app import escort_team
+from app.accounts import (
+    clear_credential,
+    get_account,
+    list_accounts,
+    list_credentials,
+    set_credential,
+)
+from app.activities.base import ActivityContext
+from app.config import Settings
+from app.db import create_session
+from app.runner import build_activity_context, check_account_session
+from app.services.role_binding import DnfRole
+from app.session_verify import STATUS_INVALID, STATUS_OK
+
+# 候选账号体检为只读探测，允许适度并发；不依赖 UI services 以免循环导入
+_CANDIDATE_CONCURRENCY = 4
+
+
+@dataclass
+class EscortTeamStatus:
+    """一个账号当前的荣耀镖局队伍状态。"""
+
+    in_team: bool
+    team_code: str = ""
+    detail: str = ""
+
+
+@dataclass
+class EscortPartnerCandidate:
+    """本地账号能否作为固定队队友。"""
+
+    account_id: int
+    name: str
+    ready: bool
+    reason: str
+
+
+class EscortTeamBindError(Exception):
+    """本地组队绑定失败，携带用户可读原因。"""
+
+
+def _escort_context(account_id: int, settings: Settings) -> ActivityContext:
+    """构造活动上下文；调用方负责在 finally 里 close()。"""
+    with create_session() as db:
+        return build_activity_context(db, account_id, settings)
+
+
+def _resolve_role(ctx: ActivityContext) -> DnfRole | None:
+    from app.activities.ide import IdeClient
+    from app.services.role_binding import RoleBindingService
+
+    probe = IdeClient(
+        http=ctx.http,
+        activity_id="",
+        act_url="",
+        uin=ctx.uin,
+        skey=ctx.skey,
+        device_id=ctx.device_id or "xinyue",
+        details=[],
+    )
+    return RoleBindingService(ctx, probe).resolve_role()
+
+
+def _readiness(account_id: int, settings: Settings) -> tuple[bool, str]:
+    """检查荣耀镖局所需登录态：QQ 主态 + 道聚城 QC + 心悦票据。"""
+    creds = list_credentials(account_id, settings)
+    if not (creds.get("xy_openid") and creds.get("xy_token")):
+        return False, "心悦票据未配置，请先完成心悦扫码登录"
+    try:
+        result = check_account_session(account_id=account_id, settings=settings)
+    except Exception as exc:  # noqa: BLE001
+        return False, f"登录态检测失败：{type(exc).__name__}"
+    if result.skey_status == STATUS_INVALID:
+        return False, "QQ 主态登录态已失效，请重新扫码"
+    if result.qc_status == STATUS_INVALID:
+        return False, "道聚城登录态已失效，请重新扫码"
+    if result.skey_status != STATUS_OK or result.qc_status != STATUS_OK:
+        return False, "登录态未就绪，请先在「账号」页检测并登录"
+    return True, ""
+
+
+def query_escort_team_status(account_id: int, settings: Settings) -> EscortTeamStatus:
+    """实时查询一个账号是否已加入荣耀镖局队伍（官方 131104）。"""
+    ok, reason = _readiness(account_id, settings)
+    if not ok:
+        return EscortTeamStatus(False, "", reason)
+    ctx = _escort_context(account_id, settings)
+    try:
+        role = _resolve_role(ctx)
+        if role is None:
+            return EscortTeamStatus(False, "", "道聚城未绑定 DNF 角色")
+        team_code = escort_team.EscortTeamClient(ctx, role).my_team_id()
+    except Exception as exc:  # noqa: BLE001
+        return EscortTeamStatus(False, "", f"队伍状态查询失败：{type(exc).__name__}")
+    finally:
+        ctx.close()
+    if team_code:
+        return EscortTeamStatus(True, team_code, f"已加入队伍 {team_code}")
+    return EscortTeamStatus(False, "", "未加入队伍")
+
+
+def escort_partner_candidates(
+    account_id: int, settings: Settings
+) -> list[EscortPartnerCandidate]:
+    """列出本地可作为队友的账号：登录态正常 + 心悦票据齐备 + 未组队。"""
+    accounts = [a for a in list_accounts() if a.id != account_id]
+
+    def check_one(candidate) -> EscortPartnerCandidate:  # type: ignore[no-untyped-def]
+        ok, reason = _readiness(candidate.id, settings)
+        if not ok:
+            return EscortPartnerCandidate(candidate.id, candidate.name, False, reason)
+        status = query_escort_team_status(candidate.id, settings)
+        if status.in_team:
+            return EscortPartnerCandidate(
+                candidate.id, candidate.name, False, status.detail
+            )
+        if not status.detail or "失败" in status.detail or "未绑定" in status.detail:
+            return EscortPartnerCandidate(
+                candidate.id, candidate.name, False, status.detail or "队伍状态未知"
+            )
+        return EscortPartnerCandidate(candidate.id, candidate.name, True, "可组队")
+
+    if len(accounts) <= 1:
+        return [check_one(a) for a in accounts]
+    with ThreadPoolExecutor(
+        max_workers=min(_CANDIDATE_CONCURRENCY, len(accounts))
+    ) as pool:
+        return list(pool.map(check_one, accounts))
+
+
+def bind_local_escort_team(
+    leader_id: int,
+    member_id: int,
+    settings: Settings,
+    *,
+    team_code_override: str = "",
+) -> str:
+    """绑定本地固定队：检测双方登录态 → 队长建队写缓存 → 队友按缓存加入。
+
+    ``team_code_override`` 用于队长已在手机端手动建队、本地缓存尚无队伍 ID
+    的场景：校验该 ID 有效后直接写入缓存，不再重复建队。
+
+    返回建好的队伍 ID；任一步不满足都抛 :class:`EscortTeamBindError`，
+    不会留下半套配置。
+    """
+    if leader_id == member_id:
+        raise EscortTeamBindError("队长与队友不能是同一个账号")
+    leader = get_account(leader_id)
+    member = get_account(member_id)
+    if leader is None or member is None:
+        raise EscortTeamBindError("选择的账号不存在，请刷新后重试")
+
+    for acc in (leader, member):
+        ok, reason = _readiness(acc.id, settings)
+        if not ok:
+            raise EscortTeamBindError(f"{acc.name}：{reason}")
+
+    leader_ctx = _escort_context(leader_id, settings)
+    member_ctx = _escort_context(member_id, settings)
+    try:
+        leader_role = _resolve_role(leader_ctx)
+        member_role = _resolve_role(member_ctx)
+        if leader_role is None:
+            raise EscortTeamBindError(f"{leader.name}：道聚城未绑定 DNF 角色")
+        if member_role is None:
+            raise EscortTeamBindError(f"{member.name}：道聚城未绑定 DNF 角色")
+
+        leader_client = escort_team.EscortTeamClient(leader_ctx, leader_role)
+        member_client = escort_team.EscortTeamClient(member_ctx, member_role)
+
+        # 1) 队长建队（已有队伍则复用；手机端已建队可手填 ID），写入队伍缓存
+        override = team_code_override.strip()
+        if override:
+            mine = leader_client.my_team_id()
+            if mine and mine != override:
+                raise EscortTeamBindError(
+                    f"{leader.name}：当前已在队伍 {mine}，与填写的 {override} 不一致"
+                )
+            valid = leader_client.query_team_by_id(override)
+            if not valid:
+                raise EscortTeamBindError(
+                    f"队伍 ID {override} 无效或已解散，请核对后重试"
+                )
+            team_code = valid
+        else:
+            team_code = leader_client.my_team_id()
+            if not team_code:
+                try:
+                    leader_client.create_team(leader_role.role_name)
+                except Exception as exc:  # noqa: BLE001
+                    raise EscortTeamBindError(
+                        f"{leader.name}：创建队伍失败（{type(exc).__name__}）"
+                    ) from exc
+                team_code = leader_client.my_team_id()
+            if not team_code:
+                raise EscortTeamBindError(
+                    f"{leader.name}：已发起建队但队伍 ID 查询受限，请稍后重试"
+                )
+        escort_team.write_team_cache(
+            leader_id, team_code, member_account_id=member_id
+        )
+
+        # 2) 队友按队伍缓存里的 ID 加入
+        cached_code = escort_team.read_team_cache(leader_id)
+        member_team = member_client.my_team_id()
+        if member_team and member_team != cached_code:
+            raise EscortTeamBindError(
+                f"{member.name}：已加入其他队伍 {member_team}，请先退出后再绑定"
+            )
+        if not member_team:
+            valid = member_client.query_team_by_id(cached_code)
+            if not valid or not member_client.join_team(valid):
+                raise EscortTeamBindError(
+                    f"{member.name}：按队伍缓存加入 {cached_code} 失败，请稍后重试"
+                )
+    finally:
+        leader_ctx.close()
+        member_ctx.close()
+
+    # 3) 双方配置落盘（队伍 ID 由本地缓存交接，不写进 xy_team_code）
+    for acc_id, mode, partner_id in (
+        (leader_id, escort_team.MODE_LOCAL_LEADER, member_id),
+        (member_id, escort_team.MODE_LOCAL_MEMBER, leader_id),
+    ):
+        set_credential(acc_id, escort_team.KEY_MODE, mode, settings)
+        set_credential(acc_id, escort_team.KEY_PARTNER, str(partner_id), settings)
+        clear_credential(acc_id, escort_team.KEY_TEAM_CODE)
+    return team_code
