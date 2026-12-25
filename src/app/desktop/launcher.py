@@ -379,6 +379,8 @@ class Launcher:
         self._update_progress: ttk.Progressbar | None = None
         self._update_busy = False
         self._pending_updates: dict[str, int] = {}
+        # 更新按钮当前形态：apply / restart_client / restart_service
+        self._update_apply_mode = "apply"
         # 重启按钮：客户端热更新需重启整个客户端，活动包更新只需重启后台主服务。
         self._restart_client_button: _RoundButton | None = None
         self._restart_service_button: _RoundButton | None = None
@@ -930,12 +932,32 @@ class Launcher:
                     ok, message = payload
                     self._status.set(message)
                     self._refresh_service_state()
+                    if self._restart_service_button is not None:
+                        self._restart_service_button.set(
+                            text="重启主服务", disabled=True
+                        )
                     if ok:
                         self._activity_updated = False
-                        if self._restart_service_button is not None:
-                            self._restart_service_button.set(disabled=True)
                         self._activity_status.set("活动包：已重启生效")
+                        self._update_status.set("主服务已重启，新活动已生效")
+                        # 更新按钮回到灰色不可点状态，避免「重启主服务」一直亮着
+                        if self._update_apply_button is not None:
+                            self._update_apply_button.set(
+                                text="立即更新",
+                                command=self._apply_updates_async,
+                                disabled=True,
+                            )
+                        self._update_apply_mode = "apply"
                     else:
+                        if (
+                            getattr(self, "_update_apply_mode", "") == "restart_service"
+                            and self._update_apply_button is not None
+                        ):
+                            self._update_apply_button.set(
+                                text="重启主服务",
+                                command=self._restart_service_async,
+                                disabled=False,
+                            )
                         messagebox.showerror("重启主服务", message)
         except queue.Empty:
             pass
@@ -1372,6 +1394,14 @@ class Launcher:
             return (started.ok, "主服务已重启，新活动已生效" if started.ok else started.message)
 
         self._status.set("正在重启主服务…")
+        if self._restart_service_button is not None:
+            self._restart_service_button.set(text="正在重启…", disabled=True)
+        if (
+            getattr(self, "_update_apply_mode", "") == "restart_service"
+            and self._update_apply_button is not None
+        ):
+            # 更新页的蓝色按钮同步进入按下/处理中状态，完成后变灰
+            self._update_apply_button.set(text="正在重启…", disabled=True)
         self._run_in_thread(job, "service_restart")
 
     # ---- 更新检测与下载（客户端热更新 + 活动脚本包） ----
@@ -1385,6 +1415,7 @@ class Launcher:
             self._update_apply_button.set(
                 text="立即更新", command=self._apply_updates_async, disabled=True
             )
+        self._update_apply_mode = "apply"
         if self._restart_client_button is not None:
             self._restart_client_button.set(disabled=True)
         if self._restart_service_button is not None:
@@ -1609,12 +1640,18 @@ class Launcher:
                 )
             else:
                 messagebox.showerror("更新失败", message)
+        if not checking and ok and client_updated:
+            self._update_apply_mode = "restart_client"
+        elif not checking and ok and activity_updated and self._service.is_running():
+            self._update_apply_mode = "restart_service"
+        else:
+            self._update_apply_mode = "apply"
         if self._update_apply_button is not None:
-            if not checking and ok and client_updated:
+            if self._update_apply_mode == "restart_client":
                 self._update_apply_button.set(
                     text="重启客户端", command=self._restart_client, disabled=False
                 )
-            elif not checking and ok and activity_updated and self._service.is_running():
+            elif self._update_apply_mode == "restart_service":
                 self._update_apply_button.set(
                     text="重启主服务", command=self._restart_service_async, disabled=False
                 )

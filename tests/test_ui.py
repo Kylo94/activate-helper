@@ -42,11 +42,11 @@ def test_run_event_dataclass() -> None:
 def test_channel_actions_are_explicit_buttons() -> None:
     """渠道行必须显示可识别的登录/导入动作，而不是只有「…」图标。"""
     expected = {
-        "qq": "扫码登录",
-        "djc": "QC 登录",
+        "qq": "QQ 官方登录",
+        "djc": "QQ 官方登录",
         "bbs": "论坛登录",
         "xinyue": "心悦登录",
-        "helper": "扫码登录",
+        "helper": "QQ 官方登录",
         "start": "导入 Token",
     }
     assert services.CHANNEL_ACTION_LABELS == expected
@@ -995,11 +995,15 @@ def test_kernel_based_login_entries_require_kernel_and_no_wechat_login() -> None
     source = Path(accounts_page.__file__).read_text(encoding="utf-8")
     assert source.count("if not browser_kernel_ready():") >= 4
     for marker in (
-        "备用：浏览器扫码",
-        "await do_qr_browser()",
+        "(*second, do_qr_browser)",
+        "(*second, do_djc_browser)",
         "await with_account(services.do_qc_login)",
+        "def do_djc_browser",
     ):
         assert marker in source
+    # 弹窗内部旧备用按钮已移除，统一到渠道行上的第二个按钮
+    for removed in ("备用：浏览器扫码", "备用：网页回填"):
+        assert removed not in source
     for removed in (
         "open_wechat_url_dialog",
         "open_wechat_relay_dialog",
@@ -1101,3 +1105,91 @@ def test_browser_kernel_ready_hints_driver_when_system_browser_exists(
     assert "Microsoft Edge" in joined
     assert "下载浏览器" in joined
     assert "不需要下载 Chromium" in joined
+
+
+def test_primary_channels_have_official_and_backup_buttons() -> None:
+    """三个主渠道各两个按钮：QQ 官方登录 + 网页/浏览器/扫码回填备用入口。"""
+    assert services.PRIMARY_CHANNEL_ACTIONS == {
+        "qq": (("QQ 官方登录", "qr_code"), ("网页扫码登录", "open_in_browser")),
+        "djc": (("QQ 官方登录", "login"), ("浏览器网页登录", "open_in_browser")),
+        "helper": (("QQ 官方登录", "qr_code"), ("扫码回填登录", "link")),
+    }
+    assert (
+        services.HELPER_LOGIN_NOTE
+        == "QQ 官方登录会挤掉手机的应用，扫码回填的不会挤掉手机"
+    )
+    from app.ui.pages import accounts_page
+
+    source = Path(accounts_page.__file__).read_text(encoding="utf-8")
+    assert "primary_channel_buttons" in source
+    assert "HELPER_LOGIN_NOTE" in source
+    # 主渠道不再显示「待配置」技术键名
+    assert "待配置" not in source
+    # 旧「备用登录方式」整块（助手网页回填/QC导入/QC清除/助手链接/手机自动抓取/写入凭证）已移除
+    for removed in (
+        "备用登录方式",
+        "助手网页回填",
+        "QC导入",
+        "QC清除",
+        "助手链接",
+        "手机自动抓取",
+        "写入凭证",
+        "open_qc_import_dialog",
+        "do_qc_clear",
+        "open_helper_cdp_dialog",
+    ):
+        assert removed not in source, f"应移除旧入口：{removed}"
+
+
+def test_accounts_page_colg_after_helper_and_role_panel_on_right() -> None:
+    """COLG 行紧跟助手凭证；道聚城绑定角色紧跟「登录渠道」标题右侧，不底部单开卡片。"""
+    from app.ui.pages import accounts_page
+
+    source = Path(accounts_page.__file__).read_text(encoding="utf-8")
+    assert 'holder["colg_area"]' in source
+    assert source.index('holder["cred_area"]') < source.index('holder["colg_area"]')
+    assert "ah-role-inline" in source
+    # 角色区在「登录渠道」标题同一行：紧跟标题，位于右侧操作按钮之前
+    layout_start = source.index('_header("登录渠道", "🔑")')
+    layout_end = source.index("holder[\"cred_area\"]", layout_start)
+    header_block = source[layout_start:layout_end]
+    assert 'holder["role_query_btn"]' in header_block
+    assert 'holder["role_area"]' in header_block
+    assert header_block.index('holder["role_area"]') < header_block.index(
+        'holder["verify_btn"]'
+    )
+    # 页面底部不再单独建「道聚城绑定角色」卡片
+    assert "# 卡片 2：道聚城绑定角色" not in source
+
+
+def test_bound_role_auto_shows_after_djc_login_and_verify() -> None:
+    """道聚城登录成功后自动显示绑定角色；手动登录态检测通过时也同步显示。"""
+    from app.ui.pages import accounts_page
+
+    source = Path(accounts_page.__file__).read_text(encoding="utf-8")
+    # 道聚城扫码成功分支
+    djc_start = source.index("def open_djc_qr_dialog")
+    djc_block = source[djc_start : djc_start + 2600]
+    assert "query_role_silent(aid)" in djc_block
+    # 手动检测
+    verify_start = source.index("async def manual_verify")
+    verify_block = source[verify_start : verify_start + 1800]
+    assert "result.qc_status == STATUS_OK" in verify_block
+    assert "await query_role_silent(aid)" in verify_block
+    # 浏览器/官方登录统一收尾
+    login_start = source.index("async def refresh_after_login")
+    login_block = source[login_start : login_start + 1300]
+    assert "await query_role_silent(aid)" in login_block
+
+
+def test_login_channel_header_buttons_share_same_style() -> None:
+    """「登录渠道」标题行的 4 个按钮（查询绑定角色/登录态检测/登录说明/登录设置）版式一致。"""
+    from app.ui.pages import accounts_page
+
+    source = Path(accounts_page.__file__).read_text(encoding="utf-8")
+    start = source.index('_header("登录渠道", "🔑")')
+    end = source.index('holder["cred_area"]', start)
+    block = source[start:end]
+    assert block.count('props("outline size=sm")') == 4
+    for label in ("查询绑定角色", "登录态检测", "登录说明", "登录设置"):
+        assert label in block

@@ -381,6 +381,10 @@ body {
 }
 .ah-channel-cell.ah-channel-primary { border-left: 3px solid var(--ah-primary); }
 .ah-channel-cell.ah-channel-derived { opacity: .78; }
+/* 道聚城绑定角色：紧跟「登录渠道」标题右侧的空白处 */
+.ah-role-inline {
+  border-left: 1px solid var(--ah-border); padding-left: 12px;
+}
 .ah-guide-card { background: var(--ah-surface-2); }
 .ah-guide-step { gap: 5px !important; color: var(--ah-text-dim); }
 .ah-guide-step.is-done { color: var(--ah-positive); }

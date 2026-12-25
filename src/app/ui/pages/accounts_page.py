@@ -301,8 +301,22 @@ def render(settings: Settings) -> None:
         area.classes(add=css, remove="ah-badge-positive ah-badge-negative")
 
     # ---------- 渠道卡片 + 高级凭证 ----------
+    def primary_channel_buttons(key: str) -> list[tuple[str, str, Callable[..., Any]]]:
+        """主渠道的两个登录入口：官方登录 + 备用网页/回填登录。"""
+        spec = services.PRIMARY_CHANNEL_ACTIONS.get(key)
+        if spec is None:
+            return []
+        first, second = spec
+        if key == "qq":
+            return [(*first, lambda: open_channel("qq")), (*second, do_qr_browser)]
+        if key == "djc":
+            return [(*first, lambda: open_channel("djc")), (*second, do_djc_browser)]
+        if key == "helper":
+            return [(*first, lambda: open_channel("helper")), (*second, open_relay_dialog)]
+        return []
+
     def refresh_credentials() -> None:
-        """主渠道就绪度卡片：只显示三个主码；论坛/心悦与其他导入方式在下方折叠区。"""
+        """主渠道就绪度卡片：三个主码各含官方登录与备用入口；论坛/心悦/云游戏在折叠区。"""
         area = holder.get("cred_area")
         if not isinstance(area, ui.column):
             return
@@ -311,6 +325,7 @@ def render(settings: Settings) -> None:
         if not aid:
             with area:
                 ui.label("请先在顶部选择账号").classes("ah-muted text-caption")
+            refresh_colg_area()
             refresh_extra_credentials()
             refresh_guide()
             return
@@ -327,7 +342,8 @@ def render(settings: Settings) -> None:
                     else:
                         icon_name = "check_circle" if st.ready else "radio_button_unchecked"
                         icon_color = "positive" if st.ready else "grey"
-                        sub_text = "已就绪" if st.ready else "待配置：" + "、".join(st.missing)
+                        # 未配置时不再显示技术键名提示
+                        sub_text = "已就绪" if st.ready else ""
                         sub_cls = (
                             "text-caption text-positive" if st.ready else "text-caption ah-muted"
                         )
@@ -336,31 +352,71 @@ def render(settings: Settings) -> None:
                     step_no = services.channel_step_no(st.key)
                     name = f"{step_no} {st.label}" if step_no else st.label
                     with ui.row().classes(
-                        "items-center gap-2 q-px-sm q-py-xs ah-channel-cell ah-channel-primary"
+                        "items-start gap-2 q-px-sm q-py-xs ah-channel-cell ah-channel-primary"
                     ):
-                        ui.icon(icon_name, color=icon_color, size="18px").tooltip(
-                            f"{detail}\n{purpose}" if detail else purpose
-                        )
+                        ui.icon(icon_name, color=icon_color, size="18px").classes(
+                            "q-mt-xs"
+                        ).tooltip(f"{detail}\n{purpose}" if detail else purpose)
                         with ui.column().classes("gap-0 flex-1 min-w-0"):
                             ui.label(name).classes("text-sm font-bold ellipsis").tooltip(purpose)
-                            ui.label(sub_text).classes(sub_cls)
-                        action_label, action_icon = services.channel_action(st.key)
-                        # 已就绪渠道弱化为「重新扫码」，避免和新用户首次登录混淆
-                        if st.ready and "扫码" in action_label:
-                            action_label = "重新扫码"
-                        ui.button(
-                            action_label,
-                            icon=action_icon,
-                            on_click=lambda _, k=st.key: open_channel(k),
-                        ).classes("ah-btn").props(
-                            "flat size=sm" if st.ready else "flat size=sm color=primary"
-                        ).tooltip(f"{action_label}：{st.label}｜{purpose}")
+                            if sub_text:
+                                ui.label(sub_text).classes(sub_cls)
+                            if st.key == "helper":
+                                ui.label(services.HELPER_LOGIN_NOTE).classes(
+                                    "text-caption ah-muted"
+                                ).style("white-space:normal")
+                            with ui.row().classes("items-center gap-1 flex-wrap q-mt-xs"):
+                                for btn_label, btn_icon, handler in primary_channel_buttons(st.key):
+                                    ui.button(
+                                        btn_label,
+                                        icon=btn_icon,
+                                        on_click=handler,
+                                    ).classes("ah-btn").props(
+                                        "flat size=sm color=primary"
+                                        if not st.ready
+                                        else "flat size=sm"
+                                    ).tooltip(f"{btn_label}：{st.label}｜{purpose}")
+        refresh_colg_area()
         refresh_extra_credentials()
         refresh_guide()
         sync_credentials_changed()
 
+    def refresh_colg_area() -> None:
+        """「助手凭证」后面的 COLG 论坛 Cookie 行：唯一入口为「网页扫码登录」。"""
+        area = holder.get("colg_area")
+        if not isinstance(area, ui.column):
+            return
+        area.clear()
+        aid = selected["id"]
+        if not aid:
+            return
+        creds = services.list_credential_values(aid, settings)
+        colg_ready = bool(creds.get(services.COLG_COOKIE_KEY))
+        with area:
+            with ui.row().classes("w-full items-center gap-3 q-px-sm q-py-sm ah-channel-row"):
+                ui.icon(
+                    "check_circle" if colg_ready else "radio_button_unchecked",
+                    color="positive" if colg_ready else "grey",
+                    size="20px",
+                )
+                with ui.column().classes("gap-0 flex-1"):
+                    ui.label("COLG 论坛 Cookie").classes("text-sm font-bold")
+                    if colg_ready:
+                        ui.label("已保存，监控脚本可用 --account-id 读取").classes(
+                            "text-caption text-positive"
+                        )
+                    else:
+                        ui.label("COLG 活动帖登录态").classes("text-caption ah-muted")
+                ui.button(
+                    "网页扫码登录",
+                    icon="qr_code",
+                    on_click=open_colg_cookie_dialog,
+                ).classes("ah-btn").props(
+                    "flat size=sm" if colg_ready else "flat size=sm color=primary"
+                )
+
     def refresh_extra_credentials() -> None:
-        """「其他」区的云游戏票据与 COLG Cookie 输入状态。"""
+        """「其他」区：DNF 论坛 / 心悦（派生渠道）与 START 云游戏凭证。"""
         area = holder.get("extra_area")
         if not isinstance(area, ui.column):
             return
@@ -372,7 +428,6 @@ def render(settings: Settings) -> None:
             return
 
         statuses = {st.key: st for st in services.channel_statuses(aid, settings)}
-        creds = services.list_credential_values(aid, settings)
 
         def render_row(
             label: str,
@@ -417,17 +472,8 @@ def render(settings: Settings) -> None:
         render_row(
             "START 云游戏 Token",
             bool(start and start.ready),
-            "已导入 Token" if start and start.ready else "待配置：start_token",
+            "已导入 Token" if start and start.ready else "未导入 Token",
             [("导入 Token", "key", open_start_token_dialog)],
-        )
-        colg_ready = bool(creds.get(services.COLG_COOKIE_KEY))
-        render_row(
-            "COLG 论坛 Cookie",
-            colg_ready,
-            "已保存，监控脚本可用 --account-id 读取"
-            if colg_ready
-            else "待配置：colg_cookie（COLG 活动帖登录态）",
-            [("登录", "qr_code", open_colg_cookie_dialog)],
         )
 
     # ---------- 弹窗：START 云游戏 start_token 导入 ----------
@@ -784,7 +830,7 @@ def render(settings: Settings) -> None:
                     aid = services.create_empty_account(account_name, settings)
                     message = (
                         f"账号「{account_name}」已创建（#{aid}），"
-                        "可点「扫码登录」补充登录态"
+                        "可点「QQ 官方登录」补充登录态"
                     )
                 except Exception as exc:  # noqa: BLE001
                     ui.notify(f"添加失败：{exc}", type="negative")
@@ -974,70 +1020,6 @@ def render(settings: Settings) -> None:
                 )
         dlg.open()
 
-    # ---------- 弹窗：写入凭证 ----------
-    def open_set_cred_dialog() -> None:
-        if not selected["id"]:
-            ui.notify("请先在左侧选择账号", type="warning")
-            return
-        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:440px"):
-            ui.label("写入凭证").classes("ah-title q-mb-md")
-            key = ui.input("凭证名", placeholder="如 helper_token / bbs_cookie").classes("w-full")
-            value = ui.input("凭证值").classes("w-full")
-
-            def do_set() -> None:
-                if not key.value or not value.value or not selected["id"]:
-                    ui.notify("请填写凭证名和值", type="warning")
-                    return
-                try:
-                    services.set_credential_value(selected["id"], key.value, value.value, settings)
-                    ui.notify(f"凭证 {key.value} 已保存", type="positive")
-                    dlg.close()
-                    refresh_credentials()
-                except Exception as exc:  # noqa: BLE001
-                    ui.notify(f"写入失败：{exc}", type="negative")
-
-            with ui.row().classes("w-full justify-end q-mt-md gap-2"):
-                ui.button("取消", on_click=dlg.close).classes("ah-btn").props("flat")
-                ui.button("保存", icon="save", on_click=do_set).classes("ah-btn").props(
-                    "color=primary"
-                )
-        dlg.open()
-
-    # ---------- 弹窗：助手链接 ----------
-    def open_helper_dialog() -> None:
-        if not selected["id"]:
-            ui.notify("请先在左侧选择账号", type="warning")
-            return
-        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:520px"):
-            ui.label("导入助手分享链接").classes("ah-title q-mb-sm")
-            ui.label("粘贴助手活动「三国谋定天下 → 分享到微博」得到的链接").classes(
-                "ah-muted text-caption"
-            )
-            url = (
-                ui.input("分享链接")
-                .classes("w-full")
-                .props("placeholder=https://game.bilibili.com/nslg/...userId=...&token=...")
-            )
-
-            def do_import() -> None:
-                if not url.value or not selected["id"]:
-                    ui.notify("请粘贴链接", type="warning")
-                    return
-                try:
-                    keys = services.do_helper_link_import(selected["id"], url.value, settings)
-                    ui.notify(f"已导入凭证：{', '.join(keys)}", type="positive")
-                    dlg.close()
-                    refresh_credentials()
-                except Exception as exc:  # noqa: BLE001
-                    ui.notify(f"导入失败：{exc}", type="negative")
-
-            with ui.row().classes("w-full justify-end q-mt-md gap-2"):
-                ui.button("取消", on_click=dlg.close).classes("ah-btn").props("flat")
-                ui.button("导入", icon="link", on_click=do_import).classes("ah-btn").props(
-                    "color=primary"
-                )
-        dlg.open()
-
     # ---------- 弹窗：助手凭证扫码（纯 HTTP 主用） ----------
     def open_helper_qr_dialog() -> None:
         aid = selected["id"]
@@ -1104,15 +1086,6 @@ def render(settings: Settings) -> None:
                 .style("border:1px solid var(--ah-border)")
             )
             status_label = ui.label("正在获取二维码…").classes("ah-muted text-caption")
-
-            def switch_to_relay() -> None:
-                on_close()
-                dlg.close()
-                open_relay_dialog()
-
-            ui.button("备用：网页回填", icon="link", on_click=switch_to_relay).classes(
-                "ah-btn q-mt-sm"
-            ).props("flat size=sm")
             ui.button(
                 "取消", on_click=lambda: _cleanup_and_close(on_close, dlg)
             ).classes("ah-btn q-mt-sm").props("flat")
@@ -1178,16 +1151,6 @@ def render(settings: Settings) -> None:
                     timer.deactivate()
                 dlg.close()
 
-        async def switch_to_browser() -> None:
-            on_close()
-            dlg.close()
-            if _in_container():
-                ui.notify("容器内无图形界面，请用手机扫码或手动导入 Cookie", type="warning")
-                return
-            if not browser_kernel_ready():
-                return
-            await do_qr_browser()
-
         with (
             ui.dialog() as dlg,
             ui.card().classes("ah-card q-pa-lg items-center").style("min-width:360px"),
@@ -1203,11 +1166,6 @@ def render(settings: Settings) -> None:
                 .style("border:1px solid var(--ah-border)")
             )
             status_label = ui.label("正在获取二维码…").classes("ah-muted text-caption")
-            ui.button(
-                "备用：浏览器扫码", icon="open_in_browser", on_click=switch_to_browser
-            ).classes("ah-btn q-mt-sm").props("flat size=sm").tooltip(
-                "需要本机浏览器内核；未安装时会提示回启动窗口下载，不会自动下载"
-            )
             ui.button(
                 "取消", on_click=lambda: _cleanup_and_close(on_close, dlg)
             ).classes("ah-btn q-mt-sm").props("flat")
@@ -1266,22 +1224,14 @@ def render(settings: Settings) -> None:
                     )
                     refresh_credentials()
                     state.notify_account_changed()
+                    # 道聚城登录成功后自动展示绑定角色
+                    asyncio.create_task(query_role_silent(aid))
                 except Exception as exc:  # noqa: BLE001
                     ui.notify(f"写入失败：{exc}", type="negative")
                 timer = timer_holder["obj"]
                 if timer:
                     timer.deactivate()
                 dlg.close()
-
-        async def switch_to_browser() -> None:
-            on_close()
-            dlg.close()
-            if _in_container():
-                ui.notify("容器内无图形界面，请用手机扫码或手动导入 Cookie", type="warning")
-                return
-            if not browser_kernel_ready():
-                return
-            await with_account(services.do_qc_login)
 
         with (
             ui.dialog() as dlg,
@@ -1298,11 +1248,6 @@ def render(settings: Settings) -> None:
                 .style("border:1px solid var(--ah-border)")
             )
             status_label = ui.label("正在获取二维码…").classes("ah-muted text-caption")
-            ui.button(
-                "备用：浏览器扫码", icon="open_in_browser", on_click=switch_to_browser
-            ).classes("ah-btn q-mt-sm").props("flat size=sm").tooltip(
-                "需要本机浏览器内核；未安装时会提示回启动窗口下载，不会自动下载"
-            )
             ui.button(
                 "取消", on_click=lambda: _cleanup_and_close(on_close, dlg)
             ).classes("ah-btn q-mt-sm").props("flat")
@@ -1349,90 +1294,6 @@ def render(settings: Settings) -> None:
             with ui.row().classes("w-full justify-end q-mt-md"):
                 ui.button("关闭", on_click=dlg.close).classes("ah-btn").props("flat")
         dlg.open()
-
-    # ---------- 弹窗：助手 WebView 自动抓取 ----------
-    def open_helper_cdp_dialog() -> None:
-        aid = selected["id"]
-        if not aid:
-            ui.notify("请先在左侧选择账号", type="warning")
-            return
-        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:520px"):
-            ui.label("从手机自动导入助手凭证").classes("ah-title q-mb-sm")
-            ui.label(
-                "用 USB 连接手机并授权 adb，在 DNF 助手 App 里打开「编年有礼 / 编年史」页面。"
-                "脚本会通过 WebView 调试通道自动读取票据，无需复制链接。"
-            ).classes("ah-muted text-caption")
-            ui.label("点击下方按钮后开始抓取。").classes("ah-muted text-caption")
-
-            async def do_capture() -> None:
-                aid = selected["id"]
-                if not aid:
-                    ui.notify("请先选择账号", type="warning")
-                    return
-                dlg.close()
-                ui.notify("正在等待手机打开编年史页面（最长 120 秒）…")
-                try:
-                    keys = await run.io_bound(
-                        lambda: services.do_helper_cdp_import(aid, settings, timeout=120.0)
-                    )
-                except Exception as exc:  # noqa: BLE001
-                    ui.notify(f"自动抓取失败：{exc}", type="negative")
-                    return
-                ui.notify(f"已自动导入凭证：{', '.join(keys)}", type="positive")
-                refresh_credentials()
-
-            with ui.row().classes("w-full justify-end q-mt-md gap-2"):
-                ui.button("取消", on_click=dlg.close).classes("ah-btn").props("flat")
-                ui.button("开始抓取", icon="phone_android", on_click=do_capture).classes(
-                    "ah-btn"
-                ).props("color=primary")
-        dlg.open()
-
-    # ---------- 弹窗：道聚城 cookie 导入 ----------
-    def open_qc_import_dialog() -> None:
-        if not selected["id"]:
-            ui.notify("请先在左侧选择账号", type="warning")
-            return
-        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:560px"):
-            ui.label("导入道聚城 Cookie").classes("ah-title q-mb-sm")
-            ui.label(
-                "从浏览器登录后复制包含 openid / access_token 的完整 cookie 字符串粘贴到下方"
-            ).classes("ah-muted text-caption")
-            cookie_input = (
-                ui.input("Cookie 字符串")
-                .classes("w-full")
-                .props("placeholder=openid=xxx; access_token=xxx; ...")
-            )
-
-            def do_import() -> None:
-                if not cookie_input.value or not selected["id"]:
-                    ui.notify("请粘贴 cookie", type="warning")
-                    return
-                try:
-                    services.do_qc_import(selected["id"], cookie_input.value, settings)
-                    ui.notify("道聚城登录态已导入", type="positive")
-                    dlg.close()
-                    refresh_credentials()
-                except Exception as exc:  # noqa: BLE001
-                    ui.notify(f"导入失败：{exc}", type="negative")
-
-            with ui.row().classes("w-full justify-end q-mt-md gap-2"):
-                ui.button("取消", on_click=dlg.close).classes("ah-btn").props("flat")
-                ui.button("导入", icon="content_paste", on_click=do_import).classes("ah-btn").props(
-                    "color=primary"
-                )
-        dlg.open()
-
-    def do_qc_clear() -> None:
-        if not selected["id"]:
-            ui.notify("请先在左侧选择账号", type="warning")
-            return
-        try:
-            services.do_qc_clear(selected["id"], settings)
-            ui.notify("道聚城登录态已清除", type="positive")
-            refresh_credentials()
-        except Exception as exc:  # noqa: BLE001
-            ui.notify(f"清除失败：{exc}", type="negative")
 
     # ---------- 二维码投屏 ----------
     def open_qr_dialog(account_id: int | None, name: str, channel: str = "qq") -> None:
@@ -1581,6 +1442,15 @@ def render(settings: Settings) -> None:
         finally:
             active_login["cancel"] = None
 
+    async def do_djc_browser() -> None:
+        """道聚城备用：有头浏览器登录（容器内不可用，需先检测内核）。"""
+        if _in_container():
+            ui.notify("容器内无图形界面，请用手机扫码登录", type="warning")
+            return
+        if not browser_kernel_ready():
+            return
+        await with_account(services.do_qc_login)
+
     def apply_verify_result(aid: int, result: SessionCheckResult) -> None:
         """探测结果写回共享缓存，并同步工作台总览与顶部状态灯。"""
         account = next((a for a in list_accounts() if a.id == aid), None)
@@ -1609,7 +1479,6 @@ def render(settings: Settings) -> None:
         refresh_accounts()
         refresh_accounts_meta()
         refresh_credentials()
-        refresh_role_area()
         ui.notify(message, type="positive")
         if selected["id"] != aid:
             return
@@ -1619,6 +1488,9 @@ def render(settings: Settings) -> None:
             return
         if selected["id"] == aid:
             apply_verify_result(aid, result)
+            if result.qc_status == STATUS_OK:
+                # 道聚城登录成功后自动展示绑定角色
+                await query_role_silent(aid)
 
     async def auto_verify() -> None:
         """进页 / 切账号 / 凭证变更后自动做一次只读探测，结果共享给工作台。
@@ -1679,6 +1551,9 @@ def render(settings: Settings) -> None:
             asyncio.create_task(auto_verify())
             return
         apply_verify_result(aid, result)
+        if result.qc_status == STATUS_OK:
+            # 登录态检测通过时同步显示道聚城绑定角色
+            await query_role_silent(aid)
         statuses = (result.skey_status, result.qc_status, result.helper_status)
         if STATUS_INVALID in statuses:
             invalid = [
@@ -1707,15 +1582,31 @@ def render(settings: Settings) -> None:
         area.clear()
         with area:
             if view is None:
-                ui.label("点击「查询绑定角色」查看当前账号在道聚城绑定的 DNF 角色。").classes(
-                    "ah-muted text-caption"
+                ui.label("道聚城登录或检测后自动显示").classes(
+                    "text-caption ah-muted"
                 )
                 return
             color = "text-positive" if view.found else "text-negative"
             icon = "🎮" if view.found else "⚠"
-            ui.label(f"{icon} {view.text}").classes(f"text-sm q-mb-xs {color}")
+            ui.label(f"{icon} {view.text}").classes(
+                f"text-sm q-mb-xs {color}"
+            ).style("white-space:normal")
             for line in view.details:
-                ui.label(f"· {line}").classes("ah-muted text-caption")
+                ui.label(f"· {line}").classes("ah-muted text-caption").style(
+                    "white-space:normal"
+                )
+
+    async def query_role_silent(aid: int) -> None:
+        """登录/检测确认道聚城有效后，后台查绑定角色并显示（失败不打断主流程）。"""
+        if selected["id"] != aid:
+            return
+        try:
+            view = await run.io_bound(services.query_bound_dnf_role, aid, settings)
+        except Exception as exc:  # noqa: BLE001
+            view = services.BoundRoleView(False, f"查询失败：{exc}")
+        if selected["id"] != aid:
+            return
+        refresh_role_area(view)
 
     async def do_query_role() -> None:
         aid = selected["id"]
@@ -1728,9 +1619,11 @@ def render(settings: Settings) -> None:
             query_btn.props("loading")
         try:
             view = await run.io_bound(services.query_bound_dnf_role, aid, settings)
-            refresh_role_area(view)
+            if selected["id"] == aid:
+                refresh_role_area(view)
         except Exception as exc:  # noqa: BLE001
-            refresh_role_area(services.BoundRoleView(False, f"查询失败：{exc}"))
+            if selected["id"] == aid:
+                refresh_role_area(services.BoundRoleView(False, f"查询失败：{exc}"))
         finally:
             query_btn = holder.get("role_query_btn")
             if isinstance(query_btn, ui.button):
@@ -1803,7 +1696,7 @@ def render(settings: Settings) -> None:
                         "text-sm font-bold"
                     )
                     ui.label(
-                        "请依次点击下方 ① QQ 主态、② 道聚城、③ 助手的扫码按钮，"
+                        "请依次点击下方 ① QQ 主态、② 道聚城、③ 助手凭证的「QQ 官方登录」按钮，"
                         "用手机 QQ 扫码；论坛与心悦会自动补齐，扫码后自动验证登录态。"
                     ).classes("text-caption ah-muted")
 
@@ -1827,12 +1720,20 @@ def render(settings: Settings) -> None:
 
     # 卡片 1：登录渠道（主码在前；其他方式收进同一卡片内的折叠区）
     with ui.card().classes("ah-card q-pa-md w-full q-mb-md"):
-        with ui.row().classes("w-full items-center justify-between flex-wrap gap-2"):
+        with ui.row().classes("w-full items-center gap-3 flex-wrap"):
             _header("登录渠道", "🔑")
+            # 道聚城绑定角色紧跟标题「登录渠道」右侧，不与右侧操作按钮混在一起
+            with ui.row().classes("items-center gap-2 flex-1 min-w-0 ah-role-inline"):
+                holder["role_query_btn"] = ui.button(
+                    "查询绑定角色", icon="person_search", on_click=do_query_role
+                ).classes("ah-btn").props("outline size=sm").tooltip(
+                    "只读查询当前账号在道聚城绑定的 DNF 角色"
+                )
+                holder["role_area"] = ui.column().classes("gap-0 flex-1 min-w-0")
             with ui.row().classes("items-center gap-2"):
                 holder["verify_btn"] = ui.button(
                     "登录态检测", icon="verified_user", on_click=manual_verify
-                ).classes("ah-btn").props("color=primary size=sm").tooltip(
+                ).classes("ah-btn").props("outline size=sm").tooltip(
                     "只读检测当前账号三路登录态；具体哪路失效在下方渠道行显示，结果同步到工作台与顶部状态灯"
                 )
                 ui.button(
@@ -1846,10 +1747,13 @@ def render(settings: Settings) -> None:
                     "设置默认重登方式（含级联）、保存 QQ 密码、立即账密登录"
                 )
         ui.label(
-            "按顺序扫上面三个码（QQ 主态 / 道聚城 / 助手）即可；论坛、心悦会随之自动补齐，"
-            "已收进下方「其他登录」。登录态按字段合并，不会互相覆盖。"
+            "三个主登录态各有两个入口：「QQ 官方登录」走纯 HTTP 扫码；"
+            "「网页扫码 / 浏览器网页 / 扫码回填」为备用方式，其中网页与浏览器登录需要浏览器内核。"
+            "论坛、心悦会随主态/道聚城登录自动补齐，已收进下方「其他登录」。"
         ).classes("text-caption ah-muted")
         holder["cred_area"] = ui.column().classes("w-full q-mt-sm")
+        # COLG 论坛紧跟在三个主渠道（助手凭证）后面
+        holder["colg_area"] = ui.column().classes("w-full q-mt-xs")
 
         # 放在同一张卡片内，避免“其他”凭证排到页面底部。
         with ui.expansion("其他登录 / 导入方式", icon="more_horiz").classes(
@@ -1857,51 +1761,9 @@ def render(settings: Settings) -> None:
         ):
             _header("派生渠道 / 云游戏凭证", "🎮")
             ui.label(
-                "论坛、心悦通常由主态/道聚城登录后自动补齐；START 云游戏 Token 在此导入；"
-                "COLG 论坛 Cookie 供活动帖监控使用。"
+                "DNF 论坛、心悦通常由主态/道聚城登录后自动补齐；START 云游戏 Token 在此导入。"
             ).classes("ah-muted text-caption q-mb-sm")
             holder["extra_area"] = ui.column().classes("w-full q-mb-sm")
-            _header("备用登录方式", "🔁")
-            ui.label("主用扫码失败时的备用方式；助手凭证主用为「扫码登录」，这里保留网页回填").classes(
-                "ah-muted text-caption q-mb-sm"
-            )
-            with ui.row().classes("w-full gap-2 flex-wrap"):
-                ui.button("助手网页回填", icon="qr_code", on_click=open_relay_dialog).classes(
-                    "ah-btn"
-                ).props("outline size=sm").tooltip(
-                    "备用：手机扫码打开页面 → 唤起助手分享 → 粘贴链接回填"
-                )
-                ui.button("QC导入", icon="content_paste", on_click=open_qc_import_dialog).classes(
-                    "ah-btn"
-                ).props("outline size=sm").tooltip("粘贴 cookie 导入道聚城登录态")
-                ui.button("QC清除", icon="delete", on_click=do_qc_clear).classes("ah-btn").props(
-                    "outline size=sm color=negative"
-                )
-                ui.button(
-                    "助手链接", icon="link", on_click=open_helper_dialog
-                ).classes("ah-btn").props("outline size=sm")
-                ui.button(
-                    "手机自动抓取", icon="phone_android", on_click=open_helper_cdp_dialog
-                ).classes("ah-btn").props("outline size=sm").tooltip(
-                    "实验性：仅当助手 WebView 开启 DevTools 调试时可用"
-                )
-                ui.button("写入凭证", icon="add", on_click=open_set_cred_dialog).classes(
-                    "ah-btn"
-                ).props("outline size=sm")
-            ui.label("编年史的搭档 / 兑换清单 / 抽奖开关已移到工作台对应活动的「设置」里。").classes(  # noqa: E501
-                "ah-muted text-caption q-mt-sm"
-            )
-
-    # 卡片 2：道聚城绑定角色（查询入口与结果同处一张卡，不再让按钮和展示分离）
-    with ui.card().classes("ah-card q-pa-md w-full"):
-        with ui.row().classes("w-full items-center justify-between flex-wrap gap-2"):
-            _header("道聚城绑定角色", "🎮")
-            holder["role_query_btn"] = ui.button(
-                "查询绑定角色", icon="person_search", on_click=do_query_role
-            ).classes("ah-btn").props("outline size=sm").tooltip(
-                "只读查询当前账号在道聚城绑定的 DNF 角色"
-            )
-        holder["role_area"] = ui.column().classes("w-full q-mt-sm")
 
     # 两页共用同一份登录态缓存：本页负责明细与重处理，工作台负责总览，
     # 任一侧检测或凭证变更都会同步另一侧与顶部状态灯。
@@ -1910,5 +1772,6 @@ def render(settings: Settings) -> None:
     refresh_accounts()
     refresh_credentials()
     refresh_accounts_meta()
+    refresh_role_area()
     # 进页即自动探测一次（只读），结果同步到共享缓存
     ui.timer(0.3, lambda: asyncio.create_task(auto_verify()), once=True)

@@ -1439,3 +1439,37 @@ def test_launcher_browser_status_mentions_driver_only(
     obj._render_browser_action(True)
     assert "已安装" in str(obj._browser_action_text.value)
     assert packed[-1][0] == "hide"
+
+
+def test_launcher_restart_service_clears_update_apply_button(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """点「重启主服务」后蓝色按钮要进入处理中并最终变灰，不能一直亮着。"""
+    from app.desktop import service as svc
+
+    obj, _events, _actions = _fake_launcher(running=True, background=True)
+    obj._activity_status = _FakeVar("")  # type: ignore[attr-defined]
+    obj._update_apply_mode = "restart_service"  # type: ignore[attr-defined]
+    obj._update_apply_button.set(
+        text="重启主服务", command=obj._restart_service_async, disabled=False
+    )  # type: ignore[attr-defined]
+    obj._service.start = lambda: svc.ServiceStatus(True, "started")  # type: ignore[attr-defined]
+    obj._service.stop = lambda: svc.ServiceStatus(True, "stopped")  # type: ignore[attr-defined]
+
+    seen: list[tuple[str, bool]] = []
+
+    def fake_run(action, kind):  # type: ignore[no-untyped-def]
+        # 线程启动瞬间按钮应处于「正在重启…」禁用态
+        seen.append((obj._update_apply_button.text, obj._update_apply_button.disabled))  # type: ignore[attr-defined]
+        obj._queue.put((kind, action()))  # type: ignore[attr-defined]
+
+    monkeypatch.setattr(obj, "_run_in_thread", fake_run)
+    monkeypatch.setattr(obj, "_refresh_service_state", lambda: None)
+
+    obj._restart_service_async()  # type: ignore[attr-defined]
+    obj._poll_queue()  # type: ignore[attr-defined]
+
+    assert seen == [("正在重启…", True)]
+    assert obj._update_apply_button.text == "立即更新"  # type: ignore[attr-defined]
+    assert obj._update_apply_button.disabled is True  # type: ignore[attr-defined]
+    assert "已重启" in obj._update_status.value  # type: ignore[attr-defined]

@@ -53,12 +53,19 @@ def test_colg_qr_session_stop_closes_cleanly() -> None:
 
 
 def test_accounts_page_colg_entry_is_login_button() -> None:
-    """COLG 入口是「登录」（扫码），不是「导入 Cookie」，避免误导手工粘贴。"""
+    """COLG 入口已移到助手凭证后面，唯一按钮是「网页扫码登录」。"""
     from app.ui.pages import accounts_page
 
     src = Path(accounts_page.__file__).read_text(encoding="utf-8")
-    assert '[("登录", "qr_code", open_colg_cookie_dialog)]' in src
+    assert "def refresh_colg_area" in src
+    assert '"网页扫码登录"' in src
+    assert "on_click=open_colg_cookie_dialog" in src
+    assert '[("登录", "qr_code", open_colg_cookie_dialog)]' not in src
     assert '[("导入 Cookie"' not in src
+    # COLG 不再出现在「其他登录导入方式」里
+    start = src.index("def refresh_extra_credentials")
+    end = src.index("def open_start_token_dialog", start)
+    assert "COLG" not in src[start:end]
 
 
 def test_colg_dialog_gates_qr_on_browser_kernel() -> None:

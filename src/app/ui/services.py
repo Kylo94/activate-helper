@@ -165,11 +165,11 @@ CHANNEL_PURPOSES = {
 PRIMARY_QR_CHANNELS = ("qq", "djc", "helper")
 # 渠道行右侧直接显示可执行动作，避免只放「…」图标让人以为没有登录入口。
 CHANNEL_ACTION_LABELS = {
-    "qq": "扫码登录",
-    "djc": "QC 登录",
+    "qq": "QQ 官方登录",
+    "djc": "QQ 官方登录",
     "bbs": "论坛登录",
     "xinyue": "心悦登录",
-    "helper": "扫码登录",
+    "helper": "QQ 官方登录",
     "start": "导入 Token",
 }
 CHANNEL_ACTION_ICONS = {
@@ -180,6 +180,14 @@ CHANNEL_ACTION_ICONS = {
     "helper": "qr_code",
     "start": "key",
 }
+# 三个主渠道各有两个登录入口：官方纯 HTTP 扫码，以及备用网页/回填登录。
+PRIMARY_CHANNEL_ACTIONS: dict[str, tuple[tuple[str, str], tuple[str, str]]] = {
+    "qq": (("QQ 官方登录", "qr_code"), ("网页扫码登录", "open_in_browser")),
+    "djc": (("QQ 官方登录", "login"), ("浏览器网页登录", "open_in_browser")),
+    "helper": (("QQ 官方登录", "qr_code"), ("扫码回填登录", "link")),
+}
+# 助手凭证两种登录方式对手机端的影响说明。
+HELPER_LOGIN_NOTE = "QQ 官方登录会挤掉手机的应用，扫码回填的不会挤掉手机"
 
 
 def channel_action(key: str) -> tuple[str, str]:
