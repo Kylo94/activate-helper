@@ -1473,3 +1473,186 @@ def test_launcher_restart_service_clears_update_apply_button(
     assert obj._update_apply_button.text == "立即更新"  # type: ignore[attr-defined]
     assert obj._update_apply_button.disabled is True  # type: ignore[attr-defined]
     assert "已重启" in obj._update_status.value  # type: ignore[attr-defined]
+
+
+def test_main_service_wait_until_ready_requires_health_probe(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """进程拉起后必须等 /health 返回 200 才算启动完成，不能刚 spawn 就报成功。"""
+    monkeypatch.setattr(service, "user_data_dir", lambda: tmp_path)
+
+    class AliveProcess:
+        pid = 4321
+
+        def poll(self) -> None:
+            return None
+
+    controller = service.MainService(lambda *_a, **_k: AliveProcess())
+    assert controller.start().ok is True
+
+    probes: list[str] = []
+    answers = iter([False, False, True])
+
+    def fake_probe(url: str) -> bool:
+        probes.append(url)
+        return next(answers)
+
+    monkeypatch.setattr(service, "_probe_health", fake_probe)
+    monkeypatch.setattr(service.time, "sleep", lambda _s: None)
+    ready = controller.wait_until_ready(timeout=5)
+    assert ready.ok is True
+    assert "就绪" in ready.message
+    assert probes == [service.DEFAULT_URL] * 3
+    controller._release()
+
+
+def test_probe_health_hits_health_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    """健康探测必须请求 /health，并且只有 200 才算就绪。"""
+    seen: list[str] = []
+
+    class Response:
+        status = 200
+
+        def __enter__(self) -> Response:
+            return self
+
+        def __exit__(self, *_a: object) -> None:
+            return None
+
+    def fake_urlopen(url: str, timeout: float = 0) -> Response:
+        seen.append(url)
+        assert timeout > 0
+        return Response()
+
+    monkeypatch.setattr(service.urllib.request, "urlopen", fake_urlopen)
+    assert service._probe_health("http://127.0.0.1:8080/") is True
+    assert seen == ["http://127.0.0.1:8080/health"]
+
+    def boom(*_a: object, **_k: object) -> object:
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(service.urllib.request, "urlopen", boom)
+    assert service._probe_health("http://127.0.0.1:8080") is False
+
+
+def test_main_service_wait_until_ready_reports_exit_and_timeout(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(service, "user_data_dir", lambda: tmp_path)
+
+    class DeadProcess:
+        pid = 4322
+
+        def poll(self) -> int:
+            return 1
+
+    controller = service.MainService(lambda *_a, **_k: DeadProcess())
+    assert controller.start().ok is True
+    failed = controller.wait_until_ready(timeout=5)
+    assert failed.ok is False
+    assert "启动失败" in failed.message
+    controller._release()
+
+    monkeypatch.setattr(service, "_probe_health", lambda _url: False)
+
+    class AliveProcess:
+        pid = 4323
+
+        def poll(self) -> None:
+            return None
+
+    alive = service.MainService(lambda *_a, **_k: AliveProcess())
+    assert alive.start().ok is True
+    timed_out = alive.wait_until_ready(timeout=0)
+    assert timed_out.ok is False
+    assert "超时" in timed_out.message
+    alive._release()
+
+
+def test_launcher_start_shows_loading_until_service_ready(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """点「启动服务」立即进入加载动画，就绪后才切绿色「打开应用主页」。"""
+    obj, _events, _actions = _fake_launcher(running=False, background=True)
+
+    class RecordingButton:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, object]] = []
+
+        def set(self, **kw: object) -> None:
+            self.calls.append(dict(kw))
+
+    start_btn = RecordingButton()
+    stop_btn = RecordingButton()
+    obj._start_button = start_btn  # type: ignore[attr-defined]
+    obj._stop_button = stop_btn  # type: ignore[attr-defined]
+    obj._service_label = SimpleNamespace(set=lambda **_k: None)  # type: ignore[attr-defined]
+    obj._service_hint = _FakeVar("")  # type: ignore[attr-defined]
+    obj._service_starting = False  # type: ignore[attr-defined]
+    jobs: list[Any] = []
+    obj._run_in_thread = lambda action, kind: jobs.append((action, kind))  # type: ignore[attr-defined]
+
+    monkeypatch.setattr(
+        launcher.messagebox, "showerror", lambda *_a, **_k: None
+    )
+
+    obj._start_main_app()  # type: ignore[attr-defined]
+    assert obj._service_starting is True  # type: ignore[attr-defined]
+    loading_call = start_btn.calls[-1]
+    assert loading_call["text"] == "正在启动…"
+    assert loading_call["loading"] is True
+    assert loading_call["disabled"] is True
+    assert loading_call["variant"] == "primary"
+    assert "就绪后" in str(obj._service_hint.value)  # type: ignore[attr-defined]
+    assert jobs and jobs[-1][1] == "service"
+
+    # 启动任务在后台等 /health 就绪后才返回成功
+    ready = service.ServiceStatus(True, "主服务已就绪（后台运行，不弹浏览器）")
+    obj._queue.put(("service", ready))  # type: ignore[attr-defined]
+    obj._service = SimpleNamespace(  # type: ignore[attr-defined]
+        is_running=lambda: True,
+        stop=lambda: service.ServiceStatus(True, "主服务已关闭"),
+    )
+    obj._poll_queue()  # type: ignore[attr-defined]
+    done_call = start_btn.calls[-1]
+    assert done_call["text"] == "打开应用主页"
+    assert done_call["variant"] == "success"
+    assert done_call["loading"] is False
+    assert done_call["disabled"] is False
+    assert obj._service_starting is False  # type: ignore[attr-defined]
+
+
+def test_launcher_start_failure_restores_start_button(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """启动失败/超时后按钮要退出加载态并恢复为可重试的「启动服务」。"""
+    obj, _events, _actions = _fake_launcher(running=False, background=True)
+
+    class RecordingButton:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, object]] = []
+
+        def set(self, **kw: object) -> None:
+            self.calls.append(dict(kw))
+
+    start_btn = RecordingButton()
+    obj._start_button = start_btn  # type: ignore[attr-defined]
+    obj._stop_button = RecordingButton()  # type: ignore[attr-defined]
+    obj._service_label = SimpleNamespace(set=lambda **_k: None)  # type: ignore[attr-defined]
+    obj._service_hint = _FakeVar("")  # type: ignore[attr-defined]
+    obj._service_starting = True  # type: ignore[attr-defined]
+    errors: list[str] = []
+    monkeypatch.setattr(
+        launcher.messagebox, "showerror", lambda _title, msg: errors.append(msg)
+    )
+
+    obj._queue.put(  # type: ignore[attr-defined]
+        ("service", service.ServiceStatus(False, "主服务启动超时，请查看日志 desktop-service.log"))
+    )
+    obj._poll_queue()  # type: ignore[attr-defined]
+    final = start_btn.calls[-1]
+    assert final["text"] == "启动服务"
+    assert final["variant"] == "primary"
+    assert final["loading"] is False
+    assert final["disabled"] is False
+    assert errors and "超时" in errors[0]

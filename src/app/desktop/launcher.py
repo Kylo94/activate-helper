@@ -165,6 +165,9 @@ class _RoundButton(tk.Canvas):
         self._variant = variant
         self._disabled = False
         self._hover = False
+        self._loading = False
+        self._spin_angle = 0
+        self._spin_job: str | None = None
         self.bind("<Configure>", lambda _e: self._draw())
         self.bind("<Enter>", self._on_enter)
         self.bind("<Leave>", self._on_leave)
@@ -176,14 +179,27 @@ class _RoundButton(tk.Canvas):
         bg, hover_bg, fg, outline = self._PALETTE.get(
             self._variant, self._PALETTE["secondary"]
         )
-        if self._disabled:
+        if self._disabled and not self._loading:
             bg, fg, outline = _COLOR_IDLE_BG, _COLOR_MUTED, _COLOR_IDLE_BG
-        elif self._hover:
+        elif self._hover and not self._disabled:
             bg = hover_bg
         _round_rect(self, 0.5, 0.5, w - 0.5, h - 0.5, _RADIUS_BTN,
                     fill=bg, outline=outline)
-        self.create_text(w / 2, h / 2, text=self._text, fill=fg,
-                         font=_font(10, "bold"))
+        if self._loading:
+            # 加载态：文字左侧画旋转圆弧，表示服务正在启动
+            text_w = max(0, _estimate_text_width(self._text, 10) - 24)
+            sp_x = w / 2 - text_w / 2 - 10
+            cy = h / 2
+            self.create_arc(
+                sp_x - 6, cy - 6, sp_x + 6, cy + 6,
+                start=self._spin_angle, extent=270, style="arc",
+                outline=fg, width=2,
+            )
+            self.create_text(w / 2 + 8, cy, text=self._text, fill=fg,
+                             font=_font(10, "bold"))
+        else:
+            self.create_text(w / 2, h / 2, text=self._text, fill=fg,
+                             font=_font(10, "bold"))
 
     def set(
         self,
@@ -192,6 +208,7 @@ class _RoundButton(tk.Canvas):
         command: Callable[[], None] | None = None,
         variant: str | None = None,
         disabled: bool | None = None,
+        loading: bool | None = None,
     ) -> None:
         if text is not None:
             self._text = text
@@ -202,7 +219,38 @@ class _RoundButton(tk.Canvas):
         if disabled is not None:
             self._disabled = disabled
             self.configure(cursor="arrow" if disabled else "hand2")
+        if loading is not None:
+            if loading and not self._loading:
+                self._loading = True
+                self._spin_angle = 0
+                self._start_spin()
+            elif not loading and self._loading:
+                self._loading = False
+                self._stop_spin()
         self._draw()
+
+    def _start_spin(self) -> None:
+        if self._spin_job is None:
+            self._tick_spin()
+
+    def _tick_spin(self) -> None:
+        if not self._loading:
+            self._spin_job = None
+            return
+        self._draw()
+        self._spin_angle = (self._spin_angle + 30) % 360
+        try:
+            self._spin_job = self.after(70, self._tick_spin)
+        except tk.TclError:
+            self._spin_job = None
+
+    def _stop_spin(self) -> None:
+        job, self._spin_job = self._spin_job, None
+        if job is not None:
+            try:
+                self.after_cancel(job)
+            except tk.TclError:
+                pass
 
     def state(self, spec: list[str]) -> None:
         """兼容旧 ttk.Button.state(['disabled'] / ['!disabled']) 调用。"""
@@ -353,6 +401,8 @@ class Launcher:
         self._service_status = tk.StringVar(value="主服务：未启动")
         self._service = service.MainService()
         self._service_was_running = False
+        # 点「启动服务」后到 /health 就绪前的过渡态：按钮显示旋转加载动画
+        self._service_starting = False
         # 勾选「后台运行」时，退出面板会询问是否同时关闭后台服务；
         # 不勾选则退出时直接关闭后台服务并彻底退出，不再弹窗。
         self._background_var = tk.BooleanVar(value=service.load_background_pref())
@@ -905,6 +955,7 @@ class Launcher:
                     self._status.set(payload.message)
                     messagebox.showinfo("定时任务", payload.message)
                 elif kind == "service":
+                    self._service_starting = False
                     self._status.set(payload.message)
                     self._refresh_service_state()
                     if not payload.ok:
@@ -1221,24 +1272,47 @@ class Launcher:
         """轮询子进程状态并同步按钮；只在 tkinter 主线程调用。
 
         状态切换时同步三处反馈：常驻状态胶囊、主按钮变绿、卡片引导文案；不再弹窗。
+        启动过渡期（进程已拉起但 /health 尚未就绪）按钮保持旋转加载态，不提前变绿。
         """
         running = self._service.is_running()
-        if running != self._service_was_running:
-            self._service_was_running = running
-            if running:
-                self._service_status.set("● 主服务运行中")
-                self._service_hint.set("主服务已在后台运行，点「打开应用主页」进入 Web 界面")
-                if self._service_label is not None:
-                    self._service_label.set(
-                        text="● 主服务运行中", fg=_COLOR_SUCCESS, bg=_COLOR_SUCCESS_SOFT
-                    )
-            else:
-                self._service_status.set("○ 主服务未启动")
-                self._service_hint.set("启动后可打开 Web 界面领取活动")
-                if self._service_label is not None:
-                    self._service_label.set(
-                        text="○ 主服务未启动", fg=_COLOR_MUTED, bg=_COLOR_IDLE_BG
-                    )
+        starting = bool(getattr(self, "_service_starting", False))
+        if starting:
+            if self._service_label is not None:
+                self._service_label.set(
+                    text="◌ 主服务启动中", fg=_COLOR_WARNING, bg=_COLOR_WARNING_SOFT
+                )
+            hint = getattr(self, "_service_hint", None)
+            if hint is not None:
+                hint.set("正在启动主服务，就绪后自动切换为「打开应用主页」")
+            if self._start_button is not None:
+                self._start_button.set(
+                    text="正在启动…",
+                    variant="primary",
+                    disabled=True,
+                    loading=True,
+                )
+            if self._stop_button is not None:
+                self._stop_button.set(disabled=True)
+            return
+        self._service_was_running = running
+        if running:
+            self._service_status.set("● 主服务运行中")
+            hint = getattr(self, "_service_hint", None)
+            if hint is not None:
+                hint.set("主服务已在后台运行，点「打开应用主页」进入 Web 界面")
+            if self._service_label is not None:
+                self._service_label.set(
+                    text="● 主服务运行中", fg=_COLOR_SUCCESS, bg=_COLOR_SUCCESS_SOFT
+                )
+        else:
+            self._service_status.set("○ 主服务未启动")
+            hint = getattr(self, "_service_hint", None)
+            if hint is not None:
+                hint.set("启动后可打开 Web 界面领取活动")
+            if self._service_label is not None:
+                self._service_label.set(
+                    text="○ 主服务未启动", fg=_COLOR_MUTED, bg=_COLOR_IDLE_BG
+                )
         if self._start_button is not None:
             # 未运行=启动服务；后台运行中=打开应用主页（同一个按钮就地切换）。
             # 运行中改用绿色高亮，让「按钮已变为打开主页」一眼可见，无需弹窗引导。
@@ -1247,13 +1321,26 @@ class Launcher:
                 command=self._open_homepage if running else self._start_main_app,
                 variant="success" if running else "primary",
                 disabled=False,
+                loading=False,
             )
         if self._stop_button is not None:
             self._stop_button.set(disabled=not running)
 
     def _start_main_app(self) -> None:
-        self._status.set("正在后台启动服务…")
-        self._run_in_thread(self._service.start, "service")
+        if getattr(self, "_service_starting", False):
+            return
+        self._service_starting = True
+        self._status.set("正在启动主服务，等待服务就绪…")
+        # 立即切到加载动画，避免进程刚拉起就误显示成可点击的绿色「打开应用主页」
+        self._refresh_service_state()
+
+        def job() -> service.ServiceStatus:
+            started = self._service.start()
+            if not started.ok:
+                return started
+            return self._service.wait_until_ready()
+
+        self._run_in_thread(job, "service")
 
     def _restart_client(self) -> None:
         """重启启动器与后台主服务，让客户端热更新覆盖层立即生效。"""

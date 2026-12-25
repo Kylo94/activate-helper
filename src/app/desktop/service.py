@@ -13,6 +13,9 @@ import os
 import re
 import subprocess
 import sys
+import time
+import urllib.error
+import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -159,6 +162,20 @@ def service_url() -> str:
     return f"http://127.0.0.1:{match[-1]}"
 
 
+def _probe_health(url: str, timeout: float = 1.0) -> bool:
+    """探测 Web 服务是否真正可用：GET /health 返回 200 才算就绪。
+
+    端口可通不代表页面已经能打开，因此统一用应用自己的健康检查判断，
+    避免启动器刚变绿就点「打开应用主页」却访问失败。
+    """
+    target = url.rstrip("/") + "/health"
+    try:
+        with urllib.request.urlopen(target, timeout=timeout) as response:  # noqa: S310
+            return int(getattr(response, "status", 200)) == 200
+    except (OSError, ValueError, urllib.error.URLError):
+        return False
+
+
 class MainService:
     """管理唯一的 Web UI 子进程；所有方法都可从 tkinter 主线程安全调用。"""
 
@@ -207,6 +224,22 @@ class MainService:
         except (TypeError, ValueError):
             _write_state(0)
         return ServiceStatus(True, "主服务已启动（后台运行，不弹浏览器）")
+
+    def wait_until_ready(self, timeout: float = 60.0, interval: float = 0.25) -> ServiceStatus:
+        """等待主服务真正可访问（/health 返回 200）后再返回成功。
+
+        进程拉起成功不等于 Web 页面可访问；启动器在等待期间显示加载动画，
+        就绪后才切到绿色「打开应用主页」。启动过程中进程退出或超时都返回失败。
+        """
+        deadline = time.monotonic() + timeout
+        while True:
+            if not self.is_running():
+                return ServiceStatus(False, "主服务启动失败，请查看日志 desktop-service.log")
+            if _probe_health(service_url()):
+                return ServiceStatus(True, "主服务已就绪（后台运行，不弹浏览器）")
+            if time.monotonic() >= deadline:
+                return ServiceStatus(False, "主服务启动超时，请查看日志 desktop-service.log")
+            time.sleep(interval)
 
     def stop(self) -> ServiceStatus:
         """停止主服务：本面板启动的走 Popen，外部后台服务走 pid。"""
