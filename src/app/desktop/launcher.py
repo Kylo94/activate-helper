@@ -428,7 +428,9 @@ class Launcher:
         self._update_apply_button: _RoundButton | None = None
         self._update_progress: ttk.Progressbar | None = None
         self._update_busy = False
-        self._pending_updates: dict[str, int] = {}
+        self._pending_updates: dict[str, Any] = {}
+        # 已经弹过更新提示的版本组合，避免手动检查时重复打扰
+        self._update_prompted_key = ""
         # 更新按钮当前形态：apply / restart_client / restart_service
         self._update_apply_mode = "apply"
         # 重启按钮：客户端热更新需重启整个客户端，活动包更新只需重启后台主服务。
@@ -1545,7 +1547,7 @@ class Launcher:
                         check = app_update.check_update(settings, timeout=3.0)
                         if check.available:
                             pending["client"] = check.version
-                            pending["client_notes"] = check.notes
+                            pending["client_notes"] = check.notes_full or check.notes
                             if check.full_upgrade:
                                 pending["client_full_upgrade"] = True
                         elif check.reason and check.reason != "已是最新版本":
@@ -1555,7 +1557,9 @@ class Launcher:
                     activity_check = remote.check_update(settings, timeout=3.0)
                     if activity_check.available:
                         pending["activity"] = activity_check.version
-                        pending["activity_notes"] = activity_check.notes
+                        pending["activity_notes"] = (
+                            activity_check.notes_full or activity_check.notes
+                        )
                     elif activity_check.reason and activity_check.reason != "已是最新版本":
                         activity_status = f"活动包：{activity_check.reason}"
                 message = "；".join(messages) if messages else "已是最新版本"
@@ -1655,6 +1659,48 @@ class Launcher:
 
         self._run_in_thread(job, "update_apply")
 
+    @staticmethod
+    def _format_update_prompt(pending: dict[str, Any]) -> str:
+        """构造「发现新版本」弹窗正文：列出各类更新版本号与完整更新内容。"""
+        from app.update_notes import clean_notes
+
+        blocks: list[str] = []
+        if "client" in pending:
+            title = f"客户端热更新 v{pending['client']}"
+            if pending.get("client_full_upgrade"):
+                title += "（需整包升级）"
+            note = clean_notes(pending.get("client_notes"))
+            blocks.append(f"{title}\n{note}" if note else title)
+        if "activity" in pending:
+            title = f"活动脚本包 v{pending['activity']}"
+            note = clean_notes(pending.get("activity_notes"))
+            blocks.append(f"{title}\n{note}" if note else title)
+        body = "\n\n".join(blocks) if blocks else "发现可用更新"
+        return (
+            "检测到新版本，是否立即下载并更新？\n\n"
+            f"{body}\n\n"
+            "选择「否」可稍后在左侧「更新」页手动更新。"
+        )
+
+    def _prompt_update_if_available(self) -> None:
+        """发现更新时主动弹窗，确认后直接进入更新流程（同一版本只提示一次）。"""
+        pending = dict(self._pending_updates)
+        if not pending:
+            return
+        key = f"c{pending.get('client', '')}-a{pending.get('activity', '')}"
+        if key == getattr(self, "_update_prompted_key", ""):
+            return
+        self._update_prompted_key = key
+        text = self._format_update_prompt(pending)
+        if not messagebox.askyesno(
+            "发现新版本", text, icon=messagebox.QUESTION, parent=self.root
+        ):
+            self._status.set("发现新版本，已暂缓更新；可在「更新」页手动更新")
+            return
+        if getattr(self, "_pages", None):
+            self._select_page("updates")
+        self._apply_updates_async()
+
     def _finish_update(self, payload: dict[str, Any], *, checking: bool) -> None:
         """更新线程收尾：停进度条、置 100%/0%、刷新状态并提示结果。"""
         ok = bool(payload.get("ok"))
@@ -1697,6 +1743,8 @@ class Launcher:
                 self._update_status.set(
                     "发现更新：" + "；".join(parts) + "\n点「立即更新」"
                 )
+                self._status.set("发现新版本：" + "；".join(parts))
+                self._prompt_update_if_available()
             else:
                 self._update_status.set(payload.get("message") or "已是最新版本")
                 self._client_status.set(payload.get("client_status") or "客户端：已是最新版本")
@@ -1726,6 +1774,8 @@ class Launcher:
                     message + ("\n\n" + "；".join(tips) + "。" if tips else ""),
                 )
             else:
+                # 失败后清掉已提示标记，下次检查/重试仍会弹窗提醒
+                self._update_prompted_key = ""
                 messagebox.showerror("更新失败", message)
         if not checking and ok and client_updated:
             self._update_apply_mode = "restart_client"

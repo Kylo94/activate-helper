@@ -25,7 +25,7 @@ import requests
 from app import license as license_mod
 from app.config import Settings
 from app.core.constants import APP_VERSION
-from app.update_notes import short_notes
+from app.update_notes import clean_notes, short_notes
 from app_update_boot import overlay_base_dir, valid_rel_path
 
 __all__ = [
@@ -111,7 +111,8 @@ class UpdateCheck:
     version: int = 0
     local_version: int = 0
     reason: str = ""
-    notes: str = ""
+    notes: str = ""  # 单行短摘要（状态栏用）
+    notes_full: str = ""  # 完整更新内容（弹窗展示用）
     full_upgrade: bool = False
 
 
@@ -364,12 +365,14 @@ def check_update(
         if needs_full:
             reason = f"客户端 {APP_VERSION} 需整包升级；{FULL_UPGRADE_NOTICE}"
         return UpdateCheck(reason=reason, local_version=local, full_upgrade=needs_full)
+    raw_notes = data.get("notes") or manifest.get("notes")
     return UpdateCheck(
         available=True,
         version=int(manifest.get("version", 0)),
         local_version=local,
         reason="发现新版本",
-        notes=short_notes(data.get("notes") or manifest.get("notes")),
+        notes=short_notes(raw_notes),
+        notes_full=clean_notes(raw_notes),
         full_upgrade=needs_full,
     )
 

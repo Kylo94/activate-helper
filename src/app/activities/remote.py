@@ -69,6 +69,7 @@ class UpdateCheck:
     local_version: int = 0
     reason: str = ""
     notes: str = ""  # 简短更新内容
+    notes_full: str = ""  # 完整更新内容（弹窗展示用）
 
 
 def cache_dir(settings: Settings | None = None) -> Path:
@@ -247,7 +248,7 @@ def check_update(settings: Settings, *, timeout: float | None = None) -> UpdateC
         return UpdateCheck(reason="已是最新版本", local_version=local)
     manifest = payload.get("manifest")
     cloud_version = manifest.get("version", 0) if isinstance(manifest, dict) else 0
-    from app.update_notes import short_notes
+    from app.update_notes import clean_notes, short_notes
 
     raw_notes = payload.get("notes") or (
         manifest.get("notes") if isinstance(manifest, dict) else ""
@@ -256,6 +257,7 @@ def check_update(settings: Settings, *, timeout: float | None = None) -> UpdateC
         available=True, version=int(cloud_version), local_version=local,
         reason="发现新版本",
         notes=short_notes(raw_notes),
+        notes_full=clean_notes(raw_notes),
     )
 
 

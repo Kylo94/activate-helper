@@ -372,6 +372,34 @@ def test_client_update_is_free_without_license(monkeypatch: pytest.MonkeyPatch) 
     assert seen["headers"] is None
 
 
+def test_check_update_returns_full_multiline_notes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """检查更新同时返回单行摘要与完整多行更新内容，供弹窗展示。"""
+    settings = SimpleNamespace(http_timeout=5.0)
+    monkeypatch.setattr(license_mod, "_server_url", lambda _s: "https://example.test")
+    monkeypatch.setattr(app_update, "local_version", lambda: 0)
+    monkeypatch.setattr(app_update, "APP_VERSION", "6.0.15")
+    monkeypatch.setattr(
+        app_update.requests,
+        "get",
+        lambda *_a, **_kw: SimpleNamespace(
+            status_code=200,
+            json=lambda: {
+                "updated": True,
+                "manifest": {"version": 45, "client_version": "6.0.15"},
+                "notes": "- **新增** 更新弹窗\n- 修复抽奖跳过提示",
+            },
+            text="",
+        ),
+    )
+    check = app_update.check_update(settings)
+    assert check.available is True
+    assert check.version == 45
+    assert check.notes_full == "• 新增 更新弹窗\n• 修复抽奖跳过提示"
+    assert "\n" not in check.notes
+
+
 def test_apply_payload_prunes_old_versions_numerically(
     tmp_path: Path, keypair: tuple[str, Ed25519PrivateKey]
 ) -> None:

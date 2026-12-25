@@ -5,12 +5,32 @@ from __future__ import annotations
 import re
 
 
+def clean_notes(raw: object, *, limit: int = 600) -> str:
+    """保留多行的更新内容：去 Markdown 噪声、统一项目符号、去空行、限长。"""
+    if not isinstance(raw, str) or not raw.strip():
+        return ""
+    text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", raw)
+    text = text.replace("`", "").replace("**", "").replace("\r", "")
+    lines: list[str] = []
+    for line in text.splitlines():
+        item = line.strip()
+        if not item or item.startswith("#"):
+            continue
+        item = item.lstrip("-*• ").strip()
+        if item:
+            lines.append(f"• {item}")
+    body = "\n".join(lines)
+    if len(body) > limit:
+        return body[:limit].rstrip() + "…"
+    return body
+
+
 def short_notes(raw: object, *, limit: int = 70) -> str:
     """单行、去 Markdown 噪声、超长截断；无内容返回空串。"""
     if not isinstance(raw, str) or not raw.strip():
         return ""
     text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", raw)
-    text = text.replace("`", "").replace("\r", " ")
+    text = text.replace("`", "").replace("**", "").replace("\r", " ")
     cleaned = " ".join(
         line.strip().lstrip("-*# ").strip()
         for line in text.splitlines()

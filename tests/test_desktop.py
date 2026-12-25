@@ -952,6 +952,12 @@ def test_launcher_checks_both_client_and_activity_updates(
         "check_update",
         lambda *_a, **_k: remote.UpdateCheck(available=True, version=19, notes="新增井盖杯"),
     )
+    prompts: list[str] = []
+    monkeypatch.setattr(
+        launcher.messagebox,
+        "askyesno",
+        lambda _title, text, **_k: prompts.append(text) or False,
+    )
     obj, _events, _actions = _fake_launcher(running=False, background=True)
     monkeypatch.setattr(
         obj, "_run_in_thread", lambda action, kind: obj._queue.put((kind, action()))
@@ -968,6 +974,70 @@ def test_launcher_checks_both_client_and_activity_updates(
     # 发现更新后「立即更新」必须可点（禁用条件不可写反）
     assert obj._update_apply_button.disabled is False  # type: ignore[attr-defined]
     assert obj._update_apply_button.text == "立即更新"  # type: ignore[attr-defined]
+    # 冷启动检查发现更新必须主动弹窗，列出两类更新的版本与内容
+    assert len(prompts) == 1
+    assert "客户端热更新 v6" in prompts[0]
+    assert "修复内核下载进度与安装" in prompts[0]
+    assert "活动脚本包 v19" in prompts[0]
+    assert "新增井盖杯" in prompts[0]
+    # 拒绝后保留待更新项与「立即更新」按钮，顶部提示已暂缓
+    assert obj._pending_updates != {}  # type: ignore[attr-defined]
+    assert "暂缓更新" in obj._status.value  # type: ignore[attr-defined]
+
+    # 同一版本重复检查不重复弹窗打扰
+    obj._check_updates_async()  # type: ignore[attr-defined]
+    obj._poll_queue()  # type: ignore[attr-defined]
+    assert len(prompts) == 1
+    assert "发现新版本" in obj._status.value  # type: ignore[attr-defined]
+
+
+def test_launcher_update_prompt_yes_starts_update_flow(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """弹窗点「是」后直接进入更新流程（切到更新页并调用立即更新）。"""
+    from app import app_update
+    from app.activities import remote
+
+    monkeypatch.setattr(
+        launcher.Launcher,
+        "_update_settings",
+        staticmethod(lambda: SimpleNamespace(license_sync_on_start=True)),
+    )
+    monkeypatch.setattr(app_update, "boot_supported", lambda: True)
+    monkeypatch.setattr(
+        app_update,
+        "check_update",
+        lambda *_a, **_k: app_update.UpdateCheck(
+            available=True,
+            version=45,
+            notes="新增更新弹窗",
+            notes_full="• 新增冷启动更新弹窗\n• 修复 100070 提示",
+        ),
+    )
+    monkeypatch.setattr(
+        remote,
+        "check_update",
+        lambda *_a, **_k: remote.UpdateCheck(available=False, reason="已是最新版本"),
+    )
+    prompts: list[str] = []
+    monkeypatch.setattr(
+        launcher.messagebox,
+        "askyesno",
+        lambda _title, text, **_k: prompts.append(text) or True,
+    )
+    obj, _events, _actions = _fake_launcher(running=False, background=True)
+    applied: list[bool] = []
+    obj._apply_updates_async = lambda: applied.append(True)  # type: ignore[attr-defined]
+    monkeypatch.setattr(
+        obj, "_run_in_thread", lambda action, kind: obj._queue.put((kind, action()))
+    )
+    obj._check_updates_async()  # type: ignore[attr-defined]
+    obj._poll_queue()  # type: ignore[attr-defined]
+    assert len(prompts) == 1
+    assert "客户端热更新 v45" in prompts[0]
+    assert "新增冷启动更新弹窗" in prompts[0]
+    assert "修复 100070 提示" in prompts[0]
+    assert applied == [True]
 
 
 def test_launcher_apply_updates_shows_progress_and_success(
