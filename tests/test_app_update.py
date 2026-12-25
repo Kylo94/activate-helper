@@ -285,16 +285,18 @@ def test_entrypoint_installs_overlay_before_importing_app() -> None:
     assert text.index("install_overlay()") < text.index("from app.cli import main")
 
 
-def test_license_page_has_client_hot_update_entry() -> None:
+def test_launcher_has_client_hot_update_entry() -> None:
+    """客户端热更新与重启统一放在启动器，无需授权。"""
     import inspect
 
-    from app.ui.pages import license_page
+    from app.desktop import launcher
 
-    source = inspect.getsource(license_page.render)
+    source = inspect.getsource(launcher.Launcher._build_widgets)
     assert "客户端热更新" in source
-    assert "检查并更新" in source
+    assert "对所有用户免费，无需授权" in source
+    assert "检查更新" in source
+    assert "立即更新" in source
     assert "重启客户端" in source
-    assert "restart_client(delay=1.2)" in source
 
 
 def test_boot_main_installs_overlay_before_importing_app() -> None:

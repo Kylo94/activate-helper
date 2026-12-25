@@ -23,7 +23,7 @@ src/
     ├── db.py                  # engine / session / schema
     ├── sessions/              # 纯 HTTP 扫码（主用）、浏览器扫码（备用）、静默登录与票据复用
     ├── http/                  # HTTP 客户端与腾讯接口 URL 构造
-    ├── desktop/               # 启动器（tkinter）：环境检测、浏览器内核、数据目录迁移/清理、服务子进程与系统任务
+    ├── desktop/               # 启动器（tkinter）：主服务、更新与重启、授权激活、环境检测、浏览器内核、数据目录与服务子进程
     ├── services/role_binding.py # 道聚城角色 → 活动角色自动绑定
     ├── activities/
     │   ├── base.py                # Activity 抽象、ActivityContext、ActivityResult、tier / settings_schema
@@ -55,7 +55,7 @@ src/
     │   ├── escort_settings.py / escort_team_service.py # 荣耀镖局本地组队设置
     │   ├── chronicle_settings.py / bind_phone_settings.py # 专属设置弹窗
     │   ├── form_editor.py         # 活动配置表单编辑器（填表式 → JSON）
-    │   └── pages/                 # 工作台 / 账号 / 活动定义调试 / 运行记录 / 授权与更新
+    │   └── pages/                 # 工作台 / 账号 / 活动定义调试 / 运行记录（更新与授权见 desktop/）
     └── core/                      # 日志、常量、时间工具
 
 Dockerfile / docker-compose.yml # 容器部署（Compose 从 Docker Hub 拉取镜像）
@@ -96,7 +96,7 @@ cli.run / UI 后台线程
 
 客户端只打包免费白名单内的内置活动（见 `src/app/activities/free_list.py` 与 `definitions/`、`builtin/`）；其余活动由授权服务端以签名活动包形式下发（JSON 配置或 `.py` 插件），经 `activities-sync` 拉取、Ed25519 验签、逐文件 sha256 校验后写入用户目录并动态注册。活动会随官方时间窗自动归档，服务端发布时也会排除已结束活动。
 
-两条热更新通道鉴权不同：**客户端源码热更新**（`client-update` / `/api/v1/client-bundle`）对所有用户免费、无需 license，只下发 `src/app` 下的纯 Python / 内置定义，按数字版本保留当前生效版 + 1 个回退版；**付费活动包**（`activities-sync` / `/api/v1/bundle`）需要有效授权。两者清单都带 Ed25519 签名的简短 `notes`，用于在更新弹窗显示一行更新内容。
+两条热更新通道鉴权不同：**客户端源码热更新**（`client-update` / `/api/v1/client-bundle`）对所有用户免费、无需 license，只下发 `src/app` 下的纯 Python / 内置定义，按数字版本保留当前生效版 + 1 个回退版；**付费活动包**（`activities-sync` / `/api/v1/bundle`）需要有效授权。两者清单都带 Ed25519 签名的简短 `notes`，用于在启动器「更新」页显示一行更新内容。客户端更新后需重启整个客户端；活动包更新后若主服务正在运行，只需重启后台 Web 子进程即可重新注册活动。
 
 因此**文档不写死当前活动清单**，实时列表、启用状态、有效期与不可用原因请用下面的命令或 Web 工作台查看：
 

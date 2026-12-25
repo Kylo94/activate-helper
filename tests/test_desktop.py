@@ -553,6 +553,11 @@ def _fake_launcher(*, running: bool, background: bool) -> tuple[object, list[str
     )
     obj._update_check_button = SimpleNamespace(state=lambda *_a: None)  # type: ignore[attr-defined]
     obj._update_apply_button = _FakeApplyButton()  # type: ignore[attr-defined]
+    obj._restart_client_button = _FakeApplyButton()  # type: ignore[attr-defined]
+    obj._restart_service_button = _FakeApplyButton()  # type: ignore[attr-defined]
+    obj._client_status = _FakeVar("")  # type: ignore[attr-defined]
+    obj._activity_status = _FakeVar("")  # type: ignore[attr-defined]
+    obj._activity_updated = False  # type: ignore[attr-defined]
     obj._update_busy = False  # type: ignore[attr-defined]
     obj._pending_updates = {}  # type: ignore[attr-defined]
     obj._run_in_thread = lambda action, kind: actions.append(action)  # type: ignore[attr-defined]
@@ -840,17 +845,16 @@ def test_launcher_apply_update_failure_resets_progress_and_keeps_retry(
     assert obj._update_apply_button.disabled is False  # type: ignore[attr-defined]
 
 
-def test_service_environment_marks_launcher_managed() -> None:
-    """启动器拉起的子进程带标记，Web 首页不再重复弹更新提示。"""
+def test_service_environment_has_no_update_marker() -> None:
+    """Web 不再承担更新与授权，启动器无需再向子进程传递抑制标记。"""
     env = service.service_environment()
-    assert env["DNF_LAUNCHER_UPDATE_CHECKED"] == "1"
+    assert "DNF_LAUNCHER_UPDATE_CHECKED" not in env
     import inspect
 
     from app.ui import app as web_app
 
-    src = inspect.getsource(web_app.build)
-    assert 'DNF_LAUNCHER_UPDATE_CHECKED' in src
-    assert "ui.linear_progress" in inspect.getsource(web_app)
+    assert "check_update" not in inspect.getsource(web_app)
+    assert "ui.linear_progress" not in inspect.getsource(web_app)
 
 
 def test_environment_lines_show_version_and_update_times() -> None:
@@ -890,7 +894,11 @@ def test_launcher_uses_hierarchical_sidebar_navigation() -> None:
     assert "_NAV_GROUPS" in src
     assert [group for group, _items in launcher._NAV_GROUPS] == ["常用", "计划任务", "诊断"]
     labels = [label for _group, items in launcher._NAV_GROUPS for label, _key in items]
-    assert labels == ["服务与更新", "定时领取", "启动选项", "运行环境", "浏览器内核", "数据目录"]
+    assert labels == [
+        "主服务", "更新", "授权", "定时领取", "启动选项",
+        "运行环境", "浏览器内核", "数据目录",
+    ]
+    assert launcher.WINDOW_SIZE == "720x660"
     # 常驻版本徽章与最近更新时间摘要，无需切换页面即可看到
     assert "self._version_badge_label = _Pill" in src
     assert "textvariable=self._sidebar_summary" in src
@@ -927,3 +935,73 @@ def test_launcher_does_not_import_tkinter_font() -> None:
     # 胶囊宽度用纯 Python 估算，中文/ASCII 都有合理宽度且预留内边距
     assert launcher._estimate_text_width("● 主服务运行中", 9) > 80
     assert launcher._estimate_text_width("v2.21.1", 9) > 40
+
+
+def test_launcher_activity_update_enables_main_service_restart(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """活动包更新且主服务在跑时，提示并启用「重启主服务」，不动客户端重启。"""
+    from app import app_update
+    from app.activities import remote
+
+    obj, _events, _actions = _fake_launcher(running=True, background=True)
+    obj._pending_updates = {"activity": 23}  # type: ignore[attr-defined]
+    monkeypatch.setattr(
+        obj, "_run_in_thread", lambda action, kind: obj._queue.put((kind, action()))
+    )
+    monkeypatch.setattr(
+        launcher.Launcher,
+        "_update_settings",
+        staticmethod(lambda: SimpleNamespace(license_sync_on_start=True)),
+    )
+    monkeypatch.setattr(
+        app_update, "sync_on_start", lambda *_a, **_k: app_update.SyncResult(ok=True, updated=False)
+    )
+    monkeypatch.setattr(
+        remote,
+        "sync_on_start",
+        lambda *_a, **_k: remote.SyncResult(
+            ok=True, updated=True, version=23, files=7, notes="新增活动与登录态声明"
+        ),
+    )
+    infos: list[str] = []
+    monkeypatch.setattr(launcher.messagebox, "showinfo", lambda _t, msg: infos.append(msg))
+
+    obj._apply_updates_async()  # type: ignore[attr-defined]
+    obj._poll_queue()  # type: ignore[attr-defined]
+
+    assert obj._restart_service_button.disabled is False  # type: ignore[attr-defined]
+    assert obj._restart_client_button.disabled is True  # type: ignore[attr-defined]
+    assert obj._update_apply_button.text == "重启主服务"  # type: ignore[attr-defined]
+    assert "重启主服务" in infos[0]
+    assert "新增活动与登录态声明" in obj._update_status.value  # type: ignore[attr-defined]
+
+
+def test_launcher_restart_service_reloads_activities(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """重启主服务只 stop+start 后台进程，完成后禁用按钮并清除待生效标记。"""
+    from app.desktop import service as svc
+
+    calls: list[str] = []
+    obj, _events, _actions = _fake_launcher(running=True, background=True)
+    obj._service.start = lambda: (calls.append("start"), svc.ServiceStatus(True, "started"))[1]  # type: ignore[attr-defined]
+    obj._service.stop = lambda: (calls.append("stop"), svc.ServiceStatus(True, "stopped"))[1]  # type: ignore[attr-defined]
+    obj._activity_updated = True  # type: ignore[attr-defined]
+    obj._restart_service_button.set(disabled=False)  # type: ignore[attr-defined]
+    obj._activity_status = _FakeVar("")  # type: ignore[attr-defined]
+    monkeypatch.setattr(
+        obj, "_run_in_thread", lambda action, kind: obj._queue.put((kind, action()))
+    )
+    monkeypatch.setattr(
+        obj, "_refresh_service_state", lambda: None
+    )
+
+    obj._restart_service_async()  # type: ignore[attr-defined]
+    obj._poll_queue()  # type: ignore[attr-defined]
+
+    assert calls == ["stop", "start"]
+    assert obj._activity_updated is False  # type: ignore[attr-defined]
+    assert obj._restart_service_button.disabled is True  # type: ignore[attr-defined]
+    assert "已重启生效" in obj._activity_status.value  # type: ignore[attr-defined]
+

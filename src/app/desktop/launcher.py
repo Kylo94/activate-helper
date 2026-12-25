@@ -9,7 +9,8 @@
 视觉（设计系统 v2，现代圆角控件）：
 - 三层表面：画布 #f5f7fb → 卡片 #ffffff → 描边 #e2e8f0；语义色均满足 WCAG AA 对比度；
 - 圆角卡片 / 圆角按钮 / 胶囊徽章 / 悬停反馈，统一字体与 8pt 间距；
-- 三层信息架构：常驻状态带（版本/服务状态）→ 一级操作（服务与更新）→ 分级目录（计划任务 / 诊断）；
+- 三层信息架构：常驻状态带（版本/服务/授权）→ 一级操作（主服务 / 更新 / 授权）→ 分级目录；
+- 客户端更新与重启、活动包更新与主服务重启、激活码与授权状态统一收敛在启动器，Web 只保留业务工作台；
 - 启动服务后不弹窗，主按钮就地变绿并提示「打开应用主页」。
 """
 
@@ -26,12 +27,20 @@ from pathlib import Path
 from tkinter import messagebox, ttk
 from typing import Any
 
-from app.desktop import browser_manager, data_manager, environment, service, system_tasks
+from app.core.constants import SUPPORT_QQ_GROUP, USAGE_NOTICE_PARAGRAPHS
+from app.desktop import (
+    browser_manager,
+    data_manager,
+    environment,
+    license_view,
+    service,
+    system_tasks,
+)
 
 WINDOW_TITLE = "DNF 蚊子腿助手"
 WINDOW_SUBTITLE = "轻量后台 · 定时领取 · 活动更新"
-# 窗口禁止缩放；侧栏分级导航（含底部最近更新摘要）+ 右侧内容区后，680×520 可完整容纳。
-WINDOW_SIZE = "700x580"
+# 窗口禁止缩放；侧栏 8 项分级导航 + 底部状态摘要 + 右侧更新/授权卡片，720×660 可完整容纳。
+WINDOW_SIZE = "720x660"
 PAD = 12
 SIDEBAR_WIDTH = 168
 
@@ -46,6 +55,8 @@ _COLOR_PRIMARY_SOFT = "#e8f0fe"
 _COLOR_SUCCESS = "#15803d"     # 成功 / 运行中（5.02:1 on white）
 _COLOR_SUCCESS_HOVER = "#166534"
 _COLOR_SUCCESS_SOFT = "#e7f6ec"
+_COLOR_WARNING = "#b45309"     # 未授权 / 待处理（5.02:1 on white）
+_COLOR_WARNING_SOFT = "#fef3c7"
 _COLOR_MUTED = "#64748b"       # 次要文字（4.76:1 on white）
 _COLOR_TEXT = "#1e293b"        # 正文
 _COLOR_IDLE_BG = "#eef2f7"     # 未启动胶囊
@@ -311,8 +322,9 @@ def _checkbutton(
     return frame
 
 # 侧栏分级目录：按用户使用频次由高到低分组，低频/只读内容收进二级层级。
+# Web 只承载业务工作台，客户端更新/活动包更新/激活授权统一收敛到启动器。
 _NAV_GROUPS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
-    ("常用", (("服务与更新", "overview"),)),
+    ("常用", (("主服务", "overview"), ("更新", "updates"), ("授权", "license"))),
     ("计划任务", (("定时领取", "schedule"), ("启动选项", "options"))),
     (
         "诊断",
@@ -362,9 +374,29 @@ class Launcher:
         self._update_progress: ttk.Progressbar | None = None
         self._update_busy = False
         self._pending_updates: dict[str, int] = {}
+        # 重启按钮：客户端热更新需重启整个客户端，活动包更新只需重启后台主服务。
+        self._restart_client_button: _RoundButton | None = None
+        self._restart_service_button: _RoundButton | None = None
+        self._client_status = tk.StringVar(value="客户端：检查中…")
+        self._activity_status = tk.StringVar(value="活动包：检查中…")
+        self._activity_updated = False
+        self._client_hot_updated = False
+        # 授权页状态（纯逻辑复用 app.desktop.license_view，不导入 NiceGUI）。
+        self._license_settings: Any = None
+        self._license_selected_id: int | None = None
+        self._license_account_ids: dict[str, int] = {}
+        self._license_account_var = tk.StringVar(value="")
+        self._license_code_var = tk.StringVar(value="")
+        self._license_state = license_view.LicenseViewState(
+            account_id=None, qq="", valid=False, status_text="正在读取授权状态…", hint_text=""
+        )
+        self._license_badge: _Pill | None = None
+        self._license_hint = tk.StringVar(value="")
+        self._license_activate_button: _RoundButton | None = None
+        self._license_code_entry: ttk.Entry | None = None
         # 常驻状态带：当前版本徽章与服务状态胶囊，无需切换页面即可查看。
         self._version_badge_label: _Pill | None = None
-        self._sidebar_summary = tk.StringVar(value="客户端：—\n活动包：—")
+        self._sidebar_summary = tk.StringVar(value="客户端：—\n活动包：—\n授权：—")
         self._service_hint = tk.StringVar(value="启动后可打开 Web 界面领取活动")
         self._pages: dict[str, tk.Frame] = {}
         self._nav_items: dict[str, tuple[tk.Frame, tk.Label, tk.Frame]] = {}
@@ -374,6 +406,7 @@ class Launcher:
         self._poll_queue()
         self._refresh_environment_async()
         self._check_updates_async()
+        self._refresh_license_async()
 
     # ---- 界面构建 ----
 
@@ -468,14 +501,17 @@ class Launcher:
             foreground=_COLOR_MUTED, font=_font(8), justify=tk.LEFT, anchor=tk.W,
         ).pack(fill=tk.X)
 
-        for key in ("overview", "schedule", "options", "environment", "browser", "data"):
+        for key in (
+            "overview", "updates", "license", "schedule", "options",
+            "environment", "browser", "data",
+        ):
             page = tk.Frame(content, background=_COLOR_BG)
             page.grid(row=0, column=0, sticky="nsew")
             self._pages[key] = page
         content.rowconfigure(0, weight=1)
         content.columnconfigure(0, weight=1)
 
-        # ---- 页面 1：服务与更新（一级常用操作）----
+        # ---- 页面 1：主服务（启停与打开 Web 工作台）----
         overview = self._pages["overview"]
         service_frame = _card(overview, "主服务", fill=tk.X, pady=(0, PAD))
         tk.Label(
@@ -495,9 +531,18 @@ class Launcher:
         )
         self._stop_button.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(8, 0))
         self._stop_button.set(disabled=True)
+        tk.Label(
+            service_frame,
+            text="活动领取、账号登录与运行记录请打开 Web 工作台；"
+                 "客户端更新、活动包更新与激活授权在左侧「更新」「授权」页。",
+            background=_COLOR_CARD, foreground=_COLOR_MUTED, font=_font(8),
+            anchor=tk.W, justify=tk.LEFT, wraplength=440,
+        ).pack(fill=tk.X, pady=(12, 0))
 
-        update_frame = _card(overview, "更新", fill=tk.X)
-        update_row = tk.Frame(update_frame, background=_COLOR_CARD)
+        # ---- 页面 2：更新（客户端更新与重启 / 活动包更新与主服务重启）----
+        updates = self._pages["updates"]
+        check_frame = _card(updates, "检查与下载", fill=tk.X, pady=(0, PAD))
+        update_row = tk.Frame(check_frame, background=_COLOR_CARD)
         update_row.pack(fill=tk.X)
         self._update_check_button = _RoundButton(
             update_row, text="检查更新", command=self._check_updates_async,
@@ -512,13 +557,125 @@ class Launcher:
         self._update_apply_button.set(disabled=True)
         tk.Label(
             update_row, textvariable=self._update_status, background=_COLOR_CARD,
-            foreground=_COLOR_MUTED, font=_font(9), anchor=tk.W,
+            foreground=_COLOR_MUTED, font=_font(9), anchor=tk.W, wraplength=420,
+            justify=tk.LEFT,
         ).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(10, 0))
         self._update_progress = ttk.Progressbar(
-            update_frame, style="Horizontal.TProgressbar",
+            check_frame, style="Horizontal.TProgressbar",
             mode="determinate", maximum=100, value=0,
         )
         self._update_progress.pack(fill=tk.X, pady=(10, 0))
+
+        client_frame = _card(updates, "客户端热更新 · 免费", fill=tk.X, pady=(0, PAD))
+        tk.Label(
+            client_frame, text="对所有用户免费，无需授权；下载校验后重启客户端生效。",
+            background=_COLOR_CARD, foreground=_COLOR_MUTED, font=_font(8), anchor=tk.W,
+        ).pack(fill=tk.X)
+        tk.Label(
+            client_frame, textvariable=self._client_status, background=_COLOR_CARD,
+            foreground=_COLOR_TEXT, font=_font(9), anchor=tk.W, justify=tk.LEFT,
+            wraplength=440,
+        ).pack(fill=tk.X, pady=(6, 0))
+        self._restart_client_button = _RoundButton(
+            client_frame, text="重启客户端", command=self._restart_client,
+            variant="primary", width=110,
+        )
+        self._restart_client_button.pack(anchor=tk.E, pady=(8, 0))
+        self._restart_client_button.set(disabled=True)
+
+        activity_frame = _card(updates, "活动包更新 · 需授权", fill=tk.X)
+        tk.Label(
+            activity_frame,
+            text="写入新活动后，正在运行的主服务需重启才会重新注册活动；"
+                 "账号登录态与授权不受影响，无需重启启动器。",
+            background=_COLOR_CARD, foreground=_COLOR_MUTED, font=_font(8), anchor=tk.W,
+            justify=tk.LEFT, wraplength=440,
+        ).pack(fill=tk.X)
+        tk.Label(
+            activity_frame, textvariable=self._activity_status, background=_COLOR_CARD,
+            foreground=_COLOR_TEXT, font=_font(9), anchor=tk.W, justify=tk.LEFT,
+            wraplength=440,
+        ).pack(fill=tk.X, pady=(6, 0))
+        self._restart_service_button = _RoundButton(
+            activity_frame, text="重启主服务", command=self._restart_service_async,
+            variant="primary", width=110,
+        )
+        self._restart_service_button.pack(anchor=tk.E, pady=(8, 0))
+        self._restart_service_button.set(disabled=True)
+
+        # ---- 页面 3：授权（激活码与激活状态）----
+        license_frame = _card(self._pages["license"], "激活授权", fill=tk.X)
+        tk.Label(
+            license_frame,
+            text="授权仅用于拉取新活动；已下载的活动可用到活动结束，不受授权到期影响。",
+            background=_COLOR_CARD, foreground=_COLOR_MUTED, font=_font(8), anchor=tk.W,
+            justify=tk.LEFT, wraplength=440,
+        ).pack(fill=tk.X)
+        account_row = tk.Frame(license_frame, background=_COLOR_CARD)
+        account_row.pack(fill=tk.X, pady=(10, 0))
+        tk.Label(
+            account_row, text="激活账号", background=_COLOR_CARD,
+            foreground=_COLOR_TEXT, font=_font(9),
+        ).pack(side=tk.LEFT, padx=(0, 8))
+        self._license_account_select = ttk.Combobox(
+            account_row, textvariable=self._license_account_var,
+            state="readonly", width=34,
+        )
+        self._license_account_select.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self._license_account_select.bind("<<ComboboxSelected>>", self._on_license_account_change)
+        _RoundButton(
+            account_row, text="刷新", command=self._refresh_license_async,
+            variant="ghost", width=60,
+        ).pack(side=tk.LEFT, padx=(8, 0))
+
+        status_row = tk.Frame(license_frame, background=_COLOR_CARD)
+        status_row.pack(fill=tk.X, pady=(10, 0))
+        self._license_badge = _Pill(status_row, text="正在读取授权…")
+        self._license_badge.pack(anchor=tk.W)
+        tk.Label(
+            license_frame, textvariable=self._license_hint, background=_COLOR_CARD,
+            foreground=_COLOR_MUTED, font=_font(8), anchor=tk.W, justify=tk.LEFT,
+            wraplength=440,
+        ).pack(fill=tk.X, pady=(6, 0))
+
+        code_row = tk.Frame(license_frame, background=_COLOR_CARD)
+        code_row.pack(fill=tk.X, pady=(10, 0))
+        tk.Label(
+            code_row, text="激活码", background=_COLOR_CARD,
+            foreground=_COLOR_TEXT, font=_font(9),
+        ).pack(side=tk.LEFT, padx=(0, 8))
+        self._license_code_entry = ttk.Entry(
+            code_row, textvariable=self._license_code_var, width=26,
+        )
+        self._license_code_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self._license_activate_button = _RoundButton(
+            code_row, text="激活", command=self._activate_async,
+            variant="primary", width=76,
+        )
+        self._license_activate_button.pack(side=tk.LEFT, padx=(8, 0))
+        self._license_activate_button.set(disabled=True)
+        tk.Label(
+            license_frame,
+            text="一码最多可用于 2 台机器、QQ 数不限、无兑换截止期；"
+                 "同一码重复激活叠加剩余时长，换码覆盖当前授权。",
+            background=_COLOR_CARD, foreground=_COLOR_MUTED, font=_font(8),
+            anchor=tk.W, justify=tk.LEFT, wraplength=440,
+        ).pack(fill=tk.X, pady=(8, 0))
+
+        license_footer = tk.Frame(license_frame, background=_COLOR_CARD)
+        license_footer.pack(fill=tk.X, pady=(8, 0))
+        tk.Label(
+            license_footer, text=f"用户群：{SUPPORT_QQ_GROUP}", background=_COLOR_CARD,
+            foreground=_COLOR_MUTED, font=_font(8),
+        ).pack(side=tk.LEFT)
+        _RoundButton(
+            license_footer, text="一键加群", command=self._copy_support_group,
+            variant="secondary", width=78,
+        ).pack(side=tk.RIGHT)
+        _RoundButton(
+            license_footer, text="使用须知", command=self._show_usage_notice,
+            variant="ghost", width=78,
+        ).pack(side=tk.RIGHT, padx=(6, 0))
 
         # ---- 页面 2：定时领取（低频计划任务）----
         schedule = _card(self._pages["schedule"], "定时领取", fill=tk.X)
@@ -670,6 +827,9 @@ class Launcher:
             caption.configure(background=bg, foreground=fg,
                               font=_font(10, "bold" if active else "normal"))
             bar.configure(background=_COLOR_PRIMARY if active else bg)
+        # 授权状态可能已被 Web 端或其它进程更新，进入授权页时重新读取。
+        if key == "license":
+            self._refresh_license_async()
 
     # ---- 队列与线程 ----
 
@@ -699,7 +859,11 @@ class Launcher:
                         if payload.activity_updated_at
                         else "未同步"
                     )
-                    self._sidebar_summary.set(f"客户端：{client_at}\n活动包：{activity_at}")
+                    licensed = self._license_state.valid
+                    license_line = "授权：已授权" if licensed else "授权：未授权"
+                    self._sidebar_summary.set(
+                        f"客户端：{client_at}\n活动包：{activity_at}\n{license_line}"
+                    )
                     self._render_browser_action(payload.browser_installed)
                 elif kind == "download_progress":
                     text = str(payload)
@@ -747,6 +911,28 @@ class Launcher:
                     self._update_status.set(str(payload))
                 elif kind in ("update_check", "update_apply"):
                     self._finish_update(dict(payload), checking=kind == "update_check")
+                elif kind == "license_state":
+                    self._render_license_state(payload)
+                elif kind == "license_result":
+                    ok, message = payload
+                    self._status.set(message)
+                    messagebox.showinfo(
+                        "激活授权" if ok else "激活失败", message,
+                        icon=messagebox.INFO if ok else messagebox.ERROR,
+                    )
+                    self._refresh_license_async()
+                    self._refresh_environment_async()
+                elif kind == "service_restart":
+                    ok, message = payload
+                    self._status.set(message)
+                    self._refresh_service_state()
+                    if ok:
+                        self._activity_updated = False
+                        if self._restart_service_button is not None:
+                            self._restart_service_button.set(disabled=True)
+                        self._activity_status.set("活动包：已重启生效")
+                    else:
+                        messagebox.showerror("重启主服务", message)
         except queue.Empty:
             pass
         self._refresh_service_state()
@@ -1017,6 +1203,151 @@ class Launcher:
         webbrowser.open(url)
         self._status.set(f"已打开应用主页：{url}")
 
+    # ---- 授权与激活 ----
+
+    def _refresh_license_async(self) -> None:
+        """后台读取账号与授权状态，qt/tk 线程只做展示更新。"""
+        def job() -> dict[str, Any]:
+            try:
+                settings = self._update_settings()
+                from app.accounts import list_accounts, sort_accounts_by_priority
+
+                accounts = sort_accounts_by_priority(list_accounts())
+                options = license_view.account_options(accounts)
+                selected = self._license_selected_id
+                if selected not in options:
+                    selected = license_view.pick_default_account(settings)
+                return {
+                    "ok": True,
+                    "settings": settings,
+                    "options": options,
+                    "selected": selected,
+                    "state": license_view.license_state(settings, selected),
+                }
+            except Exception as exc:  # noqa: BLE001 - 授权读取失败不阻塞面板
+                return {
+                    "ok": False,
+                    "message": f"读取授权状态失败：{exc}",
+                    "options": {},
+                    "selected": None,
+                    "state": license_view.LicenseViewState(
+                        account_id=None, qq="", valid=False,
+                        status_text="读取授权状态失败", hint_text=str(exc),
+                    ),
+                }
+
+        self._run_in_thread(job, "license_state")
+
+    def _render_license_state(self, payload: dict[str, Any]) -> None:
+        """按查询结果刷新账号下拉、授权胶囊与激活按钮。"""
+        self._license_settings = payload.get("settings")
+        self._license_state = payload["state"]
+        state: license_view.LicenseViewState = self._license_state
+        options: dict[int, str] = payload.get("options") or {}
+        self._license_account_ids = {label: key for key, label in options.items()}
+        if self._license_account_select is not None:
+            self._license_account_select["values"] = list(options.values())
+        selected = payload.get("selected")
+        if not isinstance(selected, int):
+            selected = None
+        self._license_selected_id = selected
+        self._license_account_var.set((options.get(selected) if selected is not None else "") or "")
+        self._license_hint.set(state.hint_text)
+        if self._license_badge is not None:
+            fg, bg = (
+                (_COLOR_SUCCESS, _COLOR_SUCCESS_SOFT)
+                if state.valid
+                else (_COLOR_WARNING, _COLOR_WARNING_SOFT)
+            )
+            self._license_badge.set(text=state.status_text, fg=fg, bg=bg)
+        settings = payload.get("settings")
+        configured = bool(settings and settings.license_server_url.strip())
+        if self._license_activate_button is not None:
+            self._license_activate_button.set(disabled=not configured or not state.qq)
+        if self._license_code_entry is not None:
+            self._license_code_entry.configure(state="normal" if configured else "disabled")
+        summary = self._sidebar_summary.get().splitlines()
+        license_line = "授权：已授权" if state.valid else "授权：未授权"
+        if len(summary) >= 3:
+            summary[2] = license_line
+        elif len(summary) == 2:
+            summary.append(license_line)
+        else:
+            summary = ["客户端：—", "活动包：—", license_line]
+        self._sidebar_summary.set("\n".join(summary))
+
+    def _on_license_account_change(self, _event: Any = None) -> None:
+        label = self._license_account_var.get()
+        self._license_selected_id = self._license_account_ids.get(label)
+        self._refresh_license_async()
+
+    def _activate_async(self) -> None:
+        """提交激活；已授权时先二次确认（同码叠加、换码覆盖）。"""
+        settings = self._license_settings or self._update_settings()
+        if not settings.license_server_url.strip():
+            messagebox.showwarning("激活授权", "未配置授权服务器，无法激活")
+            return
+        state = self._license_state
+        if not state.qq:
+            messagebox.showwarning("激活授权", "该账号未填写 QQ 号，请先到 Web「账号」页补录")
+            return
+        code = (self._license_code_var.get() or "").strip()
+        if not code:
+            self._status.set("请输入激活码")
+            return
+        if state.valid:
+            expires = license_view.format_expiry(state.expires_at, settings.timezone)
+            remaining = license_view.format_remaining(state.expires_at, state.remaining_text)
+            confirmed = messagebox.askyesno(
+                "确认再次激活",
+                f"账号 {state.qq} 已授权，到期 {expires}（剩余 {remaining}）。\n\n"
+                "若填的是同一张激活码，会在剩余时长上叠加新码天数（剩余小时不浪费）；"
+                "若换用另一张码，则覆盖当前授权、从现在重新计时。"
+                "绑定机器码以本次激活为准。是否继续？",
+                icon=messagebox.QUESTION,
+            )
+            if not confirmed:
+                return
+        self._license_code_var.set("")
+        self._status.set("正在提交激活…")
+        self._run_in_thread(
+            lambda: license_view.submit_activation(code, state.qq, settings),
+            "license_result",
+        )
+
+    def _copy_support_group(self) -> None:
+        self.root.clipboard_clear()
+        self.root.clipboard_append(SUPPORT_QQ_GROUP)
+        self._status.set(f"群号 {SUPPORT_QQ_GROUP} 已复制，请到 QQ 搜索加群并私聊群主")
+
+    def _show_usage_notice(self) -> None:
+        """只读查看使用须知，复用 Web 门槛的同一份正文。"""
+        window = tk.Toplevel(self.root)
+        window.title("使用须知")
+        window.geometry("580x420")
+        window.transient(self.root)
+        text = tk.Text(window, wrap=tk.WORD, height=20)
+        text.insert("1.0", "\n\n".join(USAGE_NOTICE_PARAGRAPHS))
+        text.configure(state="disabled")
+        scroll = ttk.Scrollbar(window, orient=tk.VERTICAL, command=text.yview)
+        text.configure(yscrollcommand=scroll.set)
+        scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(12, 0), pady=12)
+        ttk.Button(window, text="关闭", command=window.destroy).pack(pady=(0, 12))
+
+    def _restart_service_async(self) -> None:
+        """只重启后台 Web 主服务，让新活动注册表生效（不重启启动器）。"""
+        def job() -> tuple[bool, str]:
+            if self._service.is_running():
+                stopped = self._service.stop()
+                if not stopped.ok:
+                    return False, stopped.message
+            started = self._service.start()
+            return (started.ok, "主服务已重启，新活动已生效" if started.ok else started.message)
+
+        self._status.set("正在重启主服务…")
+        self._run_in_thread(job, "service_restart")
+
     # ---- 更新检测与下载（客户端热更新 + 活动脚本包） ----
 
     def _start_update_progress(self, text: str) -> None:
@@ -1028,6 +1359,10 @@ class Launcher:
             self._update_apply_button.set(
                 text="立即更新", command=self._apply_updates_async, disabled=True
             )
+        if self._restart_client_button is not None:
+            self._restart_client_button.set(disabled=True)
+        if self._restart_service_button is not None:
+            self._restart_service_button.set(disabled=True)
         if self._update_progress is not None:
             self._update_progress.configure(mode="indeterminate", value=0)
             self._update_progress.start(8)
@@ -1090,6 +1425,7 @@ class Launcher:
                 settings = self._update_settings()
                 done: list[str] = []
                 client_updated = False
+                activity_updated = False
                 if "client" in pending:
                     client_result = app_update.sync_on_start(
                         settings,
@@ -1133,10 +1469,12 @@ class Launcher:
                     if activity_result.updated:
                         from app.update_notes import short_notes
 
+                        activity_updated = True
                         note = short_notes(activity_result.notes)
                         done.append(
                             f"活动脚本 v{activity_result.version}（{activity_result.files} 个活动）"
                             + (f"：{note}" if note else "")
+                            + ("（需重启主服务生效）" if self._service.is_running() else "")
                         )
                     else:
                         done.append("活动脚本已是最新版本")
@@ -1145,6 +1483,7 @@ class Launcher:
                     "message": "；".join(done),
                     "pending": {},
                     "client_updated": client_updated,
+                    "activity_updated": activity_updated,
                 }
             except Exception as exc:  # noqa: BLE001
                 return {
@@ -1165,44 +1504,72 @@ class Launcher:
         if self._update_check_button is not None:
             self._update_check_button.state(["!disabled"])
         self._pending_updates = dict(payload.get("pending") or {})
+        from app.update_notes import short_notes
+
+        client_updated = bool(payload.get("client_updated"))
+        activity_updated = bool(payload.get("activity_updated"))
         if checking:
             if self._pending_updates:
                 parts: list[str] = []
-                from app.update_notes import short_notes
-
                 if "client" in self._pending_updates:
                     part = f"客户端 v{self._pending_updates['client']}"
                     note = short_notes(self._pending_updates.get("client_notes"))
                     if note:
                         part += f"：{note}"
                     parts.append(part)
+                    suffix = f" · {note}" if note else ""
+                    self._client_status.set(
+                        f"客户端：发现 v{self._pending_updates['client']}{suffix}"
+                    )
                 if "activity" in self._pending_updates:
                     part = f"活动脚本 v{self._pending_updates['activity']}"
                     note = short_notes(self._pending_updates.get("activity_notes"))
                     if note:
                         part += f"：{note}"
                     parts.append(part)
+                    suffix = f" · {note}" if note else ""
+                    self._activity_status.set(
+                        f"活动包：发现 v{self._pending_updates['activity']}{suffix}"
+                    )
                 self._update_status.set(
                     "发现更新：" + "；".join(parts) + "\n点「立即更新」"
                 )
             else:
                 self._update_status.set(payload.get("message") or "已是最新版本")
+                self._client_status.set("客户端：已是最新版本")
+                self._activity_status.set("活动包：已是最新版本")
         else:
             message = payload.get("message") or ("更新完成" if ok else "更新失败")
             self._update_status.set(message)
             if ok:
-                tip = (
-                    "\n\n点「重启客户端」让新代码生效。"
-                    if payload.get("client_updated")
-                    else ""
+                tips: list[str] = []
+                if client_updated:
+                    self._client_hot_updated = True
+                    if self._restart_client_button is not None:
+                        self._restart_client_button.set(disabled=False)
+                    tips.append("点「重启客户端」让新代码生效")
+                if activity_updated:
+                    self._activity_updated = True
+                    if self._service.is_running():
+                        if self._restart_service_button is not None:
+                            self._restart_service_button.set(disabled=False)
+                        tips.append("点「重启主服务」让新活动生效")
+                    else:
+                        tips.append("主服务未运行，新活动将在下次启动时生效")
+                messagebox.showinfo(
+                    "更新完成",
+                    message + ("\n\n" + "；".join(tips) + "。" if tips else ""),
                 )
-                messagebox.showinfo("更新完成", message + tip)
             else:
                 messagebox.showerror("更新失败", message)
         if self._update_apply_button is not None:
-            if not checking and ok and payload.get("client_updated"):
+            if not checking and ok and client_updated:
                 self._update_apply_button.set(
                     text="重启客户端", command=self._restart_client, disabled=False
+                )
+            elif not checking and ok and activity_updated and self._service.is_running():
+                self._update_apply_button.set(
+                    text="重启主服务", command=self._restart_service_async, disabled=False
                 )
             else:
                 self._update_apply_button.set(

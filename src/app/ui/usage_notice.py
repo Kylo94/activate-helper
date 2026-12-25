@@ -25,7 +25,7 @@ from typing import Any
 
 from nicegui import app, ui
 
-from app.core.constants import SUPPORT_QQ_GROUP
+from app.core.constants import USAGE_NOTICE_PARAGRAPHS
 from app.paths import user_data_dir
 
 __all__ = [
@@ -41,21 +41,7 @@ AGREEMENT_DELAY_SECONDS = 10
 
 _STATE_FILENAME = "usage_notice.json"
 
-_NOTICE_PARAGRAPHS = [
-    "软件性质：本软件为个人使用且免费。如果你从其他渠道付费获取了本软件，请尽快退款。",
-    "脚本维护：软件内部提供了一些活动领取脚本，会随软件更新进行维护。"
-    "如果内部脚本出现问题，请等待下一次软件更新。",
-    "额外活动更新：如果需要额外的活动更新，需要进行同步拉取。"
-    f"由于拉取需要在服务器上运行，为平摊服务器成本，"
-    f"请加群 {SUPPORT_QQ_GROUP} 私聊群主获取拉取方式。",
-    "账号限制说明：本软件激活后并无账号限制，一张激活码可在多台机器、多个 QQ 上使用。"
-    "若你个人将账号委托给别人进行代登录，由此产生的账号问题（包括但不限于被盗、"
-    "异常、封禁等）后果自负。",
-    "数据敏感性：QQ 登录票据（skey / pskey / Cookie 等）与账号凭证仅保存在你本机，"
-    "不会上传到任何云端；授权服务器只用于校验激活码与下发活动包，"
-    "不接收你的账号密码或登录票据。本机缓存的登录态与活动数据可能被同机其他程序读取，"
-    "请妥善保管设备与数据目录。不同意以上说明将无法使用本工具。",
-]
+_NOTICE_PARAGRAPHS = USAGE_NOTICE_PARAGRAPHS
 
 
 def _state_path() -> Path:
@@ -89,7 +75,7 @@ def _render_notice_body() -> None:
 
 
 def open_notice_dialog() -> None:
-    """只读重读须知：供已同意用户在授权页随时查看，不重新走倒计时门槛。"""
+    """只读重读须知：供已同意用户随时查看，不重新走倒计时门槛。"""
     with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style(
         "max-width:640px"
     ):
@@ -101,14 +87,15 @@ def open_notice_dialog() -> None:
     dlg.open()
 
 
-def render_gate(on_accepted: Callable[[], None]) -> None:
-    """在首页渲染使用须知门槛；已同意则直接执行 ``on_accepted``。
+def render_gate(on_accepted: Callable[[], None] | None = None) -> None:
+    """在首页渲染使用须知门槛；已同意则直接执行 ``on_accepted``（可选）。
 
     首次打开：弹须知（不可点外部关闭），倒计时结束后才能点「同意并继续」；
     同意后写状态并回调；不同意则显示不可关闭遮罩，只留重新阅读 / 退出程序。
     """
     if has_agreed():
-        on_accepted()
+        if on_accepted is not None:
+            on_accepted()
         return
 
     timer_holder: dict[str, Any] = {}
@@ -123,7 +110,8 @@ def render_gate(on_accepted: Callable[[], None]) -> None:
         cancel_timer()
         mark_agreed()
         dlg.close()
-        on_accepted()
+        if on_accepted is not None:
+            on_accepted()
 
     def show_blocked() -> None:
         cancel_timer()

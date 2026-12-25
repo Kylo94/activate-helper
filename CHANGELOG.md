@@ -2,6 +2,18 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [3.6.0] - 2026-12-25
+
+### 变更
+
+- 更新与授权统一收敛到桌面启动器，Web 只保留工作台、账号、运行记录、活动定义 / 调试四个业务页签。
+- 启动器新增「更新」页：统一检查/下载客户端热更新（免费）与活动脚本包（需授权），显示版本与一行简短更新内容；客户端更新后点「重启客户端」，活动包更新且主服务在跑时启用「重启主服务」（仅重启后台 Web 子进程，登录态与授权不受影响）。
+- 启动器新增「授权」页：账号选择、授权状态与到期/剩余时间、激活码提交（已授权二次确认同码叠加/换码覆盖）、一键加群与只读使用须知；授权纯逻辑抽到无 GUI 依赖的 `app.desktop.license_view`，使用须知正文由 `app.core.constants` 与 Web 共用。
+
+### 文档与测试
+
+- 更新 `README.md`、`docs/web-ui.md`、`docs/packaging.md`、`docs/architecture.md`、`docs/faq.md`；质量门全绿（820 passed、`make lint` / `make type`）。
+
 ## [3.5.2] - 2026-12-25
 
 ### 修复

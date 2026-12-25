@@ -10,7 +10,6 @@ from app.ui.pages import (
     accounts_page,
     activities_page,
     dashboard_page,
-    license_page,
     records_page,
 )
 
@@ -29,24 +28,6 @@ def test_dark_theme_selector_matches_nicegui_body_class() -> None:
     assert "--ah-primary: #2563EB" in css
 
 
-def test_license_copy_matches_v2_model_and_localizes_expiry() -> None:
-    """授权文案按 v2 模型（2 台机器、QQ 不限、无截止），到期时间本地化。"""
-    src = _src(license_page)
-    assert "一码最多可用于 2 台机器" in src
-    assert "5 个 QQ" not in src
-    assert "_format_expiry" in src
-    assert license_page._format_expiry("2126-11-27T10:12:21+00:00", "Asia/Shanghai") == (
-        "2126-11-27 18:12"
-    )
-    long_left = license_page._format_remaining(
-        "2126-11-27T10:12:21+00:00", "36496 天"
-    )
-    assert long_left.startswith("约 ") and long_left.endswith(" 年")
-    assert "36496 天" not in long_left
-    short_left = license_page._format_remaining("2026-12-30T10:12:21+00:00", "5 天")
-    assert short_left == "5 天"
-
-
 def test_dashboard_expands_activities_and_labels_start_button() -> None:
     """活动列表默认展开；开始按钮写明已选数量，未选时自动展开定位。"""
     src = _src(dashboard_page)
@@ -60,7 +41,7 @@ def test_tabs_put_advanced_definition_editor_last() -> None:
     """一级页签末位为「活动定义 / 调试」，与工作台卡片「设置」区分。"""
     lines = _src(ui_app).splitlines()
     tabs = [line for line in lines if "ui.tab(" in line]
-    assert len(tabs) == 5
+    assert len(tabs) == 4
     assert 'ui.tab("活动定义 / 调试", icon="tune")' in tabs[-1]
     assert 'ui.tab("活动设置"' not in "\n".join(tabs)
 

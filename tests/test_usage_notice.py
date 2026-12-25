@@ -49,21 +49,24 @@ def test_has_agreed_false_on_agreed_false(data_dir: Path) -> None:
 
 def test_notice_text_uses_shared_group_and_no_donate() -> None:
     """文案按用户要求：加群私聊群主获取拉取方式，不再提 Git 打赏；群号走公共常量。"""
-    from app.core.constants import SUPPORT_QQ_GROUP
+    from app.core.constants import SUPPORT_QQ_GROUP, USAGE_NOTICE_PARAGRAPHS
 
     src = Path(usage_notice.__file__).read_text(encoding="utf-8")
-    assert "打赏" not in src
-    assert "私聊群主" in src
-    assert "请加群 {SUPPORT_QQ_GROUP}" in src  # 源码用占位符引用公共常量
+    body = "\n".join(USAGE_NOTICE_PARAGRAPHS)
+    assert "打赏" not in src and "打赏" not in body
+    assert "私聊群主" in body
+    assert f"请加群 {SUPPORT_QQ_GROUP}" in body
     assert SUPPORT_QQ_GROUP in "1109838425"
 
 
 def test_notice_states_no_account_limit_and_delegated_login_disclaimer() -> None:
     """协议要写明：激活后无账号限制，委托他人代登录出问题后果自负。"""
-    src = Path(usage_notice.__file__).read_text(encoding="utf-8")
-    assert "并无账号限制" in src
-    assert "代登录" in src
-    assert "后果自负" in src
+    from app.core.constants import USAGE_NOTICE_PARAGRAPHS
+
+    body = "\n".join(USAGE_NOTICE_PARAGRAPHS)
+    assert "并无账号限制" in body
+    assert "代登录" in body
+    assert "后果自负" in body
 
 
 def test_agreed_state_is_global_not_per_browser(data_dir: Path) -> None:
