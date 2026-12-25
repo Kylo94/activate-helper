@@ -162,21 +162,35 @@ def browser_kernel_available() -> bool:
 
 
 def browser_kernel_ready() -> bool:
-    """检测本机浏览器内核；缺失时弹窗提示回启动窗口下载，绝不自动下载。"""
+    """检测本机浏览器内核；缺失时弹窗提示回启动窗口补齐，绝不自动下载。"""
+    from app.desktop.browser_manager import system_browser_label
     from app.sessions.browser import KERNEL_MISSING_HINT
 
     if browser_kernel_available():
         return True
+    try:
+        sys_browser = system_browser_label()
+    except Exception:  # noqa: BLE001 - 探测失败只影响提示文案
+        sys_browser = ""
     with root_dialog() as dlg, ui.card().classes(
         "ah-card q-pa-lg items-center"
     ).style("min-width:440px"):
         ui.icon("warning_amber", size="42px", color="warning").classes("q-mb-sm")
-        ui.label("未安装浏览器内核").classes("ah-title q-mb-sm")
-        ui.label(KERNEL_MISSING_HINT).classes("ah-muted text-caption text-center")
-        ui.label(
-            "也可以直接把 Chrome/Edge 当作内核，无需下载；"
-            "纯 HTTP 扫码（QQ 主态 / 道聚城 / 助手）始终无需内核。"
-        ).classes("ah-muted text-caption text-center q-mt-sm")
+        if sys_browser:
+            # 系统 Chrome/Edge 已就绪，只差 Playwright 驱动：说明白下一步只补驱动
+            ui.label("缺少浏览器驱动").classes("ah-title q-mb-sm")
+            ui.label(
+                f"已检测到系统浏览器（{sys_browser}），但还缺少 Playwright 驱动"
+                "（约 50MB），所以扫码窗口暂时打不开。请回到启动窗口（登录器）的"
+                "「浏览器内核」页点「下载浏览器」补齐驱动即可，不需要下载 Chromium 内核。"
+            ).classes("ah-muted text-caption text-center")
+        else:
+            ui.label("未安装浏览器内核").classes("ah-title q-mb-sm")
+            ui.label(KERNEL_MISSING_HINT).classes("ah-muted text-caption text-center")
+            ui.label(
+                "也可以直接把 Chrome/Edge 当作内核，无需下载；"
+                "纯 HTTP 扫码（QQ 主态 / 道聚城 / 助手）始终无需内核。"
+            ).classes("ah-muted text-caption text-center q-mt-sm")
         ui.button("知道了", on_click=dlg.close).classes("ah-btn q-mt-md").props("color=primary")
     dlg.open()
     return False

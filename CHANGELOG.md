@@ -2,6 +2,15 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [6.0.3] - 2026-12-25
+
+### 修复
+
+- **有系统 Edge/Chrome，启动器显示「已安装」，Web 点「备用：浏览器扫码」却弹「未安装浏览器内核」**：两处判定口径不一致——启动器环境检测只看本机有没有系统浏览器，而 Web 扫码依赖 `chromium_installed()`，需要 Playwright 驱动已下载（精简版 exe 不含驱动）。有 Edge 但驱动未补齐时，启动器显示已安装并隐藏下载按钮，Web 端却永远判定未安装。
+  - `environment._chromium_executable()` 统一改用 `browser_manager.chromium_installed()` 口径：驱动未就绪即视为未安装，启动器继续显示「下载浏览器」按钮，并用文案说明「已检测到系统 Edge/Chrome，点下载只补约 50MB 驱动，无需下载 Chromium」。
+  - 内核检测弹窗区分两种缺口：有系统浏览器时提示「缺少浏览器驱动」并说明回启动器「浏览器内核」页点「下载浏览器」补齐驱动即可；没有系统浏览器时才提示「未安装浏览器内核」。
+  - `_driver_paths()` 在进程启动后驱动才下载的场景（主服务先于驱动启动）会重试注入用户目录的 Playwright 运行时，长驻 Web 进程不再一直误判未安装，无需重启服务。
+
 ## [6.0.2] - 2026-12-25
 
 ### 修复

@@ -1357,3 +1357,85 @@ def test_launcher_render_download_status_shows_all_three_fields() -> None:
     assert "50.0 / 100.0 MB" in obj._browser_percent_text.value
     assert obj._browser_speed_text.value == "下载速度：8.4 MB/s"
 
+
+
+def test_environment_browser_installed_requires_usable_driver(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """只有系统 Chrome/Edge、缺 Playwright 驱动时，启动器不能再显示「已安装」。
+
+    否则会出现「启动器显示已安装、Web 扫码却弹未安装内核」的矛盾。
+    """
+    from app.sessions import browser as browser_mod
+
+    monkeypatch.setattr(browser_manager, "chromium_installed", lambda: False)
+    monkeypatch.setattr(
+        browser_mod,
+        "detect_system_browser",
+        lambda: browser_mod.BrowserTarget(label="Microsoft Edge", channel="msedge"),
+    )
+    assert environment._chromium_executable() is None
+
+    monkeypatch.setattr(environment, "_system_browser_name", lambda: "Microsoft Edge")
+    info = environment.detect_environment()
+    assert info.browser_installed is False
+    assert info.system_browser == "Microsoft Edge"
+    assert any(
+        "未安装" in line and "Microsoft Edge" in line and "驱动" in line
+        for line in info.lines()
+    )
+
+
+def test_environment_browser_installed_true_when_driver_ready(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """驱动已就绪 + 系统浏览器存在时才算已安装。"""
+    exe = tmp_path / "chrome"
+    exe.write_text("")
+    monkeypatch.setattr(browser_manager, "chromium_installed", lambda: True)
+    monkeypatch.setattr(browser_manager, "_installed_chromium_executable", lambda: exe)
+    assert environment._chromium_executable() == exe
+
+
+def test_driver_paths_retries_runtime_injection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """长驻 Web 进程在启动器后来才下载驱动时，检测应能重新注入运行时。"""
+    from app import playwright_runtime
+
+    called: list[int] = []
+    monkeypatch.setitem(sys.modules, "playwright", None)
+    monkeypatch.setattr(
+        playwright_runtime,
+        "ensure_importable",
+        lambda *_a, **_k: called.append(1) or False,
+    )
+    assert browser_manager._driver_paths() is None
+    assert called == [1]
+
+
+def test_launcher_browser_status_mentions_driver_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """缺驱动时启动器提示应说明只补约 50MB 驱动，而不是让人误以为要下整个内核。"""
+    obj = object.__new__(launcher.Launcher)
+    obj._browser_progress = None
+    obj._browser_detail_frame = None
+    packed: list[tuple[str, dict[str, object]]] = []
+    obj._browser_action_button = SimpleNamespace(
+        pack=lambda **kw: packed.append(("pack", kw)),
+        pack_forget=lambda: packed.append(("hide", {})),
+    )
+    obj._browser_help_button = object()
+    obj._browser_action_text = _FakeVar("")
+
+    obj._render_browser_action(False, "Microsoft Edge")
+    text = str(obj._browser_action_text.value)
+    assert "Microsoft Edge" in text
+    assert "驱动" in text
+    assert "无需下载 Chromium" in text
+    assert packed and packed[-1][0] == "pack"
+
+    obj._render_browser_action(True)
+    assert "已安装" in str(obj._browser_action_text.value)
+    assert packed[-1][0] == "hide"

@@ -1044,3 +1044,60 @@ def test_login_success_auto_refreshes_and_rechecks() -> None:
     qr_start = source.rindex("    async def do_qr_browser()")
     qr_block = source[qr_start : qr_start + 1400]
     assert "await refresh_after_login(" in qr_block
+
+
+def test_browser_kernel_ready_hints_driver_when_system_browser_exists(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """有系统浏览器仅缺驱动时，弹窗要明说是缺驱动并指向「下载浏览器」补驱动。"""
+    from app.desktop import browser_manager
+    from app.ui.pages import accounts_page
+
+    texts: list[str] = []
+    opened: list[str] = []
+
+    class _Elem:
+        def __enter__(self) -> _Elem:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+        def classes(self, *_a: object, **_k: object) -> _Elem:
+            return self
+
+        def style(self, *_a: object, **_k: object) -> _Elem:
+            return self
+
+        def props(self, *_a: object, **_k: object) -> _Elem:
+            return self
+
+        def open(self) -> None:
+            opened.append("dialog")
+
+        def close(self) -> None:
+            return None
+
+    def _label(text: str = "", *_a: object, **_k: object) -> _Elem:
+        texts.append(str(text))
+        return _Elem()
+
+    fake_ui = SimpleNamespace(
+        dialog=_Elem,
+        card=_Elem,
+        label=_label,
+        icon=lambda *_a, **_k: _Elem(),
+        button=lambda *_a, **_k: _Elem(),
+    )
+    monkeypatch.setattr(accounts_page, "ui", fake_ui)
+    monkeypatch.setattr(accounts_page, "root_dialog", _Elem)
+    monkeypatch.setattr(browser_manager, "chromium_installed", lambda: False)
+    monkeypatch.setattr(browser_manager, "system_browser_label", lambda: "Microsoft Edge")
+
+    assert accounts_page.browser_kernel_ready() is False
+    assert opened == ["dialog"]
+    joined = "\n".join(texts)
+    assert "缺少浏览器驱动" in joined
+    assert "Microsoft Edge" in joined
+    assert "下载浏览器" in joined
+    assert "不需要下载 Chromium" in joined

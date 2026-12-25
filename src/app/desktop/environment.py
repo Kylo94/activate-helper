@@ -38,6 +38,7 @@ class EnvironmentInfo:
     client_code_version: str = ""
     client_updated_at: str = ""
     activity_updated_at: str = ""
+    system_browser: str = ""
 
     def lines(self) -> list[str]:
         """转成逐行文本，GUI 与 CLI 都能直接用。"""
@@ -66,10 +67,22 @@ class EnvironmentInfo:
             f"数据目录：{self.data_dir}",
             f"数据库：{'已初始化' if self.database_exists else '未初始化'}",
             f"加密密钥：{'已就绪' if self.secret_key_exists else '首次启动自动生成'}",
-            f"浏览器内核：{'已安装' if self.browser_installed else '未安装（可选下载）'}",
+            f"浏览器内核：{_browser_status_text(self.browser_installed, self.system_browser)}",
             f"浏览器路径：{self.browser_path or '—'}",
             port_line,
         ]
+
+
+def _browser_status_text(installed: bool, system_browser: str) -> str:
+    """浏览器内核状态文案：系统浏览器缺驱动时也要点明只差驱动。"""
+    if installed:
+        return "已安装"
+    if system_browser:
+        return (
+            f"未安装（已检测到系统 {system_browser}，仅缺 Playwright 驱动；"
+            "点「下载浏览器」自动补齐，无需下载 Chromium）"
+        )
+    return "未安装（可选下载）"
 
 
 def _display_time(raw: str) -> str:
@@ -123,17 +136,24 @@ def _app_version() -> str:
 
 
 def _chromium_executable() -> Path | None:
-    """返回本机可用浏览器路径（Chromium 或系统 Chrome/Edge）；驱动缺失返回 None。
+    """返回本机可用浏览器路径（Chromium 或系统 Chrome/Edge）；不可用时返回 None。
 
-    不启动 sync_playwright（在 asyncio 事件循环中调用会报错），直接扫描已下载
-    的 Chromium 目录，再退回系统浏览器。
+    只有系统 Chrome/Edge、但 Playwright 驱动还没下载时不能算已安装：驱动未就绪
+    时根本拉不起浏览器，Web 端扫码仍会提示缺内核。这里与
+    ``browser_manager.chromium_installed()`` 保持同一口径，避免出现
+    「启动器显示已安装、Web 却弹未安装」的矛盾。
+
+    不启动 sync_playwright（在 asyncio 事件循环中调用会报错），只读文件系统
+    与驱动元数据。
     """
     try:
         from app.desktop import browser_manager
 
+        if not browser_manager.chromium_installed():
+            return None
         found = browser_manager._installed_chromium_executable()
     except Exception:  # noqa: BLE001 - 环境检测不因探测失败而中断
-        found = None
+        return None
     if found is not None and found.is_file():
         return found
     try:
@@ -145,6 +165,16 @@ def _chromium_executable() -> Path | None:
     if target is None:
         return None
     return Path(target.executable_path) if target.executable_path else Path(target.label)
+
+
+def _system_browser_name() -> str:
+    """启动器文案用：本机可复用的系统浏览器名称（缺驱动时给出明确下一步）。"""
+    try:
+        from app.desktop import browser_manager
+
+        return browser_manager.system_browser_label()
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def port_free(port: int, host: str = "0.0.0.0") -> bool:
@@ -203,4 +233,5 @@ def detect_environment() -> EnvironmentInfo:
         client_code_version=client_code,
         client_updated_at=client_at,
         activity_updated_at=activity_at,
+        system_browser=_system_browser_name(),
     )

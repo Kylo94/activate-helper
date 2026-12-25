@@ -80,7 +80,19 @@ def _driver_paths() -> tuple[Path, Path] | None:
     try:
         import playwright
     except ImportError:
-        return None
+        # 精简版 exe 不含 Playwright 驱动：若启动器/主服务先于驱动下载启动，
+        # 进程启动时的 ensure_importable 会漏掉后来才落盘的运行时。这里再尝试
+        # 注入一次用户目录，避免长驻的 Web 进程一直误判「未安装内核」。
+        try:
+            from app import playwright_runtime
+        except Exception:  # noqa: BLE001
+            return None
+        if not playwright_runtime.ensure_importable():
+            return None
+        try:
+            import playwright
+        except ImportError:
+            return None
     driver = Path(playwright.__file__).resolve().parent / "driver"
     # Windows 的 node 带 .exe 后缀（跨平台驱动路径差异）
     node = driver / ("node.exe" if os.name == "nt" else "node")
@@ -171,6 +183,12 @@ def _system_browser_target() -> Any | None:
         return detect_system_browser()
     except Exception:  # noqa: BLE001
         return None
+
+
+def system_browser_label() -> str:
+    """当前可复用的系统浏览器名称（如 Microsoft Edge）；没有时返回空串。"""
+    target = _system_browser_target()
+    return str(getattr(target, "label", "") or "") if target is not None else ""
 
 
 def chromium_installed() -> bool:

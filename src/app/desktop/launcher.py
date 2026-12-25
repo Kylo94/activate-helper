@@ -864,7 +864,9 @@ class Launcher:
                     self._sidebar_summary.set(
                         f"客户端：{client_at}\n活动包：{activity_at}\n{license_line}"
                     )
-                    self._render_browser_action(payload.browser_installed)
+                    self._render_browser_action(
+                        payload.browser_installed, payload.system_browser
+                    )
                 elif kind == "download_progress":
                     text = str(payload)
                     self._status.set(text)
@@ -955,7 +957,7 @@ class Launcher:
         self._status.set("正在检测环境…")
         self._run_in_thread(environment.detect_environment, "env")
 
-    def _render_browser_action(self, installed: bool) -> None:
+    def _render_browser_action(self, installed: bool, system_browser: str = "") -> None:
         """按检测结果切换浏览器动作区：就绪文案或下载按钮。"""
         if self._browser_progress is not None:
             self._browser_progress.stop()
@@ -968,7 +970,14 @@ class Launcher:
             self._browser_action_text.set("浏览器内核：已安装")
             self._browser_action_button.pack_forget()
         else:
-            self._browser_action_text.set("浏览器内核：未安装（可选下载）")
+            if system_browser:
+                # 系统浏览器存在但驱动未补齐：点「下载浏览器」只需下载约 50MB 驱动
+                self._browser_action_text.set(
+                    f"浏览器内核：未安装（已检测到系统 {system_browser}，"
+                    "点「下载浏览器」只补约 50MB 驱动，无需下载 Chromium）"
+                )
+            else:
+                self._browser_action_text.set("浏览器内核：未安装（可选下载）")
             # 下载按钮放在说明按钮左侧（before），保证两者相邻且顺序稳定。
             self._browser_action_button.pack(side=tk.LEFT, before=self._browser_help_button)
 
