@@ -14,12 +14,17 @@ import pytest
 from app import playwright_runtime
 
 
-def _make_runtime_zip(*, include_traversal: bool = False) -> bytes:
+def _make_runtime_zip(*, include_greenlet: bool = True, include_traversal: bool = False) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as archive:
         archive.writestr("playwright/__init__.py", "")
         archive.writestr("playwright/driver/node", b"fake-node")
         archive.writestr("playwright/driver/package/cli.js", "// cli")
+        if include_greenlet:
+            archive.writestr("greenlet/__init__.py", "")
+            archive.writestr("greenlet/_greenlet.cpython-312-darwin.so", b"fake-greenlet")
+            archive.writestr("greenlet/tests/test_greenlet.py", "# skip tests")
+            archive.writestr("greenlet/TGreenlet.cpp", "// skip source")
         if include_traversal:
             archive.writestr("playwright/../../evil.txt", "bad")
             archive.writestr("other/ignored.txt", "ignore")
@@ -41,22 +46,43 @@ def test_platform_key_mapping(monkeypatch: pytest.MonkeyPatch) -> None:
         assert playwright_runtime.platform_key() == expected
 
 
+def _write_runtime(root: Path) -> None:
+    node_name = "node.exe" if playwright_runtime.os.name == "nt" else "node"
+    node = root / "playwright" / "driver" / node_name
+    node.parent.mkdir(parents=True)
+    node.write_bytes(b"node")
+    (root / "playwright" / "__init__.py").write_text("")
+    (node.parent / "package").mkdir()
+    (node.parent / "package" / "cli.js").write_text("// cli")
+    greenlet = root / "greenlet"
+    greenlet.mkdir()
+    (greenlet / "__init__.py").write_text("")
+    (greenlet / "_greenlet.cpython-312-darwin.so").write_bytes(b"so")
+
+
 def test_ensure_importable_requires_driver(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(playwright_runtime, "runtime_dir", lambda _v="": tmp_path / "missing")
     assert playwright_runtime.ensure_importable() is False
 
     target = tmp_path / "ready"
-    node_name = "node.exe" if playwright_runtime.os.name == "nt" else "node"
-    node = target / "playwright" / "driver" / node_name
-    node.parent.mkdir(parents=True)
-    node.write_bytes(b"node")
-    (target / "playwright" / "__init__.py").write_text("")
-    (node.parent / "package").mkdir()
-    (node.parent / "package" / "cli.js").write_text("// cli")
+    _write_runtime(target)
     monkeypatch.setattr(playwright_runtime, "runtime_dir", lambda _v="": target)
     monkeypatch.setattr(playwright_runtime.sys, "path", [])
     assert playwright_runtime.ensure_importable() is True
     assert str(target) in playwright_runtime.sys.path
+
+
+def test_driver_ok_requires_greenlet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """同步 API 需要 greenlet；运行时目录缺 greenlet 且环境也没有时判为不可用。"""
+    root = tmp_path / "rt"
+    _write_runtime(root)
+    monkeypatch.setattr(playwright_runtime, "_greenlet_ok", lambda _root: False)
+    # 先确认去掉 greenlet 校验前本体文件是齐全的
+    assert playwright_runtime._runtime_greenlet_present(root) is True
+    assert playwright_runtime._driver_ok(root) is False
+
+    (root / "greenlet" / "_greenlet.cpython-312-darwin.so").unlink()
+    assert playwright_runtime._runtime_greenlet_present(root) is False
 
 
 def test_ensure_browsers_path_aligns_cli_and_frozen_python(
@@ -160,6 +186,11 @@ def test_download_runtime_extracts_and_rejects_traversal(
     }
     root = tmp_path / "runtime"
     assert (root / "playwright" / "driver" / "package" / "cli.js").is_file()
+    # greenlet 顶层运行时文件一并解包，tests/ 与 C++ 源码不进运行时目录
+    assert (root / "greenlet" / "__init__.py").is_file()
+    assert (root / "greenlet" / "_greenlet.cpython-312-darwin.so").is_file()
+    assert not (root / "greenlet" / "tests").exists()
+    assert not (root / "greenlet" / "TGreenlet.cpp").exists()
     assert not (tmp_path / "evil.txt").exists()
     if playwright_runtime.os.name != "nt":
         node = root / "playwright" / "driver" / "node"

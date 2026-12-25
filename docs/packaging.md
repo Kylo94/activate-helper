@@ -34,7 +34,7 @@ docker compose up -d
 
 产物文件名会带上版本号（如 `dnf-helper-6.0.0-windows-x64.exe`），下载后能直接分辨版本；包内可执行文件仍叫 `dnf-helper` / `dnf-helper.exe` / `dnf-helper.app`，不随版本变化。构建前会由 `packaging/render_icon.py` 重新生成图标资源。
 
-- **全部精简打包**：Windows / Linux 是 PyInstaller 单文件，macOS 是 `.app` 应用包（均为 `packaging/dnf-helper.spec` 产出，macOS 再由 `packaging/build_app.py` 压成 zip）。所有包都**不含 Playwright 驱动与浏览器内核**；需要浏览器能力时，在客户端启动器的「诊断 → 浏览器内核」页**手动点击「下载浏览器」**：从授权服务器免费拉取对应平台的 Playwright 驱动（Python 包 + node + cli.js，约 40–52MB）到 `~/.dnf-helper/playwright-runtime/`，随后优先复用系统已装的 Google Chrome / Microsoft Edge（Playwright 通过 `channel` 驱动，无需再下内核）；没有系统浏览器才下载 Chromium（约 136–184MB，不再附带 Headless Shell，无头扫码使用 Chromium 新无头模式）。
+- **全部精简打包**：Windows / Linux 是 PyInstaller 单文件，macOS 是 `.app` 应用包（均为 `packaging/dnf-helper.spec` 产出，macOS 再由 `packaging/build_app.py` 压成 zip）。所有包都**不含 Playwright 驱动与浏览器内核**；需要浏览器能力时，在客户端启动器的「诊断 → 浏览器内核」页**手动点击「下载浏览器」**：从授权服务器免费拉取对应平台的 Playwright 驱动（Python 包 + 同步 API 所需的 greenlet 扩展 + node + cli.js，约 40–52MB）到 `~/.dnf-helper/playwright-runtime/`，随后优先复用系统已装的 Google Chrome / Microsoft Edge（Playwright 通过 `channel` 驱动，无需再下内核）；没有系统浏览器才下载 Chromium（约 136–184MB，不再附带 Headless Shell，无头扫码使用 Chromium 新无头模式）。
 - 下载的内核统一放在启动器（exe）旁 `browsers/`（macOS 为 `.app/Contents/MacOS/browsers`）；旧版 `.local-browsers` 会自动迁移复用，目录不可写时退回 `~/.dnf-helper/browsers/`。日常扫码领取完全不需要内核。
 
 **内置浏览器（Playwright Chromium）的作用**——只用于登录态获取，活动领取本身不依赖它：

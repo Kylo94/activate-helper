@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [6.0.8] - 2026-12-25
+
+### 修复
+
+- **macOS（以及其它精简版打包客户端）点浏览器登录报「No module named 'greenlet'」**：Playwright 同步 API 依赖 `greenlet`，而 CI 打包只安装 `--group build`，精简版 exe 内不含 `greenlet`；此前只下发 `playwright/` 的运行时包，Windows 本机开发包恰好自带 `greenlet` 所以未暴露。现运行时包同时下发 `greenlet/` 编译扩展，客户端解压时一并保留并校验；已下载过旧运行时的客户端会被判定为驱动不完整，回到启动器「浏览器内核」页重新点「下载浏览器」即可补齐（约 40–52MB）。
+
 ## [6.0.7] - 2026-12-25
 
 ### 修复

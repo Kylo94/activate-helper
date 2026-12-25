@@ -1,11 +1,12 @@
-"""打包版按需补齐 Playwright 驱动（Python 包 + node + cli.js，不含 Chromium）。
+"""打包版按需补齐 Playwright 驱动（Python 包 + greenlet + node + cli.js，不含 Chromium）。
 
 精简版 exe 为控制体积与启动速度不内置 playwright 及其 140MB 的 node 驱动
 （见 ``packaging/dnf-helper.spec`` 的 ``excludes``）。用户点「下载内核」时
 从这里免费拉取对应平台的运行时解包，落到用户目录
 ``~/.dnf-helper/playwright-runtime/<version>/`` 并插入 ``sys.path``。
-之后 ``import playwright`` / ``sync_playwright()`` 与源码版完全一致，再由
-``browser_manager`` 调 ``node cli.js install chromium`` 下载浏览器内核。
+同步 API 依赖的 greenlet 扩展也随运行时一并下发（CI 打包不安装 qr 依赖，
+exe 内不含 greenlet）。之后 ``import playwright`` / ``sync_playwright()`` 与源码版
+完全一致，再由 ``browser_manager`` 调 ``node cli.js install chromium`` 下载浏览器内核。
 
 服务端接口 ``GET /api/v1/playwright-runtime`` 免费开放，与活动包授权无关。
 """
@@ -161,12 +162,35 @@ def ensure_browsers_path(version: str = RUNTIME_VERSION) -> Path | None:
     return None
 
 
+def _runtime_greenlet_present(root: Path) -> bool:
+    """运行时目录里是否自带可用的 greenlet 编译扩展（同步 API 必需）。"""
+    pkg = root / "greenlet"
+    if not (pkg / "__init__.py").is_file():
+        return False
+    return any(pkg.glob("_greenlet*.so")) or any(pkg.glob("_greenlet*.pyd"))
+
+
+def _greenlet_ok(root: Path) -> bool:
+    """判断 greenlet 是否可用：优先看运行时目录，其次看宿主环境自带。"""
+    if _runtime_greenlet_present(root):
+        return True
+    try:
+        import greenlet  # type: ignore[import-untyped]
+    except ImportError:
+        return False
+    return hasattr(greenlet, "getcurrent")
+
+
 def _driver_ok(root: Path) -> bool:
     driver = root / "playwright" / "driver"
     node = driver / ("node.exe" if os.name == "nt" else "node")
     cli = driver / "package" / "cli.js"
     init = root / "playwright" / "__init__.py"
-    return node.is_file() and cli.is_file() and init.is_file()
+    if not (node.is_file() and cli.is_file() and init.is_file()):
+        return False
+    # playwright.sync_api 依赖 greenlet；精简版 exe 与早期运行时包都不带它，
+    # 缺失时会在点击登录后才报 "No module named 'greenlet'"，这里提前判定为不可用。
+    return _greenlet_ok(root)
 
 
 def ensure_importable(version: str = RUNTIME_VERSION) -> bool:
@@ -187,10 +211,23 @@ def ensure_importable(version: str = RUNTIME_VERSION) -> bool:
 
 
 def _safe_extract(archive: zipfile.ZipFile, target: Path) -> None:
-    """只解包 ``playwright/`` 下的文件，拒绝路径穿越与符号链接条目。"""
+    """解包 ``playwright/`` 与 ``greenlet/`` 运行时文件，拒绝路径穿越与符号链接。
+
+    greenlet 只取顶层运行时文件（``__init__.py`` 与 ``_greenlet*`` 编译扩展），
+    跳过轮子里的 tests/ 与 C++ 源码，避免无谓占用空间。
+    """
+    allowed_greenlet_suffixes = (".py", ".so", ".pyd", ".dll", ".dylib")
     for info in archive.infolist():
         name = info.filename.replace("\\", "/")
-        if not name.startswith("playwright/") or ".." in name.split("/"):
+        parts = name.split("/")
+        if ".." in parts:
+            continue
+        if name.startswith("playwright/"):
+            pass
+        elif name.startswith("greenlet/"):
+            if len(parts) != 2 or not parts[1].endswith(allowed_greenlet_suffixes):
+                continue
+        else:
             continue
         if (info.external_attr >> 16) & 0o170000 == 0o120000:  # symlink
             continue
@@ -299,6 +336,8 @@ def download_runtime(
         node = stage / "playwright" / "driver" / ("node.exe" if os.name == "nt" else "node")
         if node.is_file():
             node.chmod(node.stat().st_mode | 0o755)
+        for ext in (stage / "greenlet").glob("*.so"):
+            ext.chmod(ext.stat().st_mode | 0o755)
         if not _driver_ok(stage):
             return False, "Playwright 驱动包内容不完整"
 
