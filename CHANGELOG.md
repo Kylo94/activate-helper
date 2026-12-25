@@ -2,6 +2,15 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [6.0.11] - 2026-12-26
+
+### 修复
+
+- **START 云游戏「QQ 官方登录」扫码成功仍报「QQ 登录成功但未建立授权登录态」**：`check_sig` 跳转返回的是给页面 JS 用的 `postMessage` 页，服务端 GET 授权页仍按未登录渲染，不能据此判断登录失败。现在扫码成功后直接携带 `check_sig` 种下的 `graph.qq.com` Cookie 提交授权确认表单（`openapi=1010`，失败自动重试 `update_auth` 0/1），拿到回调 `code`。
+- **START 云游戏换取 `start_token` 报 `22005 client version invalid` / `21008 whiteChannel deny`**：按网页端登录流程先调 `/capi/user/v1/webcg_header` 获取动态 `client_version`、`device_type` 与 `header_sign`，再带 `start-client-header` 请求头、`pay_channel=web_cloudgame` 调 `/capi/login/v2/oauth`；`start_token` 同时兼容顶层 / `data` / `session_info` 字段。
+- **START 云游戏「网页扫码登录」扫码后一直停在二维码**：后台循环把「已捕获回调 `code`」当成退出条件，事件先写入 `_code` 后循环直接退出，反而跳过换 Token 步骤；现在循环内统一读取 `_code` 或 `page.url` 并调用换取登录态，网页扫码与纯 HTTP 两条链路共用修复后的换票逻辑。
+- 主态派生确认不可行：保存的 QQ 主态 `p_skey` 不被 `graph.qq.com` 授权域认可（GET 授权页与 POST 授权确认均被退回登录页），纯 HTTP 探测会快速跳过并写日志，不再拖慢主态登录。
+
 ## [6.0.10] - 2026-12-26
 
 ### 修复

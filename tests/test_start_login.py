@@ -143,7 +143,7 @@ def test_build_urls_carry_start_oauth_params() -> None:
 
 def test_parse_graph_page_reads_login_state_and_api_ids() -> None:
     html = (
-        '<script>Q.isNeedLogin = false; Q.isNeedLogin = true;</script>'
+        "<script>Q.isNeedLogin = false; Q.isNeedLogin = true;</script>"
         '<input name="api_choose" value="1010" type="checkbox" checked disabled />'
         "<input name='api_choose' value='2002' checked>"
         "<input name='api_choose' value='3003'>"
@@ -255,7 +255,71 @@ def test_poll_once_parses_ptui_cb() -> None:
     assert code == SUCCESS and "login_jump" in url
 
 
-def test_exchange_start_token_success_uin_and_failures() -> None:
+def test_fetch_web_header_requires_signature_and_version(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ok = _FakeSession(
+        post_responses=[
+            SimpleNamespace(
+                status_code=200,
+                json=lambda: {
+                    "code": 0,
+                    "data": {
+                        "header_sign": "SIGN",
+                        "client_version": "0.10.800.2001012",
+                        "device_type": "0",
+                    },
+                },
+            )
+        ]
+    )
+    header = sl.fetch_web_header(ok, device_id="dev1")
+    assert header == {
+        "header_sign": "SIGN",
+        "client_version": "0.10.800.2001012",
+        "device_type": "0",
+    }
+    call = ok.post_calls[0]
+    assert call["url"] == sl.WEB_HEADER_URL
+    assert call["params"] == {"version_build_number": sl.WEB_BUILD_NUMBER}
+    assert call["json"]["start-device-id"] == "dev1"
+
+    failed = _FakeSession(
+        post_responses=[
+            SimpleNamespace(
+                status_code=200,
+                json=lambda: {"code": 1001, "message": "bad header"},
+            )
+        ]
+    )
+    with pytest.raises(QrLoginError, match="获取 START 客户端签名失败：1001 bad header"):
+        sl.fetch_web_header(failed, device_id="dev1")
+
+    broken = _FakeSession(
+        post_responses=[
+            SimpleNamespace(
+                status_code=502,
+                text="<html>bad gateway</html>",
+                json=lambda: (_ for _ in ()).throw(ValueError("no json")),
+            )
+        ]
+    )
+    with pytest.raises(QrLoginError, match="客户端签名异常（HTTP 502）"):
+        sl.fetch_web_header(broken, device_id="dev1")
+
+
+def test_exchange_start_token_success_uin_and_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        sl,
+        "fetch_web_header",
+        lambda _session, **_kw: {
+            "header_sign": "SIGN",
+            "client_version": "0.10.800.2001012",
+            "device_type": "0",
+        },
+    )
     session = _FakeSession(
         cookies={"uin": "o00903467977", "skey": "@abc"},
         post_responses=[
@@ -276,8 +340,12 @@ def test_exchange_start_token_success_uin_and_failures() -> None:
     assert call["url"] == sl.START_OAUTH2_URL
     assert call["params"]["platform"] == "1"
     assert call["params"]["login_mode"] == "0"
+    assert call["params"]["client_version"] == "0.10.800.2001012"
+    assert call["params"]["device_type"] == "0"
+    assert call["params"]["pay_channel"] == "web_cloudgame"
     assert call["json"] == {"appid": sl.START_APPID, "code": "OAUTH_CODE"}
     assert call["headers"]["Origin"] == "https://my.start.qq.com"
+    assert call["headers"]["start-client-header"] == "SIGN"
 
     second = sl.exchange_start_token(session, "OAUTH_CODE_2")
     assert second.start_token == "TOKEN_2"
@@ -333,7 +401,7 @@ def test_post_authorize_builds_form_and_extracts_code() -> None:
     assert form["from_ptlogin"] == "1"
     assert form["src"] == "1"
     assert form["update_auth"] == "0"
-    assert form["openapi"] == "#"
+    assert form["openapi"] == "1010"
     assert form["g_tk"] == str(sl.g_tk("p_skey"))
     assert form["auth_time"].isdigit()
     assert form["ui"]
@@ -368,9 +436,7 @@ def test_post_authorize_uses_selected_api_ids_and_retries_update_auth() -> None:
     assert all(call["data"]["openapi"] == "1010" for call in session.post_calls)
 
 
-def test_fetch_oauth_code_handles_callback_authorize_and_relogin(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_fetch_oauth_code_handles_callback_and_authorize_post() -> None:
     direct = _FakeSession(
         get_responses=[
             _response(url="https://my.start.qq.com/qqlogin/callback-code-v1.html?code=DIRECT_CODE")
@@ -379,18 +445,10 @@ def test_fetch_oauth_code_handles_callback_authorize_and_relogin(
     assert sl.fetch_oauth_code(direct, "https://graph.qq.com/oauth2.0/login_jump?x=1") == (
         "DIRECT_CODE"
     )
+    assert direct.post_calls == []
 
     authorize_page = _FakeSession(
-        get_responses=[
-            _response(url="https://graph.qq.com/oauth2.0/login_jump"),
-            _response(
-                url="https://graph.qq.com/oauth2.0/authorize",
-                text=(
-                    "<script>Q.isNeedLogin = false;</script>"
-                    '<input name="api_choose" value="1010" checked disabled />'
-                ),
-            ),
-        ],
+        get_responses=[_response(url="https://graph.qq.com/oauth2.0/login_jump")],
         post_responses=[
             _response(
                 text=(
@@ -404,18 +462,23 @@ def test_fetch_oauth_code_handles_callback_authorize_and_relogin(
         sl.fetch_oauth_code(authorize_page, "https://graph.qq.com/oauth2.0/login_jump")
         == "FORM_CODE"
     )
+    assert len(authorize_page.get_calls) == 1
     assert len(authorize_page.post_calls) == 1
     assert authorize_page.post_calls[0]["data"]["openapi"] == "1010"
     assert authorize_page.post_calls[0]["data"]["update_auth"] == "0"
 
-    relogin = _FakeSession(
-        get_responses=[
-            _response(url="https://graph.qq.com/oauth2.0/login_jump"),
+    failed = _FakeSession(
+        get_responses=[_response(url="https://graph.qq.com/oauth2.0/login_jump")],
+        post_responses=[
             _response(text="<html>var Q={}; Q.isNeedLogin = true;</html>"),
-        ]
+            _response(text="<html>var Q={}; Q.isNeedLogin = true;</html>"),
+            _response(text="<html>var Q={}; Q.isNeedLogin = true;</html>"),
+            _response(text="<html>var Q={}; Q.isNeedLogin = true;</html>"),
+        ],
     )
-    with pytest.raises(QrLoginError, match="网页扫码登录"):
-        sl.fetch_oauth_code(relogin, "https://graph.qq.com/oauth2.0/login_jump")
+    with pytest.raises(QrLoginError, match="START 授权确认失败"):
+        sl.fetch_oauth_code(failed, "https://graph.qq.com/oauth2.0/login_jump")
+    assert len(failed.post_calls) == 4
 
 
 def test_collect_start_token_http_full_chain(monkeypatch: pytest.MonkeyPatch) -> None:
