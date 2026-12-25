@@ -258,6 +258,14 @@ def render(settings: Settings) -> None:
                 client_hint.text = " → ".join(client_queue[-3:])
                 client_queue.clear()
 
+            def do_restart_client() -> None:
+                """热更新已落盘，原地重启主服务进程让覆盖层生效。"""
+                from app.desktop.restart import restart_client
+
+                ui.notify("正在重启客户端，稍后页面会自动刷新…", type="positive")
+                ui.run_javascript("setTimeout(() => location.reload(), 2500)")
+                restart_client(delay=1.2)
+
             async def do_client_update() -> None:
                 if client_syncing["active"]:
                     return
@@ -283,10 +291,11 @@ def render(settings: Settings) -> None:
                             else ""
                         )
                         client_hint.text = (
-                            f"已下载热更新 v{result.version}{cv}，重启客户端后生效"
+                            f"已下载热更新 v{result.version}{cv}，点击「重启客户端」生效"
                         )
                         client_status.text = app_update.status_text()
-                        ui.notify("客户端热更新已下载，重启客户端后生效", type="positive")
+                        restart_button.set_visibility(True)
+                        ui.notify("客户端热更新已下载，请点「重启客户端」生效", type="positive")
                     else:
                         client_hint.text = result.reason
                         ui.notify(
@@ -311,6 +320,10 @@ def render(settings: Settings) -> None:
                 client_button = ui.button(
                     "检查并更新", icon="system_update_alt", on_click=do_client_update
                 ).classes("ah-btn").props("outline")
+                restart_button = ui.button(
+                    "重启客户端", icon="restart_alt", on_click=do_restart_client
+                ).classes("ah-btn").props("color=primary")
+                restart_button.set_visibility(False)
 
         def submit_activate(code: str, qq: str) -> None:
             """真正提交激活（已激活场景由二次确认框确认后才会调用）。"""

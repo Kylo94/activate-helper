@@ -248,6 +248,13 @@ def _build_page(settings: Settings) -> None:
             progress = ui.linear_progress(value=0, show_value=False).classes("w-full q-mt-xs")
             busy = {"active": False}
 
+            def do_restart() -> None:
+                from app.desktop.restart import restart_client
+
+                ui.notify("正在重启客户端，稍后页面会自动刷新…", type="positive")
+                ui.run_javascript("setTimeout(() => location.reload(), 2500)")
+                restart_client(delay=1.2)
+
             async def do_update() -> None:
                 from app import app_update
 
@@ -268,10 +275,11 @@ def _build_page(settings: Settings) -> None:
                         progress.value = 1
                         _PENDING_CLIENT_UPDATE["available"] = False
                         status.text = (
-                            f"已下载热更新 v{result.version}，重启客户端后生效"
+                            f"已下载热更新 v{result.version}，点「重启客户端」生效"
                         )
-                        ui.notify("客户端热更新已下载，重启客户端后生效", type="positive")
-                        dlg.close()
+                        ui.notify("客户端热更新已下载，请点「重启客户端」生效", type="positive")
+                        update_btn.set_visibility(False)
+                        restart_button.set_visibility(True)
                     else:
                         progress.value = 0
                         status.text = result.reason or "更新未完成，请稍后重试"
@@ -290,6 +298,10 @@ def _build_page(settings: Settings) -> None:
                 update_btn = ui.button(
                     "立即更新", icon="system_update_alt", on_click=do_update
                 ).classes("ah-btn").props("color=primary")
+                restart_button = ui.button(
+                    "重启客户端", icon="restart_alt", on_click=do_restart
+                ).classes("ah-btn").props("color=primary")
+                restart_button.set_visibility(False)
         dlg.open()
 
     def _bootstrap_dialogs() -> None:

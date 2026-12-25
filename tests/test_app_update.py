@@ -293,7 +293,8 @@ def test_license_page_has_client_hot_update_entry() -> None:
     source = inspect.getsource(license_page.render)
     assert "客户端热更新" in source
     assert "检查并更新" in source
-    assert "重启客户端后生效" in source
+    assert "重启客户端" in source
+    assert "restart_client(delay=1.2)" in source
 
 
 def test_boot_main_installs_overlay_before_importing_app() -> None:

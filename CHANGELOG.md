@@ -2,6 +2,17 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [3.4.0] - 2026-12-25
+
+### 新增
+
+- **启动器「下载浏览器」自动补齐 Playwright 驱动**：精简版 exe 为控制体积与启动速度不含 140MB 的 node 驱动，此前点「下载内核」会报「Playwright 驱动未随包安装」。现首次点击时从授权服务器免费拉取对应平台的 Playwright 运行时（Python 包 + node + cli.js，约 40–52MB，按平台独立托管并校验 zip 完整性），解压到 `~/.dnf-helper/playwright-runtime/<version>/` 并由 `app/__init__.py` 注入 `sys.path`，随后照常下载 Chromium；七平台全覆盖，无需重装客户端。
+- **热更新完成后一键「重启客户端」**：Web UI「授权与更新 → 客户端热更新」与首页更新弹窗在热更新下载完成后出现「重启客户端」按钮，原地 `os.execv` 重启主服务进程（保留 PID，启动器无感），立即加载热更新覆盖层并自动刷新页面；桌面启动器「立即更新」完成后也切换为「重启客户端」，重启启动器并自动拉起主服务。
+
+### 变更
+
+- `browser_manager` 的驱动探测与 `environment` 的环境检测统一复用按需补齐的运行时；启动器下载进度文案同步更新为「浏览器驱动与内核（首次约 170MB）」。
+
 ## [3.3.0] - 2026-12-25
 
 ### 变更

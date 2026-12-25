@@ -116,9 +116,21 @@ def test_environment_lines_show_port_free() -> None:
 # ---- 浏览器管理 ----
 
 
-def test_driver_paths_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_driver_paths_missing_triggers_runtime_download(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app import playwright_runtime
+
+    calls: list[str] = []
+
+    def fake_download() -> tuple[bool, str]:
+        calls.append("download")
+        return False, "下载 Playwright 驱动失败：网络不可用"
+
     monkeypatch.setattr(browser_manager, "_driver_paths", lambda: None)
+    monkeypatch.setattr(playwright_runtime, "download_runtime", fake_download)
     result = browser_manager.install_chromium()
+    assert calls == ["download"]
     assert result.ok is False
     assert "驱动" in result.message
 
@@ -503,7 +515,9 @@ def _fake_launcher(*, running: bool, background: bool) -> tuple[object, list[str
         configure=lambda **_k: None, start=lambda *_a: None, stop=lambda: None
     )
     obj._update_check_button = SimpleNamespace(state=lambda *_a: None)  # type: ignore[attr-defined]
-    obj._update_apply_button = SimpleNamespace(state=lambda *_a: None)  # type: ignore[attr-defined]
+    obj._update_apply_button = SimpleNamespace(  # type: ignore[attr-defined]
+        state=lambda *_a: None, set=lambda **_kw: None
+    )
     obj._update_busy = False  # type: ignore[attr-defined]
     obj._pending_updates = {}  # type: ignore[attr-defined]
     obj._run_in_thread = lambda action, kind: actions.append(action)  # type: ignore[attr-defined]

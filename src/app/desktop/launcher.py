@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import os
 import queue
 import sys
 import threading
@@ -714,7 +715,7 @@ class Launcher:
         self._browser_action_text.set("浏览器内核：下载中…")
         if self._browser_action_button is not None:
             self._browser_action_button.pack_forget()
-        self._status.set("正在下载浏览器内核（约 130MB），请稍候…")
+        self._status.set("正在下载浏览器驱动与内核（首次约 170MB），请稍候…")
         self._run_in_thread(browser_manager.install_chromium, "download")
 
     def _set_schedule(self) -> None:
@@ -817,6 +818,20 @@ class Launcher:
         self._status.set("正在后台启动服务…")
         self._run_in_thread(self._service.start, "service")
 
+    def _restart_client(self) -> None:
+        """重启启动器与后台主服务，让客户端热更新覆盖层立即生效。"""
+        from app.desktop.restart import launcher_restart_command
+
+        self._status.set("正在重启客户端…")
+        self._service.stop()
+        os.environ["DNF_LAUNCHER_AUTOSTART"] = "1"
+        cmd = launcher_restart_command()
+        try:
+            os.execv(cmd[0], cmd)
+        except OSError:
+            os.environ.pop("DNF_LAUNCHER_AUTOSTART", None)
+            messagebox.showerror("重启失败", "无法重启启动器，请手动关闭并重新打开")
+
     def _stop_main_app(self) -> None:
         self._status.set("正在关闭主服务…")
         self._run_in_thread(self._service.stop, "service")
@@ -837,7 +852,9 @@ class Launcher:
         if self._update_check_button is not None:
             self._update_check_button.state(["disabled"])
         if self._update_apply_button is not None:
-            self._update_apply_button.state(["disabled"])
+            self._update_apply_button.set(
+                text="立即更新", command=self._apply_updates_async, disabled=True
+            )
         if self._update_progress is not None:
             self._update_progress.configure(mode="indeterminate", value=0)
             self._update_progress.start(8)
@@ -897,6 +914,7 @@ class Launcher:
 
                 settings = self._update_settings()
                 done: list[str] = []
+                client_updated = False
                 if "client" in pending:
                     client_result = app_update.sync_on_start(
                         settings,
@@ -912,7 +930,10 @@ class Launcher:
                             "pending": pending,
                         }
                     if client_result.updated:
-                        done.append(f"客户端热更新 v{client_result.version}（重启启动器后生效）")
+                        client_updated = True
+                        done.append(
+                            f"客户端热更新 v{client_result.version}（点「重启客户端」生效）"
+                        )
                     else:
                         done.append("客户端已是最新版本")
                 if "activity" in pending:
@@ -935,7 +956,12 @@ class Launcher:
                         )
                     else:
                         done.append("活动脚本已是最新版本")
-                return {"ok": True, "message": "；".join(done), "pending": {}}
+                return {
+                    "ok": True,
+                    "message": "；".join(done),
+                    "pending": {},
+                    "client_updated": client_updated,
+                }
             except Exception as exc:  # noqa: BLE001
                 return {
                     "ok": False,
@@ -969,13 +995,25 @@ class Launcher:
             message = payload.get("message") or ("更新完成" if ok else "更新失败")
             self._update_status.set(message)
             if ok:
-                messagebox.showinfo("更新完成", message)
+                tip = (
+                    "\n\n点「重启客户端」让新代码生效。"
+                    if payload.get("client_updated")
+                    else ""
+                )
+                messagebox.showinfo("更新完成", message + tip)
             else:
                 messagebox.showerror("更新失败", message)
         if self._update_apply_button is not None:
-            self._update_apply_button.state(
-                ["!disabled"] if self._pending_updates else ["disabled"]
-            )
+            if not checking and ok and payload.get("client_updated"):
+                self._update_apply_button.set(
+                    text="重启客户端", command=self._restart_client, disabled=False
+                )
+            else:
+                self._update_apply_button.set(
+                    text="立即更新",
+                    command=self._apply_updates_async,
+                    disabled=bool(self._pending_updates),
+                )
 
     def _stop_and_quit(self) -> None:
         """异步关闭后台服务，完成后由 _poll_queue 结束主循环。"""
@@ -1018,6 +1056,9 @@ class Launcher:
 
     def run(self) -> None:
         """显示面板；主服务由面板自己管理，退出面板后返回。"""
+        # 点「重启客户端」后由新进程接着拉起后台服务，用户无需再点启动。
+        if os.environ.pop("DNF_LAUNCHER_AUTOSTART", "") == "1":
+            self._service.start()
         self.root.mainloop()
         self.root.destroy()
 

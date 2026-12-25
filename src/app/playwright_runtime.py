@@ -1,0 +1,191 @@
+"""打包版按需补齐 Playwright 驱动（Python 包 + node + cli.js，不含 Chromium）。
+
+精简版 exe 为控制体积与启动速度不内置 playwright 及其 140MB 的 node 驱动
+（见 ``packaging/dnf-helper.spec`` 的 ``excludes``）。用户点「下载内核」时
+从这里免费拉取对应平台的运行时解包，落到用户目录
+``~/.dnf-helper/playwright-runtime/<version>/`` 并插入 ``sys.path``。
+之后 ``import playwright`` / ``sync_playwright()`` 与源码版完全一致，再由
+``browser_manager`` 调 ``node cli.js install chromium`` 下载浏览器内核。
+
+服务端接口 ``GET /api/v1/playwright-runtime`` 免费开放，与活动包授权无关。
+"""
+
+from __future__ import annotations
+
+import os
+import platform
+import re
+import shutil
+import sys
+import zipfile
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import requests
+
+# 与服务端 client_runtime/<version>/<platform>.zip 保持一致。
+RUNTIME_VERSION = "1.65.3"
+
+ALLOWED_PLATFORMS = frozenset(
+    {
+        "darwin-arm64",
+        "darwin-x64",
+        "win-amd64",
+        "win32",
+        "win-arm64",
+        "linux-x64",
+        "linux-arm64",
+    }
+)
+
+
+def platform_key() -> str:
+    """把当前系统/架构映射为服务端 runtime 包平台名。"""
+    system = platform.system().lower()
+    machine = platform.machine().lower()
+    if system == "darwin":
+        return "darwin-arm64" if machine == "arm64" else "darwin-x64"
+    if system == "windows":
+        if machine in ("amd64", "x86_64"):
+            return "win-amd64"
+        if machine in ("arm64", "aarch64"):
+            return "win-arm64"
+        return "win32"
+    if machine in ("x86_64", "amd64"):
+        return "linux-x64"
+    return "linux-arm64"
+
+
+def runtime_dir(version: str = RUNTIME_VERSION) -> Path:
+    """运行时解包目录；源码版也落在用户目录，避免污染 checkout。"""
+    from app.paths import user_data_dir
+
+    return user_data_dir() / "playwright-runtime" / version
+
+
+def _driver_ok(root: Path) -> bool:
+    driver = root / "playwright" / "driver"
+    node = driver / ("node.exe" if os.name == "nt" else "node")
+    cli = driver / "package" / "cli.js"
+    init = root / "playwright" / "__init__.py"
+    return node.is_file() and cli.is_file() and init.is_file()
+
+
+def ensure_importable(version: str = RUNTIME_VERSION) -> bool:
+    """已下载过运行时就把它插到 sys.path 最前面；无网络、无副作用。
+
+    放在 ``app/__init__.py`` 调用：任何 ``import app.*`` 都会先执行，因此
+    ``sessions/browser.py`` / ``desktop/environment.py`` / ``browser_manager.py``
+    里的 ``from playwright.sync_api import ...`` 都能命中用户目录的运行时。
+    """
+    root = runtime_dir(version)
+    if not _driver_ok(root):
+        return False
+    text = str(root)
+    if text not in sys.path:
+        sys.path.insert(0, text)
+    return True
+
+
+def _safe_extract(archive: zipfile.ZipFile, target: Path) -> None:
+    """只解包 ``playwright/`` 下的文件，拒绝路径穿越与符号链接条目。"""
+    for info in archive.infolist():
+        name = info.filename.replace("\\", "/")
+        if not name.startswith("playwright/") or ".." in name.split("/"):
+            continue
+        if (info.external_attr >> 16) & 0o170000 == 0o120000:  # symlink
+            continue
+        dest = target / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if info.is_dir():
+            continue
+        with archive.open(info) as src, dest.open("wb") as out:
+            shutil.copyfileobj(src, out)
+
+
+def download_runtime(
+    settings: Any = None,
+    *,
+    version: str = RUNTIME_VERSION,
+    plat: str | None = None,
+    timeout: float = 180.0,
+    on_progress: Callable[[str], None] | None = None,
+) -> tuple[bool, str]:
+    """下载并原子安装 Playwright 运行时；返回 (ok, message)。"""
+    if settings is None:
+        from app.config import get_settings
+
+        settings = get_settings()
+    if plat is None:
+        plat = platform_key()
+    if plat not in ALLOWED_PLATFORMS or not re.fullmatch(r"\d+(?:\.\d+){1,3}", version):
+        return False, f"不支持的运行时平台或版本：{plat}/{version}"
+
+    def progress(text: str) -> None:
+        if on_progress is not None:
+            on_progress(text)
+
+    try:
+        from app import license as license_mod
+
+        base_url = license_mod._server_url(settings).rstrip("/")
+    except (ImportError, ValueError) as exc:
+        return False, f"未配置授权服务器：{exc}"
+
+    url = f"{base_url}/api/v1/playwright-runtime"
+    progress("正在下载 Playwright 驱动（约 40MB）…")
+    tmp_parent = runtime_dir(version).parent
+    tmp_parent.mkdir(parents=True, exist_ok=True)
+    zip_path = tmp_parent / f".playwright-runtime-{plat}-{os.getpid()}.zip"
+    stage = tmp_parent / f".playwright-runtime-stage-{os.getpid()}"
+    try:
+        try:
+            with requests.get(
+                url,
+                params={"platform": plat, "version": version},
+                stream=True,
+                timeout=timeout,
+            ) as resp:
+                if resp.status_code != 200:
+                    detail = ""
+                    try:
+                        detail = str(resp.json().get("detail", ""))
+                    except ValueError:
+                        detail = resp.text[:120]
+                    return False, f"服务端返回 {resp.status_code}：{detail}"
+                with zip_path.open("wb") as out:
+                    for chunk in resp.iter_content(chunk_size=1024 * 256):
+                        if chunk:
+                            out.write(chunk)
+        except requests.RequestException as exc:
+            return False, f"下载 Playwright 驱动失败：{exc}"
+
+        try:
+            with zipfile.ZipFile(zip_path) as archive:
+                if archive.testzip() is not None:
+                    return False, "Playwright 驱动包损坏，请重试"
+                if stage.exists():
+                    shutil.rmtree(stage)
+                stage.mkdir(parents=True)
+                _safe_extract(archive, stage)
+        except (zipfile.BadZipFile, OSError) as exc:
+            return False, f"解压 Playwright 驱动失败：{exc}"
+
+        node = stage / "playwright" / "driver" / ("node.exe" if os.name == "nt" else "node")
+        if node.is_file():
+            node.chmod(node.stat().st_mode | 0o755)
+        if not _driver_ok(stage):
+            return False, "Playwright 驱动包内容不完整"
+
+        target = runtime_dir(version)
+        if target.exists():
+            shutil.rmtree(target)
+        os.replace(stage, target)
+        ensure_importable(version)
+        progress("Playwright 驱动已就绪")
+        return True, "Playwright 驱动已就绪"
+    finally:
+        zip_path.unlink(missing_ok=True)
+        if stage.exists():
+            shutil.rmtree(stage, ignore_errors=True)

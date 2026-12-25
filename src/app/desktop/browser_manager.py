@@ -1,8 +1,10 @@
 """桌面启动器的浏览器内核管理：检测、下载。
 
 打包版里 ``sys.executable`` 指向 exe 而非 python，``python -m playwright`` 不可用。
-Playwright 的 driver 自带 node + cli.js（随 Python 包安装），可直接
-``node cli.js install chromium``，源码版与冻结版通用。
+精简版 exe 也不内置 playwright 驱动（控制体积与启动速度）；首次点「下载内核」时
+由 ``app.playwright_runtime`` 从授权服务器免费拉取对应平台的 Python 包 + node +
+cli.js 到用户目录并注入 ``sys.path``，随后统一走
+``node cli.js install chromium`` 下载 Chromium，源码版与冻结版通用。
 """
 
 from __future__ import annotations
@@ -63,6 +65,9 @@ def _driver_paths() -> tuple[Path, Path] | None:
 
 def chromium_installed() -> bool:
     """检测 Chromium 内核是否已就绪（不启动浏览器）。"""
+    from app.playwright_runtime import ensure_importable
+
+    ensure_importable()
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
@@ -95,7 +100,14 @@ def install_chromium(*, timeout: int = 600) -> InstallResult:
     """
     paths = _driver_paths()
     if paths is None:
-        return InstallResult(False, "Playwright 驱动未随包安装，无法下载浏览器")
+        from app import playwright_runtime
+
+        ok, message = playwright_runtime.download_runtime()
+        if not ok:
+            return InstallResult(False, message)
+        paths = _driver_paths()
+        if paths is None:
+            return InstallResult(False, "Playwright 驱动未就绪，请重试下载内核")
     node, cli = paths
     try:
         result = _install_once(node, cli, mirror=False, timeout=timeout)

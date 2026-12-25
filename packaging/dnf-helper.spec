@@ -54,6 +54,9 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
+    # playwright 及其 ~140MB node 驱动不随精简包打进 exe（体积与启动速度）；
+    # 首次点「下载浏览器」时由 app.playwright_runtime 从授权服务器免费拉取对应平台
+    # 的运行时到用户目录并注入 sys.path（见 docs/packaging.md）。
     excludes=["pytest", "mypy", "ruff", "playwright"],
     noarchive=False,
 )
