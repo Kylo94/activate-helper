@@ -254,7 +254,7 @@ def test_apply_payload_rejects_tamper_unsafe_path_and_bootstrap(
         base_dir=base,
         public_key_b64=pub,
     )
-    assert future.ok is False and "需要更新客户端" in future.reason
+    assert future.ok is False and "GitHub 打包" in future.reason
 
     # 签名被篡改
     payload = _payload(files, private, version=1)
@@ -384,3 +384,48 @@ def test_apply_payload_prunes_old_versions_numerically(
     assert result.ok is True and result.updated is True
     assert sorted(p.name for p in tmp_path.iterdir() if p.is_dir()) == ["v21", "v22"]
     assert result.notes == ""
+
+
+def test_full_upgrade_required_version_baseline() -> None:
+    """低于 v4.0.0 的内置客户端无法靠热更新自愈，必须整包升级。"""
+    assert app_update.full_upgrade_required("3.0.0") is True
+    assert app_update.full_upgrade_required("3.6.3") is True
+    assert app_update.full_upgrade_required("4.0.0") is False
+    assert app_update.full_upgrade_required("4.2.1") is False
+    assert app_update.full_upgrade_required("unknown") is True
+
+
+def test_apply_payload_incompatible_bootstrap_explains_full_rebuild(
+    tmp_path: Path, keypair: tuple[str, Ed25519PrivateKey]
+) -> None:
+    """引导器协议不兼容时明确提示需要重新 GitHub 打包下载整包。"""
+    public, private = keypair
+    payload = _payload({"app/__init__.py": "x"}, private, bootstrap=2)
+    result = app_update.apply_payload(payload, base_dir=tmp_path, public_key_b64=public)
+    assert result.ok is False
+    assert "GitHub 打包" in result.reason
+    assert "新客户端整包" in result.reason
+
+
+def test_check_update_marks_full_upgrade_for_old_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """旧客户端未激活时检查更新也要说清需整包，而不是静默显示已是最新。"""
+    settings = SimpleNamespace(http_timeout=5.0)
+    monkeypatch.setattr(license_mod, "_server_url", lambda _s: "https://example.test")
+    monkeypatch.setattr(app_update, "local_version", lambda: 0)
+    monkeypatch.setattr(app_update, "APP_VERSION", "3.0.0")
+    monkeypatch.setattr(
+        app_update.requests,
+        "get",
+        lambda *_a, **_kw: SimpleNamespace(
+            status_code=200,
+            json=lambda: {"updated": False, "version": 29},
+            text="",
+        ),
+    )
+    check = app_update.check_update(settings)
+    assert check.available is False
+    assert check.full_upgrade is True
+    assert "GitHub 打包" in check.reason
+    assert "v4.0.0" in check.reason

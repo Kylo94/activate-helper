@@ -114,9 +114,9 @@ Windows 直接双击 `dnf-helper-<版本>-windows-x64.exe`（无命令行参数�
 3. 启动时 `src/app_update_boot.py` 会在任何 `app` 模块导入前校验并挂载覆盖层（`sys.meta_path` 优先加载）；覆盖层缺失/损坏/不兼容自动回退内置代码，不影响启动。原生 `cryptography` 扩展缺失时（如旧 Windows exe 报 `No module named cryptography.hazmat.bindings._rust`）自动回退纯标准库 Ed25519 验签，不阻塞引导。
 4. **Windows 重启与进程隔离**：PyInstaller 6.x onefile 的 `_PYI_ARCHIVE_FILE` / `_PYI_APPLICATION_HOME_DIR` 会让子进程复用父进程的 `_MEI` 临时目录；重启客户端与启动后台主服务时均设置 `PYINSTALLER_RESET_ENVIRONMENT=1`，Windows 冻结版以独立分离进程启动，避免新旧进程争抢同一解压目录导致「failed to remove temporary directory _MEI...」或重启后随机缺 `.pyd`。
 
-**能热更新什么**：`src/app` 下的纯 Python 源码（含 `ui/`、`activities/builtin/`、`sessions/` 等）、内置活动定义 JSON、`pyproject.toml` 版本号——绝大多数功能修复与界面调整都覆盖。**哪些仍须整包发版**：`packaging/entrypoint.py` 引导逻辑、`pyproject.toml` 依赖 / Python 版本、原生扩展与打包资源形态变更；热更新包协议不兼容时客户端会拒绝安装并提示更新整包。**注意**：热更新能力从 v2.16.0 起才内置在客户端里，更早版本的用户需先完整下载一次 v2.16.0。
+**能热更新什么**：`src/app` 下的纯 Python 源码（含 `ui/`、`activities/builtin/`、`sessions/` 等）、内置活动定义 JSON、`pyproject.toml` 版本号——绝大多数功能修复与界面调整都覆盖。**哪些仍须整包发版**：`packaging/entrypoint.py` 引导逻辑、`pyproject.toml` 依赖 / Python 版本、原生扩展与打包资源形态变更；热更新包协议不兼容时客户端会拒绝安装并提示更新整包。**注意**：可从免费热更新自愈的最低整包基线是 **v4.0.0**。v3.0.0 及更早客户端的 `app_update.check_update()` / `sync()` 在请求 `/api/v1/client-bundle` 前会先做 license 前置校验，未激活时直接返回「无已激活账号」、根本不发请求，所以即使服务端早已把客户端热更新免费开放，未激活的旧客户端也无法拉到包并自愈；v4.0.0 还包含 PyInstaller 重启隔离、spec 收集 `_rust` 与引导器纯标准库验签兜底等内核级修复。这类问题**热更新解决不了，必须重新触发 GitHub Actions 打包并下载新客户端整包**。客户端检查更新失败/需整包升级时会在启动器「更新」页给出明确原因，不再静默显示「已是最新版本」。
 
-**发布节奏约定**：小版本（minor / patch）只发布客户端热更新包，不再触发 GitHub Actions 打包；只有内核级改动才升级大版本号（`vX.0.0`）并打 tag 整包发版。大版本整包会把此前小版本热更新的全部客户端代码固化进安装包，同时触发 Docker 镜像构建；`v3.0.0` 即首个整合全部热更新成果并重建三平台整包与镜像的大版本。
+**发布节奏约定**：小版本（minor / patch）只发布客户端热更新包，不再触发 GitHub Actions 打包；只有内核级改动才升级大版本号（`vX.0.0`）并打 tag 整包发版。大版本整包会把此前小版本热更新的全部客户端代码固化进安装包，同时触发 Docker 镜像构建；`v4.0.0` 是首个整合全部热更新成果、修复 Windows 重启与内核下载路径并重建三平台整包与镜像的大版本。推送 tag 后由 GitHub Actions 构建三平台安装包；若遇到热更新解决不了的问题，须明确告知用户「重新触发 GitHub 打包并下载新客户端整包」，不要反复发小热更新包让旧内核用户空等。
 
 ### 数据落在哪里
 

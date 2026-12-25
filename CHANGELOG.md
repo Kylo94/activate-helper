@@ -9,6 +9,7 @@
 - **Windows 热更新后重启报 `No module named cryptography.hazmat.bindings._rust` 及 `failed to remove temporary directory _MEI...`**：PyInstaller 6.x onefile 通过 `_PYI_ARCHIVE_FILE` / `_PYI_APPLICATION_HOME_DIR` 让子进程复用父进程的 `_MEI` 临时目录；原先重启直接 `os.execv` 同一 exe、后台主服务也继承同一套环境变量，新旧进程争抢同一个解压目录，导致重启后随机缺 `.pyd` 与临时目录清理失败。现在重启独立实例统一设置 `PYINSTALLER_RESET_ENVIRONMENT=1`，Windows 冻结版改用真正分离的独立进程启动；后台主服务同样设置重置标记，关闭启动器不再影响正在运行的服务。（内核级改动，需整包更新）
 - **Windows / macOS 下载 Chromium 路径不一致**：冻结版 Python 启动 Playwright 驱动时会注入 `PLAYWRIGHT_BROWSERS_PATH=0`，期望 `.local-browsers/chromium-1255/...`；而直接运行 `node cli.js install chromium` 时未设该变量，内核被装进系统默认缓存（macOS `~/Library/Caches/ms-playwright`、Windows `%LOCALAPPDATA%\ms-playwright`），于是出现「内核下载完成但未检测到 Chromium」，Windows 镜像下完又回退官方源并失败。现在安装与检测统一显式设置 `PLAYWRIGHT_BROWSERS_PATH`（完整版内置 `browsers/` 优先），并带出 CLI 失败输出尾部便于定位。
 - **打包兜底**：`packaging/dnf-helper.spec` 显式收集 `cryptography` 全部子模块与 `cryptography.hazmat.bindings._rust`，避免第三方 hook 覆盖官方 hook 导致 Windows 缺原生扩展；`app_update_boot.verify_signature` 在 `cryptography` 不可用时回退纯标准库 Ed25519 验签，已发出的旧 exe 也能安全加载热更新覆盖层。
+- **明确整包升级提示**：v3.0.0 及更早客户端在发请求前做 license 前置校验，未激活时根本不请求已免费的 `/api/v1/client-bundle`，无法靠热更新自愈；启动器「更新」页现在会显示检查更新的真实原因与「需要重新触发 GitHub 打包并下载新客户端整包」提示，不再把失败静默显示成「已是最新版本」。热更新可自愈的最低整包基线为 v4.0.0。
 
 ## [3.6.3] - 2026-12-25
 

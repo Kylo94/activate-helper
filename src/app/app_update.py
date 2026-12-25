@@ -29,11 +29,14 @@ from app.update_notes import short_notes
 from app_update_boot import overlay_base_dir, valid_rel_path
 
 __all__ = [
+    "FULL_UPGRADE_MIN_VERSION",
+    "FULL_UPGRADE_NOTICE",
     "SyncResult",
     "UpdateCheck",
     "apply_payload",
     "boot_supported",
     "check_update",
+    "full_upgrade_required",
     "local_info",
     "local_version",
     "overlay_base_dir",
@@ -44,6 +47,35 @@ __all__ = [
 
 _ACTIVE_FILE = "active.json"
 _BUNDLE_SCHEMA = 1
+
+# 低于此内置版本的客户端存在无法靠热更新自愈的问题：
+# 3.0.0 及更早版本的 app_update.check_update/sync 在请求 /api/v1/client-bundle
+# 前会先做 license 前置校验，未激活时根本不请求已免费下发的客户端热更新包；
+# v4.0.0 还包含 PyInstaller/spec/引导器兜底等内核级修复。遇到这类问题时
+# 必须重新触发 GitHub Actions 打包、下载新客户端整包，不能继续诱导用户热更。
+FULL_UPGRADE_MIN_VERSION = "4.0.0"
+FULL_UPGRADE_NOTICE = (
+    "热更新无法解决此问题，需要重新触发 GitHub 打包并下载新客户端整包（v4.0.0 及以上）"
+)
+
+
+def _version_tuple(text: str) -> tuple[int, ...]:
+    parts: list[int] = []
+    for chunk in str(text or "").split("."):
+        digits = "".join(ch for ch in chunk if ch.isdigit())
+        if not digits:
+            break
+        parts.append(int(digits))
+    return tuple(parts)
+
+
+def full_upgrade_required(version: str | None = None) -> bool:
+    """当前内置客户端是否低于热更新可自愈的最低整包版本。"""
+    current = _version_tuple(APP_VERSION if version is None else version)
+    minimum = _version_tuple(FULL_UPGRADE_MIN_VERSION)
+    if not current:
+        return True
+    return current < minimum
 
 
 @dataclass(frozen=True)
@@ -64,6 +96,7 @@ class UpdateCheck:
     local_version: int = 0
     reason: str = ""
     notes: str = ""
+    full_upgrade: bool = False
 
 
 def _read_active(base_dir: Path) -> dict[str, Any] | None:
@@ -150,9 +183,9 @@ def apply_payload(
     except (TypeError, ValueError):
         return SyncResult(ok=False, reason="热更新版本号异常")
     if manifest.get("schema") != _BUNDLE_SCHEMA:
-        return SyncResult(ok=False, reason="热更新包协议不兼容，请更新客户端")
+        return SyncResult(ok=False, reason=f"热更新包协议不兼容；{FULL_UPGRADE_NOTICE}")
     if bootstrap > _BUNDLE_SCHEMA:
-        return SyncResult(ok=False, reason="该热更新需要更新客户端整包后使用")
+        return SyncResult(ok=False, reason=f"该热更新需要新版引导器；{FULL_UPGRADE_NOTICE}")
     if new_version <= current:
         return SyncResult(ok=False, reason="热更新版本号异常，已拒绝更新")
 
@@ -249,12 +282,13 @@ def _server_url(settings: Settings) -> str:
 def check_update(
     settings: Settings, *, timeout: float | None = None
 ) -> UpdateCheck:
-    """只读检查客户端热更新版本；免费开放，任何失败静默返回 available=False。"""
+    """只读检查客户端热更新版本；免费开放，失败返回 available=False 并带出原因。"""
     local = local_version()
+    needs_full = full_upgrade_required()
     try:
         url = _server_url(settings)
     except ValueError as exc:
-        return UpdateCheck(reason=str(exc), local_version=local)
+        return UpdateCheck(reason=str(exc), local_version=local, full_upgrade=needs_full)
     try:
         resp = requests.get(
             f"{url}/api/v1/client-bundle",
@@ -262,17 +296,30 @@ def check_update(
             timeout=timeout or settings.http_timeout,
         )
     except requests.RequestException as exc:
-        return UpdateCheck(reason=f"连接授权服务器失败：{exc}", local_version=local)
+        return UpdateCheck(
+            reason=f"连接授权服务器失败：{exc}",
+            local_version=local,
+            full_upgrade=needs_full,
+        )
     if resp.status_code == 404:
-        return UpdateCheck(reason="服务端尚未发布客户端热更新", local_version=local)
+        return UpdateCheck(
+            reason="服务端尚未发布客户端热更新", local_version=local, full_upgrade=needs_full
+        )
     if resp.status_code != 200:
-        return UpdateCheck(reason=f"服务端返回 {resp.status_code}", local_version=local)
+        return UpdateCheck(
+            reason=f"服务端返回 {resp.status_code}", local_version=local, full_upgrade=needs_full
+        )
     try:
         data = resp.json()
     except ValueError:
-        return UpdateCheck(reason="服务端响应不是合法 JSON", local_version=local)
+        return UpdateCheck(
+            reason="服务端响应不是合法 JSON", local_version=local, full_upgrade=needs_full
+        )
     if not data.get("updated"):
-        return UpdateCheck(reason="已是最新版本", local_version=local)
+        reason = "已是最新版本"
+        if needs_full:
+            reason = f"客户端 {APP_VERSION} 需整包升级；{FULL_UPGRADE_NOTICE}"
+        return UpdateCheck(reason=reason, local_version=local, full_upgrade=needs_full)
     manifest = data.get("manifest") if isinstance(data.get("manifest"), dict) else {}
     return UpdateCheck(
         available=True,
@@ -280,6 +327,7 @@ def check_update(
         local_version=local,
         reason="发现新版本",
         notes=short_notes(data.get("notes") or manifest.get("notes")),
+        full_upgrade=needs_full,
     )
 
 
@@ -315,7 +363,10 @@ def sync(
             ok=True, updated=False, version=version, reason="服务端尚未发布客户端热更新"
         )
     if resp.status_code != 200:
-        return SyncResult(ok=False, reason=f"服务端返回 {resp.status_code}：{resp.text[:120]}")
+        detail = f"服务端返回 {resp.status_code}：{resp.text[:120]}"
+        if full_upgrade_required():
+            detail += f"；{FULL_UPGRADE_NOTICE}"
+        return SyncResult(ok=False, reason=detail)
     try:
         payload = resp.json()
     except ValueError:

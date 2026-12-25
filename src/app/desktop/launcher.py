@@ -1389,6 +1389,9 @@ class Launcher:
 
                 settings = self._update_settings()
                 pending: dict[str, Any] = {}
+                messages: list[str] = []
+                client_status = "客户端：已是最新版本"
+                activity_status = "活动包：已是最新版本"
                 if settings.license_sync_on_start:
                     if app_update.boot_supported():
                         self._queue.put(("update_stage", "正在检查客户端热更新…"))
@@ -1396,12 +1399,26 @@ class Launcher:
                         if check.available:
                             pending["client"] = check.version
                             pending["client_notes"] = check.notes
+                            if check.full_upgrade:
+                                pending["client_full_upgrade"] = True
+                        elif check.reason and check.reason != "已是最新版本":
+                            client_status = f"客户端：{check.reason}"
+                            messages.append(check.reason)
                     self._queue.put(("update_stage", "正在检查活动脚本包…"))
                     activity_check = remote.check_update(settings, timeout=3.0)
                     if activity_check.available:
                         pending["activity"] = activity_check.version
                         pending["activity_notes"] = activity_check.notes
-                return {"ok": True, "pending": pending}
+                    elif activity_check.reason and activity_check.reason != "已是最新版本":
+                        activity_status = f"活动包：{activity_check.reason}"
+                message = "；".join(messages) if messages else "已是最新版本"
+                return {
+                    "ok": True,
+                    "pending": pending,
+                    "message": message,
+                    "client_status": client_status,
+                    "activity_status": activity_status,
+                }
             except Exception as exc:  # noqa: BLE001 - 检查失败不阻塞面板
                 return {"ok": False, "message": f"检查更新失败：{exc}", "pending": {}}
 
@@ -1515,6 +1532,8 @@ class Launcher:
                         part += f"：{note}"
                     parts.append(part)
                     suffix = f" · {note}" if note else ""
+                    if self._pending_updates.get("client_full_upgrade"):
+                        suffix += " · 需整包升级 v4.0.0+"
                     self._client_status.set(
                         f"客户端：发现 v{self._pending_updates['client']}{suffix}"
                     )
@@ -1533,8 +1552,10 @@ class Launcher:
                 )
             else:
                 self._update_status.set(payload.get("message") or "已是最新版本")
-                self._client_status.set("客户端：已是最新版本")
-                self._activity_status.set("活动包：已是最新版本")
+                self._client_status.set(payload.get("client_status") or "客户端：已是最新版本")
+                self._activity_status.set(
+                    payload.get("activity_status") or "活动包：已是最新版本"
+                )
         else:
             message = payload.get("message") or ("更新完成" if ok else "更新失败")
             self._update_status.set(message)

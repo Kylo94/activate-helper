@@ -109,3 +109,40 @@ def test_launcher_restarts_only_main_service_after_activity_update() -> None:
     assert "self._service.start()" in src
     assert "os.execv" not in src
     assert '"重启主服务"' in inspect.getsource(launcher.Launcher._build_widgets)
+
+
+def test_launcher_check_update_shows_real_reason() -> None:
+    """检查更新失败时展示真实原因（例如需整包升级），不静默写成已是最新版本。"""
+
+    class Var:
+        def __init__(self) -> None:
+            self.value = ""
+
+        def set(self, value: str) -> None:
+            self.value = value
+
+    panel = object.__new__(launcher.Launcher)
+    panel._update_progress = None
+    panel._update_check_button = None
+    panel._update_apply_button = None
+    panel._restart_client_button = None
+    panel._restart_service_button = None
+    panel._update_busy = True
+    panel._update_status = Var()
+    panel._client_status = Var()
+    panel._activity_status = Var()
+    panel._finish_update(
+        {
+            "ok": True,
+            "pending": {},
+            "message": "热更新无法解决此问题，需要重新触发 GitHub 打包并下载新客户端整包",
+            "client_status": "客户端：需整包升级 v4.0.0+",
+        },
+        checking=True,
+    )
+    assert panel._update_busy is False
+    assert "GitHub 打包" in panel._update_status.value
+    assert "整包升级" in panel._client_status.value
+
+    panel._finish_update({"ok": True, "pending": {}}, checking=True)
+    assert panel._update_status.value == "已是最新版本"
