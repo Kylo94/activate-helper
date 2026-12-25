@@ -157,17 +157,17 @@
 
 1. 接口前面有 EdgeOne，纯 HTTP 请求（现有 `HttpClient` / JSON 的 `http` / `ide` 引擎）会被 HTTP 567 拦截，必须启动真实 Chromium 并在页面上下文 `fetch`；JSON 步骤引擎没有浏览器会话能力。
 2. 两个论坛行为任务必须真实打开 `https://bbs.colg.cn/forum.php?mod=viewthread&tid=9675411` 页面，回帖要在 DOM 中点击 `#fastpostform [name=replysubmit]` 并等待 `mod=post&action=reply` 响应；纯接口调用不计进度。
-3. 流程是带状态的多段编排：读取账号与 `formhash` → 按需自动确认绑定 → 条件执行浏览/回帖/评论（评论条数按每日/每周任务进度差与单次上限计算）→ 条件提交四强预测 → 逐项领取任务奖励并按 `replayed` 判幂等 → 按当前赛程匹配应援职业并投票 → 按 `state=claimable` 领取累计档位 → 按 `asset` 余额计算抽奖次数并处理 `same_request` 重试。
+3. 流程是带状态的多段编排：读取账号与 `formhash` → 按需自动确认绑定 → 条件执行浏览/回帖/评论（评论条数按每日/每周任务进度差与单次上限计算）→ 条件提交四强预测 → 逐项领取任务奖励并按 `replayed` 判幂等 → 按当前赛程匹配应援职业（未配置时自动随机选择可投职业）并投票 → 按 `state=claimable` 领取累计档位 → 按 `asset` 余额计算抽奖次数并处理 `same_request` 重试。
 4. 活动专属配置（应援职业、四强预测名单、是否自动回帖/评论、评论上限）由 `SETTINGS_SCHEMA` 下发并由客户端通用设置弹窗渲染，值为 `activity_extra.*` 凭证；JSON 顶层 schema 无此需求形态。
 
-**自动化边界**（写入 `manual_notes`）：`operator_uid_import`（参与赛事：噩梦沉渊赛事投稿并通过审核，约 2 个工作日，单账号 1 次）无法脚本代劳，用户完成后插件会自动领取 +100 票；`score`（评分回帖）需到指定帖内评分回帖，未自动化；四强预测与应援职业未在设置中填写时不代选、不投票。
+**自动化边界**（写入 `manual_notes`）：`operator_uid_import`（参与赛事：噩梦沉渊赛事投稿并通过审核，约 2 个工作日，单账号 1 次）无法脚本代劳，用户完成后插件会自动领取 +100 票；`score`（评分回帖）需到指定帖内评分回帖，未自动化；四强预测与应援职业留空时自动随机选择（预测从候选中随机取 4 个不同职业；投票从当前赛程可投职业中随机选一个，对阵阶段仅在对阵选手中选，`excluded` 不参与）。
 
 ## 8. 生成文件清单
 
 | 文件 | 说明 |
 | --- | --- |
 | `.dnf-license-server/activities/colg_election_2026.py` | 收费活动插件：`@register`，`code="colg_election_2026"`、`tier="paid"`、`required_sessions=("colg",)`、`start_time/end_time`、`SETTINGS_SCHEMA/SETTINGS_META`；`_ColgBrowserClient` 负责浏览器启动、Cookie 注入、页面 `fetch`、活动帖打开与回帖；`_run_activity` 负责绑定、任务、评论、预测、领奖、投票、抽奖与汇总 |
-| `.dnf-license-server/tests/client_plugins/test_colg_election_2026.py` | 35 项 Fake 客户端回归测试（见第 9 节） |
+| `.dnf-license-server/tests/client_plugins/test_colg_election_2026.py` | 40 项 Fake 客户端回归测试（见第 9 节） |
 | `.dnf-license-server/CHANGELOG.md` | 服务端/活动包变更记录（新增活动条目） |
 | `.dnf-license-server/dev-docs/activity-generation/colg_election_2026.md` | 本文档副本（与服务端插件同仓库归档） |
 | `docs/activity-generation/colg_election_2026.md` | 本文档（客户端仓库） |
@@ -177,15 +177,15 @@
 
 | key | 类型 | 默认 | 说明 |
 | --- | --- | --- | --- |
-| `vote_target` | text | 空 | 应援对象（职业名/职业代码，如 `阿修罗`、`profession_15`）；留空只领票不投票 |
-| `forecast_picks` | text | 空 | 四强预测：按冠军→亚军→季军→殿军填 4 个职业名，逗号分隔；留空不预测 |
+| `vote_target` | text | 空 | 应援对象（职业名/职业代码，如 `阿修罗`、`profession_15`）；留空时自动随机选择可投职业 |
+| `forecast_picks` | text | 空 | 四强预测：按冠军→亚军→季军→殿军填 4 个职业名，逗号分隔；留空时自动随机选择 4 个不同职业 |
 | `auto_reply` | switch | 开 | 自动完成「活动帖回帖」每日任务（在活动帖回复一条应援） |
 | `auto_comment` | switch | 开 | 自动完成评论区应援（每日 1 条 + 按需补每周累计 10 条） |
 | `max_comments_per_run` | number | 2 | 单次运行最多发表评论数（1–10） |
 
 ## 9. 测试与实调结果
 
-### 9.1 Fake 客户端回归测试（35 passed）
+### 9.1 Fake 客户端回归测试（40 passed）
 
 运行方式（遵循 `tests/client_plugins/` 约定，收费插件不打包进客户端）：
 
@@ -201,15 +201,15 @@ rm -f src/app/activities/builtin/colg_election_2026.py
 
 `tests/client_plugins` 在服务端 `pyproject.toml` 被 `norecursedirs` 排除，不会被服务端 pytest 收集。
 
-覆盖点（35 项，全部通过）：
+覆盖点（40 项，全部通过）：
 
 - 元数据/时间窗/`required_sessions=("colg",)`/设置 schema；注册为 paid 且 `registry.get_activity` 可取；`session_block_reason` 对 `colg` 渠道不拦截；Cookie 解析与设置读取（含上限裁剪）。
 - 缺 `colg_cookie` 短路且不创建客户端；已登录已绑定直接继续；`logged_in=false` → `LOGIN_INVALID`；自动确认绑定成功/失败（`NOT_ELIGIBLE`）；无 `confirm_request` → `NOT_ELIGIBLE`；任务领取阶段 `NOT_LOGGED` → `LOGIN_INVALID`。
 - 完整主流程：绑定 → 打开活动帖（浏览任务从 0 到 1）→ 回帖并轮询任务直至可领 → 评论区发 2 条（含每周进度差与上限）→ 四强预测（4 个 `code`）→ 领取 5 个可领任务（其中 1 个 `replayed=true` 计跳过，实领 4 项 +35 票）→ 按设置投 9 票给阿修罗（校验 `request_id`、`pair_id=0`）→ 领取累计投 30 票档 → 抽奖 2 次（+7 装备增幅券、黑钻3天）→ 汇总文案与 `on_step` 步骤。
 - 任务缺失时不打开活动帖；自动评论/自动回帖关闭时跳过；`auto_comment` 开启但任务列表无评论任务时跳过；评论最多条数上限、评论失败即停止、评论登录失效抛 `LOGIN_INVALID`。
 - 打开活动帖失败记失败但不阻断；回帖成功但任务未计入（轮询 3 次后）记失败；回帖按钮找不到时记录原因。
-- 四强预测：窗口关闭/不可提交/已提交均跳过；填写数量不足、重复职业、职业不在候选、服务端 `INVALID_ELECTION_FORECAST` 均记失败；职业名/代码匹配与中文分隔符解析。
-- 投票：按职业名/代码/ID 匹配、多匹配报错、往届冠军 `excluded` 跳过、不在对阵中跳过、`is_open=false` 跳过、无票/无赛程跳过、对阵阵阶段 `pair_id`（兼容 `pair_id`/`id` 与 `left/right.contestant_id`）带入投票载荷、服务端拒绝记失败。
+- 四强预测：窗口关闭/不可提交/已提交均跳过；填写数量不足、重复职业、职业不在候选、服务端 `INVALID_ELECTION_FORECAST` 均记失败；职业名/代码匹配与中文分隔符解析；设置留空时自动随机选择 4 个不同 `code` 提交（候选不足 4 个记失败）。
+- 投票：按职业名/代码/ID 匹配、多匹配报错、往届冠军 `excluded` 跳过、不在对阵中跳过、`is_open=false` 跳过、无票/无赛程跳过、对阵阶段 `pair_id`（兼容 `pair_id`/`id` 与 `left/right.contestant_id`）带入投票载荷、服务端拒绝记失败；设置留空时自动随机选择可投职业（排除 `excluded`，对阵阶段只在对阵选手中选，无可用职业时跳过）。
 - 累计奖励：领奖窗口关闭跳过、无效档位跳过、`ELECTION_TIER_NOT_REACHED`/`ELECTION_TIER_ALREADY_CLAIMED` 跳过、缺少 `claim_id` 记失败。
 - 抽奖：`can_draw=false`、无奖池、多奖池、无机会、`CHANCE_NOT_AVAILABLE`（首次跳过；已有成功后再失败记失败）、`same_request` 同 `request_id` 重试、未知状态跳过；抽奖载荷含 `activity_id/pool_code/request_id/occurred_at/formhash`。
 - 收尾汇总读取失败不影响本次已完成动作的结果。
@@ -228,11 +228,11 @@ rm -f src/app/activities/builtin/colg_election_2026.py
 - 投票：`vote` 先投 1 票、再投 9 票，共 10 票，均成功；`request_id` 形如 `vote_1_<contestant_id>_<ms>`；`pair_id=0` 海选可用；`asset` 出现 `election_chance` 余额 1。
 - 累计奖励：10 票时 `rewards` 中 30 票档为 `locked`，`reward_claim` 返回 `ELECTION_TIER_NOT_REACHED`。
 - 抽奖：`lottery?action=catalog&activity_id=3` 唯一奖池 `election_2026_main`；`draw` 实测获得「+7 装备增幅券」，返回 `status=2,chance_status:consumed,delivery_status:succeeded`；次数用完后再次 `draw` 返回 `code:"CHANCE_NOT_AVAILABLE", message:"抽奖次数不足"`（HTTP 409，未消耗状态）。
-- 四强预测：未在真实账号提交（单次且不可修改，避免替用户做选择）；请求参数与选项 `code` 来自 `smartobject` bundle，`INVALID_ELECTION_FORECAST` 错误文案已通过无效参数抓包确认。
+- 四强预测：早期版本为避免替用户做选择而未在真实账号提交；现已按用户要求改为默认自动随机填写（也可在设置中指定 4 个职业），真实提交尚未在该账号验证。请求参数与选项 `code` 来自 `smartobject` bundle，`INVALID_ELECTION_FORECAST` 错误文案已通过无效参数抓包确认。
 
 ### 9.3 插件端到端实跑
 
-把插件临时复制到客户端 `src/app/activities/builtin/`，用打包版账号数据读取 `~/.dnf-helper/dnf_helper_local.db` 的真实 `colg_cookie`，构造 `ActivityContext` 直接调用 `ColgElection2026Activity().run(ctx)`（为避免重复写真实评论，本次设置 `activity_extra.auto_comment=0`；投票/预测设置留空）：
+把插件临时复制到客户端 `src/app/activities/builtin/`，用打包版账号数据读取 `~/.dnf-helper/dnf_helper_local.db` 的真实 `colg_cookie`，构造 `ActivityContext` 直接调用 `ColgElection2026Activity().run(ctx)`（为避免重复写真实评论，本次设置 `activity_extra.auto_comment=0`；投票/预测设置留空；以下为早期版本实跑记录，当时留空即跳过，现版本已改为留空自动随机填写）：
 
 ```text
 [step] 角色绑定 | success | 已绑定活动角色：东北一区 <角色名>
@@ -248,7 +248,7 @@ message: 年度大选无新增；当前应援票 0，累计投票 10
 
 ## 10. 限制与下一步
 
-- 四强预测不会自动提交，需用户在「年度大选设置」里确认 4 个职业；一旦提交不可修改。未做真实提交验证。
+- 四强预测与应援职业留空时脚本会自动随机选择并提交（四强预测一旦提交不可修改），介意结果的用户建议在「年度大选设置」中明确指定职业；自动随机提交尚未做真实账号验证。
 - 对阵阵阶段（16 进 8 及之后）的 `pairs` 结构在当前海选赛抓包中为空数组 `[]`，插件按 `smartobject` 中的对阵字段推断为 `pairs[].pair_id`（兼容 `id`）与 `left/right.contestant_id`；若正式进入对阵阶段后字段不同，需要补充抓包并调整 `_resolve_contestant`。届时投票若返回 `ELECTION_PAIR_CLOSED` 或 `ELECTION_R16_MANUAL_DRAW_REQUIRED`，会按失败/跳过记录，不会误报成功。
 - `assistance_join`（应援/粉丝团）与 `record_retry` 未接入；`score`、`operator_uid_import` 需用户手动完成（后者达标后自动领取 +100 票）。
 - 评论与回帖文案使用固定模板（有应援目标时带职业名），如官方开启内容审核导致未计入，插件会记失败并继续其他任务。
@@ -263,7 +263,7 @@ message: 年度大选无新增；当前应援票 0，累计投票 10
 4. **任务状态判断**：`claimed`/`claimable` 或 `progress.current >= target` 都算完成；领奖时先看 `claimable && !claimed`，`task_claim` 返回 `replayed=true` 视为已领跳过；缺任务项时不要臆测去完成。
 5. **论坛行为任务必须用页面**：浏览任务用 `page.goto(THREAD_URL)` 并停留等待统计；回帖用 `#fastpostmessage` 填内容再点 `[name=replysubmit]`，以出现 `mod=post&action=reply` 响应作为提交完成依据，随后轮询 `tasks` 确认计入。
 6. **评论与周任务**：`submitComment` 成功码是数字 `100000` 且 `data.post_id` 存在；每日任务 1 条、每周任务累计 10 条（每周四 0 点刷新），按 `progress` 差值补发并受单次上限 `max_comments_per_run` 限制。
-7. **投票**：先 `overview` 看 `tickets.balance` 与 `current_round.round_id`，再 `round&round_id=` 按名称/代码/ID 匹配候选；被标记 `excluded` 的往届冠军不可投；海选 `pair_id=0`；一次可把所有余额放入 `vote_num`；`request_id` 必须每次唯一。
+7. **投票**：先 `overview` 看 `tickets.balance` 与 `current_round.round_id`，再 `round&round_id=` 按名称/代码/ID 匹配候选；未配置 `vote_target` 时从可投职业（排除 `excluded`，对阵阶段仅限对阵双方）中随机选一个；被标记 `excluded` 的往届冠军不可投；海选 `pair_id=0`；一次可把所有余额放入 `vote_num`；`request_id` 必须每次唯一。
 8. **累计奖励**：以 `rewards.items[].state == "claimable"` 为准；成功判据是 `data.claim_id` 为字符串（不要只看 `code=OK`）。
 9. **抽奖**：抽奖机会来自 `asset_status` 的 `election_chance` 余额除以 `chance_quantity`（本活动为 1），不是 `catalog` 里的固定次数；`draw` 的 `occurred_at` 用 `overview.server_time` 校准；遇 `can_retry && retry_mode=="same_request"` 用同一 `request_id` 重试；`CHANCE_NOT_AVAILABLE` 按跳过处理；成功要同时满足 `status=2`、`chance_status=consumed`、`delivery_status∈{succeeded,not_required}` 且有 `prize_title`。
 10. **汇总刷新失败不覆盖成功结果**：结束时再拉一次 `overview` 失败只跳过汇总刷新，返回本次已完成的领取/投票/抽奖统计。
