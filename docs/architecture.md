@@ -16,12 +16,14 @@ src/
     ├── license.py             # 授权 token 本地加密存储与 Ed25519 离线验签
     ├── machine_id.py          # 机器码持久化（与数据目录解耦）
     ├── escort_team.py         # 荣耀镖局本地固定队 WPE 封装与队伍缓存
+    ├── update_notes.py        # 更新内容短摘要（单行去 Markdown、限长）
+    ├── playwright_runtime.py  # 精简版按需下载 Playwright 驱动（免费、按平台）
     ├── crypto.py / security.py # 签名算法与 Fernet 加解密
     ├── models/                # SQLAlchemy ORM（账号/会话/开关/扩展凭证/记录/授权）
     ├── db.py                  # engine / session / schema
     ├── sessions/              # 纯 HTTP 扫码（主用）、浏览器扫码（备用）、静默登录与票据复用
     ├── http/                  # HTTP 客户端与腾讯接口 URL 构造
-    ├── desktop/               # 启动器（tkinter）：环境检测、浏览器内核、服务子进程与系统任务
+    ├── desktop/               # 启动器（tkinter）：环境检测、浏览器内核、数据目录迁移/清理、服务子进程与系统任务
     ├── services/role_binding.py # 道聚城角色 → 活动角色自动绑定
     ├── activities/
     │   ├── base.py                # Activity 抽象、ActivityContext、ActivityResult、tier / settings_schema
@@ -77,6 +79,7 @@ docker-compose.cron.yml        # Docker 定时执行示例（ofelia，同样拉�
   └─ 验签 + 逐文件 sha256 校验后挂载 ~/.dnf-helper/app_update/ 覆盖层
 cli.run / UI 后台线程
   └─ runner.run_activity_for_account
+       ├─ preflight_session：按活动 required_sessions 检查对应渠道，仅拦失效渠道
        ├─ 解密登录态 + 扩展凭证、构造 ActivityContext
        ├─ get_activity(code)
        │    ├─ 内置/配置活动 → definitions/*.json 或 builtin/（免费白名单内）
@@ -92,6 +95,8 @@ cli.run / UI 后台线程
 ## 活动来源
 
 客户端只打包免费白名单内的内置活动（见 `src/app/activities/free_list.py` 与 `definitions/`、`builtin/`）；其余活动由授权服务端以签名活动包形式下发（JSON 配置或 `.py` 插件），经 `activities-sync` 拉取、Ed25519 验签、逐文件 sha256 校验后写入用户目录并动态注册。活动会随官方时间窗自动归档，服务端发布时也会排除已结束活动。
+
+两条热更新通道鉴权不同：**客户端源码热更新**（`client-update` / `/api/v1/client-bundle`）对所有用户免费、无需 license，只下发 `src/app` 下的纯 Python / 内置定义，按数字版本保留当前生效版 + 1 个回退版；**付费活动包**（`activities-sync` / `/api/v1/bundle`）需要有效授权。两者清单都带 Ed25519 签名的简短 `notes`，用于在更新弹窗显示一行更新内容。
 
 因此**文档不写死当前活动清单**，实时列表、启用状态、有效期与不可用原因请用下面的命令或 Web 工作台查看：
 

@@ -494,6 +494,15 @@ uv run python -m app.cli credential-clear --account 1 --key bbs_cookie
 
 配置了 `required_credentials` 的活动在凭证缺失时直接以成功跳过，message 写明缺哪个 key，不会发出无效请求。
 
+### 执行前登录态预检（`required_sessions`）
+
+执行前每个账号只做一次只读探测（与 `verify` 同款），再按各活动声明的所需渠道决定是否拦截，**不再因 skey 失效一刀切跳过全部活动**：
+
+- Python 适配器在类上写 `required_sessions: tuple[str, ...]`；默认 `("skey",)`。元素间为 AND，元素内用 `|` 表示任一有效即可，如 `("skey|qc",)`、`("helper", "qc")`。
+- JSON 配置（`configured_http` / `configured_ide`）按步骤和 `requests` 里实际使用的 `auth` 自动推导：有 `skey` → 要 `skey`；有 `qc`/`djc_sign` → 要 `qc`；心悦 WPE 类 → 要 `skey|qc`。
+- 目前实际参与拦截判定的渠道是 `skey`（QQ 主态）、`qc`（道聚城）、`helper`（助手）；论坛/心悦/START/微信/COLG 等纯凭证渠道由活动自身的 `required_credentials` 短路提示，不参与预检。
+- 只写真正会被该活动用到的渠道：`unknown`（未导入凭证或网络异常）不拦截，避免误杀；旧版缓存的收费插件未声明时由 `runner._LEGACY_SESSION_REQUIREMENTS` 按 code 兜底，无需重下活动包。
+
 ### 什么时候改用 Python 适配器
 
 按活动时间属性决定：长期/常驻活动默认写 Python；有明确时限的活动优先 JSON，只有下面情况才放 `builtin/`：

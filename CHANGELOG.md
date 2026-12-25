@@ -2,6 +2,13 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [3.5.1] - 2026-12-25
+
+### 文档与技能
+
+- 同步 v3.5.0 文档与活动生成技能，新增 USB 真机抓包与活动测试技能。
+- 更新 `README.md` 及 `docs/` 十份文档中关于按活动预检登录态、免费客户端热更新、更新短摘要、数据目录管理、内核进度与 COLG 页面内扫码的描述；`dnf-activity-generator` 增补 `required_sessions`、收费插件落盘路径与真机取证分流，`colg-activity-monitor` 改为页面内 QQ 扫码约定。
+
 ## [3.5.0] - 2026-12-25
 
 ### 新增 / 修复

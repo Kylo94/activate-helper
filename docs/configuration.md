@@ -11,7 +11,7 @@
 | `DNF_SECRET_KEY` | 空（留空自动生成） | 登录态加密密钥；留空时首次启动自动生成并保存到数据库同目录的 `secret.key`，后续复用。显式填写需至少 16 位、非占位值 |
 | `DNF_TIMEZONE` | `Asia/Shanghai` | 业务时区，用于「今天/本月」判定与时间窗口 |
 | `DNF_DATABASE_URL` | 源码：项目根 `data/dnf_helper_local.db`；打包版：`~/.dnf-helper/dnf_helper_local.db` | SQLite 路径 |
-| `DNF_USER_DATA_DIR` | 空（源码用项目 `data/`，打包版用 `~/.dnf-helper/`） | 打包版的数据根目录（数据库、自定义活动定义） |
+| `DNF_USER_DATA_DIR` | 空（源码用项目 `data/`，打包版用 `~/.dnf-helper/`） | 数据根目录（数据库、密钥、登录态、活动定义、热更新与浏览器 profile）；打包版也可在启动器「诊断 → 数据目录」点「更改目录并迁移」，偏好写入 `launcher-prefs.json` 的 `data_dir` 并自动设置该变量 |
 | `DNF_DEFINITIONS_DIR` | 空（用内置定义） | 自定义活动定义目录；容器/打包版建议指向持久卷 |
 | `DNF_SHARE_RELAY_HOST` | 空（自动探测本机网卡 IP） | 扫码回填的中间页访问地址，如 `192.168.1.9:8080` |
 | `DNF_HELPER_APP_SCHEME` | 空（用官方三国活动页 scheme） | 扫码回填页唤起助手 App 的自定义链接 |
@@ -19,7 +19,7 @@
 | `DNF_HELPER_QR_TRUST_ENV` | `false` | 助手与 QQ 主态两条纯 HTTP 扫码是否走系统代理；默认关闭避免代理干扰腾讯直连，仅代理环境需要开启 |
 | `DNF_LICENSE_SERVER_URL` | `https://kylols.top` | 授权与活动包/客户端热更新服务地址；本地调试可覆盖 |
 | `DNF_LICENSE_SYNC_ON_START` | `true` | 启动时是否自动同步授权与活动包（首页更新检测与手动同步仍可用） |
-| `DNF_APP_UPDATE_DIR` | 空（`~/.dnf-helper/app_update/`） | 客户端热更新覆盖层目录，由 `app_update_boot` 在导入 `app` 前读取 |
+| `DNF_APP_UPDATE_DIR` | 空（`<数据目录>/app_update/`） | 客户端热更新覆盖层目录，由 `app_update_boot` 在导入 `app` 前读取；`vN` 版本目录按数字只保留当前生效版 + 1 个回退版 |
 | `DNF_APP_NAME` | `dnf-helper` | 应用名（内部使用） |
 | `DNF_IN_DOCKER` | 空 | 由 `docker-compose.yml` 设为 `1`，UI 据此切换容器模式（二维码投屏、禁用账密登录） |
 | `DNF_LOG_LEVEL` | `INFO` | 日志级别 |
