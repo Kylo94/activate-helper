@@ -2,6 +2,14 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [3.6.2] - 2026-12-25
+
+### 修复
+
+- 修复 Windows 下载浏览器内核长时间卡在「正在安装内核」、macOS 提示「内核下载完成但未检测到 Chromium」：Chromium 1255 官方 CDN 在国内仅约 0.2MB/s（191~217MiB 需十几分钟，易超时留下半成品），改为**默认优先国内镜像**（npmmirror，实测约 16~30 秒装完），官方源仅作回退并缩短超时。
+- `_install_once` 增加 20 秒进度心跳（Windows 管道下 node 不刷新百分比时也能看到仍在下载）与末段进度上报；安装前清理中断残留的 `chromium-<rev>` / `chromium_headless_shell-<rev>` 目录，避免 Playwright 误判已安装而跳过；失败时带出 CLI 输出尾部与期望可执行文件路径，便于定位。
+- 同步 `docs/packaging.md`、`docs/faq.md` 与启动器测试（镜像优先、回退官方源、半成品清理、回车进度解析）。
+
 ## [3.6.1] - 2026-12-25
 
 ### 变更

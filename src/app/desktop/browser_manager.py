@@ -9,10 +9,13 @@ cli.js 到用户目录并注入 ``sys.path``，随后统一走
 
 from __future__ import annotations
 
+import json
 import os
 import re
+import shutil
 import subprocess
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,7 +23,11 @@ from typing import Any
 
 from app.desktop.subprocess_flags import no_window_kwargs
 
+# 国内用户直连 playwright CDN 下载 Chromium 1255 常只有 ~0.2MB/s（191~217MiB 需十几分钟），
+# 而 npmmirror 实测 ~8MB/s（约 16~30 秒）。默认走镜像，官方源仅作回退。
 MIRROR_HOST = "https://npmmirror.com/mirrors/playwright"
+MIRROR_TIMEOUT = 420
+OFFICIAL_TIMEOUT = 180
 
 # 「浏览器内核说明」按钮的弹窗内容：说清它不是必需品，以及何时才需要。
 BROWSER_HELP = """浏览器内核（Chromium）说明
@@ -67,17 +74,61 @@ def _driver_paths() -> tuple[Path, Path] | None:
     return node, cli
 
 
-def chromium_installed() -> bool:
-    """检测 Chromium 内核是否已就绪（不启动浏览器）。"""
+def _chromium_executable() -> Path | None:
+    """返回当前 Playwright 运行时期望的 Chromium 可执行文件路径。"""
     from app.playwright_runtime import ensure_importable
 
     ensure_importable()
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
-        return False
+        return None
     with sync_playwright() as playwright:
-        return Path(playwright.chromium.executable_path).is_file()
+        return Path(playwright.chromium.executable_path)
+
+
+def chromium_installed() -> bool:
+    """检测 Chromium 内核是否已就绪（不启动浏览器）。"""
+    executable = _chromium_executable()
+    return executable is not None and executable.is_file()
+
+
+def _browsers_roots() -> list[Path]:
+    """Playwright 浏览器缓存根目录（环境变量优先，其次各平台默认位置）。"""
+    env = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
+    if env:
+        return [Path(env)]
+    roots = [Path.home() / ".cache" / "ms-playwright"]
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        roots.append(Path(local) / "ms-playwright")
+    return roots
+
+
+def _cleanup_partial_browsers() -> None:
+    """清理安装中断留下的半成品目录，避免 Playwright 误判「已安装」而跳过。
+
+    只在期望的可执行文件确实不存在时删除精确匹配的 ``chromium-<rev>`` 与
+    ``chromium_headless_shell-<rev>`` 目录，不会碰其它浏览器或完整版内置内核。
+    """
+    paths = _driver_paths()
+    if paths is None:
+        return
+    try:
+        browsers = json.loads(
+            (paths[1].parent / "browsers.json").read_text(encoding="utf-8")
+        ).get("browsers", [])
+    except (OSError, ValueError):
+        return
+    rev = next((b.get("revision") for b in browsers if b.get("name") == "chromium"), None)
+    executable = _chromium_executable()
+    if not rev or executable is None or executable.is_file():
+        return
+    for root in _browsers_roots():
+        for name in (f"chromium-{rev}", f"chromium_headless_shell-{rev}"):
+            target = root / name
+            if target.is_dir():
+                shutil.rmtree(target, ignore_errors=True)
 
 
 def _install_once(
@@ -115,12 +166,19 @@ def _install_once(
     )
     lines: list[str] = []
     last_pct = -1
+    last_event = [time.monotonic()]
+    finished = threading.Event()
+
+    def report(text: str) -> None:
+        last_event[0] = time.monotonic()
+        on_progress(text)
 
     def drain(stream: Any) -> None:
         nonlocal last_pct
         buf = ""
         try:
             for chunk in iter(lambda: stream.read(4096), ""):
+                last_event[0] = time.monotonic()
                 buf += chunk
                 parts = re.split(r"[\r\n]", buf)
                 buf = parts.pop()
@@ -134,35 +192,59 @@ def _install_once(
                         pct = int(match.group(1))
                         if pct != last_pct:
                             last_pct = pct
-                            on_progress(f"正在安装 Chromium 内核：{pct}%")
+                            report(f"正在安装 Chromium 内核：{pct}%")
                     elif "Downloading" in line or "Installing" in line:
-                        on_progress("正在安装 Chromium 内核…")
+                        report("正在安装 Chromium 内核…")
         finally:
             stream.close()
         if buf.strip():
-            lines.append(buf.strip())
+            line = buf.strip()
+            lines.append(line)
+            match = re.search(r"(\d{1,3})\s*%", line)
+            if match and int(match.group(1)) != last_pct:
+                report(f"正在安装 Chromium 内核：{match.group(1)}%")
+
+    def heartbeat() -> None:
+        # Windows 下 node 在管道里可能不刷新进度；定期给出心跳，避免看似「永久卡住」。
+        while not finished.wait(2):
+            if time.monotonic() - last_event[0] >= 20:
+                report("仍在下载 Chromium 内核…（国内镜像通常 1~3 分钟）")
 
     assert proc.stdout is not None
     reader = threading.Thread(target=drain, args=(proc.stdout,), daemon=True)
     reader.start()
+    hb = threading.Thread(target=heartbeat, daemon=True)
+    hb.start()
     try:
         proc.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.wait(timeout=5)
         raise
+    finally:
+        finished.set()
     reader.join(timeout=2)
+    hb.join(timeout=2)
     output = "\n".join(lines)
     return subprocess.CompletedProcess(cmd, proc.returncode or 0, output, "")
 
 
-def install_chromium(
-    *, timeout: int = 600, on_progress: Callable[[str], None] | None = None
-) -> InstallResult:
-    """下载并安装 Chromium 内核：官方源失败自动回退国内镜像。
+def _failure_detail(result: subprocess.CompletedProcess[str]) -> str:
+    lines = [
+        line.strip()
+        for line in (result.stdout or result.stderr or "").splitlines()
+        if line.strip()
+    ]
+    return lines[-1] if lines else f"exit={result.returncode}"
 
-    供桌面启动器在后台线程调用；``on_progress`` 汇报驱动与内核的下载百分比，
-    结束后复核可执行文件确实存在，避免「下载成功但未安装」。
+
+def install_chromium(
+    *, timeout: int | None = None, on_progress: Callable[[str], None] | None = None
+) -> InstallResult:
+    """下载并安装 Chromium 内核：默认国内镜像，失败回退官方源。
+
+    供桌面启动器在后台线程调用；``on_progress`` 汇报驱动与内核的下载百分比与
+    心跳，结束后复核可执行文件确实存在，并在失败时给出具体原因与路径。
     """
 
     def progress(text: str) -> None:
@@ -181,32 +263,45 @@ def install_chromium(
         if paths is None:
             return InstallResult(False, "Playwright 驱动未就绪，请重试下载内核")
     node, cli = paths
-    progress("正在安装 Chromium 内核…")
-    try:
-        result = _install_once(
-            node, cli, mirror=False, timeout=timeout, on_progress=on_progress
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return InstallResult(False, f"官方源下载失败：{exc}")
-    if result.returncode == 0:
-        if not chromium_installed():
-            return InstallResult(False, "内核下载完成但未检测到 Chromium，请重试")
-        return InstallResult(True, "浏览器内核已安装")
 
-    try:
-        result = _install_once(
-            node, cli, mirror=True, timeout=timeout, on_progress=on_progress
+    # 官方 CDN 下载 191~217MiB 在国内常需十几分钟甚至超时；镜像优先可把等待
+    # 压到 30 秒左右，也避免官方源超时残留导致「下载完成但未检测到」。
+    if timeout is not None:
+        sources: tuple[tuple[bool, int, str], ...] = (
+            (False, timeout, "官方源"),
+            (True, timeout, "国内镜像"),
         )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return InstallResult(False, f"镜像源下载失败：{exc}")
-    if result.returncode == 0:
-        if not chromium_installed():
-            return InstallResult(False, "内核下载完成但未检测到 Chromium，请重试")
-        return InstallResult(True, "浏览器内核已安装（国内镜像）")
-
-    detail = (result.stdout or result.stderr or "").strip().splitlines()
-    tail = detail[-1] if detail else f"exit={result.returncode}"
-    return InstallResult(False, f"下载失败：{tail}")
+    else:
+        sources = (
+            (True, MIRROR_TIMEOUT, "国内镜像"),
+            (False, OFFICIAL_TIMEOUT, "官方源"),
+        )
+    last_error = "未知错误"
+    for mirror, source_timeout, label in sources:
+        _cleanup_partial_browsers()
+        progress(f"正在从{label}安装 Chromium 内核…")
+        try:
+            result = _install_once(
+                node,
+                cli,
+                mirror=mirror,
+                timeout=source_timeout,
+                on_progress=on_progress,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            last_error = f"{label}下载失败：{exc}"
+            continue
+        if result.returncode == 0:
+            if chromium_installed():
+                return InstallResult(True, f"浏览器内核已安装（{label}）")
+            executable = _chromium_executable()
+            last_error = (
+                "内核下载完成但未检测到 Chromium，请重试"
+                f"（期望路径：{executable}）"
+            )
+            continue
+        last_error = f"{label}下载失败：{_failure_detail(result)}"
+    return InstallResult(False, last_error)
 
 
 def browser_ready_text() -> str:

@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import queue
 import socket
@@ -135,7 +136,7 @@ def test_driver_paths_missing_triggers_runtime_download(
     assert "驱动" in result.message
 
 
-def test_install_chromium_official_success(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_install_chromium_mirror_first_success(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[dict[str, object]] = []
 
     def fake_install(
@@ -149,11 +150,12 @@ def test_install_chromium_official_success(monkeypatch: pytest.MonkeyPatch) -> N
     )
     monkeypatch.setattr(browser_manager, "_install_once", fake_install)
     monkeypatch.setattr(browser_manager, "chromium_installed", lambda: True)
+    monkeypatch.setattr(browser_manager, "_cleanup_partial_browsers", lambda: None)
 
     result = browser_manager.install_chromium()
     assert result.ok is True
     assert len(calls) == 1
-    assert calls[0]["mirror"] is False
+    assert calls[0]["mirror"] is True
     assert "已安装" in result.message
 
 
@@ -172,25 +174,88 @@ def test_install_chromium_verifies_executable(monkeypatch: pytest.MonkeyPatch) -
     assert "未检测到 Chromium" in result.message
 
 
-def test_install_chromium_falls_back_to_mirror(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_install_chromium_falls_back_to_official(monkeypatch: pytest.MonkeyPatch) -> None:
     mirrors: list[bool] = []
 
     def fake_install(
         node: Path, cli: Path, *, mirror: bool, timeout: int, **_kw: object
     ) -> subprocess.CompletedProcess[str]:
         mirrors.append(mirror)
-        return subprocess.CompletedProcess([], 0 if mirror else 1, "", "boom")
+        return subprocess.CompletedProcess([], 0 if not mirror else 1, "", "boom")
 
     monkeypatch.setattr(
         browser_manager, "_driver_paths", lambda: (Path("/node"), Path("/cli.js"))
     )
     monkeypatch.setattr(browser_manager, "_install_once", fake_install)
     monkeypatch.setattr(browser_manager, "chromium_installed", lambda: True)
+    monkeypatch.setattr(browser_manager, "_cleanup_partial_browsers", lambda: None)
 
     result = browser_manager.install_chromium()
     assert result.ok is True
-    assert "镜像" in result.message
-    assert mirrors == [False, True]
+    assert "官方源" in result.message
+    assert mirrors == [True, False]
+
+
+def test_cleanup_partial_browsers_removes_only_broken_dirs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """安装中断的半成品目录要清掉，已装好的内核与其它版本不能碰。"""
+    pkg = tmp_path / "driver" / "package"
+    pkg.mkdir(parents=True)
+    (pkg / "browsers.json").write_text(
+        json.dumps({"browsers": [{"name": "chromium", "revision": "1255"}]}),
+        encoding="utf-8",
+    )
+    root = tmp_path / "ms-playwright"
+    broken = root / "chromium-1255"
+    shell = root / "chromium_headless_shell-1255"
+    good = root / "chromium-1200"
+    for d in (broken, shell, good):
+        d.mkdir(parents=True)
+    (good / "KEEP").write_text("ok", encoding="utf-8")
+
+    monkeypatch.setattr(
+        browser_manager, "_driver_paths", lambda: (tmp_path / "node", pkg / "cli.js")
+    )
+    monkeypatch.setattr(
+        browser_manager, "_chromium_executable", lambda: broken / "chrome.exe"
+    )
+    monkeypatch.setattr(browser_manager, "_browsers_roots", lambda: [root])
+
+    browser_manager._cleanup_partial_browsers()
+    assert not broken.exists()
+    assert not shell.exists()
+    assert (good / "KEEP").is_file()
+
+
+def test_install_once_reports_cr_progress(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Playwright 用 \\r 刷百分比，安装器要拆段上报，避免界面一直停在「正在安装」。"""
+
+    import io
+
+    class FakeProc:
+        stdout = io.StringIO(
+            "Downloading Chrome for Testing\r"
+            "|          |  10% of 100.8 MiB\r"
+            "|■■■■■■■■■■| 100% of 100.8 MiB\n"
+        )
+        returncode = 0
+
+        def wait(self, timeout: int | None = None) -> int:
+            return 0
+
+    monkeypatch.setattr(subprocess, "Popen", lambda *_a, **_kw: FakeProc())
+    events: list[str] = []
+    result = browser_manager._install_once(
+        Path("/node"),
+        Path("/cli.js"),
+        mirror=True,
+        timeout=10,
+        on_progress=events.append,
+    )
+    assert result.returncode == 0
+    assert any("10%" in text for text in events)
+    assert any("100%" in text for text in events)
 
 
 def test_browser_ready_text(monkeypatch: pytest.MonkeyPatch) -> None:
