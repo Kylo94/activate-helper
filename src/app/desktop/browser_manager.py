@@ -76,8 +76,9 @@ def _driver_paths() -> tuple[Path, Path] | None:
 
 def _chromium_executable() -> Path | None:
     """返回当前 Playwright 运行时期望的 Chromium 可执行文件路径。"""
-    from app.playwright_runtime import ensure_importable
+    from app.playwright_runtime import ensure_browsers_path, ensure_importable
 
+    ensure_browsers_path()
     ensure_importable()
     try:
         from playwright.sync_api import sync_playwright
@@ -95,7 +96,13 @@ def chromium_installed() -> bool:
 
 def _browsers_roots() -> list[Path]:
     """Playwright 浏览器缓存根目录（环境变量优先，其次各平台默认位置）。"""
-    env = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
+    from app.playwright_runtime import ensure_browsers_path
+
+    env = os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "").strip()
+    if env == "0":
+        resolved = ensure_browsers_path()
+        if resolved is not None:
+            return [resolved]
     if env:
         return [Path(env)]
     roots = [Path.home() / ".cache" / "ms-playwright"]
@@ -138,7 +145,13 @@ def _install_once(
     mirror: bool,
     timeout: int,
     on_progress: Callable[[str], None] | None = None,
+    label: str = "国内镜像",
 ) -> subprocess.CompletedProcess[str]:
+    from app.playwright_runtime import ensure_browsers_path
+
+    # 与冻结版 Python 驱动的 PLAYWRIGHT_BROWSERS_PATH=0 对齐，避免 CLI 下到
+    # 系统默认缓存而 Python 在 .local-browsers 里找不到内核。
+    ensure_browsers_path()
     env = os.environ.copy()
     if mirror:
         env["PLAYWRIGHT_DOWNLOAD_HOST"] = MIRROR_HOST
@@ -208,7 +221,8 @@ def _install_once(
         # Windows 下 node 在管道里可能不刷新进度；定期给出心跳，避免看似「永久卡住」。
         while not finished.wait(2):
             if time.monotonic() - last_event[0] >= 20:
-                report("仍在下载 Chromium 内核…（国内镜像通常 1~3 分钟）")
+                hint = "国内镜像通常 1~3 分钟" if mirror else "正在连接官方源"
+                report(f"仍在下载 Chromium 内核…（{hint}）")
 
     assert proc.stdout is not None
     reader = threading.Thread(target=drain, args=(proc.stdout,), daemon=True)
@@ -230,12 +244,11 @@ def _install_once(
 
 
 def _failure_detail(result: subprocess.CompletedProcess[str]) -> str:
-    lines = [
-        line.strip()
-        for line in (result.stdout or result.stderr or "").splitlines()
-        if line.strip()
-    ]
-    return lines[-1] if lines else f"exit={result.returncode}"
+    combined = "\n".join(
+        part for part in (result.stdout or "", result.stderr or "") if part
+    )
+    lines = [line.strip() for line in combined.splitlines() if line.strip()]
+    return " | ".join(lines[-4:]) if lines else f"exit={result.returncode}"
 
 
 def install_chromium(
@@ -251,6 +264,9 @@ def install_chromium(
         if on_progress is not None:
             on_progress(text)
 
+    from app.playwright_runtime import ensure_browsers_path
+
+    ensure_browsers_path()
     paths = _driver_paths()
     if paths is None:
         from app import playwright_runtime
@@ -287,6 +303,7 @@ def install_chromium(
                 mirror=mirror,
                 timeout=source_timeout,
                 on_progress=on_progress,
+                label=label,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             last_error = f"{label}下载失败：{exc}"

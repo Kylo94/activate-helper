@@ -101,6 +101,27 @@ def _write_overlay(
     )
 
 
+def test_verify_signature_falls_back_to_pure_ed25519_without_cryptography(
+    monkeypatch: pytest.MonkeyPatch, keypair: tuple[str, Ed25519PrivateKey]
+) -> None:
+    """Windows 缺 cryptography.hazmat.bindings._rust 时仍能用纯标准库验签。"""
+    pub, private = keypair
+    manifest = _manifest({"app/__init__.py": "x = 1\n"})
+    signature = _sign(manifest, private)
+    real_import = __import__
+
+    def block_cryptography(name: str, *args: Any, **kwargs: Any) -> Any:
+        if name == "cryptography" or name.startswith("cryptography."):
+            raise ImportError("No module named cryptography.hazmat.bindings._rust")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.__import__", block_cryptography)
+    boot.verify_signature(manifest, signature, public_key_b64=pub)
+    tampered = dict(manifest, version=999)
+    with pytest.raises(ValueError, match="签名无效"):
+        boot.verify_signature(tampered, signature, public_key_b64=pub)
+
+
 def test_boot_public_key_matches_license() -> None:
     assert boot.DEFAULT_PUBLIC_KEY_B64 == license_mod.DEFAULT_PUBLIC_KEY_B64
     assert boot.BUNDLE_SCHEMA == 1

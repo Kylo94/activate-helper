@@ -111,7 +111,8 @@ Windows 直接双击 `dnf-helper-<版本>-windows-x64.exe`（无命令行参数�
 
 1. 服务端上传并发布热更新包：在服务端仓库执行 `./client_publish.sh`（脚本会把客户端 `src/app` 下的 `.py` / 内置活动定义 `.json` 与 `pyproject.toml` 上传到服务器 `data/client_app`，再生成签名清单并递增版本；也可在管理后台「活动包 → 客户端热更新包」看到版本并手动发布）。
 2. 启动器启动时只读检查客户端热更新与活动包更新，发现新版在「更新」页显示版本号与一行简短更新内容，点「立即更新」下载；也可执行 `client-update` / `activities-sync`。**客户端热更新对所有用户免费、无需 license**；只有付费活动包（`activities-sync`）需要授权，激活码与授权状态也在启动器「授权」页查看与提交。下载包经 Ed25519 验签与逐文件 sha256 校验后原子写入用户目录 `~/.dnf-helper/app_update/`，并显示服务端签名的一行简短更新内容与「重启客户端」按钮；`vN` 版本目录按数字只保留当前生效版 + 1 个回退版，旧版可在启动器「诊断 → 数据目录」清理。仅通过引导器启动的进程（打包版 / `boot_main` / Docker）会加载覆盖层，直接 `python -m app.cli` 源码开发运行不加载覆盖层、不提示。
-3. 启动时 `src/app_update_boot.py` 会在任何 `app` 模块导入前校验并挂载覆盖层（`sys.meta_path` 优先加载）；覆盖层缺失/损坏/不兼容自动回退内置代码，不影响启动。
+3. 启动时 `src/app_update_boot.py` 会在任何 `app` 模块导入前校验并挂载覆盖层（`sys.meta_path` 优先加载）；覆盖层缺失/损坏/不兼容自动回退内置代码，不影响启动。原生 `cryptography` 扩展缺失时（如旧 Windows exe 报 `No module named cryptography.hazmat.bindings._rust`）自动回退纯标准库 Ed25519 验签，不阻塞引导。
+4. **Windows 重启与进程隔离**：PyInstaller 6.x onefile 的 `_PYI_ARCHIVE_FILE` / `_PYI_APPLICATION_HOME_DIR` 会让子进程复用父进程的 `_MEI` 临时目录；重启客户端与启动后台主服务时均设置 `PYINSTALLER_RESET_ENVIRONMENT=1`，Windows 冻结版以独立分离进程启动，避免新旧进程争抢同一解压目录导致「failed to remove temporary directory _MEI...」或重启后随机缺 `.pyd`。
 
 **能热更新什么**：`src/app` 下的纯 Python 源码（含 `ui/`、`activities/builtin/`、`sessions/` 等）、内置活动定义 JSON、`pyproject.toml` 版本号——绝大多数功能修复与界面调整都覆盖。**哪些仍须整包发版**：`packaging/entrypoint.py` 引导逻辑、`pyproject.toml` 依赖 / Python 版本、原生扩展与打包资源形态变更；热更新包协议不兼容时客户端会拒绝安装并提示更新整包。**注意**：热更新能力从 v2.16.0 起才内置在客户端里，更早版本的用户需先完整下载一次 v2.16.0。
 
@@ -133,7 +134,7 @@ Windows 对应 `%USERPROFILE%\.dnf-helper\`。可用 `DNF_USER_DATA_DIR` 改数�
 
 ### 首次扫码登录
 
-QQ 主态、道聚城与助手凭证的扫码不需要浏览器内核，打包版开箱即用；论坛由主态 skey 静默登录、心悦复用道聚城票据，也随二者自动补齐、无需浏览器内核。打包版默认不含 Playwright 浏览器内核（约 130MB，避免安装包过大）；只有论坛/心悦**自动补齐失败后的浏览器兜底**、COLG 论坛 QQ 扫码或各扫码弹窗里的「备用：浏览器扫码」才需要。首次使用会自动补齐 Playwright 驱动并下载 Chromium：**默认优先国内镜像**（npmmirror，实测约 16~30 秒），失败才回退官方源；下载期间显示百分比与心跳提示，安装前自动清理中断留下的半成品目录，完成后复核可执行文件确实存在并在失败时给出具体路径。命令行提前准备可用：
+QQ 主态、道聚城与助手凭证的扫码不需要浏览器内核，打包版开箱即用；论坛由主态 skey 静默登录、心悦复用道聚城票据，也随二者自动补齐、无需浏览器内核。打包版默认不含 Playwright 浏览器内核（约 130MB，避免安装包过大）；只有论坛/心悦**自动补齐失败后的浏览器兜底**、COLG 论坛 QQ 扫码或各扫码弹窗里的「备用：浏览器扫码」才需要。首次使用会自动补齐 Playwright 驱动并下载 Chromium：**默认优先国内镜像**（npmmirror，实测约 16~30 秒），失败才回退官方源；安装与检测统一显式设置 `PLAYWRIGHT_BROWSERS_PATH`（完整版优先使用内置 `browsers/`，否则用运行时包内 `.local-browsers/`），避免冻结版 Python 驱动与 Node CLI 下载目录不一致导致「内核下载完成但未检测到 Chromium」；下载期间显示百分比与心跳提示，安装前自动清理中断留下的半成品目录，完成后复核可执行文件确实存在并在失败时给出具体路径。命令行提前准备可用：
 
 ```bash
 ./dnf-helper-* qr-login --name 大号 --http   # QQ 主态：纯 HTTP，无需浏览器

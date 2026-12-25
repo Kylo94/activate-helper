@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import queue
@@ -14,6 +15,7 @@ import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -226,6 +228,40 @@ def test_cleanup_partial_browsers_removes_only_broken_dirs(
     assert not broken.exists()
     assert not shell.exists()
     assert (good / "KEEP").is_file()
+
+
+def test_install_once_uses_same_browsers_path_as_frozen_python(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Node CLI 安装目录与冻结版 Python 驱动期望目录必须一致。"""
+    from app import playwright_runtime
+
+    captured: dict[str, Any] = {}
+
+    class FakeProc:
+        stdout = io.StringIO("")
+        returncode = 0
+
+        def wait(self, timeout: int | None = None) -> int:
+            return 0
+
+    monkeypatch.setattr(playwright_runtime.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(
+        playwright_runtime, "runtime_dir", lambda _v="": tmp_path / "runtime"
+    )
+    monkeypatch.delenv("PLAYWRIGHT_BROWSERS_PATH", raising=False)
+    monkeypatch.setattr(
+        subprocess,
+        "Popen",
+        lambda cmd, **kw: (captured.update({"cmd": cmd, "env": kw["env"]}), FakeProc())[1],
+    )
+    browser_manager._install_once(
+        Path("/node"), Path("/cli.js"), mirror=True, timeout=10,
+        on_progress=lambda _text: None,
+    )
+    expected = tmp_path / "runtime" / "playwright" / "driver" / "package" / ".local-browsers"
+    assert captured["env"]["PLAYWRIGHT_BROWSERS_PATH"] == str(expected)
+    assert captured["env"]["PLAYWRIGHT_DOWNLOAD_HOST"] == browser_manager.MIRROR_HOST
 
 
 def test_install_once_reports_cr_progress(monkeypatch: pytest.MonkeyPatch) -> None:

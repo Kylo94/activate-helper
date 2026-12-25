@@ -1179,15 +1179,12 @@ class Launcher:
 
     def _restart_client(self) -> None:
         """重启启动器与后台主服务，让客户端热更新覆盖层立即生效。"""
-        from app.desktop.restart import launcher_restart_command
+        from app.desktop.restart import restart_launcher
 
         self._status.set("正在重启客户端…")
         self._service.stop()
         os.environ["DNF_LAUNCHER_AUTOSTART"] = "1"
-        cmd = launcher_restart_command()
-        try:
-            os.execv(cmd[0], cmd)
-        except OSError:
+        if not restart_launcher():
             os.environ.pop("DNF_LAUNCHER_AUTOSTART", None)
             messagebox.showerror("重启失败", "无法重启启动器，请手动关闭并重新打开")
 

@@ -92,24 +92,109 @@ def _canonical_bytes(payload: dict[str, Any]) -> bytes:
     ).encode("utf-8")
 
 
+# ---- 纯标准库 Ed25519 验签兜底（cryptography 原生扩展不可用时）----
+# Windows 出错的 exe 若缺 cryptography.hazmat.bindings._rust，连启动引导器都会
+# 在 import cryptography 时崩溃。这里用 RFC 8032 的纯 Python 实现兜底，确保
+# 已发出的旧 exe 也能正常验签并加载热更新覆盖层，不必强制用户重装整包。
+_ED_P = 2**255 - 19
+_ED_L = 2**252 + 27742317777372353535851937790883648493
+_ED_D = (-121665 * pow(121666, _ED_P - 2, _ED_P)) % _ED_P
+
+
+def _ed_recover_x(y: int, sign: int) -> int | None:
+    p = _ED_P
+    y2 = (y * y) % p
+    u = (y2 - 1) % p
+    v = (_ED_D * y2 + 1) % p
+    x2 = u * pow(v, p - 2, p) % p
+    x = pow(x2, (p + 3) // 8, p)
+    if (x * x - x2) % p != 0:
+        x = (x * pow(2, (p - 1) // 4, p)) % p
+    if (x * x - x2) % p != 0:
+        return None
+    return p - x if (x & 1) != sign else x
+
+
+def _ed_add(p1: tuple[int, int], p2: tuple[int, int]) -> tuple[int, int]:
+    p = _ED_P
+    x1, y1 = p1
+    x2, y2 = p2
+    uv = _ED_D * x1 * x2 * y1 * y2 % p
+    x3 = (x1 * y2 + x2 * y1) * pow(1 + uv, p - 2, p) % p
+    y3 = (y1 * y2 + x1 * x2) * pow(1 - uv, p - 2, p) % p
+    return x3, y3
+
+
+def _ed_mul(point: tuple[int, int], scalar: int) -> tuple[int, int]:
+    result = (0, 1)
+    addend = point
+    while scalar:
+        if scalar & 1:
+            result = _ed_add(result, addend)
+        addend = _ed_add(addend, addend)
+        scalar >>= 1
+    return result
+
+
+def _ed_point_bytes(point: tuple[int, int]) -> bytes:
+    x, y = point
+    return (y | ((x & 1) << 255)).to_bytes(32, "little")
+
+
+def _verify_ed25519_pure(pub_der: bytes, signature: bytes, message: bytes) -> None:
+    """RFC 8032 Ed25519 验签，输入为 DER SubjectPublicKeyInfo 编码的 32 字节公钥。"""
+    marker = b"\x03\x21\x00"
+    idx = pub_der.find(marker)
+    if idx < 0 or len(pub_der) != idx + 3 + 32:
+        raise ValueError("内置更新公钥格式错误")
+    pub = pub_der[idx + 3 :]
+    if len(signature) != 64:
+        raise ValueError("热更新包签名无效")
+    r_bytes, s_bytes = signature[:32], signature[32:]
+    scalar = int.from_bytes(s_bytes, "little")
+    if scalar >= _ED_L:
+        raise ValueError("热更新包签名无效")
+    a_y = int.from_bytes(pub, "little") & ((1 << 255) - 1)
+    a_x = _ed_recover_x(a_y, (pub[31] >> 7) & 1)
+    r_y = int.from_bytes(r_bytes, "little") & ((1 << 255) - 1)
+    r_x = _ed_recover_x(r_y, (r_bytes[31] >> 7) & 1)
+    b_y = 4 * pow(5, _ED_P - 2, _ED_P) % _ED_P
+    b_x = _ed_recover_x(b_y, 0)
+    if a_x is None or r_x is None or b_x is None:
+        raise ValueError("热更新包签名无效")
+    k = int.from_bytes(hashlib.sha512(r_bytes + pub + message).digest(), "little") % _ED_L
+    left = _ed_point_bytes(_ed_mul((b_x, b_y), scalar))
+    right = _ed_point_bytes(_ed_add((r_x, r_y), _ed_mul((a_x, a_y), k)))
+    if left != right:
+        raise ValueError("热更新包签名无效")
+
+
 def verify_signature(
     manifest: dict[str, Any], signature: str, *, public_key_b64: str | None = None
 ) -> None:
     """校验 manifest 的 Ed25519 签名；失败抛 ValueError。"""
-    from cryptography.exceptions import InvalidSignature
-    from cryptography.hazmat.primitives import serialization
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-
-    b64 = public_key_b64 or DEFAULT_PUBLIC_KEY_B64
     try:
-        der = _b64url_decode(b64)
+        der = _b64url_decode(public_key_b64 or DEFAULT_PUBLIC_KEY_B64)
+    except Exception as exc:  # noqa: BLE001
+        raise ValueError("内置更新公钥格式错误") from exc
+    sig = _b64url_decode(signature)
+    message = _canonical_bytes(manifest)
+    try:
+        from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    except (ImportError, OSError):
+        # 原生扩展缺失/损坏时回退纯标准库实现，不阻塞启动与热更新。
+        _verify_ed25519_pure(der, sig, message)
+        return
+    try:
         key = serialization.load_der_public_key(der)
     except Exception as exc:  # noqa: BLE001
         raise ValueError("内置更新公钥格式错误") from exc
     if not isinstance(key, Ed25519PublicKey):
         raise ValueError("内置更新公钥不是 Ed25519")
     try:
-        key.verify(_b64url_decode(signature), _canonical_bytes(manifest))
+        key.verify(sig, message)
     except InvalidSignature as exc:
         raise ValueError("热更新包签名无效") from exc
 

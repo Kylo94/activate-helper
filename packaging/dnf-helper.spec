@@ -35,7 +35,14 @@ a = Analysis(
     # 授权服务端下发的 .py 插件在运行时才 import app.activities.plugin_api /
     # milo_common / kazan_common 等公共层，静态分析看不到这些 import；
     # 收集整个 app 包，避免打包版加载插件时静默失败（源码版不受影响）。
-    hiddenimports=collect_submodules("nicegui") + collect_submodules("app") + [
+    hiddenimports=collect_submodules("nicegui")
+    + collect_submodules("app")
+    # cryptography 50.x 的 Rust 扩展是动态加载，第三方 hook 可能覆盖官方
+    # hook-cryptography 导致 Windows 缺 _rust.pyd（启动报 No module named
+    # cryptography.hazmat.bindings._rust）；显式收集全部子模块兜底。
+    + collect_submodules("cryptography")
+    + [
+        "cryptography.hazmat.bindings._rust",
         "uvicorn",
         "uvicorn.logging",
         "uvicorn.loops.auto",

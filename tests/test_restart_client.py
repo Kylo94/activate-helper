@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import inspect
+import os
+from typing import Any
 
 import pytest
 
@@ -41,6 +43,53 @@ def test_restart_client_execs_same_command(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(restart.threading, "Timer", FakeTimer)
     assert restart.restart_client(delay=0.0) is True
     assert calls == [("/bin/exe", ["/bin/exe", "ui"])]
+
+
+def test_independent_env_resets_pyinstaller_parent_binding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """冻结版重启必须重置 PyInstaller 环境变量，避免新旧进程共用 _MEI 目录。"""
+    monkeypatch.delenv("PYINSTALLER_RESET_ENVIRONMENT", raising=False)
+    monkeypatch.setattr(restart.sys, "frozen", True, raising=False)
+    assert restart.independent_env()["PYINSTALLER_RESET_ENVIRONMENT"] == "1"
+    assert "PYINSTALLER_RESET_ENVIRONMENT" not in os.environ
+
+    monkeypatch.setattr(restart.sys, "frozen", False, raising=False)
+    assert "PYINSTALLER_RESET_ENVIRONMENT" not in restart.independent_env()
+
+
+def test_windows_frozen_restart_spawns_detached_process(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Windows onefile 不用 os.execv，改为独立分离进程以清理自己的 _MEI 目录。"""
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(restart.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(restart.os, "name", "nt")
+    monkeypatch.setattr(
+        restart.subprocess,
+        "Popen",
+        lambda cmd, **kw: calls.append({"cmd": cmd, "kw": kw}),
+    )
+    monkeypatch.setattr(restart.os, "_exit", lambda _code: None)
+    monkeypatch.setattr(
+        restart.os, "execv", lambda *_a: pytest.fail("Windows frozen must not execv")
+    )
+    assert restart.sys.frozen is True
+    assert restart.os.name == "nt"
+    assert restart.launch_independent.__globals__["os"] is restart.os
+    assert restart.launch_independent.__globals__["sys"] is restart.sys
+    restart.launch_independent(["C:/dnf-helper.exe"])
+    assert len(calls) == 1
+    assert calls[0]["cmd"] == ["C:/dnf-helper.exe"]
+    assert calls[0]["kw"]["env"]["PYINSTALLER_RESET_ENVIRONMENT"] == "1"
+    assert calls[0]["kw"]["close_fds"] is True
+    assert calls[0]["kw"]["creationflags"] & 0x00000008
+
+
+def test_launcher_restart_uses_independent_launch(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(restart, "launcher_restart_command", lambda: ["/bin/exe"])
+    monkeypatch.setattr(restart, "launch_independent", lambda cmd: None)
+    assert restart.restart_launcher() is True
 
 
 def test_launcher_offers_restart_after_client_update() -> None:

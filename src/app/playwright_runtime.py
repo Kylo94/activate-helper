@@ -64,6 +64,36 @@ def runtime_dir(version: str = RUNTIME_VERSION) -> Path:
     return user_data_dir() / "playwright-runtime" / version
 
 
+def browsers_dir(version: str = RUNTIME_VERSION) -> Path:
+    """``PLAYWRIGHT_BROWSERS_PATH=0`` 对应的默认浏览器目录。
+
+    冻结版 Python 启动 playwright 驱动时会注入 ``PLAYWRIGHT_BROWSERS_PATH=0``，
+    因此 Node CLI 安装内核与 Python 检测内核必须用同一目录，否则会出现
+    「内核下载完成但未检测到 Chromium」。
+    """
+    return runtime_dir(version) / "playwright" / "driver" / "package" / ".local-browsers"
+
+
+def ensure_browsers_path(version: str = RUNTIME_VERSION) -> Path | None:
+    """统一 Playwright CLI 与 Python 驱动使用的浏览器缓存目录。
+
+    - 冻结版：若已有 ``PLAYWRIGHT_BROWSERS_PATH``（如完整版指向 ``exe/browsers``）
+      则沿用；否则显式设为 :func:`browsers_dir`，与 Python 驱动的 ``"0"`` 一致。
+    - 源码版：两端都走 Playwright 默认缓存目录，无需改动环境变量。
+    """
+    existing = os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "").strip()
+    if existing == "0":
+        target = browsers_dir(version)
+    elif existing:
+        return Path(existing)
+    elif getattr(sys, "frozen", False):
+        target = browsers_dir(version)
+    else:
+        return None
+    os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(target)
+    return target
+
+
 def _driver_ok(root: Path) -> bool:
     driver = root / "playwright" / "driver"
     node = driver / ("node.exe" if os.name == "nt" else "node")
@@ -79,6 +109,7 @@ def ensure_importable(version: str = RUNTIME_VERSION) -> bool:
     ``sessions/browser.py`` / ``desktop/environment.py`` / ``browser_manager.py``
     里的 ``from playwright.sync_api import ...`` 都能命中用户目录的运行时。
     """
+    ensure_browsers_path(version)
     root = runtime_dir(version)
     if not _driver_ok(root):
         return False

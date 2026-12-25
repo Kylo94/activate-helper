@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -56,6 +57,27 @@ def test_ensure_importable_requires_driver(tmp_path: Path, monkeypatch: pytest.M
     monkeypatch.setattr(playwright_runtime.sys, "path", [])
     assert playwright_runtime.ensure_importable() is True
     assert str(target) in playwright_runtime.sys.path
+
+
+def test_ensure_browsers_path_aligns_cli_and_frozen_python(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """冻结版 Python 驱动用 0 指向 .local-browsers，CLI 必须落到同一目录。"""
+    monkeypatch.delenv("PLAYWRIGHT_BROWSERS_PATH", raising=False)
+    monkeypatch.setattr(playwright_runtime.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(playwright_runtime, "runtime_dir", lambda _v="": tmp_path / "rt")
+    target = playwright_runtime.ensure_browsers_path()
+    assert target == tmp_path / "rt" / "playwright" / "driver" / "package" / ".local-browsers"
+    assert os.environ["PLAYWRIGHT_BROWSERS_PATH"] == str(target)
+    # 再次调用应沿用它，而不是重复改写
+    assert playwright_runtime.ensure_browsers_path() == target
+
+    monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(tmp_path / "bundled"))
+    assert playwright_runtime.ensure_browsers_path() == tmp_path / "bundled"
+
+    monkeypatch.setattr(playwright_runtime.sys, "frozen", False, raising=False)
+    monkeypatch.delenv("PLAYWRIGHT_BROWSERS_PATH", raising=False)
+    assert playwright_runtime.ensure_browsers_path() is None
 
 
 def test_download_runtime_extracts_and_rejects_traversal(

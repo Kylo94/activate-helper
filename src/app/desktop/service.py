@@ -58,6 +58,10 @@ def service_environment() -> dict[str, str]:
         data_manager.apply_data_dir_pref()
     env = os.environ.copy()
     if is_frozen():
+        # 主服务会比启动器活得更久；必须重置 PyInstaller onefile 的父子进程
+        # 绑定，否则关闭启动器时其 _MEI 临时目录清理会破坏正在运行的服务，
+        # 或弹出「failed to remove temporary directory」警告。
+        env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
         return env
     src = str(SOURCE_SRC_DIR)
     current = env.get("PYTHONPATH", "")
