@@ -1008,3 +1008,39 @@ def test_kernel_based_login_entries_require_kernel_and_no_wechat_login() -> None
         "微信",
     ):
         assert removed not in source, f"Web 端不应残留微信登录元素：{removed}"
+
+
+def test_dialog_helpers_do_not_nest_second_dialog() -> None:
+    """root_dialog() 已是 dialog 上下文，再写 ui.dialog() 会把弹窗挂错槽导致点击无效。"""
+    from app.ui.pages import accounts_page
+
+    source = Path(accounts_page.__file__).read_text(encoding="utf-8")
+    assert "with root_dialog(), ui.dialog()" not in source
+    assert "with root_dialog() as dlg, ui.card()" in source
+    # COLG 扫码登录弹窗与内核提示弹窗都必须使用正确写法
+    start = source.index("def open_colg_cookie_dialog")
+    block = source[start : start + 4500]
+    assert "with root_dialog() as dlg" in block
+    assert "with root_dialog(), ui.dialog()" not in block
+
+
+def test_login_success_auto_refreshes_and_rechecks() -> None:
+    """头像/扫码登录成功后要自动刷新并复检，主态立即变绿，无需手动点检测。"""
+    from app.ui.pages import accounts_page
+
+    source = Path(accounts_page.__file__).read_text(encoding="utf-8")
+    # with_account、浏览器扫码、账密登录成功后统一走收尾
+    assert source.count("await refresh_after_login(") >= 3
+    start = source.index("async def refresh_after_login")
+    block = source[start : start + 1200]
+    assert "invalidate_cached_healths" in block
+    assert "state.set_selected_account_id(aid)" in block
+    assert "verify_session" in block
+    assert "apply_verify_result" in block
+    # 收尾里未复检前先刷新账号与凭证，让页面立刻有反馈
+    for call in ("refresh_accounts()", "refresh_credentials()", "ui.notify(message"):
+        assert call in block
+    # 浏览器扫码成功后也立即通知徽章/凭证刷新
+    qr_start = source.rindex("    async def do_qr_browser()")
+    qr_block = source[qr_start : qr_start + 1400]
+    assert "await refresh_after_login(" in qr_block

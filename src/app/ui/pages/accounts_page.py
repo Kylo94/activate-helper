@@ -153,14 +153,15 @@ def browser_kernel_ready() -> bool:
 
     if chromium_installed():
         return True
-    with root_dialog(), ui.dialog() as dlg, ui.card().classes(
+    with root_dialog() as dlg, ui.card().classes(
         "ah-card q-pa-lg items-center"
     ).style("min-width:440px"):
         ui.icon("warning_amber", size="42px", color="warning").classes("q-mb-sm")
         ui.label("未安装浏览器内核").classes("ah-title q-mb-sm")
         ui.label(KERNEL_MISSING_HINT).classes("ah-muted text-caption text-center")
         ui.label(
-            "纯 HTTP 扫码（QQ 主态 / 道聚城 / 助手）无需内核，仍可正常使用。"
+            "也可以直接把 Chrome/Edge 当作内核，无需下载；"
+            "纯 HTTP 扫码（QQ 主态 / 道聚城 / 助手）始终无需内核。"
         ).classes("ah-muted text-caption text-center q-mt-sm")
         ui.button("知道了", on_click=dlg.close).classes("ah-btn q-mt-md").props("color=primary")
     dlg.open()
@@ -511,7 +512,7 @@ def render(settings: Settings) -> None:
             session.start()
             colg_qr["timer"] = ui.timer(0.5, poll_qr)
 
-        with root_dialog(), ui.dialog() as dlg, ui.card().classes(
+        with root_dialog() as dlg, ui.card().classes(
             "ah-card q-pa-lg items-center"
         ).style("min-width:520px"):
 
@@ -520,13 +521,16 @@ def render(settings: Settings) -> None:
                 dlg.close()
                 cancel = LoginCancel()
                 active_login["cancel"] = cancel
-                ui.notify("已在后台打开浏览器，请用手机 QQ 扫码…", type="info")
+                ui.notify("已打开浏览器，请扫描或在 QQ 登录页点击头像完成登录…", type="info")
                 try:
                     await run.io_bound(
                         lambda: services.do_colg_login(aid, 300.0, settings, cancel)
                     )
+                    if cancel.is_cancelled():
+                        return
                     ui.notify("COLG 登录态已保存", type="positive")
-                    sync_meta_only()
+                    state.notify_account_changed()
+                    refresh_credentials()
                 except LoginCancelled as exc:
                     ui.notify(exc.reason, type="warning")
                 except Exception as exc:  # noqa: BLE001
@@ -731,31 +735,23 @@ def render(settings: Settings) -> None:
     def open_add_dialog() -> None:
         with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:420px"):
             ui.label("添加账号").classes("ah-title q-mb-sm")
-            ui.label("只需账号名即可创建，登录态可稍后通过「扫码登录(QQ)」补充。").classes(
-                "ah-muted text-caption q-mb-md"
-            )
-            name = ui.input("账号名", placeholder="如：大号").classes("w-full")
-            uin = ui.input("QQ 号（选填）", placeholder="仅导入 cookie 时可填写").classes("w-full")
-            cookie = ui.textarea("Cookie 字符串（选填）").classes("w-full").props("rows=4")
+            ui.label(
+                "只需填写账号备注称呼，登录态可稍后通过扫码补充（QQ 号无需现在填写）。"
+            ).classes("ah-muted text-caption q-mb-md")
+            name = ui.input("账号备注", placeholder="如：大号").classes("w-full")
 
             def do_add() -> None:
                 account_name = (name.value or "").strip()
                 if not account_name:
-                    ui.notify("请填写账号名", type="warning")
+                    ui.notify("请填写账号备注称呼", type="warning")
                     return
                 # 只把落库失败归为“添加失败”，避免 UI 刷新异常误报
                 try:
-                    if (cookie.value or "").strip():
-                        aid = services.do_import_cookie(
-                            account_name, cookie.value or "", (uin.value or "").strip(), settings
-                        )
-                        message = f"账号「{account_name}」已导入（#{aid}）"
-                    else:
-                        aid = services.create_empty_account(account_name, settings)
-                        message = (
-                            f"账号「{account_name}」已创建（#{aid}），"
-                            "可点「扫码登录(QQ)」补充登录态"
-                        )
+                    aid = services.create_empty_account(account_name, settings)
+                    message = (
+                        f"账号「{account_name}」已创建（#{aid}），"
+                        "可点「扫码登录」补充登录态"
+                    )
                 except Exception as exc:  # noqa: BLE001
                     ui.notify(f"添加失败：{exc}", type="negative")
                     return
@@ -901,9 +897,7 @@ def render(settings: Settings) -> None:
                         )
                         if cancel.is_cancelled():
                             return
-                        ui.notify("登录态已更新", type="positive")
-                        refresh_accounts()
-                        refresh_credentials()
+                        await refresh_after_login(aid, "登录态已更新")
                     except LoginCancelled as exc:
                         ui.notify(exc.reason, type="warning")
                         return
@@ -1496,16 +1490,15 @@ def render(settings: Settings) -> None:
         if not selected["id"]:
             ui.notify("请先在左侧选择账号", type="warning")
             return
+        aid = selected["id"]
         cancel = LoginCancel()
         active_login["cancel"] = cancel
         ui.notify("已在后台启动，请按浏览器提示完成登录…")
         try:
-            await run.io_bound(fn, selected["id"], 300.0, settings, cancel)
+            await run.io_bound(fn, aid, 300.0, settings, cancel)
             if cancel.is_cancelled():
                 return
-            ui.notify("登录态已更新", type="positive")
-            refresh_credentials()
-            state.notify_account_changed()
+            await refresh_after_login(aid, "登录态已更新")
         except LoginCancelled as exc:
             ui.notify(exc.reason, type="warning")
             return
@@ -1536,17 +1529,16 @@ def render(settings: Settings) -> None:
             aid = None
         cancel = LoginCancel()
         active_login["cancel"] = cancel
-        ui.notify("即将打开浏览器，请在页面中扫码登录…")
+        ui.notify("已打开浏览器，请扫码或在 QQ 登录页点击头像完成登录…", type="info")
         try:
             account_id = await run.io_bound(
                 services.do_qr_login, label, 300.0, settings, aid, cancel
             )
             if cancel.is_cancelled():
                 return
-            ui.notify(f"扫码成功，登录态已写入账号「{label}」（#{account_id}）", type="positive")
-            state.set_selected_account_id(account_id)
-            state.notify_account_changed()
-            refresh_credentials()
+            await refresh_after_login(
+                account_id, f"扫码成功，登录态已写入账号「{label}」（#{account_id}）"
+            )
         except LoginCancelled as exc:
             ui.notify(exc.reason, type="warning")
             return
@@ -1566,6 +1558,33 @@ def render(settings: Settings) -> None:
         session_check_card.merge_cached_healths([health], settings=settings)
         state.notify_session_health_changed()
         refresh_from_shared()
+
+    async def refresh_after_login(aid: int, message: str) -> None:
+        """浏览器/扫码登录成功后的统一收尾。
+
+        1. 让旧登录态缓存失效并切到该账号；
+        2. 立即刷新账号页、徽章与渠道卡片并提示成功；
+        3. 自动跑一次只读登录态检测并回写共享缓存，让「QQ 主态」等工作台与
+           顶部状态灯直接变绿，不需要用户再手动点「登录态检测」。
+        """
+        try:
+            session_check_card.invalidate_cached_healths([aid], settings)
+        except Exception:  # noqa: BLE001 - 缓存失效失败不影响登录结果
+            pass
+        state.set_selected_account_id(aid)
+        refresh_accounts()
+        refresh_accounts_meta()
+        refresh_credentials()
+        refresh_role_area()
+        ui.notify(message, type="positive")
+        if selected["id"] != aid:
+            return
+        try:
+            result = await run.io_bound(services.verify_session, aid, settings)
+        except Exception:  # noqa: BLE001 - 登录已成功，复检失败保留待验证
+            return
+        if selected["id"] == aid:
+            apply_verify_result(aid, result)
 
     async def auto_verify() -> None:
         """进页 / 切账号 / 凭证变更后自动做一次只读探测，结果共享给工作台。
@@ -1736,6 +1755,23 @@ def render(settings: Settings) -> None:
         ui.button("添加账号", icon="add", on_click=open_add_dialog).classes("ah-btn").props(
             "color=primary size=sm"
         )
+
+    # 首次引导创建账号后跳到这里：给出一条明确的扫码引导横幅
+    from app.ui.pages import onboarding_page
+
+    welcome_name = onboarding_page.consume_welcome_name()
+    if welcome_name:
+        with ui.card().classes("ah-card q-pa-sm w-full q-mb-sm"):
+            with ui.row().classes("w-full items-center gap-2"):
+                ui.icon("celebration", color="primary", size="22px")
+                with ui.column().classes("gap-0 flex-1"):
+                    ui.label(f"账号「{welcome_name}」已创建，接下来按顺序扫码即可").classes(
+                        "text-sm font-bold"
+                    )
+                    ui.label(
+                        "请依次点击下方 ① QQ 主态、② 道聚城、③ 助手的扫码按钮，"
+                        "用手机 QQ 扫码；论坛与心悦会自动补齐，扫码后自动验证登录态。"
+                    ).classes("text-caption ah-muted")
 
     # 账号切换条（紧凑 chips）+ 删除：宽度随内容收缩，单账号时不留大片空白
     with ui.card().classes("ah-card q-pa-sm q-mb-sm self-start max-w-full"):

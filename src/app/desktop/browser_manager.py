@@ -41,23 +41,29 @@ OFFICIAL_TIMEOUT = 180
 # 「浏览器内核说明」按钮的弹窗内容：说清它不是必需品，以及何时才需要。
 BROWSER_HELP = """浏览器内核（Chromium）说明
 
-【这不是必须下载的】
+【不是必须下载的】
 日常流程——扫码登录、领取活动、查看记录——全部走纯 HTTP，不需要浏览器内核。
 不下载它，正常领取活动完全不受影响。
 
 【什么情况下才需要】
-1. 浏览器扫码登录降级：论坛 / 心悦等渠道在自动补齐凭证失败时，会降级打开浏览器扫码。
-2. 自动账密登录的验证码：触发 QQ 风控验证码时，需要在浏览器页面里查看并提交。
-3. 依赖 JS 渲染的页面：少数活动页或授权流程靠脚本执行，纯 HTTP 无法完成。
+1. 扫码弹窗里的「备用：浏览器扫码」（打开腾讯原登录页，可用已记住的头像快捷登录）。
+2. 道聚城备用浏览器登录（补齐道域 skey）。
+3. 论坛 / 心悦自动补齐失败后的浏览器兜底、COLG 论坛扫码登录、账密登录验证码。
 
-【精简版 vs 完整版】
-- 精简版：不含浏览器内核。首次遇到上述场景时程序会提示并按需下载
-  （驱动 + Chromium + Headless Shell，约 300MB；下载页会显示下载源、实时速度与精确进度）。
-- 完整版（-full.zip）：已预下载并内置浏览器内核，解压即可用上述功能，无需再下载。
+【容量与精简方案】
+- 优先复用系统浏览器：本机装有 Google Chrome 或 Microsoft Edge（Windows 10/11
+  自带 Edge）时，只需补一个小体积的 Playwright 驱动（约 40–52MB），不再下载
+  Chromium 内核；「下载浏览器」检测到系统浏览器后会自动跳过内核下载。
+- 没有系统浏览器时才下载 Chromium（Chrome for Testing，约 136–184MB，解压后
+  约 300–380MB）。不再额外下载约 90MB 的 Headless Shell——无头扫码改用
+  Chromium 自带的新无头模式，功能不变、体积更小。
+- 所有发布包都不附带内核，需要时在「浏览器内核」页手动点击「下载浏览器」。
+- 下载的浏览器统一放在启动器（exe）旁的 browsers/；若目录不可写则退回
+  用户数据目录下的 browsers/。下载页显示下载源、实时速度与精确进度。
 
 【建议】
-只用扫码登录 + 自动领取的话，不必下载，省下 130MB 空间和下载时间。
-经常需要浏览器扫码或遇到验证码，可以提前下载，或直接使用完整版。
+只用扫码登录 + 自动领取的话，不必下载；需要浏览器能力时优先使用系统
+Chrome/Edge（省下数百 MB），没有系统浏览器再下载精简后的 Chromium 内核。
 """
 
 
@@ -76,7 +82,7 @@ def _driver_paths() -> tuple[Path, Path] | None:
     except ImportError:
         return None
     driver = Path(playwright.__file__).resolve().parent / "driver"
-    # Windows 的 node 带 .exe 后缀（与 build_full.py 同类问题）
+    # Windows 的 node 带 .exe 后缀（跨平台驱动路径差异）
     node = driver / ("node.exe" if os.name == "nt" else "node")
     cli = driver / "package" / "cli.js"
     if not node.is_file() or not cli.is_file():
@@ -98,10 +104,29 @@ def _chromium_executable() -> Path | None:
         return Path(playwright.chromium.executable_path)
 
 
+def _system_browser_target() -> Any | None:
+    """本机可复用的 Chrome/Edge（检测失败按无处理）。"""
+    try:
+        from app.sessions.browser import detect_system_browser
+
+        return detect_system_browser()
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def chromium_installed() -> bool:
-    """检测 Chromium 内核是否已就绪（不启动浏览器）。"""
+    """检测可用浏览器内核：Chromium 已装，或可复用系统 Chrome/Edge。
+
+    ``_chromium_executable()`` 返回 None 表示 Playwright 驱动尚未下载，此时
+    系统浏览器也无法驱动，因此仍算未就绪（点击下载会先补驱动，随后检测到
+    系统浏览器即跳过 Chromium 下载）。
+    """
     executable = _chromium_executable()
-    return executable is not None and executable.is_file()
+    if executable is None:
+        return False
+    if executable.is_file():
+        return True
+    return _system_browser_target() is not None
 
 
 def _browsers_roots() -> list[Path]:
@@ -126,7 +151,7 @@ def _cleanup_partial_browsers() -> None:
     """清理安装中断留下的半成品目录，避免 Playwright 误判「已安装」而跳过。
 
     只在期望的可执行文件确实不存在时删除精确匹配的 ``chromium-<rev>`` 与
-    ``chromium_headless_shell-<rev>`` 目录，不会碰其它浏览器或完整版内置内核。
+    ``chromium_headless_shell-<rev>`` 目录，不会碰其它浏览器或系统浏览器缓存。
     """
     paths = _driver_paths()
     if paths is None:
@@ -164,7 +189,12 @@ def _playwright_platform() -> tuple[str, str] | None:
 
 
 def _download_specs(cli: Path) -> list[tuple[str, str, str]] | None:
-    """从 browsers.json 读出 Chromium 与 Headless Shell 的下载路径与目录名。"""
+    """从 browsers.json 读出 Chromium 的下载路径与目录名。
+
+    只下载完整 Chromium（约 136–184MB），不再附加 Headless Shell（约 90MB）：
+    无头扫码改走 Chromium 的新无头模式（``channel="chromium"``），功能一致、
+    安装体积显著更小。
+    """
     plat = _playwright_platform()
     if plat is None:
         return None
@@ -182,23 +212,13 @@ def _download_specs(cli: Path) -> list[tuple[str, str, str]] | None:
     if not version or not revision:
         return None
     key, suffix = plat
-    specs = [
+    return [
         (
             "Chromium 内核",
             f"builds/cft/{version}/{key}/chrome-{suffix}.zip",
             f"chromium-{revision}",
         )
     ]
-    shell = next((b for b in browsers if b.get("name") == "chromium-headless-shell"), None)
-    if shell and shell.get("revision") == revision:
-        specs.append(
-            (
-                "Chrome Headless Shell",
-                f"builds/cft/{version}/{key}/chrome-headless-shell-{suffix}.zip",
-                f"chromium_headless_shell-{revision}",
-            )
-        )
-    return specs
 
 
 def _stream_download(
@@ -328,7 +348,7 @@ def _stream_install(
     root = roots[0]
     deadline = time.monotonic() + timeout
     for index, (title, rel, dir_name) in enumerate(specs, 1):
-        stage = f"{title}（{index}/{len(specs)}）"
+        stage = title if len(specs) == 1 else f"{title}（{index}/{len(specs)}）"
         url = f"{host}/{rel}"
         target = root / dir_name
         tmp_zip = root / f".{dir_name}.download.zip"
@@ -388,7 +408,7 @@ def _install_once(
     env = os.environ.copy()
     if mirror:
         env["PLAYWRIGHT_DOWNLOAD_HOST"] = MIRROR_HOST
-    cmd = [str(node), str(cli), "install", "chromium"]
+    cmd = [str(node), str(cli), "install", "chromium", "--no-shell"]
     if on_progress is None:
         return subprocess.run(
             cmd,
@@ -519,7 +539,16 @@ def install_chromium(
             return InstallResult(False, "Playwright 驱动未就绪，请重试下载内核")
     node, cli = paths
 
-    # 官方 CDN 下载 191~217MiB 在国内常需十几分钟甚至超时；镜像优先可把等待
+    # 精简方案：本机已有系统 Chrome/Edge 时直接复用它（Playwright 通过
+    # channel 驱动），只需补齐上面的小型驱动，不再下载约 136~184MB 的
+    # Chromium 内核。真正缺失浏览器时才进入下载流程。
+    system_browser = _system_browser_target()
+    if system_browser is not None:
+        label = getattr(system_browser, "label", "系统浏览器")
+        progress(f"已检测到系统浏览器（{label}），无需下载 Chromium 内核")
+        return InstallResult(True, f"已检测到系统浏览器（{label}），无需下载 Chromium 内核")
+
+    # 官方 CDN 下载 Chromium 在国内常需十几分钟甚至超时；镜像优先可把等待
     # 压到 30 秒左右，也避免官方源超时残留导致「下载完成但未检测到」。
     if timeout is not None:
         sources: tuple[tuple[bool, int, str], ...] = (
@@ -563,4 +592,11 @@ def install_chromium(
 
 def browser_ready_text() -> str:
     """给启动器状态区显示的一句话。"""
-    return "浏览器内核已安装" if chromium_installed() else "浏览器内核未安装，请点击下载"
+    if not chromium_installed():
+        return "浏览器内核未安装，请点击下载"
+    executable = _chromium_executable()
+    if executable is not None and not executable.is_file():
+        target = _system_browser_target()
+        if target is not None:
+            return f"浏览器内核已就绪（复用系统 {getattr(target, 'label', '浏览器')}，无需下载）"
+    return "浏览器内核已安装"

@@ -5,7 +5,11 @@
 
 from __future__ import annotations
 
+import os
+import shutil
+import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +40,138 @@ OAUTH_VIEWPORT = {"width": 560, "height": 680}
 QR_VIEWPORT = {"width": 560, "height": 680}
 
 
+@dataclass(frozen=True)
+class BrowserTarget:
+    """一次有头/无头浏览器启动使用的目标（Playwright 内置或系统 Chrome/Edge）。"""
+
+    label: str
+    channel: str = ""
+    executable_path: str = ""
+
+    def launch_kwargs(self) -> dict[str, Any]:
+        if self.channel:
+            return {"channel": self.channel}
+        if self.executable_path:
+            return {"executable_path": self.executable_path}
+        return {}
+
+
+def _first_existing(paths: list[Path]) -> Path | None:
+    for path in paths:
+        try:
+            if path.is_file():
+                return path
+        except OSError:
+            continue
+    return None
+
+
+def detect_system_browser() -> BrowserTarget | None:
+    """检测本机已有的 Chrome / Edge / Chromium，用于免下载复用系统浏览器。
+
+    精简版不再强迫用户下载近 400MB 的 Chromium：Windows 10/11 自带 Edge、
+    多数 macOS/Linux 用户装有 Chrome，Playwright 可通过 ``channel`` 直接
+    驱动它们（含持久化 profile 与无头模式）。
+    """
+    if sys.platform == "win32":
+        local = os.environ.get("LOCALAPPDATA", "")
+        pf = os.environ.get("ProgramFiles", "")
+        pf86 = os.environ.get("ProgramFiles(x86)", "")
+        chrome = [
+            Path(pf) / "Google/Chrome/Application/chrome.exe",
+            Path(pf86) / "Google/Chrome/Application/chrome.exe",
+        ]
+        edge = [
+            Path(pf86) / "Microsoft/Edge/Application/msedge.exe",
+            Path(pf) / "Microsoft/Edge/Application/msedge.exe",
+        ]
+        if local:
+            chrome.append(Path(local) / "Google/Chrome/Application/chrome.exe")
+            edge.append(Path(local) / "Microsoft/Edge/Application/msedge.exe")
+        for label, channel, paths in (
+            ("Google Chrome", "chrome", chrome),
+            ("Microsoft Edge", "msedge", edge),
+        ):
+            if _first_existing(paths) is not None:
+                return BrowserTarget(label=label, channel=channel)
+        return None
+
+    if sys.platform == "darwin":
+        home = Path.home() / "Applications"
+        for label, channel, paths in (
+            (
+                "Google Chrome",
+                "chrome",
+                [
+                    Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+                    home / "Google Chrome.app/Contents/MacOS/Google Chrome",
+                ],
+            ),
+            (
+                "Microsoft Edge",
+                "msedge",
+                [
+                    Path("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"),
+                    home / "Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+                ],
+            ),
+        ):
+            if _first_existing(paths) is not None:
+                return BrowserTarget(label=label, channel=channel)
+        chromium = _first_existing(
+            [
+                Path("/Applications/Chromium.app/Contents/MacOS/Chromium"),
+                home / "Chromium.app/Contents/MacOS/Chromium",
+            ]
+        )
+        if chromium is not None:
+            return BrowserTarget(label="Chromium", executable_path=str(chromium))
+        return None
+
+    for label, channel, names in (
+        ("Google Chrome", "chrome", ("google-chrome", "google-chrome-stable")),
+        ("Microsoft Edge", "msedge", ("microsoft-edge", "microsoft-edge-stable")),
+    ):
+        for name in names:
+            found = shutil.which(name)
+            if found:
+                return BrowserTarget(label=label, channel=channel)
+    for name in ("chromium", "chromium-browser"):
+        found = shutil.which(name)
+        if found:
+            return BrowserTarget(label="Chromium", executable_path=found)
+    return None
+
+
+def _bundled_browser_ready(playwright: Any) -> bool:
+    """Playwright Chromium（下载到 browsers/ 或复用系统浏览器）是否可用。"""
+    try:
+        return Path(playwright.chromium.executable_path).is_file()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _launch_target(playwright: Any, *, headless: bool) -> dict[str, Any]:
+    """选择启动目标：优先已安装的 Chromium；否则复用系统 Chrome/Edge。
+
+    headless 时对 Playwright Chromium 显式走 ``channel="chromium"``（新无头
+    模式），因此不再需要额外下载约 200MB 的 chromium-headless-shell。
+    """
+    if _bundled_browser_ready(playwright):
+        return {"channel": "chromium"} if headless else {}
+    target = detect_system_browser()
+    if target is None:
+        raise BrowserKernelMissing()
+    return target.launch_kwargs()
+
+
+def launch_headless(playwright: Any) -> Any:
+    """启动无头浏览器（供 COLG 投屏 / 容器内扫码会话复用）。"""
+    return playwright.chromium.launch(
+        headless=True, **_launch_target(playwright, headless=True)
+    )
+
+
 def new_login_context(
     playwright: Any,
     viewport: dict[str, int] | None = None,
@@ -52,13 +188,14 @@ def new_login_context(
     因此 browser 为 None；关闭时用 close_login_context()。
     """
     size = viewport or LOGIN_VIEWPORT
+    launch_kwargs = _launch_target(playwright, headless=False)
     if persistent:
         BROWSER_PROFILE_DIR.mkdir(parents=True, exist_ok=True)
         context = playwright.chromium.launch_persistent_context(
-            str(BROWSER_PROFILE_DIR), headless=False, viewport=size
+            str(BROWSER_PROFILE_DIR), headless=False, viewport=size, **launch_kwargs
         )
         return None, context
-    browser = playwright.chromium.launch(headless=False)
+    browser = playwright.chromium.launch(headless=False, **launch_kwargs)
     context = browser.new_context(viewport=size)
     return browser, context
 
@@ -84,7 +221,22 @@ def add_cached_cookies(context: Any, cookies: dict[str, str], *, domain: str) ->
 
 
 def close_login_context(browser: Any | None, context: Any) -> None:
-    """关闭登录浏览器；persistent 模式下 browser 为 None，只关 context。"""
+    """关闭登录浏览器；persistent 模式下 browser 为 None，只关 context。
+
+    关闭前先摘掉「窗口关闭 = 用户取消」监听：登录成功后代码自己关闭浏览器
+    不应被误判为取消，否则 UI 会走取消分支静默返回，表现为「点头像登录后
+    页面没有任何反馈、要手动点登录态检测才发现已导入」。
+    """
+    handler = getattr(context, "_ah_close_cancel_handler", None)
+    if handler is not None:
+        try:
+            context.remove_listener("close", handler)
+        except Exception:  # noqa: BLE001  测试桩/旧版 Playwright 无此方法
+            pass
+        try:
+            delattr(context, "_ah_close_cancel_handler")
+        except Exception:  # noqa: BLE001
+            pass
     try:
         if browser is not None:
             browser.close()
@@ -99,11 +251,20 @@ def cancel_on_browser_close(context: Any, cancel: LoginCancel | None) -> None:
 
     浏览器关掉后 context.cookies() 仍可能返回旧值，wait_for_* 不会自然结束；
     监听 Playwright 的 context close 事件，把它当作一次带原因的取消。
+    ``close_login_context()`` 会先摘掉该监听，避免成功后的主动关闭误触发取消。
     """
     if cancel is None:
         return
+
+    def _on_close() -> None:
+        cancel.cancel("浏览器窗口已关闭，登录已取消")
+
     try:
-        context.on("close", lambda: cancel.cancel("浏览器窗口已关闭，登录已取消"))
+        context.on("close", _on_close)
+        try:
+            context._ah_close_cancel_handler = _on_close
+        except Exception:  # noqa: BLE001  测试替身不允许挂属性时退回原行为
+            pass
     except Exception:  # noqa: BLE001  测试桩/旧版 Playwright 无事件时退回轮询检查
         pass
 
@@ -319,5 +480,7 @@ def ensure_browser(playwright: Any) -> None:
     速度与进度显示。
     """
     if Path(playwright.chromium.executable_path).is_file():
+        return
+    if detect_system_browser() is not None:
         return
     raise BrowserKernelMissing()

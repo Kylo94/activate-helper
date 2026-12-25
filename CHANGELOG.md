@@ -2,6 +2,25 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [5.0.0] - 2026-12-25
+
+### 变更
+
+- **打包只保留精简版**：不再构建或发布内置 Chromium 的完整版（`-full.zip`），移除 `packaging/build_full.py`；`packaging/build_app.py` 只负责把 macOS `.app` 压成 zip；Release workflow 仅产出三平台精简包，不再安装 Playwright 预下载依赖。浏览器驱动与内核完全由客户端启动器「诊断 → 浏览器内核」页**手动点击「下载浏览器」**按需获取（优先复用系统 Chrome/Edge，无系统浏览器才下载 Chromium），日常扫码领取不需要内核。
+- **Docker 镜像同步精简**：`Dockerfile` 改为 `playwright install chromium --no-shell`，容器内不再附带 Headless Shell，与桌面端无头模式（`channel="chromium"`）一致。
+- **CI 构建前自动生成图标**：`packaging/render_icon.py` 接入 Release workflow，每次构建重新生成 PNG/ICO/ICNS，避免图标资源与脚本脱节；同步简化三平台产物命名逻辑。
+
+### 修复
+
+- **浏览器登录成功后 Web 无反馈、QQ 主态不变绿**：登录成功后调用方会主动关闭浏览器，而 `cancel_on_browser_close()` 注册的 `close` 事件把这次关闭误判为「用户取消」，UI 回调发现已取消便静默返回，跳过了成功提示与复检。`close_login_context()` 现在关闭前先摘除取消监听（`remove_listener`）；同时新增 `refresh_after_login()`，账号页/浏览器扫码/账密登录成功后统一让旧缓存失效、切换并刷新账号与凭证、立即提示成功，并自动跑一次只读登录态检测写回共享缓存，顶部状态灯与工作台「QQ 主态」直接变绿，无需手动点「登录态检测」。
+- **COLG 登录按钮点击无反应**：`browser_kernel_ready()` 与 `open_colg_cookie_dialog()` 在 `root_dialog()` 内又叠了一层 `ui.dialog()`，导致弹窗被挂到错误槽位、数据未加载也不可见；改为 `with root_dialog() as dlg, ui.card()...` 正确写法。
+- **精简内核方案**：优先复用系统已装的 Google Chrome / Microsoft Edge（Playwright 通过 `channel` 直接驱动，仅补约 40–52MB 驱动，无需下载 Chromium）；没有系统浏览器时才下载 Chromium（约 136–184MB），不再附带约 90MB 的 Headless Shell——无头扫码改用 Chromium 新无头模式（`channel="chromium"`）。启动器环境检测、`chromium_installed()`、安装流程一并识别系统浏览器。
+- **浏览器内核目录统一为启动器旁 `browsers/`**：打包版下载/检测统一落到启动器（exe）同级的 `browsers/`（macOS 为 `.app/Contents/MacOS/browsers`）；旧版 `.local-browsers` 已有内核自动迁移复用，目录不可写时回退 `~/.dnf-helper/browsers`。
+
+### 新增
+
+- **首次使用引导流程**：第一次打开 Web 先弹「使用须知」；同意后若还没有任何账号，页面只展示「添加账号」，且仅需填写账号备注称呼（QQ 号、Cookie 等一律不要求）；创建成功后自动跳到「账号」页并展示扫码引导横幅（① QQ 主态 → ② 道聚城 → ③ 助手）。账号页「添加账号」弹窗同步精简为只填备注称呼。
+
 ## [4.0.0] - 2026-12-25
 
 ### 修复

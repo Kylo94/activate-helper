@@ -22,22 +22,20 @@ docker compose up -d
 
 `docker-compose.yml` 设了 `pull_policy: always`；`docker-compose.cron.yml` 的 setup 与 ofelia 任务容器同样拉取远端镜像（任务容器带 `--pull=always`）。数据仍在宿主机 `./data` 或命名卷 `dnf-data`，不会写进镜像。需要本地调试镜像时也可 `docker build -t kylo94c/activate_helper:dev .`，但发布只走 CI。
 
-## 打包版：精简版与完整版
+## 打包版：仅精简版
 
-推送大版本 tag（`vX.0.0`，内核级改动）后，GitHub Actions 自动为三个平台各构建两种形态并发布 Release：
+推送大版本 tag（`vX.0.0`，内核级改动）后，GitHub Actions 自动为三个平台构建**精简版**并发布 Release；**不再构建内置浏览器的完整版**：
 
-| 平台 | Runner | 精简版 | 完整版（内置浏览器） |
-| --- | --- | --- | --- |
-| Windows x64 | `windows-latest` | `dnf-helper-<版本>-windows-x64.exe` | `dnf-helper-<版本>-windows-x64-full.zip` |
-| Linux x64 | `ubuntu-22.04` | `dnf-helper-<版本>-linux-x64` | `dnf-helper-<版本>-linux-x64-full.zip` |
-| macOS arm64 | `macos-15` | `dnf-helper-<版本>-macos-arm64.zip`（内含 `.app`） | `dnf-helper-<版本>-macos-arm64-full.zip` |
+| 平台 | Runner | 产物 |
+| --- | --- | --- |
+| Windows x64 | `windows-latest` | `dnf-helper-<版本>-windows-x64.exe` |
+| Linux x64 | `ubuntu-22.04` | `dnf-helper-<版本>-linux-x64` |
+| macOS arm64 | `macos-15` | `dnf-helper-<版本>-macos-arm64.zip`（内含 `.app`） |
 
-产物文件名会带上版本号（如 `dnf-helper-3.0.0-windows-x64.exe`），下载后能直接分辨版本；包内可执行文件仍叫 `dnf-helper` / `dnf-helper.exe` / `dnf-helper.app`，不随版本变化。
+产物文件名会带上版本号（如 `dnf-helper-5.0.0-windows-x64.exe`），下载后能直接分辨版本；包内可执行文件仍叫 `dnf-helper` / `dnf-helper.exe` / `dnf-helper.app`，不随版本变化。构建前会由 `packaging/render_icon.py` 重新生成图标资源。
 
-- **精简版**：Windows / Linux 是 PyInstaller 单文件，macOS 是 `.app` 应用包（均为 `packaging/dnf-helper.spec` 产出）。不含 Playwright 驱动与浏览器内核；双击显示原生设置面板，首次在「浏览器内核」点「下载浏览器」时，从授权服务器免费拉取对应平台的 Playwright 驱动（Python 包 + node + cli.js，约 40–52MB）到 `~/.dnf-helper/playwright-runtime/`，再下载 Chromium（约 130MB）。
-- **完整版**：CI 预下载 Chromium 一起打进包——Windows / Linux 用 `packaging/build_full.py` 把 exe 与 `browsers/` 平铺成 zip；macOS 用 `packaging/build_app.py` 把浏览器放进 `.app/Contents/MacOS/browsers/` 再压缩。入口 `configure_bundled_browser()` 自动设置 `PLAYWRIGHT_BROWSERS_PATH` 指向它，无需联网下载。
-
-**怎么选**：日常只用手机 QQ 扫码登录（QQ 主态 / 道聚城 / 助手凭证均为纯 HTTP）+ 论坛心悦自动补齐的话，**精简版**足够，体积最小；若常用「备用：浏览器扫码」或论坛/心悦浏览器兜底，或网络不便下载 130MB 浏览器，选**完整版**开箱即用。两版本的活动领取逻辑、数据库格式与登录态加密完全一致，差别仅在浏览器内核是否随包附带。
+- **全部精简打包**：Windows / Linux 是 PyInstaller 单文件，macOS 是 `.app` 应用包（均为 `packaging/dnf-helper.spec` 产出，macOS 再由 `packaging/build_app.py` 压成 zip）。所有包都**不含 Playwright 驱动与浏览器内核**；需要浏览器能力时，在客户端启动器的「诊断 → 浏览器内核」页**手动点击「下载浏览器」**：从授权服务器免费拉取对应平台的 Playwright 驱动（Python 包 + node + cli.js，约 40–52MB）到 `~/.dnf-helper/playwright-runtime/`，随后优先复用系统已装的 Google Chrome / Microsoft Edge（Playwright 通过 `channel` 驱动，无需再下内核）；没有系统浏览器才下载 Chromium（约 136–184MB，不再附带 Headless Shell，无头扫码使用 Chromium 新无头模式）。
+- 下载的内核统一放在启动器（exe）旁 `browsers/`（macOS 为 `.app/Contents/MacOS/browsers`）；旧版 `.local-browsers` 会自动迁移复用，目录不可写时退回 `~/.dnf-helper/browsers/`。日常扫码领取完全不需要内核。
 
 **内置浏览器（Playwright Chromium）的作用**——只用于登录态获取，活动领取本身不依赖它：
 
@@ -51,23 +49,23 @@ docker compose up -d
 
 浏览器 profile 固定在 `~/.dnf-helper/browser-profile/`（持久化），删除该目录可清除头像等浏览器登录态，不影响数据库凭证。容器内无图形界面，所有需要浏览器的能力都不可用，会提示改用纯 HTTP 扫码；详见 [无头环境的登录](#无头环境的登录) 与 [登录流程速查](login-guide.md)。
 
-双击 exe（无命令行参数）显示的是 tkinter 桌面设置面板（终端默认隐藏，窗口固定 700×580 并居中）。面板按使用频次分三层：顶部常驻状态带显示当前版本号、热更新版本与服务状态胶囊，侧栏底部常驻「最近更新」摘要（客户端 / 活动包最后更新时间，导航项优先布局不会被摘要挤出）；中间为左侧分级目录 + 右侧内容页——「常用」组的「服务与更新」放主服务与更新卡片（首屏默认），「计划任务」组收「定时领取」「启动选项」（开机自启与「后台运行」，勾选显示「✓」对号），「诊断」组收「运行环境」（完整环境检测，浏览器内核未安装时提示「可选下载」）与「浏览器内核」；底部常驻「退出」。「更新」卡片会在启动器打开时自动只读检查客户端热更新与活动脚本包，也可随时点「检查更新」/「立即更新」；下载与校验全程显示进度条，完成后进度条置满并弹窗告知结果（客户端热更新点「重启客户端」自动重启启动器与主服务生效，活动脚本包需重启主服务生效）。启动器拉起的 Web 服务带 `DNF_LAUNCHER_UPDATE_CHECKED=1` 标记，首页不再重复弹更新提示；Docker / 直接 `python -m app.cli ui` 仍保留 Web 启动检测与进度条。点「启动服务」后 Web UI 在**独立后台子进程**里启动，面板主线程不阻塞，**不自动弹浏览器、也不弹引导弹窗**；启动后主按钮就地变绿并切换为「打开应用主页」，状态胶囊同步转绿，点击才打开浏览器（端口漂移会从日志解析真实地址）。窗口启动时居中显示，按钮/卡片/胶囊均采用圆角现代样式与系统无衬线字体。面板实时显示「● 主服务运行中 / ○ 主服务未启动」，底部有「后台运行」勾选（默认开启，持久化在 `launcher-prefs.json`）：**勾选时点「退出」或关窗口会询问是否同时关闭后台服务**，选「是」彻底关闭服务与程序，选「否」最小化到任务栏（服务继续后台运行，点任务栏图标可恢复面板），选「取消」返回面板；**不勾选时点退出直接关闭后台服务并彻底退出，不再询问**。重新打开面板能识别后台服务并提供「打开应用主页」或「关闭服务」。环境检测会检查服务端口（默认 8080），被占用时自动向上改用空闲端口，启动日志写入用户数据目录的 `desktop-service.log`，pid 记在 `desktop-service.state.json`，不会因端口冲突失败；浏览器内核检测后才显示动作——已安装显示就绪，未安装才出现「下载浏览器」按钮（首次下载显示驱动与内核进度条，完成后复核内核是否真的就位）。「诊断 → 数据目录」显示当前目录路径、总占用与 Top 条目，只读扫描旧热更新版本、嵌套重复数据、Web/浏览器缓存与临时文件，支持勾选清理与「更改目录并迁移」（复制校验后切换，旧目录保留可回退）；热更新检查与下载弹窗均显示服务端签名的一行简短更新内容。带参数时仍走原 CLI（定时任务用 `run --all`）。入口在 `packaging/entrypoint.py`，桌面模块在 `src/app/desktop/`。图标由 `packaging/render_icon.py` 纯标准库渲染（SVG 源在 `src/app/assets/icon.svg`），spec 用 `app.ico`、Web UI 用 `icon.png`。
+双击 exe（无命令行参数）显示的是 tkinter 桌面设置面板（终端默认隐藏，窗口固定 700×580 并居中）。面板按使用频次分三层：顶部常驻状态带显示当前版本号、热更新版本与服务状态胶囊，侧栏底部常驻「最近更新」摘要（客户端 / 活动包最后更新时间，导航项优先布局不会被摘要挤出）；中间为左侧分级目录 + 右侧内容页——「常用」组的「服务与更新」放主服务与更新卡片（首屏默认），「计划任务」组收「定时领取」「启动选项」（开机自启与「后台运行」，勾选显示「✓」对号），「诊断」组收「运行环境」（完整环境检测，浏览器内核未安装时提示「可选下载」）与「浏览器内核」；底部常驻「退出」。「更新」卡片会在启动器打开时自动只读检查客户端热更新与活动脚本包，也可随时点「检查更新」/「立即更新」；下载与校验全程显示进度条，完成后进度条置满并弹窗告知结果（客户端热更新点「重启客户端」自动重启启动器与主服务生效，活动脚本包需重启主服务生效）。启动器拉起的 Web 服务带 `DNF_LAUNCHER_UPDATE_CHECKED=1` 标记，首页不再重复弹更新提示；Docker / 直接 `python -m app.cli ui` 仍保留 Web 启动检测与进度条。点「启动服务」后 Web UI 在**独立后台子进程**里启动，面板主线程不阻塞，**不自动弹浏览器、也不弹引导弹窗**；启动后主按钮就地变绿并切换为「打开应用主页」，状态胶囊同步转绿，点击才打开浏览器（端口漂移会从日志解析真实地址）。窗口启动时居中显示，按钮/卡片/胶囊均采用圆角现代样式与系统无衬线字体。面板实时显示「● 主服务运行中 / ○ 主服务未启动」，底部有「后台运行」勾选（默认开启，持久化在 `launcher-prefs.json`）：**勾选时点「退出」或关窗口会询问是否同时关闭后台服务**，选「是」彻底关闭服务与程序，选「否」最小化到任务栏（服务继续后台运行，点任务栏图标可恢复面板），选「取消」返回面板；**不勾选时点退出直接关闭后台服务并彻底退出，不再询问**。重新打开面板能识别后台服务并提供「打开应用主页」或「关闭服务」。环境检测会检查服务端口（默认 8080），被占用时自动向上改用空闲端口，启动日志写入用户数据目录的 `desktop-service.log`，pid 记在 `desktop-service.state.json`，不会因端口冲突失败；浏览器内核检测后才显示动作——已安装显示就绪，未安装才出现「下载浏览器」按钮（首次下载显示驱动与内核进度条，完成后复核内核是否真的就位）。「诊断 → 数据目录」显示当前目录路径、总占用与 Top 条目，只读扫描旧热更新版本、嵌套重复数据、Web/浏览器缓存与临时文件，支持勾选清理与「更改目录并迁移」（复制校验后切换，旧目录保留可回退）；热更新检查与下载弹窗均显示服务端签名的一行简短更新内容。带参数时仍走原 CLI（定时任务用 `run --all`）。入口在 `packaging/entrypoint.py`，桌面模块在 `src/app/desktop/`。图标由 `packaging/render_icon.py` 纯标准库生成（PNG/ICO/ICNS，CI 构建前自动重新生成），spec 用 `app.ico`、Web UI 用 `icon.png`。
 
 Release 还附带 `SHA256SUMS.txt`，下载后可核对完整性。tag 版本必须与 `pyproject.toml` 的 `version` 一致，否则 workflow 会主动失败，避免发错版本。
 
 打包版无需 Python 或 uv，下载后直接运行：
 
 ```bash
-# 以下以 3.0.0 为例，实际文件名中的版本号与下载的 Release 版本一致。
+# 以下以 5.0.0 为例，实际文件名中的版本号与下载的 Release 版本一致。
 
 # Linux（裸可执行文件）
-chmod +x dnf-helper-3.0.0-linux-x64
-./dnf-helper-3.0.0-linux-x64 --help
-./dnf-helper-3.0.0-linux-x64 ui
+chmod +x dnf-helper-5.0.0-linux-x64
+./dnf-helper-5.0.0-linux-x64 --help
+./dnf-helper-5.0.0-linux-x64 ui
 
 # Windows（PowerShell）
-.\dnf-helper-3.0.0-windows-x64.exe --help
-.\dnf-helper-3.0.0-windows-x64.exe ui
+.\dnf-helper-5.0.0-windows-x64.exe --help
+.\dnf-helper-5.0.0-windows-x64.exe ui
 
 # macOS（zip 解压得到 dnf-helper.app，双击即可；命令行走包内可执行文件）
 ./dnf-helper.app/Contents/MacOS/dnf-helper --help
@@ -90,7 +88,7 @@ open dnf-helper.app
 
 去掉隔离后双击 `dnf-helper.app` 会弹出与 Windows 相同的 TK 设置面板；点「启动服务」后在后台启动，再点「打开应用主页」访问 `http://127.0.0.1:8080`（端口被占用会自动上移，按钮会从日志解析真实地址）。未签名/未公证的 `.app` 每次换机器首次打开都要做一次上述放行，这是 macOS 的常态，不是程序故障。
 
-Windows 直接双击 `dnf-helper-<版本>-windows-x64.exe`（无命令行参数）先打开原生桌面设置面板，可检测环境、安装内置浏览器、配置定时领取、开机自启与「后台运行」（显示「✓」对号），左侧「更新」页带进度条统一检测/下载客户端热更新与活动脚本包，「授权」页管理激活码与授权状态；点面板里的「启动服务」后，Web UI 在后台启动并显示「主服务：后台运行中」，按钮变成「打开应用主页」（点击才开浏览器）；退出时按「后台运行」勾选决定是否询问：勾选时可选最小化到任务栏让服务继续后台跑（或选「是」彻底关闭），不勾选则直接关闭服务并退出；重开面板点「关闭服务」也可停止。打包版终端默认隐藏，启动失败时用错误弹窗显示原因；从终端带参数运行则打印完整 traceback，交互终端下停在「按回车键关闭窗口...」方便复制报错，正常退出或非交互终端（后台任务 / CI）不会停留——这类场景请显式传子命令。源码环境没有桌面面板，用 `uv run python -m app.cli desktop` 打开同一面板（见 [CLI 参考](cli-reference.md)）。
+Windows 直接双击 `dnf-helper-<版本>-windows-x64.exe`（无命令行参数）先打开原生桌面设置面板，可检测环境、按需手动下载浏览器内核、配置定时领取、开机自启与「后台运行」（显示「✓」对号），左侧「更新」页带进度条统一检测/下载客户端热更新与活动脚本包，「授权」页管理激活码与授权状态；点面板里的「启动服务」后，Web UI 在后台启动并显示「主服务：后台运行中」，按钮变成「打开应用主页」（点击才开浏览器）；退出时按「后台运行」勾选决定是否询问：勾选时可选最小化到任务栏让服务继续后台跑（或选「是」彻底关闭），不勾选则直接关闭服务并退出；重开面板点「关闭服务」也可停止。打包版终端默认隐藏，启动失败时用错误弹窗显示原因；从终端带参数运行则打印完整 traceback，交互终端下停在「按回车键关闭窗口...」方便复制报错，正常退出或非交互终端（后台任务 / CI）不会停留——这类场景请显式传子命令。源码环境没有桌面面板，用 `uv run python -m app.cli desktop` 打开同一面板（见 [CLI 参考](cli-reference.md)）。
 
 ### 启动器职责与页面
 
@@ -134,7 +132,7 @@ Windows 对应 `%USERPROFILE%\.dnf-helper\`。可用 `DNF_USER_DATA_DIR` 改数�
 
 ### 首次扫码登录
 
-QQ 主态、道聚城与助手凭证的扫码不需要浏览器内核，打包版开箱即用；论坛由主态 skey 静默登录、心悦复用道聚城票据，也随二者自动补齐、无需浏览器内核。打包版默认不含 Playwright 浏览器内核（约 130MB，避免安装包过大）；只有论坛/心悦**自动补齐失败后的浏览器兜底**、COLG 论坛 QQ 扫码或各扫码弹窗里的「备用：浏览器扫码」才需要。首次使用会自动补齐 Playwright 驱动并下载 Chromium：**默认优先国内镜像**（npmmirror，实测约 16~30 秒），失败才回退官方源；安装与检测统一显式设置 `PLAYWRIGHT_BROWSERS_PATH`（完整版优先使用内置 `browsers/`，否则用运行时包内 `.local-browsers/`），避免冻结版 Python 驱动与 Node CLI 下载目录不一致导致「内核下载完成但未检测到 Chromium」；下载期间显示百分比与心跳提示，安装前自动清理中断留下的半成品目录，完成后复核可执行文件确实存在并在失败时给出具体路径。命令行提前准备可用：
+QQ 主态、道聚城与助手凭证的扫码不需要浏览器内核，打包版开箱即用；论坛由主态 skey 静默登录、心悦复用道聚城票据，也随二者自动补齐、无需浏览器内核。所有打包版都不含 Playwright 浏览器内核（避免安装包过大）；只有论坛/心悦**自动补齐失败后的浏览器兜底**、COLG 论坛 QQ 扫码或各扫码弹窗里的「备用：浏览器扫码」才需要，届时在启动器「诊断 → 浏览器内核」页**手动点击「下载浏览器」**：先补齐 Playwright 驱动并优先复用系统 Chrome/Edge，没有系统浏览器才从**国内镜像**（npmmirror，实测约 16~30 秒）下载 Chromium，失败回退官方源；`PLAYWRIGHT_BROWSERS_PATH` 统一指向启动器旁 `browsers/`（旧 `.local-browsers` 自动迁移，不可写时退回 `~/.dnf-helper/browsers`），避免冻结版 Python 驱动与 Node CLI 下载目录不一致导致「内核下载完成但未检测到 Chromium」；下载期间显示源、百分比与速度，安装前自动清理中断留下的半成品目录，完成后复核可执行文件确实存在并在失败时给出具体路径。命令行提前准备可用：
 
 ```bash
 ./dnf-helper-* qr-login --name 大号 --http   # QQ 主态：纯 HTTP，无需浏览器

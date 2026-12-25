@@ -72,4 +72,5 @@ def test_usage_notice_gate_preserved() -> None:
     assert "免责" in src and "数据敏感性" in src
     assert "persistent" in src  # 不可点外部关闭
     assert "app.shutdown" in src  # 不同意则退出、不可使用
-    assert "usage_notice.render_gate()" in Path(app.__file__).read_text(encoding="utf-8")
+    source = Path(app.__file__).read_text(encoding="utf-8")
+    assert "usage_notice.render_gate(on_accepted=" in source

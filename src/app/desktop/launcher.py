@@ -1033,7 +1033,10 @@ class Launcher:
             self._browser_progress.configure(mode="indeterminate", value=0)
             self._browser_progress.pack(fill=tk.X, pady=(0, 8))
             self._browser_progress.start(12)
-        self._status.set("正在下载浏览器驱动与内核（首次约 300MB，含两个内核包），请稍候…")
+        self._status.set(
+            "正在准备浏览器：优先复用系统 Chrome/Edge（仅补约 50MB 驱动）；"
+            "没有系统浏览器才下载 Chromium 内核（约 136–184MB）…"
+        )
 
         def report(text: str) -> None:
             self._queue.put(("download_progress", text))

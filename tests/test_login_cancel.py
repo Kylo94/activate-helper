@@ -190,6 +190,58 @@ def test_browser_close_cancels_wait_with_reason() -> None:
     assert "浏览器窗口已关闭" in cancel.reason
 
 
+class _FakeContext:
+    """模拟 Playwright BrowserContext 的 close 事件与 remove_listener。"""
+
+    def __init__(self) -> None:
+        self.handlers: dict[str, list[Any]] = {}
+        self.closed = False
+
+    def on(self, event: str, handler: Any) -> None:
+        self.handlers.setdefault(event, []).append(handler)
+
+    def remove_listener(self, event: str, handler: Any) -> None:
+        listeners = self.handlers.get(event, [])
+        if handler in listeners:
+            listeners.remove(handler)
+
+    def close(self) -> None:
+        self.closed = True
+        for handler in list(self.handlers.get("close", [])):
+            handler()
+
+
+def test_close_login_context_removes_cancel_listener() -> None:
+    """登录成功后主动关浏览器，不得触发「窗口已关闭 = 取消」导致静默无反馈。"""
+    from app.sessions.browser import cancel_on_browser_close, close_login_context
+
+    context = _FakeContext()
+    cancel = LoginCancel()
+    cancel_on_browser_close(context, cancel)
+    close_login_context(None, context)
+    assert context.closed is True
+    assert context.handlers.get("close") == []
+    assert cancel.is_cancelled() is False
+    # 二次关闭/再次取消注册也不会报错
+    close_login_context(None, context)
+    assert cancel.is_cancelled() is False
+
+
+def test_close_login_context_tolerates_missing_remove_listener() -> None:
+    """测试桩或旧版 Playwright 无 remove_listener 时仍能安全关闭。"""
+    from app.sessions.browser import cancel_on_browser_close, close_login_context
+
+    context = SimpleNamespace(
+        on=lambda _event, _handler: None,
+        close=lambda: setattr(context, "closed", True),
+    )
+    cancel = LoginCancel()
+    cancel_on_browser_close(context, cancel)
+    close_login_context(None, context)
+    assert context.closed is True
+    assert cancel.is_cancelled() is False
+
+
 def test_account_login_flows_wire_cancel_into_io_bound() -> None:
     """账号页的账密/扫码登录必须登记取消器，关闭网页时才能中断等待。
 

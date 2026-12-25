@@ -1106,7 +1106,7 @@ class QrSession:
         try:
             from playwright.sync_api import sync_playwright
 
-            from app.sessions.browser import ensure_browser
+            from app.sessions.browser import ensure_browser, launch_headless
             from app.sessions.headless_qr import (
                 CHANNELS,
                 channel_cookie_entries,
@@ -1118,7 +1118,7 @@ class QrSession:
 
             with sync_playwright() as playwright:
                 ensure_browser(playwright)
-                browser = playwright.chromium.launch(headless=True)
+                browser = launch_headless(playwright)
                 try:
                     cookies = collect_headless_cookies(
                         self.channel,

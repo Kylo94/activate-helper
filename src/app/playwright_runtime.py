@@ -68,33 +68,97 @@ def runtime_dir(version: str = RUNTIME_VERSION) -> Path:
 
 
 def browsers_dir(version: str = RUNTIME_VERSION) -> Path:
-    """``PLAYWRIGHT_BROWSERS_PATH=0`` 对应的默认浏览器目录。
+    """旧版 ``PLAYWRIGHT_BROWSERS_PATH=0`` 对应的浏览器目录（仅兼容迁移用）。
 
     冻结版 Python 启动 playwright 驱动时会注入 ``PLAYWRIGHT_BROWSERS_PATH=0``，
-    因此 Node CLI 安装内核与 Python 检测内核必须用同一目录，否则会出现
-    「内核下载完成但未检测到 Chromium」。
+    旧版把内核下载到这里，容易出现「内核下载完成但未检测到 Chromium」。
+    现在统一改到 :func:`launcher_browsers_dir`（启动器旁 ``browsers/``），
+    该目录仅用于迁移已有内核。
     """
     return runtime_dir(version) / "playwright" / "driver" / "package" / ".local-browsers"
+
+
+def launcher_browsers_dir() -> Path:
+    """启动器可执行文件同目录下的 ``browsers/``（手动下载内核的固定位置）。
+
+    - 打包版：``<exe 所在目录>/browsers``（macOS 为 ``.app/Contents/MacOS/browsers``）。
+    - 源码版：用户数据目录 ``~/.dnf-helper/browsers``，不污染源码目录。
+    """
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent / "browsers"
+    from app.paths import user_data_dir
+
+    return user_data_dir() / "browsers"
+
+
+def _has_browser_dirs(root: Path) -> bool:
+    """目录里是否已有 Chromium 内核（不依赖驱动，只看目录形态）。"""
+    prefixes = ("chromium-", "chromium_headless_shell-", "ffmpeg-")
+    try:
+        return any(
+            entry.is_dir() and entry.name.startswith(prefixes) for entry in root.iterdir()
+        )
+    except OSError:
+        return False
+
+
+def _writable_dir(path: Path) -> bool:
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        probe = path / ".write-test"
+        probe.write_text("", encoding="utf-8")
+        probe.unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
+
+
+def _migrate_browsers(legacy: Path, target: Path) -> None:
+    """把旧 ``.local-browsers`` 里的内核迁到 ``browsers/``，失败则忽略（继续用旧目录）。"""
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+        for entry in legacy.iterdir():
+            destination = target / entry.name
+            if destination.exists():
+                continue
+            try:
+                shutil.move(str(entry), str(destination))
+            except OSError:
+                pass
+    except OSError:
+        pass
 
 
 def ensure_browsers_path(version: str = RUNTIME_VERSION) -> Path | None:
     """统一 Playwright CLI 与 Python 驱动使用的浏览器缓存目录。
 
-    - 冻结版：若已有 ``PLAYWRIGHT_BROWSERS_PATH``（如完整版指向 ``exe/browsers``）
-      则沿用；否则显式设为 :func:`browsers_dir`，与 Python 驱动的 ``"0"`` 一致。
-    - 源码版：两端都走 Playwright 默认缓存目录，无需改动环境变量。
+    统一规则：优先使用 ``browsers/``，冻结版默认放在启动器（exe）同目录，使
+    「下载的内核」与「手动放置的内核」共用同一布局；
+    若该目录不可写（如安装到只读目录），退回用户数据目录下的 ``browsers/``。
+    源码版仍使用 Playwright 默认缓存，避免影响开发环境。
+    旧版 ``.local-browsers`` 中已有内核时自动迁移到新目录，免去重复下载。
     """
     existing = os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "").strip()
-    if existing == "0":
-        target = browsers_dir(version)
-    elif existing:
+    if existing and existing != "0":
         return Path(existing)
-    elif getattr(sys, "frozen", False):
-        target = browsers_dir(version)
-    else:
-        return None
-    os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(target)
-    return target
+    if existing == "0" or getattr(sys, "frozen", False):
+        primary = launcher_browsers_dir()
+        legacy = browsers_dir(version)
+        if (
+            not _has_browser_dirs(primary)
+            and _has_browser_dirs(legacy)
+            and _writable_dir(primary)
+        ):
+            _migrate_browsers(legacy, primary)
+        if not _writable_dir(primary):
+            from app.paths import user_data_dir
+
+            fallback = user_data_dir() / "browsers"
+            if _writable_dir(fallback):
+                primary = fallback
+        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(primary)
+        return primary
+    return None
 
 
 def _driver_ok(root: Path) -> bool:

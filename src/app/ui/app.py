@@ -18,6 +18,7 @@ from app.ui.pages import (
     accounts_page,
     activities_page,
     dashboard_page,
+    onboarding_page,
     records_page,
 )
 
@@ -40,12 +41,32 @@ def _favicon() -> str:
 
 
 def _build_page(settings: Settings) -> None:
-    """构建页面内容（每次客户端连接时回调）。"""
+    """构建页面内容（每次客户端连接时回调）。
+
+    首次使用流程：先弹使用须知；同意后若还没有任何账号，页面只展示
+    「添加账号」（仅填备注称呼），创建后自动跳到账号页签并给出扫码引导。
+    """
     # 同一 client 重建页面时先清掉上一轮订阅，避免旧控件回调残留
     state.reset_client_subscriptions()
     theme.inject()
+
+    from app.ui import usage_notice
+
+    if not usage_notice.has_agreed():
+        # 同意后刷新页面，按「是否有账号」进入首次添加账号页或主页面
+        usage_notice.render_gate(on_accepted=lambda: ui.navigate.reload())
+        return
+    if onboarding_page.needs_onboarding():
+        onboarding_page.render(settings)
+        return
+    _build_main_page(settings)
+
+
+def _build_main_page(settings: Settings) -> None:
+    """正常业务主页面：四个页签（工作台 / 账号 / 运行记录 / 活动定义）。"""
     dark = ui.dark_mode()
     health_chip: ui.button | None = None
+    initial_tab = onboarding_page.consume_pending_tab()
 
     with ui.header().classes("ah-header px-6 py-2"):
         with ui.column().classes("w-full gap-1"):
@@ -112,14 +133,6 @@ def _build_page(settings: Settings) -> None:
     state.subscribe_session_health(refresh_health_chip)
     refresh_health_chip()
 
-    def _bootstrap_dialogs() -> None:
-        """页面就绪后先过使用须知门槛（更新与授权均由启动器负责）。"""
-        from app.ui import usage_notice
-
-        usage_notice.render_gate()
-
-    ui.timer(0.6, _bootstrap_dialogs, once=True)
-
     navigation.register(
         tabs,
         {
@@ -135,7 +148,9 @@ def _build_page(settings: Settings) -> None:
     # panel 声明顺序必须与顶部 tabs 完全一致：Quasar 按 panel 索引方向决定
     # slide-left / slide-right 动画；若「活动定义」排在「运行记录」前面，
     # 从运行记录切到活动定义时动画就会左右颠倒。
-    with ui.tab_panels(tabs, value=workbench).classes("w-full ah-page"):
+    with ui.tab_panels(
+        tabs, value=accounts if initial_tab == "accounts" else workbench
+    ).classes("w-full ah-page"):
         with ui.tab_panel(workbench):
             dashboard_page.render(settings)
         with ui.tab_panel(accounts):

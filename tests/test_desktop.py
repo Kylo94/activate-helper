@@ -147,9 +147,8 @@ def test_install_chromium_mirror_first_success(monkeypatch: pytest.MonkeyPatch) 
         calls.append({"mirror": mirror})
         return subprocess.CompletedProcess([], 0, "", "")
 
-    monkeypatch.setattr(
-        browser_manager, "_driver_paths", lambda: (Path("/node"), Path("/cli.js"))
-    )
+    monkeypatch.setattr(browser_manager, "_driver_paths", lambda: (Path("/node"), Path("/cli.js")))
+    monkeypatch.setattr(browser_manager, "_system_browser_target", lambda: None)
     monkeypatch.setattr(browser_manager, "_install_once", fake_install)
     monkeypatch.setattr(browser_manager, "chromium_installed", lambda: True)
     monkeypatch.setattr(browser_manager, "_cleanup_partial_browsers", lambda: None)
@@ -165,9 +164,8 @@ def test_install_chromium_verifies_executable(monkeypatch: pytest.MonkeyPatch) -
     def fake_install(*_a: object, **_kw: object) -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess([], 0, "", "")
 
-    monkeypatch.setattr(
-        browser_manager, "_driver_paths", lambda: (Path("/node"), Path("/cli.js"))
-    )
+    monkeypatch.setattr(browser_manager, "_driver_paths", lambda: (Path("/node"), Path("/cli.js")))
+    monkeypatch.setattr(browser_manager, "_system_browser_target", lambda: None)
     monkeypatch.setattr(browser_manager, "_install_once", fake_install)
     monkeypatch.setattr(browser_manager, "chromium_installed", lambda: False)
 
@@ -185,9 +183,8 @@ def test_install_chromium_falls_back_to_official(monkeypatch: pytest.MonkeyPatch
         mirrors.append(mirror)
         return subprocess.CompletedProcess([], 0 if not mirror else 1, "", "boom")
 
-    monkeypatch.setattr(
-        browser_manager, "_driver_paths", lambda: (Path("/node"), Path("/cli.js"))
-    )
+    monkeypatch.setattr(browser_manager, "_driver_paths", lambda: (Path("/node"), Path("/cli.js")))
+    monkeypatch.setattr(browser_manager, "_system_browser_target", lambda: None)
     monkeypatch.setattr(browser_manager, "_install_once", fake_install)
     monkeypatch.setattr(browser_manager, "chromium_installed", lambda: True)
     monkeypatch.setattr(browser_manager, "_cleanup_partial_browsers", lambda: None)
@@ -196,6 +193,90 @@ def test_install_chromium_falls_back_to_official(monkeypatch: pytest.MonkeyPatch
     assert result.ok is True
     assert "官方源" in result.message
     assert mirrors == [True, False]
+
+
+def test_install_chromium_reuses_system_browser_without_downloading(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """检测到系统 Chrome/Edge 时直接复用，跳过 136MB+ 的 Chromium 下载。"""
+    monkeypatch.setattr(browser_manager, "_driver_paths", lambda: (Path("/node"), Path("/cli.js")))
+    monkeypatch.setattr(
+        browser_manager,
+        "_system_browser_target",
+        lambda: SimpleNamespace(label="Google Chrome"),
+    )
+    called: list[str] = []
+    monkeypatch.setattr(
+        browser_manager,
+        "_install_once",
+        lambda *_a, **_k: called.append("install")
+        or subprocess.CompletedProcess([], 0, "", ""),
+    )
+
+    result = browser_manager.install_chromium()
+    assert result.ok is True
+    assert "Google Chrome" in result.message
+    assert "无需下载" in result.message
+    assert called == []
+
+
+def test_chromium_installed_accepts_system_browser(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """驱动已就绪但未下载 Chromium 时，只要有系统浏览器也算可用。"""
+    monkeypatch.setattr(browser_manager, "_chromium_executable", lambda: tmp_path / "missing")
+    monkeypatch.setattr(browser_manager, "_system_browser_target", lambda: None)
+    assert browser_manager.chromium_installed() is False
+
+    monkeypatch.setattr(
+        browser_manager,
+        "_system_browser_target",
+        lambda: SimpleNamespace(label="Microsoft Edge", channel="msedge"),
+    )
+    assert browser_manager.chromium_installed() is True
+
+    # 驱动尚未下载（_chromium_executable 返回 None）时系统浏览器也无法驱动
+    monkeypatch.setattr(browser_manager, "_chromium_executable", lambda: None)
+    assert browser_manager.chromium_installed() is False
+
+
+def test_download_specs_only_include_chromium(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """只下载 Chromium，不再附带约 90MB 的 Headless Shell。"""
+    package = tmp_path / "package"
+    package.mkdir()
+    (package / "browsers.json").write_text(
+        json.dumps(
+            {
+                "browsers": [
+                    {
+                        "name": "chromium",
+                        "revision": "1255",
+                        "browserVersion": "159.0.8154.6",
+                    },
+                    {
+                        "name": "chromium-headless-shell",
+                        "revision": "1255",
+                        "browserVersion": "159.0.8154.6",
+                    },
+                    {"name": "ffmpeg", "revision": "1011"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        browser_manager, "_playwright_platform", lambda: ("mac-arm64", "mac-arm64")
+    )
+    specs = browser_manager._download_specs(package / "cli.js")
+    assert specs == [
+        (
+            "Chromium 内核",
+            "builds/cft/159.0.8154.6/mac-arm64/chrome-mac-arm64.zip",
+            "chromium-1255",
+        )
+    ]
 
 
 def test_cleanup_partial_browsers_removes_only_broken_dirs(
@@ -249,6 +330,12 @@ def test_install_once_uses_same_browsers_path_as_frozen_python(
     monkeypatch.setattr(
         playwright_runtime, "runtime_dir", lambda _v="": tmp_path / "runtime"
     )
+    monkeypatch.setattr(
+        playwright_runtime, "launcher_browsers_dir", lambda: tmp_path / "runtime" / "browsers"
+    )
+    monkeypatch.setattr(
+        playwright_runtime, "browsers_dir", lambda _v="": tmp_path / "runtime" / "legacy"
+    )
     monkeypatch.delenv("PLAYWRIGHT_BROWSERS_PATH", raising=False)
     monkeypatch.setattr(
         subprocess,
@@ -259,7 +346,8 @@ def test_install_once_uses_same_browsers_path_as_frozen_python(
         Path("/node"), Path("/cli.js"), mirror=True, timeout=10,
         on_progress=lambda _text: None,
     )
-    expected = tmp_path / "runtime" / "playwright" / "driver" / "package" / ".local-browsers"
+    expected = tmp_path / "runtime" / "browsers"
+    assert captured["cmd"][-1] == "--no-shell"
     assert captured["env"]["PLAYWRIGHT_BROWSERS_PATH"] == str(expected)
     assert captured["env"]["PLAYWRIGHT_DOWNLOAD_HOST"] == browser_manager.MIRROR_HOST
 
@@ -294,9 +382,21 @@ def test_install_once_reports_cr_progress(monkeypatch: pytest.MonkeyPatch) -> No
     assert any("100%" in text for text in events)
 
 
-def test_browser_ready_text(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_browser_ready_text(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    executable = tmp_path / "chrome"
+    executable.write_text("bin")
     monkeypatch.setattr(browser_manager, "chromium_installed", lambda: True)
+    monkeypatch.setattr(browser_manager, "_chromium_executable", lambda: executable)
     assert "已安装" in browser_manager.browser_ready_text()
+
+    # 仅复用系统浏览器（未下载 Chromium）时文案说明来源，避免误以为内核已下载
+    monkeypatch.setattr(browser_manager, "_chromium_executable", lambda: tmp_path / "missing")
+    monkeypatch.setattr(
+        browser_manager,
+        "_system_browser_target",
+        lambda: SimpleNamespace(label="Google Chrome"),
+    )
+    assert "复用系统 Google Chrome" in browser_manager.browser_ready_text()
 
 
 def test_window_size_tall_enough_and_resize_disabled() -> None:
@@ -344,19 +444,20 @@ def test_all_sidebar_nav_items_visible(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_browser_help_explains_when_needed() -> None:
-    """「浏览器内核说明」要说清非必需、何时才需要、完整版区别。"""
+    """「浏览器内核说明」要说清非必需、何时才需要、手动下载与精简方案。"""
     help_text = browser_manager.BROWSER_HELP
     assert "不是必须" in help_text
     assert "不下载" in help_text
     assert "扫码登录" in help_text
     assert "验证码" in help_text
-    assert "完整版" in help_text
+    assert "手动点击" in help_text
+    assert "完整版" not in help_text
 
 
 def test_driver_paths_windows_uses_node_exe(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Windows 的 Playwright node 是 node.exe（与 build_full 同类问题）。"""
+    """Windows 的 Playwright node 是 node.exe（跨平台驱动路径处理）。"""
     driver = tmp_path / "driver"
     (driver / "package").mkdir(parents=True)
     (driver / "package" / "cli.js").write_text("// fake")

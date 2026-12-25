@@ -1,5 +1,5 @@
 # DNF 蚊子腿助手 Web UI：容器内运行
-# CI：推送 v* tag 后 .github/workflows/docker.yml 构建并推送 kylo94c/activate_helper
+# CI：推送大版本 tag（vX.0.0）后 .github/workflows/docker.yml 构建并推送 kylo94c/activate_helper
 # 本地调试：docker build -t kylo94c/activate_helper:dev .
 # 运行：docker compose up -d（从 Docker Hub 拉取镜像）
 
@@ -43,8 +43,8 @@ COPY pyproject.toml uv.lock README.md ./
 COPY src/ ./src/
 RUN uv sync --frozen --no-dev --group qr
 
-# 安装 Playwright Chromium（headless 扫码投屏用）
-RUN uv run --no-sync playwright install chromium
+# 安装 Playwright Chromium（headless 扫码投屏用；与桌面端一致不装 Headless Shell）
+RUN uv run --no-sync playwright install chromium --no-shell
 
 # 数据卷：登录态数据库持久化
 RUN mkdir -p /data && chmod 777 /data

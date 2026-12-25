@@ -25,7 +25,7 @@ if str(_SRC) not in sys.path:
 
 
 def configure_bundled_browser() -> None:
-    """完整版解压后，exe 同目录的 browsers/ 即内置 Chromium，指向它。"""
+    """若启动器（exe）旁存在 browsers/（用户手动下载或放置的内核），指向它。"""
     if not getattr(sys, "frozen", False):
         return
     if os.environ.get("PLAYWRIGHT_BROWSERS_PATH"):

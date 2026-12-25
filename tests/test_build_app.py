@@ -1,9 +1,9 @@
-"""macOS .app 打包测试：mock 浏览器下载，验证 zip 结构与浏览器注入位置。"""
+"""macOS .app 精简版打包测试：验证 zip 结构、CI 规则与不含浏览器目录。"""
 
 from __future__ import annotations
 
 import importlib.util
-import sys
+import inspect
 import zipfile
 from pathlib import Path
 from types import ModuleType
@@ -29,11 +29,11 @@ def _fake_app(root: Path) -> Path:
     return app
 
 
-def test_pack_app_zip_without_browser(tmp_path: Path) -> None:
+def test_pack_app_zip_is_slim_without_browser(tmp_path: Path) -> None:
     mod = _load_build_app()
     app = _fake_app(tmp_path)
     out = tmp_path / "release" / "dnf-helper-macos-arm64.zip"
-    mod.build(app, out, with_browser=False)
+    mod.build(app, out)
 
     with zipfile.ZipFile(out) as archive:
         names = set(archive.namelist())
@@ -42,43 +42,11 @@ def test_pack_app_zip_without_browser(tmp_path: Path) -> None:
     assert not any("browsers/" in n for n in names)
 
 
-def test_pack_app_injects_browser_into_contents_macos(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    mod = _load_build_app()
-    app = _fake_app(tmp_path)
-
-    # build_app 内部 import build_full 并调 _download_chromium(target)，
-    # 用假模块拦截，记录 target 是否落在 Contents/MacOS/browsers。
-    seen: list[Path] = []
-    fake_full = ModuleType("build_full")
-
-    def fake_download(target: Path) -> None:
-        seen.append(target)
-        target.mkdir(parents=True, exist_ok=True)
-        (target / "chromium-1234").write_bytes(b"fake-chrome")
-
-    fake_full._download_chromium = fake_download  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "build_full", fake_full)
-
-    out = tmp_path / "release" / "dnf-helper-macos-arm64-full.zip"
-    mod.build(app, out, with_browser=True)
-
-    assert len(seen) == 1
-    assert seen[0].name == "browsers"
-    assert seen[0].parent.name == "MacOS"
-    with zipfile.ZipFile(out) as archive:
-        names = set(archive.namelist())
-    assert "dnf-helper.app/Contents/MacOS/browsers/chromium-1234" in names
-
-
 def test_pack_success_message_is_ascii_only(tmp_path: Path) -> None:
-    """成功消息必须 ASCII-only（同 build_full）：cp1252 控制台无法编码汉字。"""
-    import inspect
-
+    """成功消息必须 ASCII-only：cp1252 控制台无法编码汉字。"""
     mod = _load_build_app()
     app = _fake_app(tmp_path)
-    mod.build(app, tmp_path / "out.zip", with_browser=False)
+    mod.build(app, tmp_path / "out.zip")
     source = inspect.getsource(mod.build)
     message = [line for line in source.splitlines() if "print(" in line]
     assert message
@@ -91,7 +59,7 @@ def test_pack_rejects_non_app(tmp_path: Path) -> None:
     plain = tmp_path / "dnf-helper"
     plain.write_bytes(b"not a dir")
     with pytest.raises(ValueError, match="不是有效的 .app"):
-        mod.build(plain, tmp_path / "out.zip", with_browser=False)
+        mod.build(plain, tmp_path / "out.zip")
 
 
 def test_spec_collects_app_submodules_for_paid_plugins() -> None:
@@ -100,3 +68,22 @@ def test_spec_collects_app_submodules_for_paid_plugins() -> None:
     source = spec_path.read_text(encoding="utf-8")
     assert 'collect_submodules("app")' in source
     assert "plugin_api" in source  # 注释里说明为何整包收集
+
+
+def test_release_only_builds_slim_packages() -> None:
+    """Release 只产出精简版：不再构建内置浏览器完整版，CI 统一生成图标。"""
+    root = Path(__file__).resolve().parents[1]
+    workflow = (root / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    assert "build_full" not in workflow
+    assert "--with-browser" not in workflow
+    assert "-full.zip" not in workflow
+    assert not (root / "packaging" / "build_full.py").exists()
+    assert "packaging/render_icon.py" in workflow
+    assert "--group qr" not in workflow
+
+
+def test_dockerfile_installs_chromium_without_shell() -> None:
+    """容器与桌面端保持精简一致：只装 Chromium，不再附带 Headless Shell。"""
+    root = Path(__file__).resolve().parents[1]
+    dockerfile = (root / "Dockerfile").read_text(encoding="utf-8")
+    assert "playwright install chromium --no-shell" in dockerfile

@@ -43,7 +43,7 @@ uv run python -m app.cli init
 
 ## 启动器里找不到「下载浏览器」按钮
 
-按钮在左侧「诊断 → 浏览器内核」页里，只有浏览器内核未安装时才显示；已安装则显示「浏览器内核：已就绪」。首次点击会自动从授权服务器免费补齐 Playwright 驱动（约 40–52MB），再**优先从国内镜像**下载 Chromium + Headless Shell 两个内核包（约 300MB，失败回退官方源）；启动器「诊断 → 浏览器内核」页会分行明确显示**下载源**（「国内镜像（npmmirror.com）」或「官方源（cdn.playwright.dev）」）、**下载进度**（精确百分比与已下载/总大小）和**下载速度**（实时 MB/s），无需重装或手动安装 Python；安装与检测统一 `PLAYWRIGHT_BROWSERS_PATH` 目录，避免「内核下载完成但未检测到 Chromium」；安装前会清理中断留下的半成品目录，完成后复核可执行文件确实存在。若提示下载失败，弹窗会带上具体原因与期望路径，检查网络后重试即可。若侧栏看不到「浏览器内核」入口，或 Windows 更新后重启报 `No module named cryptography.hazmat.bindings._rust` / `failed to remove temporary directory _MEI...`，说明还是旧内核 exe，请下载 v4.0.0 整包。日常扫码领取不需要浏览器内核。
+按钮在左侧「诊断 → 浏览器内核」页里，只有浏览器内核未安装时才显示；已安装则显示「浏览器内核：已就绪」。首次点击会从授权服务器免费补齐 Playwright 驱动（约 40–52MB）：如果本机装有 Google Chrome 或 Microsoft Edge（Windows 10/11 自带 Edge），直接复用系统浏览器，**不再下载 Chromium 内核**；没有系统浏览器时才**优先从国内镜像**下载 Chromium（约 136–184MB，不再附带 Headless Shell，失败回退官方源）；启动器「诊断 → 浏览器内核」页会分行明确显示**下载源**（「国内镜像（npmmirror.com）」或「官方源（cdn.playwright.dev）」）、**下载进度**（精确百分比与已下载/总大小）和**下载速度**（实时 MB/s），无需重装或手动安装 Python；下载目录统一为启动器旁的 `browsers/`（旧 `.local-browsers` 自动迁移），避免「内核下载完成但未检测到 Chromium」；安装前会清理中断留下的半成品目录，完成后复核可执行文件确实存在。若提示下载失败，弹窗会带上具体原因与期望路径，检查网络后重试即可。若侧栏看不到「浏览器内核」入口，或 Windows 更新后重启报 `No module named cryptography.hazmat.bindings._rust` / `failed to remove temporary directory _MEI...`，说明还是旧内核 exe，请下载 v5.0.0 整包。日常扫码领取不需要浏览器内核；所有发布包都不预置内核，需要时手动点击「下载浏览器」即可。
 
 ## 提示「无激活用户 / 无已激活账号」
 
@@ -51,7 +51,7 @@ uv run python -m app.cli init
 
 ## v3.0.0 未激活时点「检查更新」为什么拉不到客户端热更新包
 
-服务端 `/api/v1/client-bundle` 早已对所有用户免费、无需 license，但 v3.0.0 及更早客户端的 `app_update.check_update()` / `sync()` 在发请求前会先遍历账号做本地 license 校验，没有已激活账号就直接返回「无已激活账号」，根本不会请求服务端。这属于旧客户端代码里的授权前置逻辑，无法靠热更新把旧客户端自身修成免费版（鸡生蛋）。**热更新解决不了这个问题，需要重新触发 GitHub Actions 打包并下载 v4.0.0 及以上新客户端整包**；v4.0.0 同时修复了 Windows 重启缺 `cryptography.hazmat.bindings._rust` / `_MEI` 临时目录警告与 Chromium 内核下载路径不一致。升级后客户端热更新对所有用户免费，未激活也能正常拉取。
+服务端 `/api/v1/client-bundle` 早已对所有用户免费、无需 license，但 v3.0.0 及更早客户端的 `app_update.check_update()` / `sync()` 在发请求前会先遍历账号做本地 license 校验，没有已激活账号就直接返回「无已激活账号」，根本不会请求服务端。这属于旧客户端代码里的授权前置逻辑，无法靠热更新把旧客户端自身修成免费版（鸡生蛋）。**热更新解决不了这个问题，需要重新触发 GitHub Actions 打包并下载 v5.0.0 及以上新客户端整包**；v4.0.0 起已修复 Windows 重启缺 `cryptography.hazmat.bindings._rust` / `_MEI` 临时目录警告与 Chromium 内核下载路径不一致。升级后客户端热更新对所有用户免费，未激活也能正常拉取。
 
 ## 数据目录里为什么有多个版本文件夹，占空间怎么办
 

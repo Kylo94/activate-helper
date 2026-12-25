@@ -123,14 +123,24 @@ def _app_version() -> str:
 
 
 def _chromium_executable() -> Path | None:
-    """返回本机 Chromium 可执行文件；playwright 不可用时返回 None。"""
+    """返回本机可用浏览器路径（Chromium 或系统 Chrome/Edge）；驱动缺失返回 None。"""
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
         return None
     with sync_playwright() as playwright:
         path = Path(playwright.chromium.executable_path)
-    return path if path.is_file() else None
+    if path.is_file():
+        return path
+    try:
+        from app.sessions.browser import detect_system_browser
+
+        target = detect_system_browser()
+    except Exception:  # noqa: BLE001 - 环境检测不因探测失败而中断
+        target = None
+    if target is None:
+        return None
+    return Path(target.executable_path) if target.executable_path else Path(target.label)
 
 
 def port_free(port: int, host: str = "0.0.0.0") -> bool:

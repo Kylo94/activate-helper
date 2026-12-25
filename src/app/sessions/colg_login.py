@@ -21,6 +21,7 @@ from app.sessions.browser import (
     cancel_on_browser_close,
     close_login_context,
     ensure_browser,
+    launch_headless,
     new_login_context,
     reveal_login_frame,
 )
@@ -110,7 +111,7 @@ class ColgQrSession:
 
             with sync_playwright() as playwright:
                 ensure_browser(playwright)
-                browser = playwright.chromium.launch(headless=True)
+                browser = launch_headless(playwright)
                 context = browser.new_context(
                     viewport={"width": 1440, "height": 960},
                     device_scale_factor=2,

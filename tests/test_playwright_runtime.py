@@ -62,12 +62,16 @@ def test_ensure_importable_requires_driver(tmp_path: Path, monkeypatch: pytest.M
 def test_ensure_browsers_path_aligns_cli_and_frozen_python(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """冻结版 Python 驱动用 0 指向 .local-browsers，CLI 必须落到同一目录。"""
+    """冻结版统一指向启动器旁 browsers/，CLI 与 Python 驱动使用同一目录。"""
     monkeypatch.delenv("PLAYWRIGHT_BROWSERS_PATH", raising=False)
     monkeypatch.setattr(playwright_runtime.sys, "frozen", True, raising=False)
     monkeypatch.setattr(playwright_runtime, "runtime_dir", lambda _v="": tmp_path / "rt")
+    monkeypatch.setattr(
+        playwright_runtime, "launcher_browsers_dir", lambda: tmp_path / "browsers"
+    )
+    monkeypatch.setattr(playwright_runtime, "browsers_dir", lambda _v="": tmp_path / "legacy")
     target = playwright_runtime.ensure_browsers_path()
-    assert target == tmp_path / "rt" / "playwright" / "driver" / "package" / ".local-browsers"
+    assert target == tmp_path / "browsers"
     assert os.environ["PLAYWRIGHT_BROWSERS_PATH"] == str(target)
     # 再次调用应沿用它，而不是重复改写
     assert playwright_runtime.ensure_browsers_path() == target
@@ -78,6 +82,38 @@ def test_ensure_browsers_path_aligns_cli_and_frozen_python(
     monkeypatch.setattr(playwright_runtime.sys, "frozen", False, raising=False)
     monkeypatch.delenv("PLAYWRIGHT_BROWSERS_PATH", raising=False)
     assert playwright_runtime.ensure_browsers_path() is None
+
+
+def test_ensure_browsers_path_migrates_legacy_local_browsers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """旧版 .local-browsers 已有内核时自动迁到浏览器同级 browsers/，免重复下载。"""
+    legacy_root = tmp_path / "legacy"
+    monkeypatch.setattr(playwright_runtime, "browsers_dir", lambda _v="": legacy_root)
+    monkeypatch.setattr(
+        playwright_runtime, "launcher_browsers_dir", lambda: tmp_path / "browsers"
+    )
+    monkeypatch.setattr(playwright_runtime.sys, "frozen", True, raising=False)
+    monkeypatch.delenv("PLAYWRIGHT_BROWSERS_PATH", raising=False)
+    (legacy_root / "chromium-1255").mkdir(parents=True)
+    (legacy_root / "chromium-1255" / "chrome").write_text("bin")
+
+    target = playwright_runtime.ensure_browsers_path()
+    assert target == tmp_path / "browsers"
+    assert (tmp_path / "browsers" / "chromium-1255" / "chrome").is_file()
+    assert not (legacy_root / "chromium-1255").exists()
+
+
+def test_launcher_browsers_dir_frozen_uses_executable_parent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """打包版内核目录 = 启动器（exe）同级的 browsers/（手动下载内核的固定位置）。"""
+    monkeypatch.setattr(playwright_runtime.sys, "frozen", True, raising=False)
+    exe = tmp_path / "app" / "dnf-helper.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_text("")
+    monkeypatch.setattr(playwright_runtime.sys, "executable", str(exe))
+    assert playwright_runtime.launcher_browsers_dir() == tmp_path / "app" / "browsers"
 
 
 def test_download_runtime_extracts_and_rejects_traversal(
