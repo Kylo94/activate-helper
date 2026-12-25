@@ -18,7 +18,7 @@ from typing import Any
 
 from nicegui import context, run, ui
 
-from app.accounts import default_config_account_id, list_accounts, load_session_cookies
+from app.accounts import default_config_account_id, list_accounts
 from app.config import Settings
 from app.session_verify import (
     STATUS_INVALID,
@@ -540,6 +540,10 @@ def render(settings: Settings) -> None:
         name = account.name if account else f"#{aid}"
         expected_uin = account.uin if account else ""
         timer_holder: dict[str, ui.timer | None] = {"obj": None}
+        last_image: dict[str, str] = {"value": ""}
+        old_session = start_qr_session["obj"]
+        if old_session:
+            old_session.stop()
 
         def on_close() -> None:
             timer = timer_holder["obj"]
@@ -553,10 +557,15 @@ def render(settings: Settings) -> None:
             session = start_qr_session["obj"]
             if session is None:
                 return
-            image, age = session.get_qr()
+            image, _age = session.get_qr()
             if image:
-                qr_image.set_source(f"data:image/png;base64,{base64.b64encode(image).decode()}")
-                status_label.text = f"二维码已加载（{age:.0f} 秒前获取）"
+                encoded = base64.b64encode(image).decode()
+                if encoded != last_image["value"]:
+                    last_image["value"] = encoded
+                    qr_image.set_source(f"data:image/png;base64,{encoded}")
+            message = session.get_message() if hasattr(session, "get_message") else ""
+            if message:
+                status_label.text = message
             done, token, error = session.get_result()
             if error:
                 status_label.text = f"错误：{error}"
@@ -630,8 +639,11 @@ def render(settings: Settings) -> None:
         account = next((a for a in list_accounts() if a.id == aid), None)
         name = account.name if account else f"#{aid}"
         expected_uin = account.uin if account else ""
-        saved_cookies = load_session_cookies(aid, settings)
         timer_holder: dict[str, ui.timer | None] = {"obj": None}
+        last_image: dict[str, str] = {"value": ""}
+        old_session = start_browser_qr_session["obj"]
+        if old_session:
+            old_session.stop()
 
         def on_close() -> None:
             timer = timer_holder["obj"]
@@ -645,10 +657,15 @@ def render(settings: Settings) -> None:
             session = start_browser_qr_session["obj"]
             if session is None:
                 return
-            image, age = session.get_qr()
+            image, _age = session.get_qr()
             if image:
-                qr_image.set_source(f"data:image/png;base64,{base64.b64encode(image).decode()}")
-                status_label.text = f"二维码已加载（{age:.0f} 秒前获取）"
+                encoded = base64.b64encode(image).decode()
+                if encoded != last_image["value"]:
+                    last_image["value"] = encoded
+                    qr_image.set_source(f"data:image/png;base64,{encoded}")
+            message = session.get_message() if hasattr(session, "get_message") else ""
+            if message:
+                status_label.text = message
             done, token, error = session.get_result()
             if error:
                 status_label.text = f"错误：{error}"
@@ -680,8 +697,8 @@ def render(settings: Settings) -> None:
         ):
             ui.label("START 云游戏网页扫码登录").classes("ah-title q-mb-sm")
             ui.label(
-                f"账号：{name}。已带入本账号的 QQ 主态登录态：若已授权过 START 会自动完成；"
-                "否则用手机 QQ 扫描下方二维码并在手机上确认。"
+                f"账号：{name}。用手机 QQ 扫描下方二维码并在手机上确认，"
+                "授权完成后会自动写入 start_token；若需重新出码可关闭后重开。"
             ).classes("ah-muted text-caption text-center")
             qr_image = (
                 ui.image()
@@ -702,7 +719,6 @@ def render(settings: Settings) -> None:
             timeout=180,
             expected_uin=expected_uin,
             trust_env=settings.helper_qr_trust_env,
-            cookies=saved_cookies,
         )
         start_browser_qr_session["obj"] = session
         session.start()

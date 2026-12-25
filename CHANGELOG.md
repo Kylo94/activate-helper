@@ -2,6 +2,14 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [6.0.10] - 2026-12-26
+
+### 修复
+
+- **START 云游戏「QQ 官方登录」扫码后授权失败**：扫码轮询参数对齐官方登录框（补上 `login_sig`/`action`/`js_type`/`pt_uistyle=40`/`pt_js_version` 等，xlogin 地址补齐 `pt_feedback_link` 等）；授权确认改为先从授权页 HTML 解析已勾选权限 id（如 `1010`）再提交 `openapi`，并在失败时自动重试 `update_auth` 0/1；同时先走 `authorize` 端点拿回调 code。扫码状态出现异常值会立即报错，不再静默轮询到超时。
+- **START 云游戏「网页扫码登录」扫码后一直停在二维码**：不再把账号已存的 QQ 主态 Cookie（含旧 `qrsig` 等）注入浏览器上下文，避免与当前扫码会话 Cookie 冲突；后台监听页面跳转/请求/响应，第一时间捕获回调里的 `code`；弹窗二维码随重新出码刷新，状态栏实时显示「等待扫码 → 已扫码确认 → 正在授权 → 换取 Token」。授权页自动点击不再使用容易误点的 `.face` 选择器。
+- **主态登录后等待派生 START 过久且无日志**：主态派生改为纯 HTTP 探测 graph 授权页（约 0.4 秒即可判断主态 Cookie 是否被授权域认可，不认可立即跳过、不再拉起无头浏览器等 8 秒）；各扫码/授权/换 token 步骤与失败原因写入 `desktop-service.log` 便于排查。
+
 ## [6.0.9] - 2026-12-26
 
 ### 新增

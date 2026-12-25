@@ -127,14 +127,32 @@ def test_build_urls_carry_start_oauth_params() -> None:
     assert sq["redirect_uri"] == ["https://my.start.qq.com/qqlogin/callback-code-v1.html"]
     assert sq["state"] == ["start_login"]
 
-    payload = sl.build_poll_payload(_state())
+    payload = sl.build_poll_payload(_state(), login_sig="SIG")
     assert payload["ptqrtoken"] == "123456"
     assert payload["u1"] == sl.S_URL
     assert payload["aid"] == sl.APPID
     assert payload["daid"] == sl.DAID
     assert payload["pt_3rd_aid"] == sl.PT_3RD_AID
-    assert payload["pt_uistyle"] == sl.PT_UISTYLE
-    assert payload["jsver"] == sl.JSVER
+    assert payload["pt_uistyle"] == "40"
+    assert payload["js_ver"] == sl.JSVER
+    assert payload["pt_js_version"] == sl.PT_JS_VERSION
+    assert payload["login_sig"] == "SIG"
+    assert payload["action"].startswith("0-0-")
+    assert len(payload["o1vId"]) == 32
+
+
+def test_parse_graph_page_reads_login_state_and_api_ids() -> None:
+    html = (
+        '<script>Q.isNeedLogin = false; Q.isNeedLogin = true;</script>'
+        '<input name="api_choose" value="1010" type="checkbox" checked disabled />'
+        "<input name='api_choose' value='2002' checked>"
+        "<input name='api_choose' value='3003'>"
+    )
+    need_login, ids = sl._parse_graph_page(html)
+    assert need_login is True
+    assert ids == ["1010", "2002"]
+    assert sl._parse_graph_page("<script>Q.isNeedLogin = false;</script>") == (False, [])
+    assert sl._parse_graph_page("") == (True, [])
 
 
 def test_g_tk_matches_graph_algorithm() -> None:
@@ -328,6 +346,28 @@ def test_post_authorize_builds_form_and_extracts_code() -> None:
         sl.post_authorize(failed)
 
 
+def test_post_authorize_uses_selected_api_ids_and_retries_update_auth() -> None:
+    page_html = (
+        "<script>Q.isNeedLogin = false;</script>"
+        '<input name="api_choose" value="1010" checked disabled />'
+    )
+    session = _FakeSession(
+        cookies={"p_skey": "p_skey"},
+        post_responses=[
+            _response(url="https://graph.qq.com/oauth2.0/show?which=Login", text="<html>"),
+            _response(
+                text=(
+                    '{"ret":0,"callback":"https://my.start.qq.com/qqlogin/'
+                    'callback-code-v1.html?code=RETRY_CODE"}'
+                )
+            ),
+        ],
+    )
+    assert sl.post_authorize(session, page_html=page_html) == "RETRY_CODE"
+    assert [call["data"]["update_auth"] for call in session.post_calls] == ["0", "1"]
+    assert all(call["data"]["openapi"] == "1010" for call in session.post_calls)
+
+
 def test_fetch_oauth_code_handles_callback_authorize_and_relogin(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -344,8 +384,11 @@ def test_fetch_oauth_code_handles_callback_authorize_and_relogin(
         get_responses=[
             _response(url="https://graph.qq.com/oauth2.0/login_jump"),
             _response(
-                url="https://graph.qq.com/oauth2.0/show?which=Authorize",
-                text='<html><button>授权并登录</button><div id="agree"></div></html>',
+                url="https://graph.qq.com/oauth2.0/authorize",
+                text=(
+                    "<script>Q.isNeedLogin = false;</script>"
+                    '<input name="api_choose" value="1010" checked disabled />'
+                ),
             ),
         ],
         post_responses=[
@@ -362,6 +405,8 @@ def test_fetch_oauth_code_handles_callback_authorize_and_relogin(
         == "FORM_CODE"
     )
     assert len(authorize_page.post_calls) == 1
+    assert authorize_page.post_calls[0]["data"]["openapi"] == "1010"
+    assert authorize_page.post_calls[0]["data"]["update_auth"] == "0"
 
     relogin = _FakeSession(
         get_responses=[

@@ -163,7 +163,7 @@ Body：
 
 ## 7. 限制与下一步
 
-1. `start_token` 获取优先级：① 主态/道聚城登录后自动派生（复用已保存 QQ 主态 Cookie 走 graph 授权页换 code，再换 `start_token`，无需扫码）；② 纯 HTTP「QQ 官方登录」扫码（`my.start.qq.com` 应用 `client_id=101504368`，手机 QQ 扫码 → 授权确认 → `capi/login/v2/oauth` 换 `start_token`）；③ 「网页扫码登录」用无头浏览器注入主态 Cookie 打开授权页并投屏二维码兜底（授权确认依赖页面 JS，纯 HTTP 被拦截时使用）；仍保留手工导入 Token。主态 `skey` 本身不能直接当 `start_token` 用，必须经过官方授权换票链路。
+1. `start_token` 获取优先级：① 主态/道聚城登录后自动派生（纯 HTTP 探测 graph 授权页；主态 Cookie 通常不被 graph 授权域认可，探测失败立即跳过）；② 纯 HTTP「QQ 官方登录」扫码（`my.start.qq.com` 应用 `client_id=101504368`，手机 QQ 扫码 → 授权确认 → `capi/login/v2/oauth` 换 `start_token`）；③ 「网页扫码登录」用无头浏览器打开授权页并投屏二维码兜底（授权确认依赖页面 JS，纯 HTTP 被拦截时使用）；仍保留手工导入 Token。主态 `skey` 本身不能直接当 `start_token` 用，必须经过官方授权换票链路。
 2. START 账号未绑定游戏账号 / 未绑定 DNF 角色时，AMS 会返回绑定类 code；脚本按 `NOT_ELIGIBLE` 跳过，不尝试自动绑定（前端绑定依赖第三方 `bind_start_token`，现有 QQ/道聚城票据无法直接构造）。
 3. 会员/VIP/SVIP 专属任务由服务端状态控制；脚本只领取状态为 2 的任务，不自行判断会员等级。
 4. `ts` 参数只是页面缓存标记，接口不依赖；活动下线以 `query-act` 返回配置和服务端状态为准。

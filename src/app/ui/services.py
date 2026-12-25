@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import datetime
+import logging
 import threading
 import time
 from collections import OrderedDict
@@ -70,6 +71,8 @@ from app.ui.escort_team_service import (
     EscortPartnerCandidate,
     EscortTeamStatus,
 )
+
+_LOGGER = logging.getLogger(__name__)
 
 _STATUS_ICON = {
     "success": "✅",
@@ -1387,6 +1390,7 @@ class StartQrSession:
     _qr_updated: float = 0.0
     _token: Any = None
     _error: str = ""
+    _message: str = "正在获取二维码…"
     _stop: threading.Event = field(default_factory=threading.Event)
     _done: threading.Event = field(default_factory=threading.Event)
     _lock: threading.Lock = field(default_factory=threading.Lock)
@@ -1409,6 +1413,14 @@ class StartQrSession:
         with self._lock:
             return self._done.is_set(), self._token, self._error
 
+    def get_message(self) -> str:
+        with self._lock:
+            return self._message
+
+    def _set_message(self, message: str) -> None:
+        with self._lock:
+            self._message = message
+
     def stop(self) -> None:
         self._stop.set()
         self._done.set()
@@ -1425,20 +1437,25 @@ class StartQrSession:
             try:
                 state = start_qr(session)
                 self._set_qr(state.png)
+                self._set_message("请用手机 QQ 扫码并在手机上确认")
                 token = collect_start_token_http(
                     session,
                     state,
                     expected_uin=self.expected_uin,
                     timeout=self.timeout,
+                    on_progress=self._set_message,
                     is_stopped=self._stop.is_set,
                 )
                 with self._lock:
                     self._token = token
+                    self._message = "登录成功，正在写入凭证…"
             finally:
                 session.close()
         except Exception as exc:  # noqa: BLE001
             with self._lock:
                 self._error = f"扫码失败：{exc}"
+                self._message = f"失败：{exc}"
+            _LOGGER.exception("START 纯 HTTP 扫码失败：%s", exc)
         finally:
             self._done.set()
 
@@ -1479,10 +1496,10 @@ def try_xinyue_reuse(account_id: int, settings: Settings) -> bool:
 
 
 def try_start_silent(account_id: int, settings: Settings) -> bool:
-    """用已存 QQ 主态 Cookie 在无头浏览器里尝试派生 START Token；成功返回 True。
+    """用已存 QQ 主态 Cookie 静默探测并尝试换取 START Token；成功返回 True。
 
-    仅在账号还没有 ``start_token`` 时尝试，避免每次登录都拉起浏览器；
-    无浏览器内核、未授权或超时一律静默返回 False，不打断主登录。
+    仅在账号还没有 ``start_token`` 时尝试；先用纯 HTTP 探测 graph 授权页是否
+    认可主态 Cookie（不认可则立刻返回 False，不启动浏览器、不打断主登录）。
     """
     try:
         from app.sessions.start_login import derive_start_token

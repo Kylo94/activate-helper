@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import logging
 import random
 import re
 import threading
@@ -40,12 +41,15 @@ from app.sessions.qq_http_qr import (
     parse_ptui_cb,
 )
 
+logger = logging.getLogger(__name__)
+
 APPID = "716027609"
 DAID = "383"
 START_APPID = "101504368"
 PT_3RD_AID = "101504368"
 PT_UISTYLE = "33"
-JSVER = "3ea7b82c"
+JSVER = "26111016"
+PT_JS_VERSION = "526f1ebd"
 S_URL = "https://graph.qq.com/oauth2.0/login_jump"
 CALLBACK_URL = "https://my.start.qq.com/qqlogin/callback-code-v1.html"
 GRAPH_SHOW_URL = "https://graph.qq.com/oauth2.0/show"
@@ -55,7 +59,12 @@ START_HOME = "https://my.start.qq.com/"
 XLOGIN_URL = "https://xui.ptlogin2.qq.com/cgi-bin/xlogin"
 PTQR_SHOW = "https://xui.ptlogin2.qq.com/ssl/ptqrshow"
 PTQR_LOGIN = "https://xui.ptlogin2.qq.com/ssl/ptqrlogin"
+FEEDBACK_LINK = (
+    "https://support.qq.com/products/77942?customInfo=.appid" + START_APPID
+)
 OAUTH_STATE = "start_login"
+WAITING = "66"
+SCANNED = "67"
 
 UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
@@ -83,7 +92,7 @@ def g_tk(p_skey: str) -> int:
 
 
 def build_xlogin_url() -> str:
-    """内嵌登录框地址（由 graph 登录页 iframe 的 src 还原）。"""
+    """内嵌登录框地址（与 graph 授权页 JS 拼出的 xlogin 参数一致）。"""
     params = {
         "appid": APPID,
         "daid": DAID,
@@ -94,7 +103,9 @@ def build_xlogin_url() -> str:
         "target": "self",
         "s_url": S_URL,
         "pt_3rd_aid": PT_3RD_AID,
+        "pt_feedback_link": FEEDBACK_LINK,
         "theme": "2",
+        "verify_theme": "",
     }
     return XLOGIN_URL + "?" + urllib.parse.urlencode(params)
 
@@ -116,20 +127,29 @@ def build_qrshow_url() -> str:
     return PTQR_SHOW + "?" + urllib.parse.urlencode(params)
 
 
-def build_poll_payload(state: QrState) -> dict[str, str]:
-    """ptqrlogin 查询参数。"""
+def build_poll_payload(
+    state: QrState, *, login_sig: str = ""
+) -> dict[str, str]:
+    """ptqrlogin 查询参数（对齐授权页登录框 JS 发出的参数）。"""
     return {
         "u1": S_URL,
-        "from_ui": "1",
-        "type": "1",
-        "ptlang": "2052",
-        "daid": DAID,
-        "aid": APPID,
-        "pt_3rd_aid": PT_3RD_AID,
-        "pt_uistyle": PT_UISTYLE,
         "ptqrtoken": str(state.ptqrtoken),
-        "jsver": JSVER,
-        "r": f"{random.random()}",
+        "ptredirect": "0",
+        "h": "1",
+        "t": "1",
+        "g": "1",
+        "from_ui": "1",
+        "ptlang": "2052",
+        "action": f"0-0-{int(time.time() * 1000)}",
+        "js_ver": JSVER,
+        "js_type": "1",
+        "login_sig": login_sig,
+        "pt_uistyle": "40",
+        "aid": APPID,
+        "daid": DAID,
+        "pt_3rd_aid": PT_3RD_AID,
+        "o1vId": uuid.uuid4().hex,
+        "pt_js_version": PT_JS_VERSION,
     }
 
 
@@ -145,6 +165,19 @@ def build_graph_show_url() -> str:
         "state": OAUTH_STATE,
     }
     return GRAPH_SHOW_URL + "?" + urllib.parse.urlencode(params)
+
+
+def build_direct_authorize_url() -> str:
+    """已登录后直接走 authorize 端点（已授权时 302 直接带 code）。"""
+    params = {
+        "client_id": START_APPID,
+        "response_type": "code",
+        "scope": "all",
+        "redirect_uri": CALLBACK_URL,
+        "state": OAUTH_STATE,
+        "display": "pc",
+    }
+    return GRAPH_AUTHORIZE_URL + "?" + urllib.parse.urlencode(params)
 
 
 def code_from_url(url: str) -> str:
@@ -199,8 +232,61 @@ def start_qr(session: requests.Session) -> QrState:
 
 def poll_once(session: requests.Session, state: QrState) -> tuple[str, str]:
     """轮询一次扫码状态。"""
-    url = PTQR_LOGIN + "?" + urllib.parse.urlencode(build_poll_payload(state))
+    login_sig = _cookie_value(session, "pt_login_sig")
+    url = PTQR_LOGIN + "?" + urllib.parse.urlencode(
+        build_poll_payload(state, login_sig=login_sig)
+    )
     return parse_ptui_cb(session.get(url, timeout=20).text)
+
+
+def _cookie_value(session: requests.Session, name: str) -> str:
+    """取指定 Cookie 值；优先 graph / .qq.com 域，避免同名多域取错。"""
+    candidates: list[Any] = []
+    try:
+        for cookie in session.cookies:
+            if getattr(cookie, "name", "") == name and getattr(cookie, "value", ""):
+                candidates.append(cookie)
+    except TypeError:  # 兼容测试里的假 CookieJar
+        pass
+    for cookie in candidates:
+        domain = str(getattr(cookie, "domain", "") or "")
+        if "graph.qq.com" in domain:
+            return str(cookie.value)
+    for cookie in candidates:
+        domain = str(getattr(cookie, "domain", "") or "")
+        if domain.endswith("qq.com"):
+            return str(cookie.value)
+    if candidates:
+        return str(candidates[0].value)
+    try:
+        value = session.cookies.get(name)
+    except Exception:  # noqa: BLE001
+        value = None
+    return str(value or "")
+
+
+def _parse_graph_page(html: str) -> tuple[bool, list[str]]:
+    """解析 graph 授权页状态：是否仍需登录 + 已选权限 id 列表。"""
+    need_login = True
+    matches = re.findall(r"Q\.isNeedLogin\s*=\s*(true|false)", html or "")
+    if matches:
+        need_login = matches[-1] == "true"
+    ids: list[str] = []
+    for tag in re.findall(r"<input\b[^>]*>", html or "", flags=re.IGNORECASE):
+        if not re.search(r"""name\s*=\s*["']api_choose["']""", tag, re.IGNORECASE):
+            continue
+        if not re.search(r"\bchecked\b", tag, re.IGNORECASE):
+            continue
+        value = re.search(r"""value\s*=\s*["']([^"']+)["']""", tag, re.IGNORECASE)
+        if value and value.group(1) not in ids:
+            ids.append(value.group(1))
+    return need_login, ids
+
+
+def _inject_qq_cookies(session: requests.Session, cookies: dict[str, str]) -> None:
+    for name, value in (cookies or {}).items():
+        if name and value:
+            session.cookies.set(name, str(value), domain=".qq.com", path="/")
 
 
 def _snippet(text: Any, limit: int = 140) -> str:
@@ -230,37 +316,84 @@ def _code_from_response(response: requests.Response) -> str:
     return ""
 
 
-def post_authorize(session: requests.Session, *, state: str = OAUTH_STATE) -> str:
+def post_authorize(
+    session: requests.Session,
+    *,
+    state: str = OAUTH_STATE,
+    page_html: str = "",
+    api_ids: list[str] | None = None,
+    update_auth: int = 0,
+) -> str:
     """提交 graph 授权确认表单（与 qlogin_v2.js 的 ``Q.agree`` 字段一致）。"""
-    p_skey = session.cookies.get("p_skey") or ""
-    payload = {
-        "response_type": "code",
-        "client_id": START_APPID,
-        "redirect_uri": CALLBACK_URL,
-        "scope": "all",
-        "state": state,
-        "switch": "",
-        "from_ptlogin": "1",
-        "src": "1",
-        "update_auth": "0",
-        "openapi": "#",
-        "g_tk": str(g_tk(p_skey)),
-        "auth_time": str(int(time.time() * 1000)),
-        "ui": str(uuid.uuid4()).upper(),
-    }
-    response = session.post(
-        GRAPH_AUTHORIZE_URL,
-        data=payload,
-        headers={
-            "Referer": build_graph_show_url(),
-            "Origin": "https://graph.qq.com",
-        },
-        timeout=20,
-    )
-    code = _code_from_response(response)
-    if code:
-        return code
-    raise QrLoginError(f"START 授权确认失败：{_snippet(response.text)}")
+    p_skey = _cookie_value(session, "p_skey")
+    parsed_need_login, parsed_ids = _parse_graph_page(page_html)
+    ids = api_ids if api_ids is not None else (parsed_ids or ["#"])
+    if not ids:
+        ids = ["#"]
+    attempts: list[tuple[int, str]] = [(update_auth, "_".join(ids))]
+    other = 1 - update_auth
+    if (other, "_".join(ids)) != attempts[0]:
+        attempts.append((other, "_".join(ids)))
+    if "_".join(ids) != "#":
+        for flag in (update_auth, other):
+            pair = (flag, "#")
+            if pair not in attempts:
+                attempts.append(pair)
+
+    last_response: requests.Response | None = None
+    last_snippet = ""
+    for flag, openapi in attempts:
+        payload = {
+            "response_type": "code",
+            "client_id": START_APPID,
+            "redirect_uri": CALLBACK_URL,
+            "scope": "all",
+            "state": state,
+            "switch": "",
+            "from_ptlogin": "1",
+            "src": "1",
+            "update_auth": str(flag),
+            "openapi": openapi,
+            "g_tk": str(g_tk(p_skey)),
+            "auth_time": str(int(time.time() * 1000)),
+            "ui": str(uuid.uuid4()).upper(),
+        }
+        try:
+            response = session.post(
+                GRAPH_AUTHORIZE_URL,
+                data=payload,
+                headers={
+                    "Referer": build_graph_show_url(),
+                    "Origin": "https://graph.qq.com",
+                },
+                timeout=20,
+                allow_redirects=True,
+            )
+        except requests.RequestException as exc:
+            logger.warning("START 授权确认请求失败：%s", exc)
+            last_snippet = str(exc)
+            continue
+        last_response = response
+        code = _code_from_response(response)
+        if code:
+            logger.info("START 授权确认成功（openapi=%s, update_auth=%s）", openapi, flag)
+            return code
+        final_url = str(getattr(response, "url", "") or "")
+        last_snippet = _snippet(getattr(response, "text", ""))
+        logger.warning(
+            "START 授权确认未返回 code：openapi=%s update_auth=%s status=%s url=%s body=%s",
+            openapi,
+            flag,
+            getattr(response, "status_code", "?"),
+            final_url[:120],
+            last_snippet,
+        )
+    if parsed_need_login:
+        raise QrLoginError(
+            "START 授权确认失败：QQ 登录态未建立（可能需要重新扫码）"
+        )
+    status = getattr(last_response, "status_code", "?")
+    raise QrLoginError(f"START 授权确认失败（HTTP {status}）：{last_snippet}")
 
 
 def fetch_oauth_code(session: requests.Session, jump_url: str, *, state: str = OAUTH_STATE) -> str:
@@ -273,25 +406,51 @@ def fetch_oauth_code(session: requests.Session, jump_url: str, *, state: str = O
         raise QrLoginError(f"访问 QQ 登录回调失败：{exc}") from exc
     code = _code_from_response(response)
     if code:
+        logger.info("登录回调直接返回 OAuth code")
         return code
+    logger.info(
+        "登录回调完成：status=%s url=%s，继续访问 graph authorize",
+        getattr(response, "status_code", "?"),
+        str(getattr(response, "url", "") or "")[:120],
+    )
     try:
-        response = session.get(build_graph_show_url(), timeout=20, allow_redirects=True)
+        response = session.get(
+            build_direct_authorize_url(), timeout=20, allow_redirects=True
+        )
     except requests.RequestException as exc:
         raise QrLoginError(f"访问 QQ 授权页失败：{exc}") from exc
     code = _code_from_response(response)
     if code:
+        logger.info("授权页直接返回 OAuth code")
         return code
-    text = response.text or ""
-    if "Q.isNeedLogin = true" in text or ("ptlogin_iframe" in text and "agree" not in text):
-        raise QrLoginError("QQ 登录成功但未建立授权登录态，请改用「网页扫码登录」")
-    return post_authorize(session, state=state)
+    page_html = str(getattr(response, "text", "") or "")
+    need_login, api_ids = _parse_graph_page(page_html)
+    logger.info(
+        "graph 授权页：status=%s url=%s need_login=%s api_ids=%s",
+        getattr(response, "status_code", "?"),
+        str(getattr(response, "url", "") or "")[:120],
+        need_login,
+        api_ids,
+    )
+    if need_login:
+        raise QrLoginError(
+            "QQ 登录成功但未建立授权登录态，请改用「网页扫码登录」"
+        )
+    return post_authorize(
+        session,
+        state=state,
+        page_html=page_html,
+        api_ids=api_ids,
+        update_auth=0,
+    )
 
 
 def _session_uin(session: requests.Session) -> str:
     """从会话 Cookie 中取扫码 QQ 号（优先 graph / qq.com 域下的 uin）。"""
-    for cookie in session.cookies:
-        if cookie.name in {"uin", "p_uin", "superuin"} and cookie.value:
-            return str(cookie.value)
+    for name in ("uin", "p_uin", "superuin"):
+        value = _cookie_value(session, name)
+        if value:
+            return value
     return ""
 
 
@@ -305,7 +464,6 @@ def exchange_start_token(session: requests.Session, code: str) -> StartToken:
         "device_type": "",
         "client_version": "",
         "pay_channel": "",
-        "openid": "",
     }
     headers = {
         "Origin": "https://my.start.qq.com",
@@ -334,7 +492,9 @@ def exchange_start_token(session: requests.Session, code: str) -> StartToken:
     token = str(raw.get("start_token") or data.get("start_token") or "").strip()
     if not token:
         message = str(raw.get("message") or raw.get("msg") or raw.get("errmsg") or "")
+        logger.warning("START 换取登录态失败：%s %s", raw.get("code"), message)
         raise QrLoginError(f"START 登录失败：{raw.get('code')} {message}".strip())
+    logger.info("START 换取登录态成功（start_token 长度 %s）", len(token))
     return StartToken(start_token=token, uin=_session_uin(session))
 
 
@@ -356,8 +516,18 @@ def collect_start_token_http(
         code, payload = poll_once(session, state)
         if code != last_code:
             last_code = code
+            if code == WAITING:
+                message = "等待扫码"
+            elif code == SCANNED:
+                message = "已扫码，请在手机上确认登录"
+            else:
+                message = f"扫码状态：{code}"
+            logger.info("START 扫码轮询：%s（%s）", code, payload[:120])
             if on_progress:
-                on_progress(f"扫码状态：{code}")
+                on_progress(message)
+        if code == SCANNED:
+            time.sleep(1)
+            continue
         if code == SUCCESS:
             if "http" not in payload:
                 raise QrLoginError(f"登录成功但没有跳转地址：{_snippet(payload)}")
@@ -371,7 +541,10 @@ def collect_start_token_http(
             return token
         if code in (EXPIRED, CANCELLED):
             raise QrLoginError("二维码已失效或被取消，请重新打开")
-        time.sleep(1)
+        if code == WAITING:
+            time.sleep(1)
+            continue
+        raise QrLoginError(f"扫码状态异常（{code}）：{_snippet(payload)}")
     raise QrLoginError("扫码超时，请重新打开")
 
 
@@ -391,14 +564,13 @@ def _find_qr_png(page: Any) -> bytes | None:
 
 
 def _click_agree(page: Any) -> bool:
-    """授权确认页出现时自动点击「授权并登录」。"""
+    """授权确认按钮出现时尝试点击「授权并登录」。"""
     for selector in (
         "button:has-text('授权并登录')",
         "a:has-text('授权并登录')",
         "input[value*='授权']",
         "#agree",
         ".agree-btn",
-        ".face",
     ):
         for frame in [page, *page.frames]:
             try:
@@ -428,10 +600,10 @@ def _browser_token(code: str, *, trust_env: bool) -> StartToken:
 
 
 class StartBrowserQrSession:
-    """无头浏览器驱动的 START QQ 扫码/派生会话，接口与 ``MainQrSession`` 一致。
+    """无头浏览器驱动的 START QQ 扫码会话，接口与 ``MainQrSession`` 一致。
 
-    可传入主态 ``cookies``：若该 QQ 已登录且已授权过 START，会直接完成回调并
-    返回 ``StartToken``；否则停在二维码页，由 ``get_qr`` 投屏给用户扫码。
+    打开 graph 授权页并投屏登录框二维码；扫码确认后由官方页面自动完成
+    授权并跳转到 START 回调地址。``get_message`` 返回当前进度文案供弹窗显示。
     """
 
     def __init__(
@@ -450,6 +622,8 @@ class StartBrowserQrSession:
         self._qr_updated: float = 0.0
         self._token: StartToken | None = None
         self._error = ""
+        self._message = "正在打开 START 授权页…"
+        self._code = ""
         self._stop = threading.Event()
         self._done = threading.Event()
         self._lock = threading.Lock()
@@ -467,16 +641,37 @@ class StartBrowserQrSession:
         with self._lock:
             return self._done.is_set(), self._token, self._error
 
+    def get_message(self) -> str:
+        with self._lock:
+            return self._message
+
     def stop(self) -> None:
         self._stop.set()
         self._done.set()
 
-    def _set_qr(self, image: bytes) -> None:
+    def _set_qr(self, image: bytes | None) -> None:
         with self._lock:
+            if image is None or image == self._qr_image:
+                return
             self._qr_image = image
             self._qr_updated = time.monotonic()
 
+    def _set_message(self, message: str) -> None:
+        with self._lock:
+            self._message = message
+
+    def _capture_url(self, url: str) -> None:
+        if self._code or not url:
+            return
+        code = code_from_url(url)
+        if code:
+            with self._lock:
+                self._code = code
+            logger.info("浏览器扫码回调已拿到 OAuth code")
+
     def _finish_with_code(self, code: str) -> None:
+        self._set_message("扫码成功，正在换取 START 登录态…")
+        logger.info("浏览器扫码成功，开始换 START Token")
         token = _browser_token(code, trust_env=self.trust_env)
         check_uin_matches(token.uin, self.expected_uin)
         with self._lock:
@@ -494,40 +689,55 @@ class StartBrowserQrSession:
                 context = browser.new_context(
                     viewport={"width": 560, "height": 680},
                     user_agent=UA,
+                    accept_downloads=False,
                 )
                 try:
                     entries = _cookies_for_context(self.cookies)
                     if entries:
                         context.add_cookies(entries)
                     page = context.new_page()
-                    page.goto(build_graph_show_url(), wait_until="domcontentloaded", timeout=60_000)
+                    page.on("framenavigated", lambda frame: self._capture_url(frame.url))
+                    page.on("request", lambda req: self._capture_url(req.url))
+                    page.on("response", lambda res: self._capture_url(res.url))
+                    page.goto(
+                        build_graph_show_url(),
+                        wait_until="domcontentloaded",
+                        timeout=60_000,
+                    )
+                    logger.info("START 浏览器扫码页已打开：%s", (page.url or "")[:120])
+                    self._set_message("请用手机 QQ 扫码并在手机上确认")
                     deadline = time.monotonic() + self.timeout
                     refreshed = 0
-                    while time.monotonic() < deadline and not self._stop.is_set():
-                        code = code_from_url(page.url or "")
+                    qr_since = time.monotonic()
+                    while (
+                        time.monotonic() < deadline
+                        and not self._stop.is_set()
+                        and not self._code
+                    ):
+                        code = code_from_url(page.url or "") or self._code
                         if code:
                             self._finish_with_code(code)
                             return
                         _click_agree(page)
-                        if self._qr_image is None:
-                            png = _find_qr_png(page)
-                            if png:
-                                self._set_qr(png)
-                        elif refreshed < 2 and time.monotonic() - self._qr_updated > 90:
-                            # QQ 二维码约 2 分钟过期：刷新授权页重新出码。
-                            try:
-                                page.goto(
-                                    build_graph_show_url(),
-                                    wait_until="domcontentloaded",
-                                    timeout=30_000,
-                                )
-                                with self._lock:
-                                    self._qr_image = None
-                                refreshed += 1
-                            except Exception:  # noqa: BLE001  刷新失败继续轮询
-                                pass
-                        time.sleep(1.2)
-                    if not self._stop.is_set() and self._token is None:
+                        png = _find_qr_png(page)
+                        if png:
+                            self._set_qr(png)
+                            if refreshed < 2 and time.monotonic() - qr_since > 90:
+                                # QQ 二维码约 2 分钟过期：刷新授权页重新出码。
+                                try:
+                                    page.goto(
+                                        build_graph_show_url(),
+                                        wait_until="domcontentloaded",
+                                        timeout=30_000,
+                                    )
+                                    qr_since = time.monotonic()
+                                    refreshed += 1
+                                except Exception:  # noqa: BLE001  刷新失败继续轮询
+                                    pass
+                        elif self._qr_image is not None:
+                            self._set_message("已扫码，正在确认授权…")
+                        page.wait_for_timeout(1000)
+                    if not self._stop.is_set() and self._token is None and not self._code:
                         self._error = "等待扫码超时，请重新打开扫码弹窗"
                 finally:
                     try:
@@ -537,9 +747,11 @@ class StartBrowserQrSession:
                         pass
         except ImportError as exc:  # pragma: no cover - 可选依赖未安装
             self._error = f"需要浏览器内核：uv sync --group qr（{exc}）"
+            logger.exception("START 浏览器扫码缺少依赖")
         except Exception as exc:  # noqa: BLE001
             with self._lock:
                 self._error = f"扫码失败：{exc}"
+            logger.exception("START 浏览器扫码失败：%s", exc)
         finally:
             self._done.set()
 
@@ -550,47 +762,38 @@ def derive_start_token(
     timeout: float = 8.0,
     trust_env: bool = False,
 ) -> StartToken | None:
-    """用已存 QQ 主态 Cookie 静默尝试换取 START 登录态；失败返回 None。
+    """用已存 QQ 主态 Cookie 尝试静默换取 START 登录态；失败返回 None。
 
-    打开 START 授权页后，若主态已登录且此前授权过 START 会自动跳回调页；
-    未授权时自动点「授权并登录」；仍停在登录页/超时则返回 None。
+    先请求 graph 授权页探测主态 Cookie 是否被认可：若页面仍要求登录（多数
+    情况，主态 ``p_skey`` 对 web 登录有效但对 graph 授权域不生效），立刻返回
+    None，不启动浏览器；若已认可则尝试直接拿 code 或提交授权确认。
     """
     if not cookies or not (cookies.get("p_skey") or cookies.get("skey")):
         return None
+    session = build_start_session(trust_env=trust_env)
     try:
-        from playwright.sync_api import sync_playwright
-
-        from app.sessions.browser import ensure_browser, launch_headless
-    except Exception:  # noqa: BLE001
+        _inject_qq_cookies(session, cookies)
+        response = session.get(
+            build_direct_authorize_url(), timeout=timeout, allow_redirects=True
+        )
+        code = _code_from_response(response)
+        if not code:
+            need_login, api_ids = _parse_graph_page(str(response.text or ""))
+            if need_login:
+                logger.info("START 主态派生跳过：graph 授权页仍要求登录")
+                return None
+            code = post_authorize(
+                session,
+                page_html=str(response.text or ""),
+                api_ids=api_ids,
+                update_auth=0,
+            )
+        token = exchange_start_token(session, code)
+        check_uin_matches(token.uin, str(cookies.get("uin") or ""))
+        logger.info("START 主态派生成功")
+        return token
+    except Exception as exc:  # noqa: BLE001  派生失败静默降级到扫码
+        logger.info("START 主态派生失败：%s", exc)
         return None
-    code = ""
-    try:
-        with sync_playwright() as playwright:
-            ensure_browser(playwright)
-            browser = launch_headless(playwright)
-            context = browser.new_context(viewport={"width": 560, "height": 680}, user_agent=UA)
-            try:
-                context.add_cookies(_cookies_for_context(cookies))
-                page = context.new_page()
-                page.goto(build_graph_show_url(), wait_until="domcontentloaded", timeout=20_000)
-                deadline = time.monotonic() + timeout
-                while time.monotonic() < deadline:
-                    code = code_from_url(page.url or "")
-                    if code:
-                        break
-                    _click_agree(page)
-                    time.sleep(0.5)
-            finally:
-                try:
-                    context.close()
-                    browser.close()
-                except Exception:  # noqa: BLE001
-                    pass
-    except Exception:  # noqa: BLE001  派生失败静默降级到扫码
-        return None
-    if not code:
-        return None
-    try:
-        return _browser_token(code, trust_env=trust_env)
-    except Exception:  # noqa: BLE001
-        return None
+    finally:
+        session.close()
