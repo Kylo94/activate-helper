@@ -146,8 +146,9 @@ Body：
 | `src/app/activities/start_common.py` | START 协议公共层：token 解析、`query-act`、`PaasFlow`、配置解析、任务状态/领奖、抽奖券/抽奖、错误分类 |
 | `src/app/activities/builtin/start_dnf_cloud_welfare.py` | `start_dnf_cloud_welfare` 活动：按配置领任务奖并消耗抽奖券 |
 | `src/app/activities/builtin/__init__.py` | 注册新活动 |
-| `src/app/ui/services.py` | 新增 `start` 渠道（`start_token`），动作「导入 Token」 |
-| `src/app/ui/pages/accounts_page.py` | 账号页新增 START Token 导入弹窗 |
+| `src/app/sessions/start_login.py` | START 登录态获取：纯 HTTP QQ 官方登录扫码（`xlogin` → `ptqrshow`/`ptqrlogin` → `graph` 授权确认 → `capi/login/v2/oauth` 换 `start_token`）、浏览器扫码会话 `StartBrowserQrSession`、主态 Cookie 自动派生 `derive_start_token` |
+| `src/app/ui/services.py` | `start` 渠道（`start_token`），动作「QQ 官方登录」；`StartQrSession`、`try_start_silent`、`do_start_token_import`，`auto_fill_derived` 新增 `start` |
+| `src/app/ui/pages/accounts_page.py` | 账号页 START 行：派生自动补齐，另提供「QQ 官方登录」（纯 HTTP 投屏）、「网页扫码登录」（无头浏览器兜底）与「手工导入 Token」 |
 | `tests/test_start_dnf_cloud_welfare.py` | token 解析、配置解析、正常领取/抽奖、缺凭证、未绑定跳过、登录失效测试 |
 | `tests/test_ui.py` | 渠道动作断言同步 |
 
@@ -162,7 +163,7 @@ Body：
 
 ## 7. 限制与下一步
 
-1. `start_token` 需要用户在浏览器登录 START 后从 `.start.qq.com` Cookie 导入；后续可考虑复用 QQ 登录态自动换 START 登录态，但目前没有可靠的纯 HTTP 链路，不能臆造。
+1. `start_token` 获取优先级：① 主态/道聚城登录后自动派生（复用已保存 QQ 主态 Cookie 走 graph 授权页换 code，再换 `start_token`，无需扫码）；② 纯 HTTP「QQ 官方登录」扫码（`my.start.qq.com` 应用 `client_id=101504368`，手机 QQ 扫码 → 授权确认 → `capi/login/v2/oauth` 换 `start_token`）；③ 「网页扫码登录」用无头浏览器注入主态 Cookie 打开授权页并投屏二维码兜底（授权确认依赖页面 JS，纯 HTTP 被拦截时使用）；仍保留手工导入 Token。主态 `skey` 本身不能直接当 `start_token` 用，必须经过官方授权换票链路。
 2. START 账号未绑定游戏账号 / 未绑定 DNF 角色时，AMS 会返回绑定类 code；脚本按 `NOT_ELIGIBLE` 跳过，不尝试自动绑定（前端绑定依赖第三方 `bind_start_token`，现有 QQ/道聚城票据无法直接构造）。
 3. 会员/VIP/SVIP 专属任务由服务端状态控制；脚本只领取状态为 2 的任务，不自行判断会员等级。
 4. `ts` 参数只是页面缓存标记，接口不依赖；活动下线以 `query-act` 返回配置和服务端状态为准。

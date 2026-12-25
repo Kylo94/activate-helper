@@ -47,7 +47,7 @@ def test_channel_actions_are_explicit_buttons() -> None:
         "bbs": "论坛登录",
         "xinyue": "心悦登录",
         "helper": "QQ 官方登录",
-        "start": "导入 Token",
+        "start": "QQ 官方登录",
     }
     assert services.CHANNEL_ACTION_LABELS == expected
     for key, label in expected.items():

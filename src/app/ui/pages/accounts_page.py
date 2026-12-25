@@ -18,7 +18,7 @@ from typing import Any
 
 from nicegui import context, run, ui
 
-from app.accounts import default_config_account_id, list_accounts
+from app.accounts import default_config_account_id, list_accounts, load_session_cookies
 from app.config import Settings
 from app.session_verify import (
     STATUS_INVALID,
@@ -203,6 +203,8 @@ def render(settings: Settings) -> None:
     helper_qr_session: dict[str, services.HelperQrSession | None] = {"obj": None}
     main_qr_session: dict[str, services.MainQrSession | None] = {"obj": None}
     djc_qr_session: dict[str, services.DjcQrSession | None] = {"obj": None}
+    start_qr_session: dict[str, services.StartQrSession | None] = {"obj": None}
+    start_browser_qr_session: dict[str, Any] = {"obj": None}
     holder: dict[str, object] = {}
     # 验证进度：后台线程只入队，UI 线程由 timer 消费（控件更新必须在事件循环线程）
     verify_queue: list[str] = []
@@ -240,6 +242,14 @@ def render(settings: Settings) -> None:
     )
     context.client.on_disconnect(
         lambda: djc_qr_session["obj"].stop() if djc_qr_session["obj"] else None
+    )
+    context.client.on_disconnect(
+        lambda: start_qr_session["obj"].stop() if start_qr_session["obj"] else None
+    )
+    context.client.on_disconnect(
+        lambda: start_browser_qr_session["obj"].stop()
+        if start_browser_qr_session["obj"]
+        else None
     )
 
     def sync_selected() -> None:
@@ -469,10 +479,15 @@ def render(settings: Settings) -> None:
 
         start = statuses.get("start")
         render_row(
-            "START 云游戏 Token",
+            "START 云游戏",
             bool(start and start.ready),
-            "已导入 Token" if start and start.ready else "未导入 Token",
-            [("导入 Token", "key", open_start_token_dialog)],
+            "已就绪（Token 已保存）"
+            if start and start.ready
+            else "未就绪（QQ 主态登录后自动派生，也可扫码获取）",
+            [
+                ("QQ 官方登录", "qr_code_2", open_start_qr_dialog),
+                ("网页扫码登录", "language", open_start_browser_qr_dialog),
+            ],
         )
 
     # ---------- 弹窗：START 云游戏 start_token 导入 ----------
@@ -487,12 +502,13 @@ def render(settings: Settings) -> None:
         with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:560px"):
             ui.label("导入 START 云游戏 Token").classes("ah-title q-mb-sm")
             ui.label(
+                "优先使用「QQ 官方登录 / 网页扫码登录」自动获取；也可以手工导入："
                 "在电脑浏览器登录 https://my.start.qq.com/ ，从开发者工具 / Cookie 里复制"
                 " start_token 的值（也支持粘贴整段 Cookie）。START 活动任务与领奖都用这个"
                 " 登录态，QQ 主态 skey 不能替代。"
             ).classes("ah-muted text-caption")
             ui.label(
-                "Token 会随 START 登录态变化，失效后重新导入即可；只保存在本机加密凭证库。"
+                "Token 会随 START 登录态变化，失效后重新扫码或导入即可；只保存在本机加密凭证库。"
             ).classes("text-caption text-warning")
             token_input = ui.textarea("start_token", value=cached).classes("w-full").props("rows=3")
 
@@ -512,6 +528,184 @@ def render(settings: Settings) -> None:
                 ui.button("保存", icon="save", on_click=do_import).classes("ah-btn").props(
                     "color=primary"
                 )
+        dlg.open()
+
+    # ---------- 弹窗：START 云游戏 QQ 官方登录（纯 HTTP 扫码） ----------
+    def open_start_qr_dialog() -> None:
+        aid = selected["id"]
+        if not aid:
+            ui.notify("请先在左侧选择账号", type="warning")
+            return
+        account = next((a for a in list_accounts() if a.id == aid), None)
+        name = account.name if account else f"#{aid}"
+        expected_uin = account.uin if account else ""
+        timer_holder: dict[str, ui.timer | None] = {"obj": None}
+
+        def on_close() -> None:
+            timer = timer_holder["obj"]
+            if timer:
+                timer.deactivate()
+            session = start_qr_session["obj"]
+            if session:
+                session.stop()
+
+        def poll_qr() -> None:
+            session = start_qr_session["obj"]
+            if session is None:
+                return
+            image, age = session.get_qr()
+            if image:
+                qr_image.set_source(f"data:image/png;base64,{base64.b64encode(image).decode()}")
+                status_label.text = f"二维码已加载（{age:.0f} 秒前获取）"
+            done, token, error = session.get_result()
+            if error:
+                status_label.text = f"错误：{error}"
+                timer = timer_holder["obj"]
+                if timer:
+                    timer.deactivate()
+            elif done and token:
+                try:
+                    services.do_start_token_import(aid, token, settings)
+                    ui.notify(
+                        f"START 云游戏 Token 已写入账号「{name}」（#{aid}）", type="positive"
+                    )
+                    refresh_credentials()
+                    sync_meta_only()
+                except Exception as exc:  # noqa: BLE001
+                    ui.notify(f"写入失败：{exc}", type="negative")
+                timer = timer_holder["obj"]
+                if timer:
+                    timer.deactivate()
+                dlg.close()
+
+        def switch_to_import() -> None:
+            _cleanup_and_close(on_close, dlg)
+            open_start_token_dialog()
+
+        with (
+            ui.dialog() as dlg,
+            ui.card().classes("ah-card q-pa-lg items-center").style("min-width:380px"),
+        ):
+            ui.label("START 云游戏 QQ 官方登录").classes("ah-title q-mb-sm")
+            ui.label(
+                f"账号：{name}。用手机 QQ 扫描下方二维码并在手机上确认，"
+                "start_token 会自动写入当前账号（无需打开浏览器、无需复制 Token）。"
+            ).classes("ah-muted text-caption text-center")
+            qr_image = (
+                ui.image()
+                .classes("w-64 h-64 rounded q-my-sm")
+                .style("border:1px solid var(--ah-border)")
+            )
+            status_label = ui.label("正在获取二维码…").classes("ah-muted text-caption")
+            with ui.row().classes("gap-2 q-mt-sm"):
+                ui.button("手工导入 Token", icon="key", on_click=switch_to_import).classes(
+                    "ah-btn"
+                ).props("flat size=sm")
+                ui.button("取消", on_click=lambda: _cleanup_and_close(on_close, dlg)).classes(
+                    "ah-btn"
+                ).props("flat")
+        dlg.on("close", lambda: on_close())
+        timer_holder["obj"] = ui.timer(0.5, poll_qr)
+        session = services.StartQrSession(
+            timeout=180,
+            expected_uin=expected_uin,
+            trust_env=settings.helper_qr_trust_env,
+        )
+        start_qr_session["obj"] = session
+        session.start()
+        dlg.open()
+
+    # ---------- 弹窗：START 网页扫码登录（浏览器扫码兜底） ----------
+    def open_start_browser_qr_dialog() -> None:
+        if not browser_kernel_available():
+            ui.notify("未安装浏览器内核，已切换为 QQ 官方登录（纯 HTTP 扫码）", type="warning")
+            open_start_qr_dialog()
+            return
+        aid = selected["id"]
+        if not aid:
+            ui.notify("请先在左侧选择账号", type="warning")
+            return
+        from app.sessions.start_login import StartBrowserQrSession
+
+        account = next((a for a in list_accounts() if a.id == aid), None)
+        name = account.name if account else f"#{aid}"
+        expected_uin = account.uin if account else ""
+        saved_cookies = load_session_cookies(aid, settings)
+        timer_holder: dict[str, ui.timer | None] = {"obj": None}
+
+        def on_close() -> None:
+            timer = timer_holder["obj"]
+            if timer:
+                timer.deactivate()
+            session = start_browser_qr_session["obj"]
+            if session:
+                session.stop()
+
+        def poll_qr() -> None:
+            session = start_browser_qr_session["obj"]
+            if session is None:
+                return
+            image, age = session.get_qr()
+            if image:
+                qr_image.set_source(f"data:image/png;base64,{base64.b64encode(image).decode()}")
+                status_label.text = f"二维码已加载（{age:.0f} 秒前获取）"
+            done, token, error = session.get_result()
+            if error:
+                status_label.text = f"错误：{error}"
+                timer = timer_holder["obj"]
+                if timer:
+                    timer.deactivate()
+            elif done and token:
+                try:
+                    services.do_start_token_import(aid, token, settings)
+                    ui.notify(
+                        f"START 云游戏 Token 已写入账号「{name}」（#{aid}）", type="positive"
+                    )
+                    refresh_credentials()
+                    sync_meta_only()
+                except Exception as exc:  # noqa: BLE001
+                    ui.notify(f"写入失败：{exc}", type="negative")
+                timer = timer_holder["obj"]
+                if timer:
+                    timer.deactivate()
+                dlg.close()
+
+        def switch_to_import() -> None:
+            _cleanup_and_close(on_close, dlg)
+            open_start_token_dialog()
+
+        with (
+            ui.dialog() as dlg,
+            ui.card().classes("ah-card q-pa-lg items-center").style("min-width:380px"),
+        ):
+            ui.label("START 云游戏网页扫码登录").classes("ah-title q-mb-sm")
+            ui.label(
+                f"账号：{name}。已带入本账号的 QQ 主态登录态：若已授权过 START 会自动完成；"
+                "否则用手机 QQ 扫描下方二维码并在手机上确认。"
+            ).classes("ah-muted text-caption text-center")
+            qr_image = (
+                ui.image()
+                .classes("w-64 h-64 rounded q-my-sm")
+                .style("border:1px solid var(--ah-border)")
+            )
+            status_label = ui.label("正在准备登录页面…").classes("ah-muted text-caption")
+            with ui.row().classes("gap-2 q-mt-sm"):
+                ui.button("手工导入 Token", icon="key", on_click=switch_to_import).classes(
+                    "ah-btn"
+                ).props("flat size=sm")
+                ui.button("取消", on_click=lambda: _cleanup_and_close(on_close, dlg)).classes(
+                    "ah-btn"
+                ).props("flat")
+        dlg.on("close", lambda: on_close())
+        timer_holder["obj"] = ui.timer(0.5, poll_qr)
+        session = StartBrowserQrSession(
+            timeout=180,
+            expected_uin=expected_uin,
+            trust_env=settings.helper_qr_trust_env,
+            cookies=saved_cookies,
+        )
+        start_browser_qr_session["obj"] = session
+        session.start()
         dlg.open()
 
     # ---------- 弹窗：COLG 论坛 QQ 扫码（有内核才出码，否则仅导入 Cookie） ----------
@@ -741,7 +935,7 @@ def render(settings: Settings) -> None:
             # 主用：纯 HTTP 扫码（无需手机跳转助手）；网页回填保留在备用区
             open_helper_qr_dialog()
         elif key == "start":
-            open_start_token_dialog()
+            open_start_qr_dialog()
 
     # ---------- 账号列表 ----------
     def confirm_delete(aid: int) -> None:
@@ -1748,7 +1942,7 @@ def render(settings: Settings) -> None:
         ui.label(
             "三个主登录态各有两个入口：「QQ 官方登录」走纯 HTTP 扫码；"
             "「网页扫码 / 浏览器网页 / 扫码回填」为备用方式，其中网页与浏览器登录需要浏览器内核。"
-            "论坛、心悦会随主态/道聚城登录自动补齐，已收进下方「其他登录」。"
+            "论坛、心悦、START 云游戏会随主态/道聚城登录自动补齐，已收进下方「其他登录」。"
         ).classes("text-caption ah-muted")
         # COLG 论坛作为第四张同版式卡片紧跟助手凭证，渲染在 cred_area 网格内
         holder["cred_area"] = ui.column().classes("w-full q-mt-sm")
@@ -1759,7 +1953,8 @@ def render(settings: Settings) -> None:
         ):
             _header("派生渠道 / 云游戏凭证", "🎮")
             ui.label(
-                "DNF 论坛、心悦通常由主态/道聚城登录后自动补齐；START 云游戏 Token 在此导入。"
+                "DNF 论坛、心悦通常由主态/道聚城登录后自动补齐；"
+                "START 云游戏可由主态自动派生，也可扫码或手工导入 Token。"
             ).classes("ah-muted text-caption q-mb-sm")
             holder["extra_area"] = ui.column().classes("w-full q-mb-sm")
 

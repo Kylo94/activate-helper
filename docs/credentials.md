@@ -128,7 +128,7 @@ uv run python -m app.cli qc-clear --account 1     # 填错了清掉重来
 | `xy_team_partner` | 荣耀镖局本地固定队搭档账号 ID | 在「镖局设置」选中本地队友后由双方自动写入；队长与队友各自用自己的登录态调官方接口，队伍 ID 通过本地缓存 `escort_team_cache.json` 交接 |
 | `xy_team_code` | 荣耀镖局手动互组的队伍 ID | 仅 `manual` 模式使用：填队友创建的队伍 ID；在「镖局设置」里保存 |
 | `wechat_game_url` | 微信游戏圈签到有礼 | **Web 端已去掉微信登录**；仍需该凭证时可在微信内打开活动 H5（带 `realnameversion=1`），右上角「… → 复制链接」复制含 `uin/key/pass_ticket` 的当前页 URL，再用 `credential-set --account 1 --key wechat_game_url --value '完整链接'` 写入（「发送给文件传输助手」的 `openlink` 链接也能识别） |
-| `start_token` | START 云游戏 DNF 福利 | **Web UI「账号 → 其他登录 / 导入方式 → 云游戏 / 论坛凭证输入 → START 云游戏 Token → 导入 Token」**；在电脑浏览器登录 `https://my.start.qq.com/`，从开发者工具 Cookie 里复制 `start_token` 的值（也支持粘贴整段 Cookie，导入时会自动提取）。QQ 主态 skey 不能替代；Token 失效后重新导入即可 |
+| `start_token` | START 云游戏 DNF 福利 | **Web UI「账号 → 其他登录 / 导入方式 → START 云游戏」**，获取顺序：① 主态/道聚城登录后自动尝试派生（用已保存的 QQ 主态 Cookie 走官方授权页换 `start_token`，无需扫码，失败静默）；② 点「QQ 官方登录」纯 HTTP 投屏 QQ 二维码，手机 QQ 扫码后自动完成授权并换取 `start_token`（无需浏览器内核）；③ 若纯 HTTP 授权被风控拦截，点「网页扫码登录」用无头浏览器注入主态 Cookie 打开授权页、投屏二维码兜底；弹窗内仍保留「手工导入 Token」。在电脑浏览器登录 `https://my.start.qq.com/` 后从开发者工具 Cookie 复制 `start_token` 的值（也支持粘贴整段 Cookie，导入时会自动提取）同样有效。Token 失效后重新登录即可 |
 | `colg_cookie` | COLG 活动汇总帖监控 | **Web UI「账号 → 其他登录 / 导入方式 → 云游戏 / 论坛凭证输入 → COLG 论坛 Cookie → 登录」**：与 QQ 主态同款扫码登录，点「登录」弹窗直接投屏 COLG 的 QQ 登录二维码，点「登录」会先检测本机是否已装浏览器内核：**已装**才投屏 QQ 二维码，手机 QQ 扫码确认后自动写入 `*_auth` 登录态，无需弹外部浏览器或手工复制 Cookie（另有「刷新二维码」「备用：打开浏览器扫码」与手工粘贴兜底）；**未装**则只显示导入 Cookie 输入框与占位提示「如果想要扫码的话，需要回到登录器安装内核。」，不尝试拉二维码。COLG 登录回调落在 `bbs.colg.cn`，该站前有 EdgeOne 安全校验会拦截纯 HTTP 请求，因此底层需本机 Chromium 完成回调（仅用于通过风控，不弹外部窗口）；二维码与轮询仍走 QQ 侧。命令行等价命令 `colg-login --account 1`。与 `bbs_cookie`（DNF 论坛）分开存放，不可混用；随后用 `--account-id` 让监控脚本直接读取，无需落盘 Cookie 文件 |
 
 ```bash

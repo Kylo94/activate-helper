@@ -2,6 +2,18 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [6.0.9] - 2026-12-26
+
+### 新增
+
+- **START 云游戏登录态自动获取**：账号页「其他登录 / 导入方式 → START 云游戏」原来只能手工导入 Token，现按优先级自动获取：① 主态/道聚城登录后自动派生（复用已保存的 QQ 主态 Cookie 走官方授权页换 `start_token`，无需扫码，失败静默）；② 「QQ 官方登录」纯 HTTP 投屏 QQ 二维码，手机 QQ 扫码后自动完成授权并换取 `start_token`（无需浏览器内核）；③ 纯 HTTP 授权被拦截时用「网页扫码登录」无头浏览器注入主态 Cookie 打开授权页、投屏二维码兜底。两条新链路都会校验扫码 QQ 与账号 `uin` 一致，不一致拒绝写入；手工导入 Token 入口保留在弹窗内。
+- 新增 `src/app/sessions/start_login.py`（纯 HTTP 扫码协议、`StartBrowserQrSession`、`derive_start_token`）与 `tests/test_start_login.py`（17 项）。
+
+### 变更
+
+- 账号页 START 行按钮由「导入 Token」改为「QQ 官方登录」+「网页扫码登录」，图标统一为 `qr_code_2` / `language`；就绪文案改为「已就绪（Token 已保存）」/「未就绪（QQ 主态登录后自动派生，也可扫码获取）」。
+- `auto_fill_derived` 在论坛、心悦之外新增 START 云游戏链路；START 缺失提示改为指向账号页「START 云游戏 → QQ 官方登录」，文档同步（credentials / login-guide / web-ui / start_dnf_cloud_welfare）。
+
 ## [6.0.8] - 2026-12-25
 
 ### 修复

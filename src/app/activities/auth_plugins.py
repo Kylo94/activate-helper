@@ -101,7 +101,8 @@ def _start(
     token = parse_start_token(ctx.credentials.get("start_token", ""))
     if not token:
         raise ActivityError(
-            "未配置 START 云游戏 start_token，请在账号页「START 云游戏 → 导入 Token」写入"
+            "未配置 START 云游戏 start_token，请在账号页「START 云游戏 → QQ 官方登录」"
+            "扫码获取（或手工导入 Token）"
         )
     merged_headers = {**headers, "start_token": token}
     return merged_headers, params, body

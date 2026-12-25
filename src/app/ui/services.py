@@ -159,7 +159,7 @@ CHANNEL_PURPOSES = {
     "helper": "编年史、心悦周礼包等活动必需",
     "bbs": "主态登录后自动补齐，一般无需手动扫",
     "xinyue": "道聚城登录后自动补齐，一般无需手动扫",
-    "start": "START 云游戏活动，QQ 主态 skey 不能替代",
+    "start": "START 云游戏活动，可扫码获取；主态登录后尝试自动派生",
 }
 # 需要手动扫码的主渠道（引导条第 ② 步据此判断完成度），论坛/心悦为派生渠道不计入。
 PRIMARY_QR_CHANNELS = ("qq", "djc", "helper")
@@ -170,7 +170,7 @@ CHANNEL_ACTION_LABELS = {
     "bbs": "论坛登录",
     "xinyue": "心悦登录",
     "helper": "QQ 官方登录",
-    "start": "导入 Token",
+    "start": "QQ 官方登录",
 }
 CHANNEL_ACTION_ICONS = {
     "qq": "qr_code_2",
@@ -178,7 +178,7 @@ CHANNEL_ACTION_ICONS = {
     "bbs": "login",
     "xinyue": "login",
     "helper": "qr_code_2",
-    "start": "key",
+    "start": "qr_code_2",
 }
 # 三个主渠道各有两个登录入口：官方纯 HTTP 扫码，以及备用网页/回填登录。
 PRIMARY_CHANNEL_ACTIONS: dict[str, tuple[tuple[str, str], tuple[str, str]]] = {
@@ -1372,6 +1372,77 @@ class DjcQrSession:
             self._done.set()
 
 
+@dataclass
+class StartQrSession:
+    """管理一次 START 云游戏纯 HTTP QQ 扫码，线程安全地取图与轮询 ``start_token``。
+
+    与 ``MainQrSession`` / ``HelperQrSession`` 接口一致；区别是无需 playwright，
+    成功后拿到 ``StartToken``（含 QQ 号用于账号一致性校验）。
+    """
+
+    timeout: float = 180
+    expected_uin: str = ""
+    trust_env: bool = False
+    _qr_image: bytes | None = None
+    _qr_updated: float = 0.0
+    _token: Any = None
+    _error: str = ""
+    _stop: threading.Event = field(default_factory=threading.Event)
+    _done: threading.Event = field(default_factory=threading.Event)
+    _lock: threading.Lock = field(default_factory=threading.Lock)
+    _thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._worker, daemon=True)
+        self._thread.start()
+
+    def _set_qr(self, image: bytes) -> None:
+        with self._lock:
+            self._qr_image = image
+            self._qr_updated = time.monotonic()
+
+    def get_qr(self) -> tuple[bytes | None, float]:
+        with self._lock:
+            return self._qr_image, time.monotonic() - self._qr_updated
+
+    def get_result(self) -> tuple[bool, Any, str]:
+        with self._lock:
+            return self._done.is_set(), self._token, self._error
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._done.set()
+
+    def _worker(self) -> None:
+        try:
+            from app.sessions.start_login import (
+                build_start_session,
+                collect_start_token_http,
+                start_qr,
+            )
+
+            session = build_start_session(trust_env=self.trust_env)
+            try:
+                state = start_qr(session)
+                self._set_qr(state.png)
+                token = collect_start_token_http(
+                    session,
+                    state,
+                    expected_uin=self.expected_uin,
+                    timeout=self.timeout,
+                    is_stopped=self._stop.is_set,
+                )
+                with self._lock:
+                    self._token = token
+            finally:
+                session.close()
+        except Exception as exc:  # noqa: BLE001
+            with self._lock:
+                self._error = f"扫码失败：{exc}"
+        finally:
+            self._done.set()
+
+
 # ---- 派生凭证静默补齐（登录成功后自动串联） ----
 
 
@@ -1407,17 +1478,65 @@ def try_xinyue_reuse(account_id: int, settings: Settings) -> bool:
         return False
 
 
+def try_start_silent(account_id: int, settings: Settings) -> bool:
+    """用已存 QQ 主态 Cookie 在无头浏览器里尝试派生 START Token；成功返回 True。
+
+    仅在账号还没有 ``start_token`` 时尝试，避免每次登录都拉起浏览器；
+    无浏览器内核、未授权或超时一律静默返回 False，不打断主登录。
+    """
+    try:
+        from app.sessions.start_login import derive_start_token
+
+        if list_credentials(account_id, settings).get("start_token"):
+            return False
+        saved = load_session_cookies(account_id, settings)
+        if not (saved.get("p_skey") or saved.get("skey")):
+            return False
+        token = derive_start_token(saved, trust_env=settings.helper_qr_trust_env)
+        if token is None or not token.start_token:
+            return False
+        account = get_account(account_id)
+        if account is not None and account.uin:
+            from app.sessions.start_login import check_uin_matches
+
+            check_uin_matches(token.uin, account.uin)
+        set_credential(account_id, "start_token", token.start_token, settings)
+        return True
+    except Exception:  # noqa: BLE001  派生凭证失败不影响主登录
+        return False
+
+
+def do_start_token_import(account_id: int, token: Any, settings: Settings) -> str:
+    """写入 START 扫码/派生得到的 ``start_token``，并校验扫码 QQ 与目标账号一致。"""
+    from app.activities.start_common import parse_start_token
+    from app.sessions.start_login import StartToken, check_uin_matches
+
+    if isinstance(token, StartToken):
+        value = parse_start_token(token.start_token)
+        account = get_account(account_id)
+        if account is not None and account.uin:
+            check_uin_matches(token.uin, account.uin)
+    else:
+        value = parse_start_token(str(token))
+    if not value:
+        raise ValueError("未获取到有效的 START start_token")
+    set_credential(account_id, "start_token", value, settings)
+    return value
+
+
 def auto_fill_derived(account_id: int, settings: Settings) -> dict[str, bool]:
     """登录成功后自动补齐可派生的渠道凭证。
 
     - 论坛：主态 skey 静默登录 → ``bbs_cookie``
     - 心悦：道聚城票据复用 → ``xy_openid`` / ``xy_token``
+    - START：主态 Cookie 在无头浏览器里走 QQ 授权 → ``start_token``
 
-    两条链路彼此独立、失败互不影响；返回各自是否补齐成功，供 UI 提示。
+    三条链路彼此独立、失败互不影响；返回各自是否补齐成功，供 UI 提示。
     """
     return {
         "bbs": try_bbs_silent(account_id, settings),
         "xinyue": try_xinyue_reuse(account_id, settings),
+        "start": try_start_silent(account_id, settings),
     }
 
 
