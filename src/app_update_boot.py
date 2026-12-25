@@ -92,6 +92,56 @@ def _canonical_bytes(payload: dict[str, Any]) -> bytes:
     ).encode("utf-8")
 
 
+def _version_key(text: str) -> tuple[int, ...]:
+    """数字版本键；尾部 0 忽略，5.0 与 5.0.0 视为同版本。"""
+    parts: list[int] = []
+    for chunk in str(text or "").strip().lstrip("vV").split("."):
+        digits = "".join(ch for ch in chunk if ch.isdigit())
+        if not digits:
+            break
+        parts.append(int(digits))
+    while len(parts) > 1 and parts[-1] == 0:
+        parts.pop()
+    return tuple(parts)
+
+
+def bundled_app_version() -> str:
+    """读取随客户端内置的版本号（不导入 app，避免提前装载内置包）。"""
+    candidates: list[Path] = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if isinstance(meipass, str) and meipass:
+        candidates.append(Path(meipass) / "app" / "pyproject.toml")
+    candidates.append(Path(__file__).resolve().parents[1] / "pyproject.toml")
+    try:
+        import tomllib
+    except ImportError:  # pragma: no cover - Python 3.11+ 始终可用
+        return ""
+    for path in candidates:
+        try:
+            with path.open("rb") as file:
+                value = tomllib.load(file).get("project", {}).get("version")
+        except (OSError, ValueError):
+            continue
+        if value:
+            return str(value)
+    return ""
+
+
+def overlay_client_is_older(manifest: dict[str, Any]) -> bool:
+    """覆盖包针对的客户端版本是否低于当前内置客户端版本。
+
+    否则旧版本（如 3.x）热更新会覆盖新版客户端代码，把 5.0 降级回 3.x。
+    """
+    raw = manifest.get("client_version")
+    if not isinstance(raw, str) or not raw.strip():
+        return False
+    candidate = _version_key(raw)
+    baseline = _version_key(bundled_app_version())
+    if not candidate or not baseline:
+        return False
+    return candidate < baseline
+
+
 # ---- 纯标准库 Ed25519 验签兜底（cryptography 原生扩展不可用时）----
 # Windows 出错的 exe 若缺 cryptography.hazmat.bindings._rust，连启动引导器都会
 # 在 import cryptography 时崩溃。这里用 RFC 8032 的纯 Python 实现兜底，确保
@@ -230,6 +280,9 @@ def verify_overlay_dir(
         return False
     if bootstrap < 1 or bootstrap > BUNDLE_SCHEMA or version <= 0:
         return False
+    if overlay_client_is_older(manifest):
+        # 旧客户端的热更新包不能覆盖当前更新的内置代码。
+        return False
     files = manifest.get("files")
     if not isinstance(files, dict) or "app/__init__.py" not in files:
         return False
@@ -332,6 +385,12 @@ def install_overlay(
         active, actual_base, public_key_b64=public_key_b64
     )
     if resolved is None:
+        for key in (
+            "DNF_APP_OVERLAY_ROOT",
+            "DNF_APP_OVERLAY_VERSION",
+            "DNF_APP_OVERLAY_CLIENT_VERSION",
+        ):
+            os.environ.pop(key, None)
         return None
     root, manifest = resolved
     os.environ["DNF_APP_OVERLAY_ROOT"] = str(root)

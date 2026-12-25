@@ -32,7 +32,7 @@ docker compose up -d
 | Linux x64 | `ubuntu-22.04` | `dnf-helper-<版本>-linux-x64` |
 | macOS arm64 | `macos-15` | `dnf-helper-<版本>-macos-arm64.zip`（内含 `.app`） |
 
-产物文件名会带上版本号（如 `dnf-helper-5.0.0-windows-x64.exe`），下载后能直接分辨版本；包内可执行文件仍叫 `dnf-helper` / `dnf-helper.exe` / `dnf-helper.app`，不随版本变化。构建前会由 `packaging/render_icon.py` 重新生成图标资源。
+产物文件名会带上版本号（如 `dnf-helper-6.0.0-windows-x64.exe`），下载后能直接分辨版本；包内可执行文件仍叫 `dnf-helper` / `dnf-helper.exe` / `dnf-helper.app`，不随版本变化。构建前会由 `packaging/render_icon.py` 重新生成图标资源。
 
 - **全部精简打包**：Windows / Linux 是 PyInstaller 单文件，macOS 是 `.app` 应用包（均为 `packaging/dnf-helper.spec` 产出，macOS 再由 `packaging/build_app.py` 压成 zip）。所有包都**不含 Playwright 驱动与浏览器内核**；需要浏览器能力时，在客户端启动器的「诊断 → 浏览器内核」页**手动点击「下载浏览器」**：从授权服务器免费拉取对应平台的 Playwright 驱动（Python 包 + node + cli.js，约 40–52MB）到 `~/.dnf-helper/playwright-runtime/`，随后优先复用系统已装的 Google Chrome / Microsoft Edge（Playwright 通过 `channel` 驱动，无需再下内核）；没有系统浏览器才下载 Chromium（约 136–184MB，不再附带 Headless Shell，无头扫码使用 Chromium 新无头模式）。
 - 下载的内核统一放在启动器（exe）旁 `browsers/`（macOS 为 `.app/Contents/MacOS/browsers`）；旧版 `.local-browsers` 会自动迁移复用，目录不可写时退回 `~/.dnf-helper/browsers/`。日常扫码领取完全不需要内核。
@@ -56,16 +56,16 @@ Release 还附带 `SHA256SUMS.txt`，下载后可核对完整性。tag 版本必
 打包版无需 Python 或 uv，下载后直接运行：
 
 ```bash
-# 以下以 5.0.0 为例，实际文件名中的版本号与下载的 Release 版本一致。
+# 以下以 6.0.0 为例，实际文件名中的版本号与下载的 Release 版本一致。
 
 # Linux（裸可执行文件）
-chmod +x dnf-helper-5.0.0-linux-x64
-./dnf-helper-5.0.0-linux-x64 --help
-./dnf-helper-5.0.0-linux-x64 ui
+chmod +x dnf-helper-6.0.0-linux-x64
+./dnf-helper-6.0.0-linux-x64 --help
+./dnf-helper-6.0.0-linux-x64 ui
 
 # Windows（PowerShell）
-.\dnf-helper-5.0.0-windows-x64.exe --help
-.\dnf-helper-5.0.0-windows-x64.exe ui
+.\dnf-helper-6.0.0-windows-x64.exe --help
+.\dnf-helper-6.0.0-windows-x64.exe ui
 
 # macOS（zip 解压得到 dnf-helper.app，双击即可；命令行走包内可执行文件）
 ./dnf-helper.app/Contents/MacOS/dnf-helper --help
@@ -109,7 +109,7 @@ Windows 直接双击 `dnf-helper-<版本>-windows-x64.exe`（无命令行参数�
 
 1. 服务端上传并发布热更新包：在服务端仓库执行 `./client_publish.sh`（脚本会把客户端 `src/app` 下的 `.py` / 内置活动定义 `.json` 与 `pyproject.toml` 上传到服务器 `data/client_app`，再生成签名清单并递增版本；也可在管理后台「活动包 → 客户端热更新包」看到版本并手动发布）。
 2. 启动器启动时只读检查客户端热更新与活动包更新，发现新版在「更新」页显示版本号与一行简短更新内容，点「立即更新」下载；也可执行 `client-update` / `activities-sync`。**客户端热更新对所有用户免费、无需 license**；只有付费活动包（`activities-sync`）需要授权，激活码与授权状态也在启动器「授权」页查看与提交。下载包经 Ed25519 验签与逐文件 sha256 校验后原子写入用户目录 `~/.dnf-helper/app_update/`，并显示服务端签名的一行简短更新内容与「重启客户端」按钮；`vN` 版本目录按数字只保留当前生效版 + 1 个回退版，旧版可在启动器「诊断 → 数据目录」清理。仅通过引导器启动的进程（打包版 / `boot_main` / Docker）会加载覆盖层，直接 `python -m app.cli` 源码开发运行不加载覆盖层、不提示。
-3. 启动时 `src/app_update_boot.py` 会在任何 `app` 模块导入前校验并挂载覆盖层（`sys.meta_path` 优先加载）；覆盖层缺失/损坏/不兼容自动回退内置代码，不影响启动。原生 `cryptography` 扩展缺失时（如旧 Windows exe 报 `No module named cryptography.hazmat.bindings._rust`）自动回退纯标准库 Ed25519 验签，不阻塞引导。
+3. 启动时 `src/app_update_boot.py` 会在任何 `app` 模块导入前校验并挂载覆盖层（`sys.meta_path` 优先加载）；覆盖层缺失/损坏/不兼容自动回退内置代码，不影响启动。原生 `cryptography` 扩展缺失时（如旧 Windows exe 报 `No module named cryptography.hazmat.bindings._rust`）自动回退纯标准库 Ed25519 验签，不阻塞引导。**防降级校验**：启动器安装与引导器加载都会比较热更新包的 `client_version` 与当前内置客户端版本，低于当前客户端的旧包（如服务端残留的 3.x 包）一律忽略，避免新版客户端被旧热更新覆盖；已落盘的旧覆盖目录同样跳过并回退到内置代码。
 4. **Windows 重启与进程隔离**：PyInstaller 6.x onefile 的 `_PYI_ARCHIVE_FILE` / `_PYI_APPLICATION_HOME_DIR` 会让子进程复用父进程的 `_MEI` 临时目录；重启客户端与启动后台主服务时均设置 `PYINSTALLER_RESET_ENVIRONMENT=1`，Windows 冻结版以独立分离进程启动，避免新旧进程争抢同一解压目录导致「failed to remove temporary directory _MEI...」或重启后随机缺 `.pyd`。
 
 **能热更新什么**：`src/app` 下的纯 Python 源码（含 `ui/`、`activities/builtin/`、`sessions/` 等）、内置活动定义 JSON、`pyproject.toml` 版本号——绝大多数功能修复与界面调整都覆盖。**哪些仍须整包发版**：`packaging/entrypoint.py` 引导逻辑、`pyproject.toml` 依赖 / Python 版本、原生扩展与打包资源形态变更；热更新包协议不兼容时客户端会拒绝安装并提示更新整包。**注意**：可从免费热更新自愈的最低整包基线是 **v4.0.0**。v3.0.0 及更早客户端的 `app_update.check_update()` / `sync()` 在请求 `/api/v1/client-bundle` 前会先做 license 前置校验，未激活时直接返回「无已激活账号」、根本不发请求，所以即使服务端早已把客户端热更新免费开放，未激活的旧客户端也无法拉到包并自愈；v4.0.0 还包含 PyInstaller 重启隔离、spec 收集 `_rust` 与引导器纯标准库验签兜底等内核级修复。这类问题**热更新解决不了，必须重新触发 GitHub Actions 打包并下载新客户端整包**。客户端检查更新失败/需整包升级时会在启动器「更新」页给出明确原因，不再静默显示「已是最新版本」。

@@ -61,12 +61,28 @@ FULL_UPGRADE_NOTICE = (
 
 def _version_tuple(text: str) -> tuple[int, ...]:
     parts: list[int] = []
-    for chunk in str(text or "").split("."):
+    for chunk in str(text or "").strip().lstrip("vV").split("."):
         digits = "".join(ch for ch in chunk if ch.isdigit())
         if not digits:
             break
         parts.append(int(digits))
+    # 尾部 0 不影响语义：5.0 == 5.0.0
+    while len(parts) > 1 and parts[-1] == 0:
+        parts.pop()
     return tuple(parts)
+
+
+def _bundle_older_than_client(client_version: Any, current: str | None = None) -> bool:
+    """热更新包针对的客户端版本是否低于当前运行的客户端。
+
+    服务端可能残留旧版本（如 3.x）的热更新包：它的热更新序号可能比本地大，
+    但若直接安装会让新版客户端降级回旧代码，必须拒绝。
+    """
+    candidate = _version_tuple(str(client_version or ""))
+    baseline = _version_tuple(APP_VERSION if current is None else current)
+    if not candidate or not baseline:
+        return False
+    return candidate < baseline
 
 
 def full_upgrade_required(version: str | None = None) -> bool:
@@ -132,9 +148,13 @@ def local_info() -> dict[str, Any]:
         version = int(data.get("version", 0))
     except (TypeError, ValueError):
         version = 0
+    client_version = str(data.get("client_version") or manifest.get("client_version") or "")
+    if _bundle_older_than_client(client_version):
+        # 旧客户端留下的降级覆盖包：既不再展示，也不作为本地版本参与比较。
+        return {"version": 0, "client_version": "", "files": 0, "synced_at": ""}
     return {
         "version": version if version > 0 else 0,
-        "client_version": str(data.get("client_version") or manifest.get("client_version") or ""),
+        "client_version": client_version,
         "files": len(manifest.get("files", {})) if isinstance(manifest.get("files"), dict) else 0,
         "synced_at": str(data.get("synced_at") or ""),
     }
@@ -196,6 +216,18 @@ def apply_payload(
     except ValueError as exc:
         return SyncResult(ok=False, reason=str(exc))
 
+    client_version = str(manifest.get("client_version", ""))
+    if _bundle_older_than_client(client_version):
+        return SyncResult(
+            ok=True,
+            updated=False,
+            version=current,
+            client_version=client_version,
+            reason=(
+                f"服务端热更新针对 {client_version}，低于当前客户端 {APP_VERSION}，已忽略"
+            ),
+        )
+
     manifest_files = manifest.get("files")
     if not isinstance(manifest_files, dict) or "app/__init__.py" not in manifest_files:
         return SyncResult(ok=False, reason="热更新包缺少 app/__init__.py")
@@ -229,7 +261,6 @@ def apply_payload(
         if target.exists():
             shutil.rmtree(target, ignore_errors=True)
         staging.rename(target)
-        client_version = str(manifest.get("client_version", ""))
         active = {
             "version": new_version,
             "client_version": client_version,
@@ -315,12 +346,24 @@ def check_update(
         return UpdateCheck(
             reason="服务端响应不是合法 JSON", local_version=local, full_upgrade=needs_full
         )
+    manifest = data.get("manifest") if isinstance(data.get("manifest"), dict) else {}
+    if data.get("updated"):
+        server_client = str(manifest.get("client_version", ""))
+        if _bundle_older_than_client(server_client):
+            return UpdateCheck(
+                available=False,
+                version=int(manifest.get("version", 0) or 0),
+                local_version=local,
+                reason=(
+                    f"服务端热更新针对 {server_client}，低于当前客户端 {APP_VERSION}，已忽略"
+                ),
+                full_upgrade=needs_full,
+            )
     if not data.get("updated"):
         reason = "已是最新版本"
         if needs_full:
             reason = f"客户端 {APP_VERSION} 需整包升级；{FULL_UPGRADE_NOTICE}"
         return UpdateCheck(reason=reason, local_version=local, full_upgrade=needs_full)
-    manifest = data.get("manifest") if isinstance(data.get("manifest"), dict) else {}
     return UpdateCheck(
         available=True,
         version=int(manifest.get("version", 0)),

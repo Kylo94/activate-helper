@@ -41,12 +41,21 @@ def _sign(manifest: dict[str, Any], private: Ed25519PrivateKey) -> str:
     return _b64url(private.sign(canonical))
 
 
-def _manifest(files: dict[str, str], *, version: int = 1, bootstrap: int = 1) -> dict[str, Any]:
+_CLIENT_VERSION = "99.0.0"
+
+
+def _manifest(
+    files: dict[str, str],
+    *,
+    version: int = 1,
+    bootstrap: int = 1,
+    client_version: str = _CLIENT_VERSION,
+) -> dict[str, Any]:
     return {
         "schema": 1,
         "bootstrap": bootstrap,
         "version": version,
-        "client_version": "2.16.1",
+        "client_version": client_version,
         "files": {
             rel: {
                 "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
@@ -63,8 +72,11 @@ def _payload(
     *,
     version: int = 1,
     bootstrap: int = 1,
+    client_version: str = _CLIENT_VERSION,
 ) -> dict[str, Any]:
-    manifest = _manifest(files, version=version, bootstrap=bootstrap)
+    manifest = _manifest(
+        files, version=version, bootstrap=bootstrap, client_version=client_version
+    )
     return {
         "updated": True,
         "manifest": manifest,
@@ -80,17 +92,21 @@ def _write_overlay(
     *,
     version: int = 1,
     bootstrap: int = 1,
+    client_version: str = _CLIENT_VERSION,
 ) -> None:
     root = base / f"v{version}"
     for rel, text in files.items():
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
-    manifest = _manifest(files, version=version, bootstrap=bootstrap)
+    manifest = _manifest(
+        files, version=version, bootstrap=bootstrap, client_version=client_version
+    )
     (base / "active.json").write_text(
         json.dumps(
             {
                 "version": version,
+                "client_version": client_version,
                 "dir": f"v{version}",
                 "manifest": manifest,
                 "signature": _sign(manifest, private),
@@ -218,7 +234,7 @@ def test_apply_payload_installs_atomically_and_is_idempotent_on_version(
     )
     assert result.ok and result.updated
     assert result.version == 1 and result.files == 3
-    assert result.client_version == "2.16.1"
+    assert result.client_version == _CLIENT_VERSION
     assert (base / "v1" / "app" / "feature.py").read_text(encoding="utf-8") == "ANSWER = 42\n"
     active = json.loads((base / "active.json").read_text(encoding="utf-8"))
     assert active["version"] == 1 and active["dir"] == "v1"
@@ -429,3 +445,113 @@ def test_check_update_marks_full_upgrade_for_old_client(
     assert check.full_upgrade is True
     assert "GitHub 打包" in check.reason
     assert "v4.0.0" in check.reason
+
+
+def test_apply_payload_rejects_older_client_bundle(
+    tmp_path: Path, keypair: tuple[str, Ed25519PrivateKey]
+) -> None:
+    """服务端残留的 3.x 热更新包（序号再大）也不能把 5.x 客户端降级。"""
+    pub, private = keypair
+    base = tmp_path / "app_update"
+    payload = _payload(
+        {"app/__init__.py": "OLD = 1\n"},
+        private,
+        version=5,
+        client_version="3.6.3",
+    )
+    result = app_update.apply_payload(payload, base_dir=base, public_key_b64=pub)
+    assert result.ok is True and result.updated is False
+    assert "低于当前客户端" in result.reason
+    assert not (base / "active.json").exists()
+
+
+def test_check_update_ignores_older_server_bundle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """服务端返回低于当前客户端的热更新包时，不提示可更新。"""
+    settings = SimpleNamespace(http_timeout=5.0)
+    monkeypatch.setattr(license_mod, "_server_url", lambda _s: "https://example.test")
+    monkeypatch.setattr(app_update, "local_version", lambda: 0)
+    monkeypatch.setattr(app_update, "APP_VERSION", "5.0.0")
+    manifest = {
+        "schema": 1,
+        "bootstrap": 1,
+        "version": 99,
+        "client_version": "3.6.3",
+        "files": {},
+    }
+    monkeypatch.setattr(
+        app_update.requests,
+        "get",
+        lambda *_a, **_kw: SimpleNamespace(
+            status_code=200,
+            json=lambda: {"updated": True, "manifest": manifest, "notes": "old"},
+            text="",
+        ),
+    )
+    check = app_update.check_update(settings)
+    assert check.available is False
+    assert "低于当前客户端" in check.reason
+    assert check.version == 99
+
+
+def test_local_info_ignores_older_installed_overlay(
+    tmp_path: Path,
+    keypair: tuple[str, Ed25519PrivateKey],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """已落盘的旧客户端覆盖包不再算作生效版本，避免状态显示被降级。"""
+    pub, private = keypair
+    base = tmp_path / "app_update"
+    _write_overlay(
+        base,
+        {"app/__init__.py": "OLD = 1\n"},
+        private,
+        version=8,
+        client_version="3.6.3",
+    )
+    monkeypatch.setattr(app_update, "overlay_base_dir", lambda: base)
+    monkeypatch.setattr(app_update, "APP_VERSION", "5.0.0")
+    info = app_update.local_info()
+    assert info["version"] == 0
+    assert info["client_version"] == ""
+    assert app_update.local_version() == 0
+
+
+def test_overlay_boot_skips_older_client_bundle(
+    tmp_path: Path,
+    keypair: tuple[str, Ed25519PrivateKey],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """启动引导器校验时拒绝旧客户端热更新包，防止 5.x 启动后被覆盖回 3.x。"""
+    pub, private = keypair
+    base = tmp_path / "app_update"
+    files = {"app/__init__.py": "OLD = 1\n"}
+    _write_overlay(
+        base, files, private, version=5, client_version="3.6.3"
+    )
+    monkeypatch.setattr(boot, "bundled_app_version", lambda: "5.0.0")
+    for key in (
+        "DNF_APP_OVERLAY_ROOT",
+        "DNF_APP_OVERLAY_VERSION",
+        "DNF_APP_OVERLAY_CLIENT_VERSION",
+    ):
+        monkeypatch.delenv(key, raising=False)
+    assert boot.install_overlay(base_dir=base, public_key_b64=pub) is None
+    assert "DNF_APP_OVERLAY_ROOT" not in os.environ
+
+    manifest = _manifest(files, version=5, client_version="3.6.3")
+    assert (
+        boot.verify_overlay_dir(
+            base / "v5", manifest, _sign(manifest, private), public_key_b64=pub
+        )
+        is False
+    )
+    assert boot._version_key("5.0") == boot._version_key("5.0.0")
+    assert boot._version_key("5.0.1") > boot._version_key("5.0")
+
+
+def test_bundled_app_version_reads_pyproject() -> None:
+    version = boot.bundled_app_version()
+    assert version
+    assert version[0].isdigit()

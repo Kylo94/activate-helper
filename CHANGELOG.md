@@ -2,6 +2,14 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [6.0.0] - 2026-12-25
+
+### 修复
+
+- **旧热更新包把新版客户端降级回 3.x**：服务端如残留旧版本（如 3.x）的客户端热更新包，其热更新序号可能高于本地（新装客户端本地序号为 0），旧逻辑只比较序号便接受安装，重启后启动引导器加载覆盖层，导致 5.0 客户端运行 3.x 代码、版本号也回退。
+  - `app_update.apply_payload()` / `check_update()` 现在校验热更新包的 `client_version`：**低于当前运行客户端版本的一律忽略**（`local_info()` 也不再展示这类旧覆盖包），启动引导器 `app_update_boot.verify_overlay_dir()` 加载前做同样校验，已落盘的旧覆盖包会被跳过并回退到内置代码。
+  - 如果已被降级：重新下载 v6.0.0 整包即可；也可删除用户目录 `app_update/active.json`（或整个 `app_update/`）后重启恢复内置新版代码。服务端应从当前新版重新执行 `./client_publish.sh` 刷新热更新包。
+
 ## [5.0.0] - 2026-12-25
 
 ### 变更
