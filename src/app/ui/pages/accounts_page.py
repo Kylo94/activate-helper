@@ -330,6 +330,47 @@ def render(settings: Settings) -> None:
             return
         statuses = services.channel_statuses(aid, settings)
         marks = verification_marks(current_verify_result())
+        def render_card(
+            *,
+            title: str,
+            ready: bool,
+            purpose: str,
+            actions: list[tuple[str, str, Callable[..., Any]]],
+            note: str = "",
+            status_icon: str | None = None,
+            status_color: str | None = None,
+        ) -> None:
+            """四张卡片共用的统一结构：状态+标题 → 说明 → 操作按钮（底对齐）。"""
+            cls = "ah-channel-cell ah-channel-primary ah-channel-card"
+            if ready:
+                cls += " is-ready"
+            icon_name = status_icon or ("check_circle" if ready else "radio_button_unchecked")
+            icon_color = status_color or ("positive" if ready else "grey")
+            with ui.element("div").classes(cls):
+                with ui.row().classes("ah-channel-head w-full no-wrap"):
+                    ui.icon(icon_name, color=icon_color, size="18px").tooltip(purpose)
+                    ui.label(title).classes(
+                        "text-sm font-bold ellipsis ah-channel-title"
+                    ).tooltip(purpose)
+                    if ready:
+                        ui.label("已就绪").classes("ah-channel-badge")
+                ui.label(purpose).classes("ah-channel-desc").tooltip(purpose)
+                if note:
+                    ui.label(note).classes("ah-channel-note")
+                with ui.row().classes("ah-channel-actions w-full no-wrap"):
+                    for index, (btn_label, btn_icon, handler) in enumerate(actions):
+                        # 未就绪时主操作高亮为实心主色，次操作为描边；就绪后统一描边
+                        props = (
+                            "unelevated size=sm color=primary"
+                            if index == 0 and not ready
+                            else "outline size=sm"
+                        )
+                        ui.button(
+                            btn_label, icon=btn_icon, on_click=handler
+                        ).classes("ah-btn ah-channel-action").props(props).tooltip(
+                            f"{btn_label}：{title}｜{purpose}"
+                        )
+
         with area:
             with ui.element("div").classes("ah-channel-grid w-full"):
                 for st in statuses:
@@ -337,73 +378,38 @@ def render(settings: Settings) -> None:
                         continue
                     mark = marks.get(st.key) if st.ready else None
                     if mark is not None:
-                        icon_name, icon_color, sub_text, sub_cls, detail = mark
+                        icon_name, icon_color = mark[0], mark[1]
                     else:
                         icon_name = "check_circle" if st.ready else "radio_button_unchecked"
                         icon_color = "positive" if st.ready else "grey"
-                        # 未配置时不再显示技术键名提示
-                        sub_text = "已就绪" if st.ready else ""
-                        sub_cls = (
-                            "text-caption text-positive" if st.ready else "text-caption ah-muted"
-                        )
-                        detail = ""
                     purpose = services.channel_purpose(st.key)
                     step_no = services.channel_step_no(st.key)
                     name = f"{step_no} {st.label}" if step_no else st.label
-                    with ui.row().classes(
-                        "items-start gap-2 q-px-sm q-py-xs ah-channel-cell ah-channel-primary"
-                    ):
-                        ui.icon(icon_name, color=icon_color, size="18px").classes(
-                            "q-mt-xs"
-                        ).tooltip(f"{detail}\n{purpose}" if detail else purpose)
-                        with ui.column().classes("gap-0 flex-1 min-w-0"):
-                            ui.label(name).classes("text-sm font-bold ellipsis").tooltip(purpose)
-                            if sub_text:
-                                ui.label(sub_text).classes(sub_cls)
-                            if st.key == "helper":
-                                ui.label(services.HELPER_LOGIN_NOTE).classes(
-                                    "text-caption ah-muted"
-                                ).style("white-space:normal")
-                            with ui.row().classes("items-center gap-1 flex-wrap q-mt-xs"):
-                                for btn_label, btn_icon, handler in primary_channel_buttons(st.key):
-                                    ui.button(
-                                        btn_label,
-                                        icon=btn_icon,
-                                        on_click=handler,
-                                    ).classes("ah-btn").props(
-                                        "flat size=sm color=primary"
-                                        if not st.ready
-                                        else "flat size=sm"
-                                    ).tooltip(f"{btn_label}：{st.label}｜{purpose}")
-                # COLG 论坛 Cookie：与三个主渠道同版式卡片，跟在助手凭证之后
+                    actions = [
+                        (btn_label, btn_icon, handler)
+                        for btn_label, btn_icon, handler in primary_channel_buttons(st.key)
+                    ]
+                    render_card(
+                        title=name,
+                        ready=st.ready,
+                        purpose=purpose,
+                        actions=actions,
+                        note=services.HELPER_LOGIN_NOTE if st.key == "helper" else "",
+                        status_icon=icon_name,
+                        status_color=icon_color,
+                    )
+                # COLG 论坛 Cookie：同一网格里的第四张卡片，版式与三个主渠道完全一致
                 creds = services.list_credential_values(aid, settings)
                 colg_ready = bool(creds.get(services.COLG_COOKIE_KEY))
-                colg_icon = "check_circle" if colg_ready else "radio_button_unchecked"
                 colg_purpose = "COLG 活动帖登录态，保存后监控脚本可直接读取"
-                with ui.row().classes(
-                    "items-start gap-2 q-px-sm q-py-xs ah-channel-cell ah-channel-primary"
-                ):
-                    ui.icon(
-                        colg_icon,
-                        color="positive" if colg_ready else "grey",
-                        size="18px",
-                    ).classes("q-mt-xs").tooltip(colg_purpose)
-                    with ui.column().classes("gap-0 flex-1 min-w-0"):
-                        ui.label("COLG 论坛 Cookie").classes(
-                            "text-sm font-bold ellipsis"
-                        ).tooltip(colg_purpose)
-                        if colg_ready:
-                            ui.label("已保存").classes("text-caption text-positive")
-                        with ui.row().classes("items-center gap-1 flex-wrap q-mt-xs"):
-                            ui.button(
-                                "网页扫码登录",
-                                icon="qr_code",
-                                on_click=open_colg_cookie_dialog,
-                            ).classes("ah-btn").props(
-                                "flat size=sm"
-                                if colg_ready
-                                else "flat size=sm color=primary"
-                            ).tooltip(f"网页扫码登录：COLG 论坛 Cookie｜{colg_purpose}")
+                render_card(
+                    title="COLG 论坛 Cookie",
+                    ready=colg_ready,
+                    purpose=colg_purpose,
+                    actions=[
+                        ("网页扫码登录", "language", open_colg_cookie_dialog)
+                    ],
+                )
         refresh_extra_credentials()
         refresh_guide()
         sync_credentials_changed()

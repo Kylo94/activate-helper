@@ -1110,9 +1110,14 @@ def test_browser_kernel_ready_hints_driver_when_system_browser_exists(
 def test_primary_channels_have_official_and_backup_buttons() -> None:
     """三个主渠道各两个按钮：QQ 官方登录 + 网页/浏览器/扫码回填备用入口。"""
     assert services.PRIMARY_CHANNEL_ACTIONS == {
-        "qq": (("QQ 官方登录", "qr_code"), ("网页扫码登录", "open_in_browser")),
-        "djc": (("QQ 官方登录", "login"), ("浏览器网页登录", "open_in_browser")),
-        "helper": (("QQ 官方登录", "qr_code"), ("扫码回填登录", "link")),
+        "qq": (("QQ 官方登录", "qr_code_2"), ("网页扫码登录", "language")),
+        "djc": (("QQ 官方登录", "qr_code_2"), ("浏览器网页登录", "language")),
+        "helper": (("QQ 官方登录", "qr_code_2"), ("扫码回填登录", "qr_code_scanner")),
+    }
+    # 同名动作图标全站一致：三个「QQ 官方登录」同一图标
+    assert {v[0][1] for v in services.PRIMARY_CHANNEL_ACTIONS.values()} == {"qr_code_2"}
+    assert {v[1][1] for k, v in services.PRIMARY_CHANNEL_ACTIONS.items() if k != "helper"} == {
+        "language"
     }
     assert (
         services.HELPER_LOGIN_NOTE
@@ -1202,20 +1207,36 @@ def test_login_channel_header_buttons_share_same_style() -> None:
 
 
 def test_colg_card_matches_primary_channel_card_style() -> None:
-    """COLG 论坛卡片与三个主渠道使用相同的卡片类名、图标尺寸和按钮规格。"""
+    """四张渠道卡片共用同一渲染函数与结构：状态+标题 / 说明 / 底部按钮行。"""
     from app.ui.pages import accounts_page
 
     source = Path(accounts_page.__file__).read_text(encoding="utf-8")
     start = source.index("def refresh_credentials")
     end = source.index("def refresh_extra_credentials", start)
     block = source[start:end]
-    colg_at = block.index("COLG 论坛 Cookie")
-    colg_block = block[colg_at:]
-    # 卡片外壳与主渠道一致：同一网格单元类名，且使用相同的图标尺寸与按钮规格
-    prefix = block[:colg_at]
-    assert prefix.rindex("ah-channel-cell ah-channel-primary") > block.index(
-        "if not services.is_primary_channel"
-    )
-    assert 'size="18px"' in colg_block
-    assert "flat size=sm" in colg_block
-    assert "网页扫码登录" in colg_block
+    # 统一渲染函数 render_card，主渠道与 COLG 都调用它
+    assert "def render_card(" in block
+    assert block.count("render_card(") >= 3
+    assert "title=\"COLG 论坛 Cookie\"" in block
+    assert '"网页扫码登录", "language", open_colg_cookie_dialog' in block
+    # 卡片内部结构：标题行、说明行、底部等宽按钮行
+    assert "ah-channel-head w-full no-wrap" in block
+    assert "ah-channel-desc" in block
+    assert "ah-channel-actions w-full no-wrap" in block
+    assert "ah-channel-action" in block
+    assert 'size="18px"' in block
+    # 主操作实心、次操作描边；就绪后统一描边
+    assert '"unelevated size=sm color=primary"' in block
+    assert '"outline size=sm"' in block
+
+
+def test_channel_cards_use_two_by_two_grid() -> None:
+    """四张卡片按 2 列 × 2 行排布，不再横着挤成一行；窄屏退回单列。"""
+    from app.ui import theme
+
+    css = Path(theme.__file__).read_text(encoding="utf-8")
+    assert "grid-template-columns: repeat(2, minmax(0, 1fr))" in css
+    assert "align-items: stretch" in css
+    assert ".ah-channel-card" not in css  # 不额外分叉样式，避免卡片两套外观
+    assert ".ah-channel-actions" in css and "margin-top: auto" in css
+    assert "@media (max-width: 720px)" in css

@@ -371,16 +371,51 @@ body {
 .ah-account-chip .ah-btn { border-radius: 999px; }
 .ah-channel-row { border-bottom: 1px solid var(--ah-border); }
 .ah-channel-row:last-child { border-bottom: none; }
+/* 登录渠道卡片：2 列 × 2 行，四张卡片共用同一套内部结构 */
 .ah-channel-grid {
-  display: grid; gap: 6px 10px;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  display: grid; gap: 10px 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+}
+@media (max-width: 720px) {
+  .ah-channel-grid { grid-template-columns: 1fr; }
 }
 .ah-channel-cell {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 12px 14px;
   border: 1px solid var(--ah-border); border-radius: 10px;
   background: var(--ah-surface-2); min-width: 0;
+  transition: border-color .15s ease, box-shadow .15s ease;
 }
 .ah-channel-cell.ah-channel-primary { border-left: 3px solid var(--ah-primary); }
+.ah-channel-cell.is-ready { border-left-color: var(--ah-positive); }
+.ah-channel-cell:hover { box-shadow: var(--ah-shadow); }
 .ah-channel-cell.ah-channel-derived { opacity: .78; }
+.ah-channel-head { display: flex; align-items: center; gap: 6px; min-height: 22px; }
+.ah-channel-title { flex: 1; min-width: 0; line-height: 1.3; }
+.ah-channel-badge {
+  flex: none; padding: 1px 7px; border-radius: 999px;
+  font-size: .68rem; font-weight: 700; line-height: 1.5;
+  color: var(--ah-positive); background: rgba(22,163,74,.12);
+  border: 1px solid rgba(22,163,74,.25);
+}
+.ah-channel-desc {
+  font-size: .75rem; line-height: 1.4; color: var(--ah-text-dim);
+  min-height: 1.4em;
+}
+.ah-channel-note {
+  font-size: .72rem; line-height: 1.4; color: var(--ah-text-dim);
+  padding: 4px 8px; border-radius: 6px;
+  background: var(--ah-primary-soft); white-space: normal;
+}
+.ah-channel-actions {
+  display: flex; align-items: stretch; gap: 8px;
+  margin-top: auto; padding-top: 4px;
+}
+.ah-channel-action { flex: 1 1 0; min-width: 0; }
+.ah-channel-action .q-btn__content {
+  flex-wrap: nowrap; white-space: nowrap; font-size: .78rem;
+}
 /* 道聚城绑定角色：紧跟「登录渠道」标题右侧的空白处 */
 .ah-role-inline {
   border-left: 1px solid var(--ah-border); padding-left: 12px;

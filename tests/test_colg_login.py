@@ -59,7 +59,7 @@ def test_accounts_page_colg_entry_is_login_button() -> None:
     src = Path(accounts_page.__file__).read_text(encoding="utf-8")
     assert "ah-channel-cell ah-channel-primary" in src
     assert '"网页扫码登录"' in src
-    assert "on_click=open_colg_cookie_dialog" in src
+    assert '("网页扫码登录", "language", open_colg_cookie_dialog)' in src
     assert '[("登录", "qr_code", open_colg_cookie_dialog)]' not in src
     assert '[("导入 Cookie"' not in src
     # COLG 不再出现在「其他登录导入方式」里
