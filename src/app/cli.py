@@ -193,17 +193,16 @@ def _build_parser() -> argparse.ArgumentParser:
     web.add_argument("--port", type=int, default=8080, help="监听端口，默认 8080")
     web.add_argument("--show", action="store_true", help="启动后自动打开浏览器")
 
-    lic = sub.add_parser("license-activate", help="用激活码为指定账号激活授权")
-    lic.add_argument("--account", type=int, required=True, help="账号 ID（见 accounts）")
+    lic = sub.add_parser("license-activate", help="用激活码激活本机授权（直接绑定机器码，无需 QQ）")
     lic.add_argument("--code", required=True, help="激活码 DH-XXXX-XXXX-XXXX")
+    # 兼容旧命令行：--account 已不需要，保留参数但忽略
+    lic.add_argument("--account", type=int, help=argparse.SUPPRESS)
 
-    lic_status = sub.add_parser("license-status", help="查看账号授权状态")
-    lic_status.add_argument("--account", type=int, help="账号 ID；不填则列出全部")
+    lic_status = sub.add_parser("license-status", help="查看本机授权状态")
+    lic_status.add_argument("--account", type=int, help=argparse.SUPPRESS)
 
     sync_parser = sub.add_parser("activities-sync", help="从授权服务器同步收费活动")
-    sync_parser.add_argument(
-        "--account", type=int, help="账号 ID；不填则取第一个有有效授权、且已缓存 license 的账号"
-    )
+    sync_parser.add_argument("--account", type=int, help=argparse.SUPPRESS)
 
     sub.add_parser(
         "client-update", help="从授权服务器下载客户端热更新（免费，无需重装客户端）"
@@ -239,29 +238,20 @@ def _cmd_accounts() -> int:
     return 0
 
 
-def _account_qq(account_id: int) -> str:
-    """从账号 ID 取归一化 QQ（license 与服务端统一用 qq_plain）。"""
-    from app.http.tencent import qq_plain
-
-    account = get_account(account_id)
-    if account is None:
-        raise ValueError(f"账号 #{account_id} 不存在")
-    qq = qq_plain(account.uin)
-    if not qq:
-        raise ValueError(f"账号 #{account_id} 的 QQ 为空")
-    return qq
-
-
 def _cmd_license_activate(args: argparse.Namespace, settings: Settings) -> int:
     from app import license as license_mod
     from app.machine_id import get_machine_id
 
-    qq = _account_qq(args.account)
-    result = license_mod.activate(args.code, qq, settings, machine_id=get_machine_id())
+    result = license_mod.activate(
+        args.code,
+        license_mod.MACHINE_LICENSE_KEY,
+        settings,
+        machine_id=get_machine_id(),
+    )
     if not result.valid:
         print(f"激活失败：{result.reason}")
         return 1
-    print(f"激活成功：QQ={qq}  到期={result.expires_at}  等级={result.tier}")
+    print(f"激活成功：本机授权（已绑定当前机器码）  到期={result.expires_at}  等级={result.tier}")
     return 0
 
 
@@ -269,64 +259,46 @@ def _cmd_license_status(args: argparse.Namespace, settings: Settings) -> int:
     from app import license as license_mod
     from app.machine_id import get_machine_id
 
-    rows = list_accounts()
-    if args.account is not None:
-        rows = [a for a in rows if a.id == args.account]
-    if not rows:
-        print("暂无账号。")
-        return 0
-
-    from app.http.tencent import qq_plain
-
     mid = get_machine_id()
-    for account in rows:
-        qq = qq_plain(account.uin)
-        status = license_mod.license_status(qq, settings, machine_id=mid)
-        if status.valid:
-            print(
-                f"#{account.id} {account.name} QQ={qq}  有效  到期={status.expires_at}"
-                f"  剩余={status.remaining_text}"
-            )
-        else:
-            print(f"#{account.id} {account.name} QQ={qq}  无效：{status.reason}")
+    active = license_mod.resolve_active_license(settings, machine_id=mid)
+    if active is not None:
+        qq, _token, status = active
+        who = f"QQ={qq}" if qq else "本机授权"
+        print(
+            f"{who}  有效  到期={status.expires_at}"
+            f"  剩余={status.remaining_text}"
+        )
+        return 0
+    from app.desktop.license_view import _failure_status
+
+    print(f"本机授权  无效：{_failure_status(settings, mid)}")
     return 0
 
 
 def _cmd_activities_sync(args: argparse.Namespace, settings: Settings) -> int:
-    """从授权服务器同步收费活动到本地缓存。"""
+    """从授权服务器同步收费活动到本地缓存（使用本机有效授权，不依赖账号 QQ）。"""
     from app import license as license_mod
     from app.activities import remote
-    from app.http.tencent import qq_plain
     from app.machine_id import get_machine_id
 
     mid = get_machine_id()
-    accounts = list_accounts()
-    if args.account is not None:
-        accounts = [a for a in accounts if a.id == args.account]
-        if not accounts:
-            print(f"账号 #{args.account} 不存在")
-            return 1
-
-    last_reason = "无已激活账号"
-    for account in accounts:
-        qq = qq_plain(account.uin)
-        if license_mod.load_license(qq, settings) is None:
-            continue
-        result = remote.sync(settings, qq, machine_id=mid, on_progress=print)
-        if result.ok:
-            if result.updated:
-                cleaned = f"，清理 {result.removed} 个过期活动" if result.removed else ""
-                print(
-                    f"同步成功：版本 {result.version}，{result.files} 个收费活动已写入本地缓存"
-                    f"{cleaned}"
-                )
-            else:
-                print(f"无需同步：{result.reason}")
-            return 0
-        # 该账号授权不可用，尝试下一个账号
-        last_reason = result.reason
-
-    print(f"未找到可同步的有效授权：{last_reason}")
+    active = license_mod.resolve_active_license(settings, machine_id=mid)
+    if active is None:
+        print("未找到可同步的有效授权：未激活本机授权（请先执行 license-activate）")
+        return 1
+    qq, _token, _status = active
+    result = remote.sync(settings, qq, machine_id=mid, on_progress=print)
+    if result.ok:
+        if result.updated:
+            cleaned = f"，清理 {result.removed} 个过期活动" if result.removed else ""
+            print(
+                f"同步成功：版本 {result.version}，{result.files} 个收费活动已写入本地缓存"
+                f"{cleaned}"
+            )
+        else:
+            print(f"无需同步：{result.reason}")
+        return 0
+    print(f"同步失败：{result.reason}")
     return 1
 
 

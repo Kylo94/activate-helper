@@ -202,70 +202,61 @@ def _atomic_write(path: Path, raw: bytes) -> None:
     tmp.replace(path)
 
 
+def _auth_headers(token: str, qq: str, mid: str) -> dict[str, str]:
+    """机器码授权的 qq 为空串：此时不发送 X-QQ，服务端按机器码校验。"""
+    headers = {"X-License": token, "X-Machine-Id": mid}
+    if qq:
+        headers["X-QQ"] = qq
+    return headers
+
+
 def check_update(settings: Settings, *, timeout: float | None = None) -> UpdateCheck:
     """只读检查云端活动包是否有新版本：不下载、不验签、不写盘。
 
-    复用与 sync_on_start 相同的取凭证策略（遍历账号取第一份本地 license）。
+    优先使用不绑 QQ 的机器级授权，兼容旧版按账号 QQ 保存的授权。
     任何失败（无 license / 未配置服务器 / 网络 / 403）都静默返回
     ``available=False``，由 reason 记录原因供日志使用，绝不打扰免费用户。
     """
-    from app.accounts import list_accounts
-    from app.http.tencent import qq_plain
-
     local = local_version(settings)
     try:
         url = license_mod._server_url(settings)
     except ValueError as exc:
         return UpdateCheck(reason=str(exc), local_version=local)
 
-    for account in list_accounts():
-        qq = qq_plain(account.uin)
-        row = license_mod.load_license(qq, settings)
-        if row is None:
-            continue
-        # 本地离线验签：失效的 license 不发起网络请求
-        if not license_mod.license_status(qq, settings).valid:
-            continue
-        try:
-            from app.security import decrypt_secret
-
-            token = decrypt_secret(row.token_enc, settings.secret_key)
-        except Exception:  # noqa: BLE001 - 解密失败视为无授权
-            continue
-        try:
-            resp = requests.get(
-                f"{url}/api/v1/bundle",
-                params={"version": local},
-                headers={
-                    "X-License": token,
-                    "X-QQ": qq,
-                    "X-Machine-Id": get_machine_id(),
-                },
-                timeout=timeout or settings.http_timeout,
-            )
-        except requests.RequestException as exc:
-            return UpdateCheck(reason=f"连接授权服务器失败：{exc}", local_version=local)
-        if resp.status_code != 200:
-            return UpdateCheck(reason=f"服务端返回 {resp.status_code}", local_version=local)
-        try:
-            payload = resp.json()
-        except ValueError:
-            return UpdateCheck(reason="服务端响应不是合法 JSON", local_version=local)
-        if not payload.get("updated"):
-            return UpdateCheck(reason="已是最新版本", local_version=local)
-        manifest = payload.get("manifest")
-        cloud_version = manifest.get("version", 0) if isinstance(manifest, dict) else 0
-        from app.update_notes import short_notes
-
-        raw_notes = payload.get("notes") or (
-            manifest.get("notes") if isinstance(manifest, dict) else ""
+    mid = get_machine_id()
+    active = license_mod.resolve_active_license(settings, machine_id=mid)
+    if active is None:
+        return UpdateCheck(reason="未激活本机授权", local_version=local)
+    qq, token, _status = active
+    try:
+        resp = requests.get(
+            f"{url}/api/v1/bundle",
+            params={"version": local},
+            headers=_auth_headers(token, qq, mid),
+            timeout=timeout or settings.http_timeout,
         )
-        return UpdateCheck(
-            available=True, version=int(cloud_version), local_version=local,
-            reason="发现新版本",
-            notes=short_notes(raw_notes),
-        )
-    return UpdateCheck(reason="无已激活账号", local_version=local)
+    except requests.RequestException as exc:
+        return UpdateCheck(reason=f"连接授权服务器失败：{exc}", local_version=local)
+    if resp.status_code != 200:
+        return UpdateCheck(reason=f"服务端返回 {resp.status_code}", local_version=local)
+    try:
+        payload = resp.json()
+    except ValueError:
+        return UpdateCheck(reason="服务端响应不是合法 JSON", local_version=local)
+    if not payload.get("updated"):
+        return UpdateCheck(reason="已是最新版本", local_version=local)
+    manifest = payload.get("manifest")
+    cloud_version = manifest.get("version", 0) if isinstance(manifest, dict) else 0
+    from app.update_notes import short_notes
+
+    raw_notes = payload.get("notes") or (
+        manifest.get("notes") if isinstance(manifest, dict) else ""
+    )
+    return UpdateCheck(
+        available=True, version=int(cloud_version), local_version=local,
+        reason="发现新版本",
+        notes=short_notes(raw_notes),
+    )
 
 
 def sync_on_start(
@@ -274,38 +265,26 @@ def sync_on_start(
     timeout: float | None = None,
     on_progress: Callable[[str], None] | None = None,
 ) -> SyncResult:
-    """启动自动同步：遍历已保存 license 的账号，取第一个有效者同步一次。
+    """启动自动同步：使用本机第一份有效授权同步一次。
 
     没有任何 license、服务器未配置、网络失败都静默降级（返回 ok=False），
     不影响免费用户启动；已缓存活动始终按活动自身时间窗运行。
     ``on_progress`` 可选，用于 UI 手动同步时回传进度阶段。
     """
-    from app.accounts import list_accounts
-    from app.http.tencent import qq_plain
-
     try:
         license_mod._server_url(settings)
     except ValueError:
         return SyncResult(ok=False, reason="未配置授权服务器")
 
-    failures: list[str] = []
-    for account in list_accounts():
-        qq = qq_plain(account.uin)
-        if license_mod.load_license(qq, settings) is None:
-            continue
-        result = sync(settings, qq, timeout=timeout, on_progress=on_progress)
-        if result.ok:
-            return result
-        # 有 license 但拉取失败：把真实原因透传出去。此前这里直接 continue，
-        # 全部失败后统一报「无已激活账号」，把「license 已被替换」「服务端拒绝」
-        # 等真正需要用户处理的原因吞掉，已激活用户会被误导成未激活。
-        failures.append(f"QQ {qq}：{result.reason}")
-    if failures:
-        return SyncResult(ok=False, reason="；".join(failures))
-    return SyncResult(ok=False, reason="无已激活账号")
+    active = license_mod.resolve_active_license(settings)
+    if active is None:
+        return SyncResult(ok=False, reason="未激活本机授权")
+    qq, _token, _status = active
+    # 有 license 但拉取失败：把真实原因透传出去，避免已激活用户被误导成未激活。
+    return sync(settings, qq, timeout=timeout, on_progress=on_progress)
 
 
-def sync(settings: Settings, qq: str, *, machine_id: str | None = None,
+def sync(settings: Settings, qq: str = "", *, machine_id: str | None = None,
          timeout: float | None = None,
          public_key_b64: str | None = None,
          on_progress: Callable[[str], None] | None = None) -> SyncResult:
@@ -349,11 +328,7 @@ def sync(settings: Settings, qq: str, *, machine_id: str | None = None,
         resp = requests.get(
             f"{url}/api/v1/bundle",
             params={"version": version},
-            headers={
-                "X-License": token,
-                "X-QQ": qq,
-                "X-Machine-Id": mid,
-            },
+            headers=_auth_headers(token, qq, mid),
             timeout=timeout or settings.http_timeout,
         )
     except requests.RequestException as exc:

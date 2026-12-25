@@ -153,3 +153,73 @@ def test_activate_without_server_url(settings) -> None:
     result = activate("DH-XXXX", "123456", no_url, machine_id="m1")
     assert result.valid is False
     assert "未配置授权服务器" in result.reason
+
+
+def test_machine_license_has_empty_qq_key(settings, keypair) -> None:
+    """机器码授权保存在 qq="" 键下，token 的 qq 也为空串，无需 QQ。"""
+    pub, private = keypair
+    exp = dt.datetime.now(dt.UTC).replace(tzinfo=None) + dt.timedelta(days=1)
+    token = _token(private, _payload(qq="", mid="m1"))
+    save_license("", token, "m1", exp, settings)
+    row = load_license("", settings)
+    assert row is not None and row.machine_id == "m1"
+    status = license_status("", settings, machine_id="m1", public_key_b64=pub)
+    assert status.valid is True
+    # 空 QQ 的 token 不匹配非空 QQ 请求
+    with pytest.raises(ValueError, match="QQ"):
+        verify_token_local(token, qq="123456", machine_id="m1", public_key_b64=pub)
+    with create_session() as db:
+        assert db.query(LicenseRecord).count() == 1
+
+
+def test_resolve_active_license_prefers_machine_then_legacy(
+    settings, keypair, monkeypatch
+) -> None:
+    """优先用机器级授权，兼容旧版按账号 QQ 保存的授权。"""
+    import app.license as lic_mod
+
+    pub, private = keypair
+    exp = dt.datetime.now(dt.UTC).replace(tzinfo=None) + dt.timedelta(days=1)
+    monkeypatch.setattr(lic_mod, "DEFAULT_PUBLIC_KEY_B64", pub)
+    monkeypatch.setattr(lic_mod, "get_machine_id", lambda: "m1")
+    monkeypatch.setattr(lic_mod, "candidate_license_keys", lambda: ["", "123456"])
+    assert lic_mod.resolve_active_license(settings) is None
+
+    save_license(
+        "123456", _token(private, _payload(qq="123456", mid="m1")), "m1", exp, settings
+    )
+    active = lic_mod.resolve_active_license(settings)
+    assert active is not None and active[0] == "123456"
+
+    save_license("", _token(private, _payload(qq="", mid="m1")), "m1", exp, settings)
+    active = lic_mod.resolve_active_license(settings)
+    assert active is not None and active[0] == ""
+    assert active[2].valid is True
+
+
+def test_activate_machine_only_posts_empty_qq(settings, keypair, monkeypatch) -> None:
+    """客户端 activate(qq="") 提交空 QQ + 机器码，返回的 token 也可离线验签。"""
+    import app.license as lic_mod
+
+    pub, private = keypair
+    token = _token(private, _payload(qq="", mid="m1"))
+    captured: dict[str, object] = {}
+
+    class Resp:
+        status_code = 200
+
+        def json(self) -> dict:
+            return {"license": token}
+
+    def fake_post(url: str, *, json: dict, timeout: float) -> Resp:
+        captured.update(json)
+        return Resp()
+
+    monkeypatch.setattr(lic_mod, "DEFAULT_PUBLIC_KEY_B64", pub)
+    monkeypatch.setattr(lic_mod.requests, "post", fake_post)
+    with_server = settings.model_copy(update={"license_server_url": "http://license.test"})
+    result = lic_mod.activate("DH-MACHINE", "", with_server, machine_id="m1")
+    assert result.valid is True
+    assert captured == {"code": "DH-MACHINE", "qq": "", "machine_id": "m1"}
+    row = load_license("", with_server)
+    assert row is not None and row.machine_id == "m1"

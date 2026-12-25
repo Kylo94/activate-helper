@@ -7,6 +7,7 @@ import datetime as dt
 import hashlib
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -319,20 +320,19 @@ def test_sync_without_license_short_circuits(settings: Settings) -> None:
 def test_sync_on_start_keeps_real_failure_reason(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """有 license 但 sync 失败时必须透传真实原因，不能笼统报「无已激活账号」。
+    """有 license 但 sync 失败时必须透传真实原因，不能笼统报「未激活本机授权」。
 
     回归：已激活用户服务端返回「license 已被新激活码替换」，旧逻辑吞掉该原因，
     UI 显示「无激活用户」误导用户以为没激活。
     """
-    from app import accounts as accounts_mod
     from app import license as lic_mod
 
-    class FakeAccount:
-        uin = "o0123456"
-
-    monkeypatch.setattr(accounts_mod, "list_accounts", lambda: [FakeAccount()])
-    monkeypatch.setattr(lic_mod, "load_license", lambda qq, s: object())
     monkeypatch.setattr(lic_mod, "_server_url", lambda s: "http://license.test")
+    monkeypatch.setattr(
+        lic_mod,
+        "resolve_active_license",
+        lambda s, **kw: ("", "tok", SimpleNamespace(valid=True)),
+    )
     failure = remote.SyncResult(
         ok=False, reason="服务端拒绝拉取（403）：license 已被新激活码替换"
     )
@@ -340,21 +340,20 @@ def test_sync_on_start_keeps_real_failure_reason(
     result = remote.sync_on_start(settings)
     assert result.ok is False
     assert "license 已被新激活码替换" in result.reason
-    assert "无已激活账号" not in result.reason
+    assert "未激活本机授权" not in result.reason
 
 
-def test_sync_on_start_no_license_reports_no_account(
+def test_sync_on_start_no_license_reports_unactivated(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """确实没有任何账号持有 license 时，仍报「无已激活账号」。"""
-    from app import accounts as accounts_mod
+    """确实没有有效授权时，报「未激活本机授权」。"""
     from app import license as lic_mod
 
-    monkeypatch.setattr(accounts_mod, "list_accounts", lambda: [])
     monkeypatch.setattr(lic_mod, "_server_url", lambda s: "http://license.test")
+    monkeypatch.setattr(lic_mod, "resolve_active_license", lambda s, **kw: None)
     result = remote.sync_on_start(settings)
     assert result.ok is False
-    assert "无已激活账号" in result.reason
+    assert "未激活本机授权" in result.reason
 
 
 def test_check_update_readonly_detects_new_version(
@@ -373,6 +372,7 @@ def test_check_update_readonly_detects_new_version(
     monkeypatch.setattr(lic_mod, "_server_url", lambda s: "http://license.test")
     # 默认公钥是内置的；测试里用 monkeypatch 让离线验签改用测试公钥
     monkeypatch.setattr(lic_mod, "DEFAULT_PUBLIC_KEY_B64", pub)
+    monkeypatch.setattr(lic_mod, "get_machine_id", lambda: "machine-abc")
     monkeypatch.setattr(remote, "get_machine_id", lambda: "machine-abc")
 
     calls: list[dict[str, Any]] = []
@@ -402,11 +402,10 @@ def test_check_update_no_license_is_silent(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """无 license / 未配置服务器时静默返回，不打扰免费用户。"""
-    from app import accounts as accounts_mod
     from app import license as lic_mod
 
-    monkeypatch.setattr(accounts_mod, "list_accounts", lambda: [])
+    monkeypatch.setattr(lic_mod, "resolve_active_license", lambda s, **kw: None)
     monkeypatch.setattr(lic_mod, "_server_url", lambda s: "http://license.test")
     result = remote.check_update(settings)
     assert result.available is False
-    assert result.reason == "无已激活账号"
+    assert result.reason == "未激活本机授权"

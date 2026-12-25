@@ -8,53 +8,81 @@ from types import SimpleNamespace
 
 from app.core.constants import SUPPORT_QQ_GROUP, USAGE_NOTICE_PARAGRAPHS
 from app.desktop import launcher, license_view
+from app.license import LicenseStatus
 from app.ui import usage_notice
 
 
-def test_account_qq_rejects_empty_and_prefix_only() -> None:
-    """空 uin / 纯字母前缀 / 全 0 不得被当成 QQ（否则客户端兜底成 '0' 去激活）。"""
-    from app.accounts import GameAccount
-
-    def acc(uin: str) -> GameAccount:
-        return GameAccount(id=1, name="t", uin=uin)
-
-    assert license_view.account_qq(None) == ""
-    assert license_view.account_qq(acc("")) == ""
-    assert license_view.account_qq(acc("oOdD")) == ""
-    assert license_view.account_qq(acc("000")) == ""
-    assert license_view.account_qq(acc("0903467977")) == "903467977"
-    assert license_view.account_qq(acc("123456")) == "123456"
-
-
-def test_default_account_prefers_licensed() -> None:
-    """默认授权账号优先落在「有 QQ 且已授权」的号，让已有激活状态立刻可见。"""
+def test_license_state_prefers_machine_license(
+    monkeypatch,
+) -> None:  # type: ignore[no-untyped-def]
+    """启动器授权页直接读取机器码授权，不需要本地 QQ 或账号。"""
     import app.license as lic
 
-    accounts = [
-        SimpleNamespace(id=1, name="新号未填QQ", uin=""),
-        SimpleNamespace(id=2, name="已授权", uin="123456"),
-        SimpleNamespace(id=3, name="另一个号", uin="654321"),
-    ]
-    # 只有 id=2 已授权
-    license_view.list_accounts = lambda: accounts  # type: ignore[assignment]
-    license_view.get_machine_id = lambda: "M1"  # type: ignore[assignment]
-    lic.license_status = lambda qq, settings, machine_id=None: SimpleNamespace(  # type: ignore[assignment]
-        valid=(qq == "123456")
+    exp = "2126-11-27T10:12:21+00:00"
+    monkeypatch.setattr(license_view, "get_machine_id", lambda: "M1")
+    monkeypatch.setattr(
+        lic,
+        "resolve_active_license",
+        lambda settings, machine_id=None, public_key_b64=None: (
+            "",
+            "tok",
+            LicenseStatus(valid=True, expires_at=exp, tier="pro"),
+        ),
     )
-
-    try:
-        assert license_view.pick_default_account(object()) == 2  # type: ignore[arg-type]
-    finally:
-        import importlib
-
-        importlib.reload(license_view)
-        importlib.reload(lic)
+    state = license_view.license_state(SimpleNamespace(timezone="Asia/Shanghai"))
+    assert state.valid is True
+    assert state.qq == ""
+    assert "已授权" in state.status_text
+    assert "到期" in state.status_text
 
 
-def test_license_copy_matches_v2_model_and_localizes_expiry() -> None:
-    """授权文案按 v2 模型（2 台机器、QQ 不限、无截止），到期时间本地化。"""
+def test_license_state_without_grant_shows_unactivated(
+    monkeypatch,
+) -> None:  # type: ignore[no-untyped-def]
+    import app.license as lic
+
+    monkeypatch.setattr(license_view, "get_machine_id", lambda: "M1")
+    monkeypatch.setattr(
+        lic, "resolve_active_license", lambda settings, machine_id=None, public_key_b64=None: None
+    )
+    monkeypatch.setattr(
+        lic,
+        "machine_license_status",
+        lambda settings, machine_id=None, public_key_b64=None: LicenseStatus(
+            valid=False, reason="未激活"
+        ),
+    )
+    monkeypatch.setattr(lic, "candidate_license_keys", lambda: [""])
+    state = license_view.license_state(SimpleNamespace(timezone="Asia/Shanghai"))
+    assert state.valid is False
+    assert state.status_text == "未授权：未激活"
+    assert "无需选择账号" in state.hint_text
+    assert "QQ" in state.hint_text
+
+
+def test_submit_activation_binds_machine_without_qq(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """激活只提交激活码 + 机器码，不读取也不校验本地 QQ。"""
+    import app.license as lic
+
+    captured: dict[str, object] = {}
+
+    def fake_activate(code: str, qq: str, settings: object, *, machine_id: str, **_kw: object):
+        captured.update(code=code, qq=qq, machine_id=machine_id)
+        return LicenseStatus(valid=True, qq=qq)
+
+    monkeypatch.setattr(license_view, "get_machine_id", lambda: "M1")
+    monkeypatch.setattr(lic, "activate", fake_activate)
+    ok, message = license_view.submit_activation(" DH-TEST ", SimpleNamespace())
+    assert ok is True
+    assert captured == {"code": "DH-TEST", "qq": lic.MACHINE_LICENSE_KEY, "machine_id": "M1"}
+    assert "本机授权" in message
+
+
+def test_license_copy_matches_machine_model_and_localizes_expiry() -> None:
+    """授权文案按机器码模型（2 台机器、不绑定 QQ、无截止），到期时间本地化。"""
     src = inspect.getsource(launcher.Launcher._build_widgets)
     assert "一码最多可用于 2 台机器" in src
+    assert "不绑定 QQ" in src
     assert "5 个 QQ" not in src
     assert "format_expiry" in inspect.getsource(license_view)
     assert license_view.format_expiry("2126-11-27T10:12:21+00:00", "Asia/Shanghai") == (
@@ -79,7 +107,7 @@ def test_notice_body_shared_between_web_and_launcher() -> None:
 
 
 def test_launcher_activate_confirms_when_already_licensed() -> None:
-    """已激活的 QQ 再激活必须二次确认，确认后才提交，不能静默直接提交。"""
+    """本机已授权再次激活必须二次确认，确认后才提交，不能静默直接提交。"""
     src = inspect.getsource(launcher.Launcher._activate_async)
     assert "if state.valid:" in src
     assert "messagebox.askyesno" in src
@@ -109,13 +137,15 @@ def test_launcher_usage_notice_is_readonly() -> None:
     assert "mark_agreed" not in src
 
 
-def test_launcher_no_blank_qq_activation_and_account_selection() -> None:
-    """启动器授权页：空 QQ 拦截激活、账号独立选择、未配置服务器禁用激活。"""
+def test_launcher_activation_no_longer_requires_local_qq() -> None:
+    """启动器授权页不再有账号下拉/本地 QQ 校验，输入激活码即可直接激活。"""
     src = inspect.getsource(launcher.Launcher._activate_async)
-    assert "if not state.qq:" in src
-    assert "补录" in src
+    assert "state.qq" not in src
+    assert "补录" not in src
     assert "请输入激活码" in src
     render_src = inspect.getsource(launcher.Launcher._build_widgets)
-    assert 'text="激活账号"' in render_src
-    assert "self._license_account_select" in render_src
+    assert 'text="激活账号"' not in render_src
+    assert "self._license_account_select" not in render_src
     assert "self._license_activate_button.set(disabled=True)" in render_src
+    state_src = inspect.getsource(launcher.Launcher._render_license_state)
+    assert "disabled=not configured)" in state_src

@@ -22,8 +22,12 @@ from sqlalchemy import select
 
 from app.config import Settings
 from app.db import create_session
+from app.machine_id import get_machine_id
 from app.models import LicenseRecord
 from app.security import decrypt_secret, encrypt_secret
+
+# 机器码授权的本地存储键：不绑定 QQ，激活时只提交激活码 + 当前机器码。
+MACHINE_LICENSE_KEY = ""
 
 # 服务端 Ed25519 公钥（base64url of DER SubjectPublicKeyInfo）。
 # 由 license_server.cli public-key 导出；正式发布时按最终服务器密钥替换，测试可覆盖。
@@ -121,7 +125,7 @@ def verify_token_local(token: str, *, qq: str, machine_id: str,
         raise ValueError("license 内容损坏")
     if payload.get("v") != 2 or payload.get("tier") != "pro":
         raise ValueError("license 版本或等级无效")
-    if payload.get("qq") != qq:
+    if str(payload.get("qq", "") or "") != str(qq or ""):
         raise ValueError("license 绑定的 QQ 与当前账号不一致")
     if payload.get("mid") != machine_id:
         raise ValueError("license 与本机机器码不一致")
@@ -216,6 +220,71 @@ def license_status(qq: str, settings: Settings, *, machine_id: str | None = None
     )
 
 
+def machine_license_status(
+    settings: Settings,
+    *,
+    machine_id: str | None = None,
+    public_key_b64: str | None = None,
+) -> LicenseStatus:
+    """查询本机机器码授权的状态（不绑定 QQ）。"""
+    return license_status(
+        MACHINE_LICENSE_KEY,
+        settings,
+        machine_id=machine_id,
+        public_key_b64=public_key_b64,
+    )
+
+
+def candidate_license_keys() -> list[str]:
+    """本机可能持有 license 的本地键：优先机器级授权，其次兼容旧版按 QQ 保存的授权。"""
+    keys: list[str] = [MACHINE_LICENSE_KEY]
+    try:
+        from app.accounts import list_accounts
+        from app.http.tencent import qq_plain
+
+        for account in list_accounts():
+            if not (account.uin or "").strip():
+                continue
+            qq = qq_plain(account.uin)
+            if qq and qq != "0" and qq not in keys:
+                keys.append(qq)
+    except Exception:  # noqa: BLE001 - DB 未初始化/测试环境视为无账号
+        pass
+    return keys
+
+
+def resolve_active_license(
+    settings: Settings,
+    *,
+    machine_id: str | None = None,
+    public_key_b64: str | None = None,
+) -> tuple[str, str, LicenseStatus] | None:
+    """查找当前机器可用的授权，返回 ``(qq, token, status)``。
+
+    优先使用不绑 QQ 的机器级授权（``qq=""``）；没有时兼容旧版按账号 QQ 保存的
+    授权，保证升级前已激活的用户仍可拉取活动。无有效授权返回 ``None``。
+    """
+    mid = machine_id or get_machine_id()
+    for qq in candidate_license_keys():
+        status = license_status(
+            qq,
+            settings,
+            machine_id=mid,
+            public_key_b64=public_key_b64,
+        )
+        if not status.valid:
+            continue
+        row = load_license(qq, settings)
+        if row is None:
+            continue
+        try:
+            token = decrypt_secret(row.token_enc, settings.secret_key)
+        except Exception:  # noqa: BLE001 - 解密失败视为该记录不可用，继续找下一条
+            continue
+        return qq, token, status
+    return None
+
+
 def _server_url(settings: Settings) -> str:
     url = settings.license_server_url.strip().rstrip("/")
     if not url:
@@ -227,6 +296,8 @@ def activate(code: str, qq: str, settings: Settings, *, machine_id: str,
              timeout: float | None = None) -> LicenseStatus:
     """在线激活：POST /api/v1/activate，成功后加密落库。
 
+    ``qq`` 可传 ``""``（机器码授权）：只提交激活码与当前机器码，服务端按机器码
+    记录授权，无需本地 QQ。旧版按 QQ 激活的调用仍兼容。
     失败返回 valid=False + reason（服务端 detail 或网络错误），不抛异常，便于 UI/CLI 展示。
     """
     try:

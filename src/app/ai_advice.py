@@ -15,9 +15,8 @@ from typing import Any
 
 import requests
 
-from app.accounts import get_account, list_accounts
+from app.accounts import get_account
 from app.config import Settings
-from app.http.tencent import qq_plain
 from app.machine_id import get_machine_id
 
 # 与服务端 VALID_ERROR_KINDS 保持一致
@@ -88,31 +87,17 @@ def _cache_key(signal: Signal) -> tuple[str, str, str]:
 
 
 def _find_paid_account(settings: Settings) -> tuple[str, str] | None:
-    """返回 (qq, license_token)：找一个有有效拉取权的账号；没有返回 None。
+    """返回 (qq, license_token)：本机有有效拉取权时返回（机器级授权 qq 为空串）。
 
-    付费用户判定复用 license_status 的离线验签，不发任何网络请求；
-    多账号时取第一个已授权的，避免为找授权账号反复请求服务端。
+    付费用户判定复用离线验签，不发任何网络请求；兼容旧版按账号 QQ 保存的授权。
     """
-    from app.license import license_status, load_license
-    from app.security import decrypt_secret
+    from app.license import resolve_active_license
 
-    mid = get_machine_id()
-    for account in list_accounts():
-        qq = qq_plain(account.uin)
-        if not qq:
-            continue
-        status = license_status(qq, settings, machine_id=mid)
-        if not status.valid:
-            continue
-        row = load_license(qq, settings)
-        if row is None:
-            continue
-        try:
-            token = decrypt_secret(row.token_enc, settings.secret_key)
-        except Exception:  # noqa: BLE001 - 解密失败视为无授权
-            continue
-        return qq, token
-    return None
+    active = resolve_active_license(settings, machine_id=get_machine_id())
+    if active is None:
+        return None
+    qq, token, _status = active
+    return qq, token
 
 
 def _channel_ready(account_id: int, settings: Settings) -> tuple[tuple[str, bool], ...]:
@@ -172,14 +157,16 @@ def fetch_advice(
     ).to_payload()
 
     try:
+        headers = {
+            "X-License": token,
+            "X-Machine-Id": get_machine_id(),
+        }
+        if qq:
+            headers["X-QQ"] = qq
         resp = requests.post(
             f"{settings.license_server_url.rstrip('/')}/api/v1/ai/advice",
             json=payload,
-            headers={
-                "X-License": token,
-                "X-QQ": qq,
-                "X-Machine-Id": get_machine_id(),
-            },
+            headers=headers,
             timeout=min(timeout or settings.http_timeout, 8.0),
         )
     except requests.RequestException:

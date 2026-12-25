@@ -123,15 +123,19 @@ def _app_version() -> str:
 
 
 def _chromium_executable() -> Path | None:
-    """返回本机可用浏览器路径（Chromium 或系统 Chrome/Edge）；驱动缺失返回 None。"""
+    """返回本机可用浏览器路径（Chromium 或系统 Chrome/Edge）；驱动缺失返回 None。
+
+    不启动 sync_playwright（在 asyncio 事件循环中调用会报错），直接扫描已下载
+    的 Chromium 目录，再退回系统浏览器。
+    """
     try:
-        from playwright.sync_api import sync_playwright
-    except ImportError:
-        return None
-    with sync_playwright() as playwright:
-        path = Path(playwright.chromium.executable_path)
-    if path.is_file():
-        return path
+        from app.desktop import browser_manager
+
+        found = browser_manager._installed_chromium_executable()
+    except Exception:  # noqa: BLE001 - 环境检测不因探测失败而中断
+        found = None
+    if found is not None and found.is_file():
+        return found
     try:
         from app.sessions.browser import detect_system_browser
 

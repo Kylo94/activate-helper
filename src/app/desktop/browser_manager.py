@@ -90,6 +90,65 @@ def _driver_paths() -> tuple[Path, Path] | None:
     return node, cli
 
 
+def _installed_chromium_executable() -> Path | None:
+    """不启动 Playwright，直接扫描已下载的 Chromium 可执行文件。
+
+    ``playwright.chromium.executable_path`` 需要启动同步 API；在 Web（NiceGUI）
+    的 asyncio 事件循环里调用会直接抛「Sync API inside the asyncio loop」，
+    导致点击「备用浏览器扫码」后静默无反应。UI/检测路径一律走这里只读扫描。
+    """
+    paths = _driver_paths()
+    if paths is None:
+        return None
+    cli = paths[1]
+    revision: Any = None
+    try:
+        browsers = json.loads(
+            (cli.parent / "browsers.json").read_text(encoding="utf-8")
+        ).get("browsers", [])
+        revision = next(
+            (b.get("revision") for b in browsers if b.get("name") == "chromium"),
+            None,
+        )
+    except (OSError, ValueError):
+        revision = None
+    for root in _browsers_roots():
+        if not root.is_dir():
+            continue
+        bases = (
+            [root / f"chromium-{revision}"]
+            if revision
+            else sorted(root.glob("chromium-*"))
+        )
+        for base in bases:
+            if not base.is_dir():
+                continue
+            found: Path | None = None
+            if sys.platform == "win32":
+                found = next(
+                    (p for p in base.glob("**/chrome.exe") if p.is_file()), None
+                )
+            elif sys.platform == "darwin":
+                for pattern in (
+                    "chrome-mac*/Google Chrome for Testing.app/Contents/MacOS/"
+                    "Google Chrome for Testing",
+                    "chrome-mac*/Chromium.app/Contents/MacOS/Chromium",
+                    "**/Contents/MacOS/Google Chrome for Testing",
+                    "**/Contents/MacOS/Chromium",
+                ):
+                    found = next((p for p in base.glob(pattern) if p.is_file()), None)
+                    if found is not None:
+                        break
+            else:
+                for pattern in ("chrome-linux64/chrome", "chrome-linux/chrome", "**/chrome"):
+                    found = next((p for p in base.glob(pattern) if p.is_file()), None)
+                    if found is not None:
+                        break
+            if found is not None:
+                return found
+    return None
+
+
 def _chromium_executable() -> Path | None:
     """返回当前 Playwright 运行时期望的 Chromium 可执行文件路径。"""
     from app.playwright_runtime import ensure_browsers_path, ensure_importable
@@ -117,14 +176,13 @@ def _system_browser_target() -> Any | None:
 def chromium_installed() -> bool:
     """检测可用浏览器内核：Chromium 已装，或可复用系统 Chrome/Edge。
 
-    ``_chromium_executable()`` 返回 None 表示 Playwright 驱动尚未下载，此时
-    系统浏览器也无法驱动，因此仍算未就绪（点击下载会先补驱动，随后检测到
-    系统浏览器即跳过 Chromium 下载）。
+    全程只用文件系统与 Playwright 驱动元数据判断，**不启动 sync_playwright**，
+    因此可在 Web 的 asyncio 事件循环中安全调用。驱动尚未下载时系统浏览器也
+    无法驱动，仍算未就绪；下载驱动后检测到系统浏览器即跳过 Chromium 下载。
     """
-    executable = _chromium_executable()
-    if executable is None:
+    if _driver_paths() is None:
         return False
-    if executable.is_file():
+    if _installed_chromium_executable() is not None:
         return True
     return _system_browser_target() is not None
 
@@ -141,6 +199,8 @@ def _browsers_roots() -> list[Path]:
     if env:
         return [Path(env)]
     roots = [Path.home() / ".cache" / "ms-playwright"]
+    if sys.platform == "darwin":
+        roots.insert(0, Path.home() / "Library" / "Caches" / "ms-playwright")
     local = os.environ.get("LOCALAPPDATA")
     if local:
         roots.append(Path(local) / "ms-playwright")
@@ -594,8 +654,7 @@ def browser_ready_text() -> str:
     """给启动器状态区显示的一句话。"""
     if not chromium_installed():
         return "浏览器内核未安装，请点击下载"
-    executable = _chromium_executable()
-    if executable is not None and not executable.is_file():
+    if _installed_chromium_executable() is None:
         target = _system_browser_target()
         if target is not None:
             return f"浏览器内核已就绪（复用系统 {getattr(target, 'label', '浏览器')}，无需下载）"

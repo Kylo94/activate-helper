@@ -388,9 +388,6 @@ class Launcher:
         self._client_hot_updated = False
         # 授权页状态（纯逻辑复用 app.desktop.license_view，不导入 NiceGUI）。
         self._license_settings: Any = None
-        self._license_selected_id: int | None = None
-        self._license_account_ids: dict[str, int] = {}
-        self._license_account_var = tk.StringVar(value="")
         self._license_code_var = tk.StringVar(value="")
         self._license_state = license_view.LicenseViewState(
             account_id=None, qq="", valid=False, status_text="正在读取授权状态…", hint_text=""
@@ -616,27 +613,14 @@ class Launcher:
             background=_COLOR_CARD, foreground=_COLOR_MUTED, font=_font(8), anchor=tk.W,
             justify=tk.LEFT, wraplength=440,
         ).pack(fill=tk.X)
-        account_row = tk.Frame(license_frame, background=_COLOR_CARD)
-        account_row.pack(fill=tk.X, pady=(10, 0))
-        tk.Label(
-            account_row, text="激活账号", background=_COLOR_CARD,
-            foreground=_COLOR_TEXT, font=_font(9),
-        ).pack(side=tk.LEFT, padx=(0, 8))
-        self._license_account_select = ttk.Combobox(
-            account_row, textvariable=self._license_account_var,
-            state="readonly", width=34,
-        )
-        self._license_account_select.pack(side=tk.LEFT, fill=tk.X, expand=True)
-        self._license_account_select.bind("<<ComboboxSelected>>", self._on_license_account_change)
-        _RoundButton(
-            account_row, text="刷新", command=self._refresh_license_async,
-            variant="ghost", width=60,
-        ).pack(side=tk.LEFT, padx=(8, 0))
-
         status_row = tk.Frame(license_frame, background=_COLOR_CARD)
         status_row.pack(fill=tk.X, pady=(10, 0))
         self._license_badge = _Pill(status_row, text="正在读取授权…")
-        self._license_badge.pack(anchor=tk.W)
+        self._license_badge.pack(side=tk.LEFT)
+        _RoundButton(
+            status_row, text="刷新", command=self._refresh_license_async,
+            variant="ghost", width=60,
+        ).pack(side=tk.RIGHT)
         tk.Label(
             license_frame, textvariable=self._license_hint, background=_COLOR_CARD,
             foreground=_COLOR_MUTED, font=_font(8), anchor=tk.W, justify=tk.LEFT,
@@ -661,8 +645,8 @@ class Launcher:
         self._license_activate_button.set(disabled=True)
         tk.Label(
             license_frame,
-            text="一码最多可用于 2 台机器、QQ 数不限、无兑换截止期；"
-                 "同一码重复激活叠加剩余时长，换码覆盖当前授权。",
+            text="一码最多可用于 2 台机器、不绑定 QQ、无兑换截止期；"
+                 "激活时只记录当前机器码，同一码重复激活叠加剩余时长，换码覆盖当前授权。",
             background=_COLOR_CARD, foreground=_COLOR_MUTED, font=_font(8),
             anchor=tk.W, justify=tk.LEFT, wraplength=440,
         ).pack(fill=tk.X, pady=(8, 0))
@@ -1266,30 +1250,19 @@ class Launcher:
     # ---- 授权与激活 ----
 
     def _refresh_license_async(self) -> None:
-        """后台读取账号与授权状态，qt/tk 线程只做展示更新。"""
+        """后台读取本机授权状态，tk 线程只做展示更新。"""
         def job() -> dict[str, Any]:
             try:
                 settings = self._update_settings()
-                from app.accounts import list_accounts, sort_accounts_by_priority
-
-                accounts = sort_accounts_by_priority(list_accounts())
-                options = license_view.account_options(accounts)
-                selected = self._license_selected_id
-                if selected not in options:
-                    selected = license_view.pick_default_account(settings)
                 return {
                     "ok": True,
                     "settings": settings,
-                    "options": options,
-                    "selected": selected,
-                    "state": license_view.license_state(settings, selected),
+                    "state": license_view.license_state(settings),
                 }
             except Exception as exc:  # noqa: BLE001 - 授权读取失败不阻塞面板
                 return {
                     "ok": False,
                     "message": f"读取授权状态失败：{exc}",
-                    "options": {},
-                    "selected": None,
                     "state": license_view.LicenseViewState(
                         account_id=None, qq="", valid=False,
                         status_text="读取授权状态失败", hint_text=str(exc),
@@ -1299,19 +1272,10 @@ class Launcher:
         self._run_in_thread(job, "license_state")
 
     def _render_license_state(self, payload: dict[str, Any]) -> None:
-        """按查询结果刷新账号下拉、授权胶囊与激活按钮。"""
+        """按查询结果刷新授权胶囊、提示与激活按钮。"""
         self._license_settings = payload.get("settings")
         self._license_state = payload["state"]
         state: license_view.LicenseViewState = self._license_state
-        options: dict[int, str] = payload.get("options") or {}
-        self._license_account_ids = {label: key for key, label in options.items()}
-        if self._license_account_select is not None:
-            self._license_account_select["values"] = list(options.values())
-        selected = payload.get("selected")
-        if not isinstance(selected, int):
-            selected = None
-        self._license_selected_id = selected
-        self._license_account_var.set((options.get(selected) if selected is not None else "") or "")
         self._license_hint.set(state.hint_text)
         if self._license_badge is not None:
             fg, bg = (
@@ -1323,7 +1287,8 @@ class Launcher:
         settings = payload.get("settings")
         configured = bool(settings and settings.license_server_url.strip())
         if self._license_activate_button is not None:
-            self._license_activate_button.set(disabled=not configured or not state.qq)
+            # 激活不再依赖本地 QQ / 账号，只要配置了授权服务器即可提交激活码
+            self._license_activate_button.set(disabled=not configured)
         if self._license_code_entry is not None:
             self._license_code_entry.configure(state="normal" if configured else "disabled")
         summary = self._sidebar_summary.get().splitlines()
@@ -1336,11 +1301,6 @@ class Launcher:
             summary = ["客户端：—", "活动包：—", license_line]
         self._sidebar_summary.set("\n".join(summary))
 
-    def _on_license_account_change(self, _event: Any = None) -> None:
-        label = self._license_account_var.get()
-        self._license_selected_id = self._license_account_ids.get(label)
-        self._refresh_license_async()
-
     def _activate_async(self) -> None:
         """提交激活；已授权时先二次确认（同码叠加、换码覆盖）。"""
         settings = self._license_settings or self._update_settings()
@@ -1348,9 +1308,6 @@ class Launcher:
             messagebox.showwarning("激活授权", "未配置授权服务器，无法激活")
             return
         state = self._license_state
-        if not state.qq:
-            messagebox.showwarning("激活授权", "该账号未填写 QQ 号，请先到 Web「账号」页补录")
-            return
         code = (self._license_code_var.get() or "").strip()
         if not code:
             self._status.set("请输入激活码")
@@ -1360,7 +1317,7 @@ class Launcher:
             remaining = license_view.format_remaining(state.expires_at, state.remaining_text)
             confirmed = messagebox.askyesno(
                 "确认再次激活",
-                f"账号 {state.qq} 已授权，到期 {expires}（剩余 {remaining}）。\n\n"
+                f"本机已授权，到期 {expires}（剩余 {remaining}）。\n\n"
                 "若填的是同一张激活码，会在剩余时长上叠加新码天数（剩余小时不浪费）；"
                 "若换用另一张码，则覆盖当前授权、从现在重新计时。"
                 "绑定机器码以本次激活为准。是否继续？",
@@ -1371,7 +1328,7 @@ class Launcher:
         self._license_code_var.set("")
         self._status.set("正在提交激活…")
         self._run_in_thread(
-            lambda: license_view.submit_activation(code, state.qq, settings),
+            lambda: license_view.submit_activation(code, settings),
             "license_result",
         )
 

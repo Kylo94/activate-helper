@@ -2,6 +2,20 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [6.0.1] - 2026-12-25
+
+### 修复
+
+- **Web 端点击「备用浏览器扫码」无反应**：已检测到系统 Edge / Chrome 或已下载 Chromium 时，点击登录入口没有任何弹窗或跳转。根因是内核检测在 Web 的异步事件循环线程里直接调用 Playwright 同步 API，抛出 `It looks like you are using Playwright Sync API inside the asyncio loop` 且异常被入口吞掉，弹窗流程静默中止。`browser_manager.chromium_installed()` / `browser_ready_text()` 与 `environment._chromium_executable()` 改为不启动 Playwright、直接按已安装浏览器文件（系统 Edge/Chrome 或 `browsers/`、Playwright 缓存目录）判断；Playwright 缓存目录补充 macOS 默认的 `~/Library/Caches/ms-playwright`。
+
+### 变更
+
+- **激活授权不再要求 QQ，改为按机器码授权**：服务端记录并绑定当前机器码，客户端激活时只提交激活码与机器码。
+  - 启动器「授权」页移除「激活账号」下拉与本地 QQ 校验，任意状态下输入激活码即可激活；状态显示优先读取本机机器码授权，旧版按 QQ 保存的授权继续兼容。
+  - CLI `license-activate` 只需 `--code`（不再要求 `--account`，旧参数保留兼容）；`license-status`、`activities-sync` 同样改为读取本机授权，不再遍历账号。
+  - 客户端请求头（license 状态、活动包同步、AI 建议等）在机器码授权下不再发送 `X-QQ`；旧版带 QQ 的授权仍按 QQ 校验，行为不变。
+  - 服务端 `/api/v1/activate` 允许 `qq` 为空，按机器码签发并记录；后台 License 列表与操作支持按 `license_id` 精确吊销 / 恢复 / 改期，不绑 QQ 的授权记录在列表与激活码绑定明细中显示为「机器授权」。
+
 ## [6.0.0] - 2026-12-25
 
 ### 修复

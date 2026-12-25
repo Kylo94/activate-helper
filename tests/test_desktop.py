@@ -224,7 +224,10 @@ def test_chromium_installed_accepts_system_browser(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """驱动已就绪但未下载 Chromium 时，只要有系统浏览器也算可用。"""
-    monkeypatch.setattr(browser_manager, "_chromium_executable", lambda: tmp_path / "missing")
+    monkeypatch.setattr(
+        browser_manager, "_driver_paths", lambda: (tmp_path / "node", tmp_path / "cli.js")
+    )
+    monkeypatch.setattr(browser_manager, "_installed_chromium_executable", lambda: None)
     monkeypatch.setattr(browser_manager, "_system_browser_target", lambda: None)
     assert browser_manager.chromium_installed() is False
 
@@ -235,9 +238,31 @@ def test_chromium_installed_accepts_system_browser(
     )
     assert browser_manager.chromium_installed() is True
 
-    # 驱动尚未下载（_chromium_executable 返回 None）时系统浏览器也无法驱动
-    monkeypatch.setattr(browser_manager, "_chromium_executable", lambda: None)
+    # 驱动尚未下载（_driver_paths 返回 None）时系统浏览器也无法驱动
+    monkeypatch.setattr(browser_manager, "_driver_paths", lambda: None)
     assert browser_manager.chromium_installed() is False
+
+
+def test_chromium_installed_safe_inside_asyncio_loop(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Web 事件循环里调用内核检测不能再触发 sync_playwright（否则报错静默无反应）。"""
+    import asyncio
+
+    monkeypatch.setattr(
+        browser_manager, "_driver_paths", lambda: (tmp_path / "node", tmp_path / "cli.js")
+    )
+    monkeypatch.setattr(browser_manager, "_installed_chromium_executable", lambda: None)
+    monkeypatch.setattr(
+        browser_manager,
+        "_system_browser_target",
+        lambda: SimpleNamespace(label="Microsoft Edge", channel="msedge"),
+    )
+
+    async def check() -> bool:
+        return browser_manager.chromium_installed()
+
+    assert asyncio.run(check()) is True
 
 
 def test_download_specs_only_include_chromium(
@@ -386,11 +411,11 @@ def test_browser_ready_text(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
     executable = tmp_path / "chrome"
     executable.write_text("bin")
     monkeypatch.setattr(browser_manager, "chromium_installed", lambda: True)
-    monkeypatch.setattr(browser_manager, "_chromium_executable", lambda: executable)
+    monkeypatch.setattr(browser_manager, "_installed_chromium_executable", lambda: executable)
     assert "已安装" in browser_manager.browser_ready_text()
 
     # 仅复用系统浏览器（未下载 Chromium）时文案说明来源，避免误以为内核已下载
-    monkeypatch.setattr(browser_manager, "_chromium_executable", lambda: tmp_path / "missing")
+    monkeypatch.setattr(browser_manager, "_installed_chromium_executable", lambda: None)
     monkeypatch.setattr(
         browser_manager,
         "_system_browser_target",

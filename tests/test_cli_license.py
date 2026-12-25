@@ -34,3 +34,41 @@ def test_license_activate_without_url(tmp_path, monkeypatch, capsys) -> None:
     )
     assert main(["license-activate", "--account", "1", "--code", "DH-TEST"]) == 1
     assert "未配置授权服务器" in capsys.readouterr().out
+    # 无需 --account：直接按机器码激活
+    assert main(["license-activate", "--code", "DH-TEST"]) == 1
+    assert "未配置授权服务器" in capsys.readouterr().out
+
+
+def test_license_activate_uses_machine_key_without_qq(
+    tmp_path, monkeypatch, capsys
+) -> None:  # type: ignore[no-untyped-def]
+    """CLI 激活只提交激活码 + 机器码，不要求账号/本地 QQ。"""
+    from app import license as license_mod
+    from app.cli import main
+    from app.config import Settings
+    from app.db import init_db
+
+    db = tmp_path / "cli3.db"
+    url = f"sqlite:///{db}"
+    init_db(url)
+    monkeypatch.setenv("DNF_DATABASE_URL", url)
+    get_settings.cache_clear()
+    captured: dict[str, object] = {}
+
+    def fake_activate(code: str, qq: str, settings: Settings, *, machine_id: str, **_kw: object):
+        captured.update(code=code, qq=qq, machine_id=machine_id)
+        return license_mod.LicenseStatus(
+            valid=True, qq=qq, tier="pro", expires_at="2027-01-01T00:00:00+00:00"
+        )
+
+    monkeypatch.setattr(license_mod, "activate", fake_activate)
+    monkeypatch.setattr("app.machine_id.get_machine_id", lambda: "MACHINE-1")
+    assert main(["license-activate", "--code", "DH-MACHINE"]) == 0
+    assert captured == {
+        "code": "DH-MACHINE",
+        "qq": license_mod.MACHINE_LICENSE_KEY,
+        "machine_id": "MACHINE-1",
+    }
+    out = capsys.readouterr().out
+    assert "激活成功" in out and "本机授权" in out
+
