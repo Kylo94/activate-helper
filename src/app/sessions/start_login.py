@@ -1,13 +1,12 @@
-"""START 云游戏 ``start_token`` 获取：主态派生 / 纯 HTTP QQ 扫码 / 浏览器扫码兜底。
+"""START 云游戏 ``start_token`` 获取：纯 HTTP QQ 扫码 / 浏览器扫码兜底。
 
-优先级与账号页 START 行的入口一致：
+账号页 START 行提供两个入口，没有免扫码的派生渠道（graph 授权域不认可
+QQ 主态的 ``p_skey``/``skey``，只能重新扫码建立授权登录态）：
 
-1. 派生：把已保存的 QQ 主态 Cookie 注入无头浏览器打开 START 的 QQ 授权页，
-   若该 QQ 已授权过 START 会自动回调 ``code`` 并换取 ``start_token``（失败静默，
-   不阻塞主登录）；
-2. QQ 官方登录：纯 HTTP 扫码（``xlogin`` → ``ptqrshow`` → ``ptqrlogin`` →
+1. QQ 官方登录：纯 HTTP 扫码（``xlogin`` → ``ptqrshow`` → ``ptqrlogin`` →
    graph 授权 → ``/capi/login/v2/oauth``），无需浏览器内核；
-3. 网页扫码登录：无头浏览器打开授权页投屏二维码，兜底处理首次授权确认。
+2. 网页扫码登录：无头浏览器打开授权页投屏二维码，由官方页面 JS 完成授权
+   并回调 ``code``，作为纯 HTTP 授权被拦截时的兜底。
 
 协议参数来自 ``my.start.qq.com`` 的 ``qqlogin-main-code.js`` 与 graph 登录页
 ``qlogin_v2.js``（``client_id=101504368``、``pt_3rd_aid=101504368``、
@@ -167,19 +166,6 @@ def build_graph_show_url() -> str:
     return GRAPH_SHOW_URL + "?" + urllib.parse.urlencode(params)
 
 
-def build_direct_authorize_url() -> str:
-    """已登录后直接走 authorize 端点（已授权时 302 直接带 code）。"""
-    params = {
-        "client_id": START_APPID,
-        "response_type": "code",
-        "scope": "all",
-        "redirect_uri": CALLBACK_URL,
-        "state": OAUTH_STATE,
-        "display": "pc",
-    }
-    return GRAPH_AUTHORIZE_URL + "?" + urllib.parse.urlencode(params)
-
-
 def code_from_url(url: str) -> str:
     """从 START 回调页 URL 中取 OAuth ``code``（只认 ``callback-code-v1.html``）。"""
     if not url or "callback-code-v1.html" not in url:
@@ -193,7 +179,7 @@ def code_from_url(url: str) -> str:
 
 
 def check_uin_matches(uin: str, expected_uin: str) -> None:
-    """校验扫码/派生的 QQ 与目标账号一致（兼容 ``o`` 前缀与前导 0）。"""
+    """校验扫码得到的 QQ 与目标账号一致（兼容 ``o`` 前缀与前导 0）。"""
     if not uin or not expected_uin:
         return
     if qq_plain(uin) != qq_plain(expected_uin):
@@ -281,12 +267,6 @@ def _parse_graph_page(html: str) -> tuple[bool, list[str]]:
     return need_login, ids
 
 
-def _inject_qq_cookies(session: requests.Session, cookies: dict[str, str]) -> None:
-    for name, value in (cookies or {}).items():
-        if name and value:
-            session.cookies.set(name, str(value), domain=".qq.com", path="/")
-
-
 def _snippet(text: Any, limit: int = 140) -> str:
     value = str(text or "").strip().replace("\n", " ")
     return value[:limit]
@@ -341,6 +321,7 @@ def post_authorize(
 
     last_response: requests.Response | None = None
     last_snippet = ""
+    blocked = False
     for flag, openapi in attempts:
         payload = {
             "response_type": "code",
@@ -378,6 +359,8 @@ def post_authorize(
             logger.info("START 授权确认成功（openapi=%s, update_auth=%s）", openapi, flag)
             return code
         final_url = str(getattr(response, "url", "") or "")
+        if "error=100070" in final_url:
+            blocked = True
         last_snippet = _snippet(getattr(response, "text", ""))
         logger.warning(
             "START 授权确认未返回 code：openapi=%s update_auth=%s status=%s url=%s body=%s",
@@ -386,6 +369,11 @@ def post_authorize(
             getattr(response, "status_code", "?"),
             final_url[:120],
             last_snippet,
+        )
+    if blocked:
+        raise QrLoginError(
+            "START 授权被 QQ 风控拦截（100070：账号安全异常），"
+            "请关闭代理/切换网络，或换一个 QQ 账号重试"
         )
     if page_html and parsed_need_login:
         raise QrLoginError("START 授权确认失败：QQ 登录态未建立（可能需要重新扫码）")
@@ -594,7 +582,7 @@ def collect_start_token_http(
     raise QrLoginError("扫码超时，请重新打开")
 
 
-# ---------- 浏览器扫码 / 主态 Cookie 派生 ----------
+# ---------- 浏览器扫码 ----------
 
 
 def _find_qr_png(page: Any) -> bytes | None:
@@ -796,44 +784,3 @@ class StartBrowserQrSession:
             logger.exception("START 浏览器扫码失败：%s", exc)
         finally:
             self._done.set()
-
-
-def derive_start_token(
-    cookies: dict[str, str],
-    *,
-    timeout: float = 8.0,
-    trust_env: bool = False,
-) -> StartToken | None:
-    """用已存 QQ 主态 Cookie 尝试静默换取 START 登录态；失败返回 None。
-
-    先请求 graph 授权页探测主态 Cookie 是否被认可：若页面仍要求登录（多数
-    情况，主态 ``p_skey`` 对 web 登录有效但对 graph 授权域不生效），立刻返回
-    None，不启动浏览器；若已认可则尝试直接拿 code 或提交授权确认。
-    """
-    if not cookies or not (cookies.get("p_skey") or cookies.get("skey")):
-        return None
-    session = build_start_session(trust_env=trust_env)
-    try:
-        _inject_qq_cookies(session, cookies)
-        response = session.get(build_direct_authorize_url(), timeout=timeout, allow_redirects=True)
-        code = _code_from_response(response)
-        if not code:
-            need_login, api_ids = _parse_graph_page(str(response.text or ""))
-            if need_login:
-                logger.info("START 主态派生跳过：graph 授权页仍要求登录")
-                return None
-            code = post_authorize(
-                session,
-                page_html=str(response.text or ""),
-                api_ids=api_ids,
-                update_auth=0,
-            )
-        token = exchange_start_token(session, code)
-        check_uin_matches(token.uin, str(cookies.get("uin") or ""))
-        logger.info("START 主态派生成功")
-        return token
-    except Exception as exc:  # noqa: BLE001  派生失败静默降级到扫码
-        logger.info("START 主态派生失败：%s", exc)
-        return None
-    finally:
-        session.close()

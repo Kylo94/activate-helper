@@ -162,7 +162,7 @@ CHANNEL_PURPOSES = {
     "helper": "编年史、心悦周礼包等活动必需",
     "bbs": "主态登录后自动补齐，一般无需手动扫",
     "xinyue": "道聚城登录后自动补齐，一般无需手动扫",
-    "start": "START 云游戏活动，可扫码获取；主态登录后尝试自动派生",
+    "start": "START 云游戏活动，点「QQ 官方登录」扫码获取",
 }
 # 需要手动扫码的主渠道（引导条第 ② 步据此判断完成度），论坛/心悦为派生渠道不计入。
 PRIMARY_QR_CHANNELS = ("qq", "djc", "helper")
@@ -1495,36 +1495,8 @@ def try_xinyue_reuse(account_id: int, settings: Settings) -> bool:
         return False
 
 
-def try_start_silent(account_id: int, settings: Settings) -> bool:
-    """用已存 QQ 主态 Cookie 静默探测并尝试换取 START Token；成功返回 True。
-
-    仅在账号还没有 ``start_token`` 时尝试；先用纯 HTTP 探测 graph 授权页是否
-    认可主态 Cookie（不认可则立刻返回 False，不启动浏览器、不打断主登录）。
-    """
-    try:
-        from app.sessions.start_login import derive_start_token
-
-        if list_credentials(account_id, settings).get("start_token"):
-            return False
-        saved = load_session_cookies(account_id, settings)
-        if not (saved.get("p_skey") or saved.get("skey")):
-            return False
-        token = derive_start_token(saved, trust_env=settings.helper_qr_trust_env)
-        if token is None or not token.start_token:
-            return False
-        account = get_account(account_id)
-        if account is not None and account.uin:
-            from app.sessions.start_login import check_uin_matches
-
-            check_uin_matches(token.uin, account.uin)
-        set_credential(account_id, "start_token", token.start_token, settings)
-        return True
-    except Exception:  # noqa: BLE001  派生凭证失败不影响主登录
-        return False
-
-
 def do_start_token_import(account_id: int, token: Any, settings: Settings) -> str:
-    """写入 START 扫码/派生得到的 ``start_token``，并校验扫码 QQ 与目标账号一致。"""
+    """写入 START 扫码得到的 ``start_token``，并校验扫码 QQ 与目标账号一致。"""
     from app.activities.start_common import parse_start_token
     from app.sessions.start_login import StartToken, check_uin_matches
 
@@ -1546,14 +1518,13 @@ def auto_fill_derived(account_id: int, settings: Settings) -> dict[str, bool]:
 
     - 论坛：主态 skey 静默登录 → ``bbs_cookie``
     - 心悦：道聚城票据复用 → ``xy_openid`` / ``xy_token``
-    - START：主态 Cookie 在无头浏览器里走 QQ 授权 → ``start_token``
 
-    三条链路彼此独立、失败互不影响；返回各自是否补齐成功，供 UI 提示。
+    两条链路彼此独立、失败互不影响；返回各自是否补齐成功，供 UI 提示。
+    START 云游戏无派生渠道，需在账号页扫码获取。
     """
     return {
         "bbs": try_bbs_silent(account_id, settings),
         "xinyue": try_xinyue_reuse(account_id, settings),
-        "start": try_start_silent(account_id, settings),
     }
 
 

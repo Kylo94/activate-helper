@@ -2,6 +2,16 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [6.0.12] - 2026-12-26
+
+### 变更
+
+- **移除 START 云游戏主态派生方案**：graph 授权域不认可 QQ 主态 `p_skey`/`skey`，派生不可能成功。删除 `start_login.derive_start_token`、`services.try_start_silent` 及 `auto_fill_derived` 的 `start` 链路；QQ 主态/道聚城登录后不再尝试请求 START 授权页。账号页、渠道用途说明与 `credentials` / `login-guide` / `web-ui` / `start_dnf_cloud_welfare` 文档同步改为「QQ 官方登录扫码 / 网页扫码登录 / 手工导入 Token」三种方式。
+
+### 修复
+
+- **START 云游戏授权确认 `100070` 报错难读**：`error=100070` 是 QQ 互联的「账号安全异常」风控（实测同一网络下更换 QQ 账号即可成功）。授权确认全部失败且命中 `100070` 时改为提示「START 授权被 QQ 风控拦截（100070：账号安全异常），请关闭代理/切换网络，或换一个 QQ 账号重试」，不再输出大段 HTML。
+
 ## [6.0.11] - 2026-12-26
 
 ### 修复

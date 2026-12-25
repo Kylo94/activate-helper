@@ -413,6 +413,22 @@ def test_post_authorize_builds_form_and_extracts_code() -> None:
     with pytest.raises(QrLoginError, match="START 授权确认失败"):
         sl.post_authorize(failed)
 
+    blocked = _FakeSession(
+        cookies={"p_skey": "p_skey"},
+        post_responses=[
+            _response(
+                url=(
+                    "https://graph.qq.com/oauth2.0/show?which=error&display=pc&"
+                    "error=100070&client_id=101504368"
+                ),
+                text="<html>error</html>",
+            )
+            for _ in range(4)
+        ],
+    )
+    with pytest.raises(QrLoginError, match="100070"):
+        sl.post_authorize(blocked)
+
 
 def test_post_authorize_uses_selected_api_ids_and_retries_update_auth() -> None:
     page_html = (
@@ -531,7 +547,7 @@ def test_collect_start_token_http_full_chain(monkeypatch: pytest.MonkeyPatch) ->
         sl.collect_start_token_http(session, _state(), timeout=0)
 
 
-# ---------- 会话对象 / 派生 ----------
+# ---------- 会话对象 ----------
 
 
 def test_start_qr_session_lifecycle() -> None:
@@ -556,11 +572,6 @@ def test_start_browser_qr_session_initial_state_and_stop() -> None:
     session.stop()
     done, token, error = session.get_result()
     assert done is True and token is None and error == ""
-
-
-def test_derive_start_token_requires_cookie() -> None:
-    assert sl.derive_start_token({}) is None
-    assert sl.derive_start_token({"uin": "12345"}) is None
 
 
 def test_start_token_minimal_fields() -> None:

@@ -1,4 +1,4 @@
-"""登录成功后自动补齐派生凭证（论坛静默 / 心悦复用 / START 派生）的服务层测试。"""
+"""登录成功后自动补齐派生凭证（论坛静默 / 心悦复用）的服务层测试。"""
 
 from __future__ import annotations
 
@@ -88,7 +88,7 @@ def test_xinyue_reuse_returns_false_without_djc(settings: Settings) -> None:
 def test_auto_fill_derived_runs_all_independently(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """三条链路互不干扰：论坛失败、START 派生失败都不影响心悦复用。"""
+    """两条链路互不干扰：论坛失败不影响心悦复用；START 不参与派生。"""
     aid = upsert_account_with_cookies(
         name="大号",
         uin="o12345",
@@ -96,48 +96,14 @@ def test_auto_fill_derived_runs_all_independently(
         settings=settings,
     )
     monkeypatch.setattr(services, "collect_bbs_cookie_via_skey", lambda cookies, **_: "")
-    monkeypatch.setattr(services, "try_start_silent", lambda _aid, _settings: False)
     result = services.auto_fill_derived(aid, settings)
-    assert result == {"bbs": False, "xinyue": True, "start": False}
+    assert result == {"bbs": False, "xinyue": True}
     assert list_credentials(aid, settings)["xy_openid"] == "OID"
 
 
-def test_try_start_silent_skips_without_session_cookie(settings: Settings) -> None:
-    """无主态 Cookie 时不做浏览器派生，直接返回 False。"""
-    aid = upsert_account_with_cookies(
-        name="大号", uin="o12345", cookies={"openid": "OID"}, settings=settings
-    )
-    assert services.try_start_silent(aid, settings) is False
-    assert "start_token" not in list_credentials(aid, settings)
-
-
-def test_try_start_silent_writes_token_and_checks_uin(
-    settings: Settings, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """主态派生成功时写入 start_token；扫码 uin 与账号不一致则不写。"""
-    import app.sessions.start_login as start_login
-    from app.sessions.start_login import StartToken
-
-    aid = upsert_account_with_cookies(
-        name="大号",
-        uin="o12345",
-        cookies={"skey": "@valid-skey", "p_skey": "p"},
-        settings=settings,
-    )
-    monkeypatch.setattr(
-        start_login, "derive_start_token", lambda _cookies, **_kw: StartToken("TOKEN_OK", "o12345")
-    )
-    assert services.try_start_silent(aid, settings) is True
-    assert list_credentials(aid, settings)["start_token"] == "TOKEN_OK"
-
-    aid2 = upsert_account_with_cookies(
-        name="小号",
-        uin="o99999",
-        cookies={"skey": "@valid-skey", "p_skey": "p"},
-        settings=settings,
-    )
-    assert services.try_start_silent(aid2, settings) is False
-    assert "start_token" not in list_credentials(aid2, settings)
+def test_try_start_silent_removed() -> None:
+    """START 云游戏没有主态派生渠道（需在账号页扫码获取）。"""
+    assert not hasattr(services, "try_start_silent")
 
 
 def test_auto_fill_derived_triggered_after_djc_import(
@@ -155,7 +121,6 @@ def test_auto_fill_derived_triggered_after_djc_import(
         appid="1101958653",
     )
     monkeypatch.setattr(services, "collect_bbs_cookie_via_skey", lambda cookies, **_: "")
-    monkeypatch.setattr(services, "try_start_silent", lambda _aid, _settings: False)
     services.do_djc_http_qr_import(aid, tickets, settings)
     creds = list_credentials(aid, settings)
     assert creds["xy_openid"] == "OID2"

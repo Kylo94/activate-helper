@@ -483,7 +483,7 @@ def render(settings: Settings) -> None:
             bool(start and start.ready),
             "已就绪（Token 已保存）"
             if start and start.ready
-            else "未就绪（QQ 主态登录后自动派生，也可扫码获取）",
+            else "未就绪（点右侧扫码获取，或手工导入 Token）",
             [
                 ("QQ 官方登录", "qr_code_2", open_start_qr_dialog),
                 ("网页扫码登录", "language", open_start_browser_qr_dialog),
@@ -1958,7 +1958,8 @@ def render(settings: Settings) -> None:
         ui.label(
             "三个主登录态各有两个入口：「QQ 官方登录」走纯 HTTP 扫码；"
             "「网页扫码 / 浏览器网页 / 扫码回填」为备用方式，其中网页与浏览器登录需要浏览器内核。"
-            "论坛、心悦、START 云游戏会随主态/道聚城登录自动补齐，已收进下方「其他登录」。"
+            "论坛、心悦会随主态/道聚城登录自动补齐；START 云游戏需扫码获取，"
+            "都已收进下方「其他登录」。"
         ).classes("text-caption ah-muted")
         # COLG 论坛作为第四张同版式卡片紧跟助手凭证，渲染在 cred_area 网格内
         holder["cred_area"] = ui.column().classes("w-full q-mt-sm")
@@ -1970,7 +1971,7 @@ def render(settings: Settings) -> None:
             _header("派生渠道 / 云游戏凭证", "🎮")
             ui.label(
                 "DNF 论坛、心悦通常由主态/道聚城登录后自动补齐；"
-                "START 云游戏可由主态自动派生，也可扫码或手工导入 Token。"
+                "START 云游戏需点「QQ 官方登录 / 网页扫码登录」，也可手工导入 Token。"
             ).classes("ah-muted text-caption q-mb-sm")
             holder["extra_area"] = ui.column().classes("w-full q-mb-sm")
 
