@@ -1208,7 +1208,7 @@ class Launcher:
                 self._update_apply_button.set(
                     text="立即更新",
                     command=self._apply_updates_async,
-                    disabled=bool(self._pending_updates),
+                    disabled=not bool(self._pending_updates),
                 )
 
     def _stop_and_quit(self) -> None:

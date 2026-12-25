@@ -504,6 +504,25 @@ class _FakeVar:
         self.value = value
 
 
+class _FakeApplyButton:
+    """记录「立即更新 / 重启客户端」按钮的禁用状态与文案。"""
+
+    def __init__(self) -> None:
+        self.disabled = True
+        self.text = "立即更新"
+        self.states: list[bool] = []
+
+    def set(self, **kw: object) -> None:
+        if "text" in kw:
+            self.text = str(kw["text"])
+        if "disabled" in kw:
+            self.disabled = bool(kw["disabled"])
+            self.states.append(self.disabled)
+
+    def state(self, spec: list[str]) -> None:
+        self.set(disabled="disabled" in spec)
+
+
 def _fake_launcher(*, running: bool, background: bool) -> tuple[object, list[str], list[object]]:
     """构造不启动真实 tkinter 窗口的 Launcher 替身，验证退出分支。"""
     obj = object.__new__(launcher.Launcher)
@@ -533,9 +552,7 @@ def _fake_launcher(*, running: bool, background: bool) -> tuple[object, list[str
         configure=lambda **_k: None, start=lambda *_a: None, stop=lambda: None
     )
     obj._update_check_button = SimpleNamespace(state=lambda *_a: None)  # type: ignore[attr-defined]
-    obj._update_apply_button = SimpleNamespace(  # type: ignore[attr-defined]
-        state=lambda *_a: None, set=lambda **_kw: None
-    )
+    obj._update_apply_button = _FakeApplyButton()  # type: ignore[attr-defined]
     obj._update_busy = False  # type: ignore[attr-defined]
     obj._pending_updates = {}  # type: ignore[attr-defined]
     obj._run_in_thread = lambda action, kind: actions.append(action)  # type: ignore[attr-defined]
@@ -716,6 +733,9 @@ def test_launcher_checks_both_client_and_activity_updates(
     assert "客户端 v6：修复内核下载进度与安装" in obj._update_status.value  # type: ignore[attr-defined]
     assert "活动脚本 v19：新增井盖杯" in obj._update_status.value  # type: ignore[attr-defined]
     assert obj._update_busy is False  # type: ignore[attr-defined]
+    # 发现更新后「立即更新」必须可点（禁用条件不可写反）
+    assert obj._update_apply_button.disabled is False  # type: ignore[attr-defined]
+    assert obj._update_apply_button.text == "立即更新"  # type: ignore[attr-defined]
 
 
 def test_launcher_apply_updates_shows_progress_and_success(
@@ -773,6 +793,9 @@ def test_launcher_apply_updates_shows_progress_and_success(
     assert "客户端热更新 v6" in obj._update_status.value  # type: ignore[attr-defined]
     assert "活动脚本 v19" in obj._update_status.value  # type: ignore[attr-defined]
     assert obj._pending_updates == {}  # type: ignore[attr-defined]
+    # 客户端热更新完成后切为可点的「重启客户端」
+    assert obj._update_apply_button.text == "重启客户端"  # type: ignore[attr-defined]
+    assert obj._update_apply_button.disabled is False  # type: ignore[attr-defined]
 
 
 def test_launcher_apply_update_failure_resets_progress_and_keeps_retry(
@@ -813,6 +836,8 @@ def test_launcher_apply_update_failure_resets_progress_and_keeps_retry(
     assert progress_values == [0, 0]  # 启动时置 0 + 失败归零
     assert errors == ["err"]
     assert obj._pending_updates == {"client": 6}  # type: ignore[attr-defined]
+    # 失败保留待更新项，按钮可点以便重试
+    assert obj._update_apply_button.disabled is False  # type: ignore[attr-defined]
 
 
 def test_service_environment_marks_launcher_managed() -> None:
