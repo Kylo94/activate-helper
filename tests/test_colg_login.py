@@ -57,7 +57,7 @@ def test_accounts_page_colg_entry_is_login_button() -> None:
     from app.ui.pages import accounts_page
 
     src = Path(accounts_page.__file__).read_text(encoding="utf-8")
-    assert "def refresh_colg_area" in src
+    assert "ah-channel-cell ah-channel-primary" in src
     assert '"网页扫码登录"' in src
     assert "on_click=open_colg_cookie_dialog" in src
     assert '[("登录", "qr_code", open_colg_cookie_dialog)]' not in src

@@ -1146,8 +1146,14 @@ def test_accounts_page_colg_after_helper_and_role_panel_on_right() -> None:
     from app.ui.pages import accounts_page
 
     source = Path(accounts_page.__file__).read_text(encoding="utf-8")
-    assert 'holder["colg_area"]' in source
-    assert source.index('holder["cred_area"]') < source.index('holder["colg_area"]')
+    # COLG 与三个主渠道渲染在同一网格里，且在助手凭证之后
+    start = source.index("def refresh_credentials")
+    end = source.index("def refresh_extra_credentials", start)
+    block = source[start:end]
+    assert "ah-channel-grid" in block
+    assert "COLG 论坛 Cookie" in block
+    assert 'holder["colg_area"]' not in source
+    assert block.index("if not services.is_primary_channel") < block.index("COLG 论坛 Cookie")
     assert "ah-role-inline" in source
     # 角色区在「登录渠道」标题同一行：紧跟标题，位于右侧操作按钮之前
     layout_start = source.index('_header("登录渠道", "🔑")')
@@ -1193,3 +1199,23 @@ def test_login_channel_header_buttons_share_same_style() -> None:
     assert block.count('props("outline size=sm")') == 4
     for label in ("查询绑定角色", "登录态检测", "登录说明", "登录设置"):
         assert label in block
+
+
+def test_colg_card_matches_primary_channel_card_style() -> None:
+    """COLG 论坛卡片与三个主渠道使用相同的卡片类名、图标尺寸和按钮规格。"""
+    from app.ui.pages import accounts_page
+
+    source = Path(accounts_page.__file__).read_text(encoding="utf-8")
+    start = source.index("def refresh_credentials")
+    end = source.index("def refresh_extra_credentials", start)
+    block = source[start:end]
+    colg_at = block.index("COLG 论坛 Cookie")
+    colg_block = block[colg_at:]
+    # 卡片外壳与主渠道一致：同一网格单元类名，且使用相同的图标尺寸与按钮规格
+    prefix = block[:colg_at]
+    assert prefix.rindex("ah-channel-cell ah-channel-primary") > block.index(
+        "if not services.is_primary_channel"
+    )
+    assert 'size="18px"' in colg_block
+    assert "flat size=sm" in colg_block
+    assert "网页扫码登录" in colg_block

@@ -325,7 +325,6 @@ def render(settings: Settings) -> None:
         if not aid:
             with area:
                 ui.label("请先在顶部选择账号").classes("ah-muted text-caption")
-            refresh_colg_area()
             refresh_extra_credentials()
             refresh_guide()
             return
@@ -376,44 +375,38 @@ def render(settings: Settings) -> None:
                                         if not st.ready
                                         else "flat size=sm"
                                     ).tooltip(f"{btn_label}：{st.label}｜{purpose}")
-        refresh_colg_area()
+                # COLG 论坛 Cookie：与三个主渠道同版式卡片，跟在助手凭证之后
+                creds = services.list_credential_values(aid, settings)
+                colg_ready = bool(creds.get(services.COLG_COOKIE_KEY))
+                colg_icon = "check_circle" if colg_ready else "radio_button_unchecked"
+                colg_purpose = "COLG 活动帖登录态，保存后监控脚本可直接读取"
+                with ui.row().classes(
+                    "items-start gap-2 q-px-sm q-py-xs ah-channel-cell ah-channel-primary"
+                ):
+                    ui.icon(
+                        colg_icon,
+                        color="positive" if colg_ready else "grey",
+                        size="18px",
+                    ).classes("q-mt-xs").tooltip(colg_purpose)
+                    with ui.column().classes("gap-0 flex-1 min-w-0"):
+                        ui.label("COLG 论坛 Cookie").classes(
+                            "text-sm font-bold ellipsis"
+                        ).tooltip(colg_purpose)
+                        if colg_ready:
+                            ui.label("已保存").classes("text-caption text-positive")
+                        with ui.row().classes("items-center gap-1 flex-wrap q-mt-xs"):
+                            ui.button(
+                                "网页扫码登录",
+                                icon="qr_code",
+                                on_click=open_colg_cookie_dialog,
+                            ).classes("ah-btn").props(
+                                "flat size=sm"
+                                if colg_ready
+                                else "flat size=sm color=primary"
+                            ).tooltip(f"网页扫码登录：COLG 论坛 Cookie｜{colg_purpose}")
         refresh_extra_credentials()
         refresh_guide()
         sync_credentials_changed()
-
-    def refresh_colg_area() -> None:
-        """「助手凭证」后面的 COLG 论坛 Cookie 行：唯一入口为「网页扫码登录」。"""
-        area = holder.get("colg_area")
-        if not isinstance(area, ui.column):
-            return
-        area.clear()
-        aid = selected["id"]
-        if not aid:
-            return
-        creds = services.list_credential_values(aid, settings)
-        colg_ready = bool(creds.get(services.COLG_COOKIE_KEY))
-        with area:
-            with ui.row().classes("w-full items-center gap-3 q-px-sm q-py-sm ah-channel-row"):
-                ui.icon(
-                    "check_circle" if colg_ready else "radio_button_unchecked",
-                    color="positive" if colg_ready else "grey",
-                    size="20px",
-                )
-                with ui.column().classes("gap-0 flex-1"):
-                    ui.label("COLG 论坛 Cookie").classes("text-sm font-bold")
-                    if colg_ready:
-                        ui.label("已保存，监控脚本可用 --account-id 读取").classes(
-                            "text-caption text-positive"
-                        )
-                    else:
-                        ui.label("COLG 活动帖登录态").classes("text-caption ah-muted")
-                ui.button(
-                    "网页扫码登录",
-                    icon="qr_code",
-                    on_click=open_colg_cookie_dialog,
-                ).classes("ah-btn").props(
-                    "flat size=sm" if colg_ready else "flat size=sm color=primary"
-                )
 
     def refresh_extra_credentials() -> None:
         """「其他」区：DNF 论坛 / 心悦（派生渠道）与 START 云游戏凭证。"""
@@ -1751,9 +1744,8 @@ def render(settings: Settings) -> None:
             "「网页扫码 / 浏览器网页 / 扫码回填」为备用方式，其中网页与浏览器登录需要浏览器内核。"
             "论坛、心悦会随主态/道聚城登录自动补齐，已收进下方「其他登录」。"
         ).classes("text-caption ah-muted")
+        # COLG 论坛作为第四张同版式卡片紧跟助手凭证，渲染在 cred_area 网格内
         holder["cred_area"] = ui.column().classes("w-full q-mt-sm")
-        # COLG 论坛紧跟在三个主渠道（助手凭证）后面
-        holder["colg_area"] = ui.column().classes("w-full q-mt-xs")
 
         # 放在同一张卡片内，避免“其他”凭证排到页面底部。
         with ui.expansion("其他登录 / 导入方式", icon="more_horiz").classes(
