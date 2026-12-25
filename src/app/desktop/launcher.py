@@ -983,12 +983,15 @@ class Launcher:
                     self._refresh_environment_async()
                 elif kind == "service_restart":
                     ok, message = payload
+                    self._service_starting = False
                     self._status.set(message)
-                    self._refresh_service_state()
                     if self._restart_service_button is not None:
                         self._restart_service_button.set(
-                            text="重启主服务", disabled=True
+                            text="重启主服务", disabled=True, loading=False
                         )
+                    if self._update_apply_button is not None:
+                        self._update_apply_button.set(loading=False)
+                    self._refresh_service_state()
                     if ok:
                         self._activity_updated = False
                         self._activity_status.set("活动包：已重启生效")
@@ -1345,14 +1348,14 @@ class Launcher:
         self._run_in_thread(job, "service")
 
     def _restart_client(self) -> None:
-        """重启启动器与后台主服务，让客户端热更新覆盖层立即生效。"""
+        """重启启动器（只重启客户端面板，不自动拉起主服务）。"""
         from app.desktop.restart import restart_launcher
 
         self._status.set("正在重启客户端…")
+        # 主服务由用户手动「启动服务」控制：重启客户端时先停掉旧代码进程，
+        # 不在新进程里自动拉起，避免「重启客户端」顺带默认启动服务器。
         self._service.stop()
-        os.environ["DNF_LAUNCHER_AUTOSTART"] = "1"
         if not restart_launcher():
-            os.environ.pop("DNF_LAUNCHER_AUTOSTART", None)
             messagebox.showerror("重启失败", "无法重启启动器，请手动关闭并重新打开")
 
     def _stop_main_app(self) -> None:
@@ -1474,23 +1477,41 @@ class Launcher:
 
     def _restart_service_async(self) -> None:
         """只重启后台 Web 主服务，让新活动注册表生效（不重启启动器）。"""
-        def job() -> tuple[bool, str]:
-            if self._service.is_running():
-                stopped = self._service.stop()
-                if not stopped.ok:
-                    return False, stopped.message
-            started = self._service.start()
-            return (started.ok, "主服务已重启，新活动已生效" if started.ok else started.message)
-
-        self._status.set("正在重启主服务…")
+        if getattr(self, "_service_starting", False):
+            return
+        # 主服务未运行时保持「手动启动」：不因点重启而顺带拉起服务
+        if not self._service.is_running():
+            self._status.set("主服务未运行，请先手动点「启动服务」")
+            if self._restart_service_button is not None:
+                self._restart_service_button.set(
+                    text="重启主服务", disabled=True, loading=False
+                )
+            return
+        self._service_starting = True
+        self._status.set("正在重启主服务，等待服务就绪…")
         if self._restart_service_button is not None:
-            self._restart_service_button.set(text="正在重启…", disabled=True)
+            self._restart_service_button.set(text="正在重启…", disabled=True, loading=True)
         if (
             getattr(self, "_update_apply_mode", "") == "restart_service"
             and self._update_apply_button is not None
         ):
             # 更新页的蓝色按钮同步进入按下/处理中状态，完成后变灰
-            self._update_apply_button.set(text="正在重启…", disabled=True)
+            self._update_apply_button.set(text="正在重启…", disabled=True, loading=True)
+        # 立即进入「启动中」加载态，避免重启过程中按钮/右上角胶囊提前变绿
+        self._refresh_service_state()
+
+        def job() -> tuple[bool, str]:
+            stopped = self._service.stop()
+            if not stopped.ok:
+                return False, stopped.message
+            started = self._service.start()
+            if not started.ok:
+                return False, started.message
+            ready = self._service.wait_until_ready()
+            if not ready.ok:
+                return False, ready.message
+            return True, "主服务已重启，新活动已生效"
+
         self._run_in_thread(job, "service_restart")
 
     # ---- 更新检测与下载（客户端热更新 + 活动脚本包） ----
@@ -1841,9 +1862,8 @@ class Launcher:
     def run(self) -> None:
         """显示面板；主服务由面板自己管理，退出面板后返回。"""
         self._refresh_data_async()
-        # 点「重启客户端」后由新进程接着拉起后台服务，用户无需再点启动。
-        if os.environ.pop("DNF_LAUNCHER_AUTOSTART", "") == "1":
-            self._service.start()
+        # 不自动拉起主服务：启动服务必须由用户手动点击（重启客户端也不默认启动）
+        os.environ.pop("DNF_LAUNCHER_AUTOSTART", None)
         self.root.mainloop()
         self.root.destroy()
 

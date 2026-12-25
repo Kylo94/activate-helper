@@ -759,16 +759,21 @@ def _fake_launcher(*, running: bool, background: bool) -> tuple[object, list[str
         quit=lambda: events.append("quit"),
         iconify=lambda: events.append("iconify"),
         after=lambda *_args: None,
+        mainloop=lambda: events.append("mainloop"),
+        destroy=lambda: events.append("destroy"),
     )
     obj._service = SimpleNamespace(  # type: ignore[attr-defined]
         is_running=lambda: running,
         stop=lambda: service.ServiceStatus(True, "主服务已关闭"),
+        start=lambda: service.ServiceStatus(True, "主服务已启动"),
+        wait_until_ready=lambda: service.ServiceStatus(True, "主服务已就绪"),
     )
     obj._background_var = _FakeVar(background)  # type: ignore[attr-defined]
     obj._status = _FakeVar("")  # type: ignore[attr-defined]
     obj._service_status = _FakeVar("")  # type: ignore[attr-defined]
     obj._queue = queue.Queue()  # type: ignore[attr-defined]
     obj._service_was_running = running  # type: ignore[attr-defined]
+    obj._service_starting = False  # type: ignore[attr-defined]
     obj._service_label = None  # type: ignore[attr-defined]
     obj._start_button = None  # type: ignore[attr-defined]
     obj._stop_button = None  # type: ignore[attr-defined]
@@ -1284,6 +1289,9 @@ def test_launcher_restart_service_reloads_activities(
     obj, _events, _actions = _fake_launcher(running=True, background=True)
     obj._service.start = lambda: (calls.append("start"), svc.ServiceStatus(True, "started"))[1]  # type: ignore[attr-defined]
     obj._service.stop = lambda: (calls.append("stop"), svc.ServiceStatus(True, "stopped"))[1]  # type: ignore[attr-defined]
+    obj._service.wait_until_ready = lambda: (  # type: ignore[attr-defined]
+        calls.append("wait"), svc.ServiceStatus(True, "ready")
+    )[1]
     obj._activity_updated = True  # type: ignore[attr-defined]
     obj._restart_service_button.set(disabled=False)  # type: ignore[attr-defined]
     obj._activity_status = _FakeVar("")  # type: ignore[attr-defined]
@@ -1297,7 +1305,7 @@ def test_launcher_restart_service_reloads_activities(
     obj._restart_service_async()  # type: ignore[attr-defined]
     obj._poll_queue()  # type: ignore[attr-defined]
 
-    assert calls == ["stop", "start"]
+    assert calls == ["stop", "start", "wait"]
     assert obj._activity_updated is False  # type: ignore[attr-defined]
     assert obj._restart_service_button.disabled is True  # type: ignore[attr-defined]
     assert "已重启生效" in obj._activity_status.value  # type: ignore[attr-defined]
@@ -1525,6 +1533,7 @@ def test_launcher_restart_service_clears_update_apply_button(
     )  # type: ignore[attr-defined]
     obj._service.start = lambda: svc.ServiceStatus(True, "started")  # type: ignore[attr-defined]
     obj._service.stop = lambda: svc.ServiceStatus(True, "stopped")  # type: ignore[attr-defined]
+    obj._service.wait_until_ready = lambda: svc.ServiceStatus(True, "ready")  # type: ignore[attr-defined]
 
     seen: list[tuple[str, bool]] = []
 
@@ -1543,6 +1552,102 @@ def test_launcher_restart_service_clears_update_apply_button(
     assert obj._update_apply_button.text == "立即更新"  # type: ignore[attr-defined]
     assert obj._update_apply_button.disabled is True  # type: ignore[attr-defined]
     assert "已重启" in obj._update_status.value  # type: ignore[attr-defined]
+
+
+def test_launcher_restart_service_shows_loading_until_ready(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """重启主服务期间按钮与右上角胶囊要显示「启动中」动画，/health 就绪后才变绿。"""
+    from app.desktop import service as svc
+
+    obj, _events, _actions = _fake_launcher(running=True, background=True)
+
+    class RecordingButton:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, object]] = []
+
+        def set(self, **kw: object) -> None:
+            self.calls.append(dict(kw))
+
+    start_btn = RecordingButton()
+    stop_btn = RecordingButton()
+    restart_btn = RecordingButton()
+    obj._start_button = start_btn  # type: ignore[attr-defined]
+    obj._stop_button = stop_btn  # type: ignore[attr-defined]
+    obj._restart_service_button = restart_btn  # type: ignore[attr-defined]
+    label_calls: list[dict[str, object]] = []
+    obj._service_label = SimpleNamespace(set=lambda **kw: label_calls.append(kw))  # type: ignore[attr-defined]
+    obj._service_hint = _FakeVar("")  # type: ignore[attr-defined]
+    obj._service.start = lambda: svc.ServiceStatus(True, "started")  # type: ignore[attr-defined]
+    obj._service.stop = lambda: svc.ServiceStatus(True, "stopped")  # type: ignore[attr-defined]
+    obj._service.wait_until_ready = lambda: svc.ServiceStatus(True, "ready")  # type: ignore[attr-defined]
+
+    jobs: list[Any] = []
+    obj._run_in_thread = lambda action, kind: jobs.append((action, kind))  # type: ignore[attr-defined]
+    monkeypatch.setattr(launcher.messagebox, "showerror", lambda *_a, **_k: None)
+
+    obj._restart_service_async()  # type: ignore[attr-defined]
+    assert obj._service_starting is True  # type: ignore[attr-defined]
+    assert label_calls[-1]["text"] == "◌ 主服务启动中"  # type: ignore[attr-defined]
+    assert start_btn.calls[-1]["text"] == "正在启动…"
+    assert start_btn.calls[-1]["loading"] is True
+    assert start_btn.calls[-1]["disabled"] is True
+    assert restart_btn.calls[-1]["text"] == "正在重启…"
+    assert restart_btn.calls[-1]["loading"] is True
+    assert jobs and jobs[-1][1] == "service_restart"
+
+    # 后台任务等 /health 真正就绪后才回传结果
+    ok, message = jobs[-1][0]()
+    assert ok is True and "已重启" in message
+    obj._queue.put(("service_restart", (ok, message)))  # type: ignore[attr-defined]
+    obj._poll_queue()  # type: ignore[attr-defined]
+    assert obj._service_starting is False  # type: ignore[attr-defined]
+    assert label_calls[-1]["text"] == "● 主服务运行中"  # type: ignore[attr-defined]
+    assert start_btn.calls[-1]["text"] == "打开应用主页"
+    assert start_btn.calls[-1]["variant"] == "success"
+    assert start_btn.calls[-1]["loading"] is False
+    assert restart_btn.calls[-1]["text"] == "重启主服务"
+    assert restart_btn.calls[-1]["loading"] is False
+
+
+def test_launcher_restart_service_does_not_start_stopped_service(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """主服务未运行时不因点「重启主服务」而自动拉起服务。"""
+    obj, _events, _actions = _fake_launcher(running=False, background=True)
+    calls: list[str] = []
+    obj._service.start = lambda: (calls.append("start"), service.ServiceStatus(True, "ok"))[1]  # type: ignore[attr-defined]
+    obj._service.stop = lambda: (calls.append("stop"), service.ServiceStatus(True, "ok"))[1]  # type: ignore[attr-defined]
+    obj._run_in_thread = lambda action, kind: calls.append("thread")  # type: ignore[attr-defined]
+
+    obj._restart_service_async()  # type: ignore[attr-defined]
+    assert calls == []
+    assert "未运行" in str(obj._status.value)  # type: ignore[attr-defined]
+
+
+def test_launcher_restart_client_does_not_autostart_service(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """重启客户端只重启面板并保持服务停止，不自动拉起服务器。"""
+    from app.desktop import restart
+
+    obj, _events, _actions = _fake_launcher(running=True, background=True)
+    calls: list[str] = []
+    obj._service.start = lambda: (calls.append("start"), service.ServiceStatus(True, "ok"))[1]  # type: ignore[attr-defined]
+    obj._service.stop = lambda: (calls.append("stop"), service.ServiceStatus(True, "ok"))[1]  # type: ignore[attr-defined]
+    monkeypatch.setattr(restart, "restart_launcher", lambda: True)
+    monkeypatch.delenv("DNF_LAUNCHER_AUTOSTART", raising=False)
+
+    obj._restart_client()  # type: ignore[attr-defined]
+    assert calls == ["stop"]
+    assert "DNF_LAUNCHER_AUTOSTART" not in os.environ
+
+    # 即便环境里残留旧标记，新启动器也不会自动拉起主服务
+    monkeypatch.setenv("DNF_LAUNCHER_AUTOSTART", "1")
+    obj._refresh_data_async = lambda: None  # type: ignore[attr-defined]
+    obj.run()  # type: ignore[attr-defined]
+    assert calls == ["stop"]
+    assert "DNF_LAUNCHER_AUTOSTART" not in os.environ
 
 
 def test_main_service_wait_until_ready_requires_health_probe(
