@@ -154,13 +154,28 @@ def download_runtime(
                     except ValueError:
                         detail = resp.text[:120]
                     return False, f"服务端返回 {resp.status_code}：{detail}"
+                total = 0
+                try:
+                    size = int(resp.headers.get("Content-Length") or 0)
+                except ValueError:
+                    size = 0
                 with zip_path.open("wb") as out:
                     for chunk in resp.iter_content(chunk_size=1024 * 256):
                         if chunk:
                             out.write(chunk)
+                            total += len(chunk)
+                            if size > 0:
+                                pct = min(100, int(total * 100 / size))
+                                progress(
+                                    f"Playwright 驱动：{pct}%（"
+                                    f"{total / 1048576:.1f}/{size / 1048576:.1f} MB）"
+                                )
+                            else:
+                                progress(f"Playwright 驱动：已下载 {total / 1048576:.1f} MB")
         except requests.RequestException as exc:
             return False, f"下载 Playwright 驱动失败：{exc}"
 
+        progress("正在解压安装 Playwright 驱动…")
         try:
             with zipfile.ZipFile(zip_path) as archive:
                 if archive.testzip() is not None:

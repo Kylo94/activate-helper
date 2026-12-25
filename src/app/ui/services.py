@@ -887,8 +887,15 @@ def run_batch(
 
     def run_account(account_id: int, codes: list[str]) -> None:
         account_name = accounts.get(account_id, f"#{account_id}")
-        reason = preflight_session(account_id=account_id, settings=settings)
-        if reason:
+        # 每个账号只探测一次登录态；随后按活动声明的 required_sessions 分别判定，
+        # 避免 skey 失效连带拦截不依赖 skey 的活动（如道聚城签到、论坛签到）。
+        session_result: SessionCheckResult | None = None
+        try:
+            session_result = check_account_session(
+                account_id=account_id, settings=settings
+            )
+        except Exception as exc:  # noqa: BLE001  账号无登录态/解密失败按整体拦截
+            reason = f"登录态检查失败：{exc}"
             on_event(
                 RunEvent(
                     account_name,
@@ -907,6 +914,27 @@ def run_batch(
             return
 
         for code in codes:
+            reason = preflight_session(
+                account_id=account_id,
+                settings=settings,
+                activity_code=code,
+                result=session_result,
+            )
+            if reason:
+                on_event(
+                    RunEvent(
+                        account_name,
+                        code,
+                        "🔒",
+                        "blocked",
+                        reason,
+                        "0.0s",
+                        task_id=f"blocked:{account_id}:{code}",
+                    )
+                )
+                with notifications_lock:
+                    notifications.append(NotifyItem(account_name, code, "blocked", reason))
+                continue
             if should_stop and should_stop():
                 if not stopped_reported.is_set():
                     stopped_reported.set()

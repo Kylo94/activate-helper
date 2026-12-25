@@ -291,6 +291,7 @@ def fetch_exchange_items(account_id: int, settings: Settings) -> list[ChronicleE
 
 @register
 class DnfChronicleActivity(Activity):
+    required_sessions = ("helper", "qc")  # 助手三件套 + 道聚城角色；不依赖 skey
     manual_notes = _TASK_HINT
 
     # 助手编年史，年度长期活动，官方按年度重置（常驻/无官方时间窗，不设起止日期）。

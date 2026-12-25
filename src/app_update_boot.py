@@ -25,6 +25,7 @@ from typing import Any
 # 覆盖包协议版本；manifest.bootstrap 大于它说明该包需要新版引导器，拒绝加载。
 BUNDLE_SCHEMA = 1
 _ALLOWED_SUFFIXES = {".py", ".json", ".toml"}
+APP_DIR_NAME = ".dnf-helper"
 
 # 与 app/license.py 的 DEFAULT_PUBLIC_KEY_B64 保持一致（测试会断言相等）。
 DEFAULT_PUBLIC_KEY_B64 = (
@@ -43,6 +44,32 @@ def user_data_base() -> Path:
         return Path.home() / ".dnf-helper"
     # src/app_update_boot.py -> parents[1] 为项目根
     return Path(__file__).resolve().parents[1] / "data"
+
+
+def apply_data_dir_pref() -> Path | None:
+    """在挂载覆盖层前读取用户自定义数据目录（仅用标准库，不导入 app）。
+
+    迁移后的 ``launcher-prefs.json`` 存在默认目录下，记录新的 ``data_dir``；
+    这里提前设置 ``DNF_USER_DATA_DIR``，保证热更新覆盖层、数据库、密钥与
+    启动器都指向同一个新目录。返回自定义目录或 None。
+    """
+    if os.environ.get("DNF_USER_DATA_DIR", "").strip():
+        return None
+    default_root = Path.home() / APP_DIR_NAME
+    try:
+        prefs = json.loads((default_root / "launcher-prefs.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(prefs, dict):
+        return None
+    raw = prefs.get("data_dir")
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    target = Path(raw).expanduser().resolve()
+    if not target.is_dir():
+        return None
+    os.environ["DNF_USER_DATA_DIR"] = str(target)
+    return target
 
 
 def overlay_base_dir() -> Path:

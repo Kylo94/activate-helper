@@ -331,3 +331,33 @@ def test_client_update_is_free_without_license(monkeypatch: pytest.MonkeyPatch) 
     assert app_update.sync(settings).ok is True
     assert seen["url"] == "https://example.test/api/v1/client-bundle"
     assert seen["headers"] is None
+
+
+def test_apply_payload_prunes_old_versions_numerically(
+    tmp_path: Path, keypair: tuple[str, Ed25519PrivateKey]
+) -> None:
+    """v8/v9/v21 并存时安装 v22，应按数字而非字符串删掉 v8/v9，保留 v21/v22。"""
+    public, private = keypair
+    for ver in (8, 9, 21):
+        folder = tmp_path / f"v{ver}"
+        folder.mkdir()
+        (folder / "app").mkdir()
+        (folder / "app" / "__init__.py").write_text("old", encoding="utf-8")
+    active = _payload({"app/__init__.py": "old"}, private, version=21)
+    (tmp_path / "active.json").write_text(
+        json.dumps(
+            {
+                **active,
+                "dir": "v21",
+                "synced_at": "2026-12-25T00:00:00+00:00",
+            }
+        ),
+        encoding="utf-8",
+    )
+    payload = _payload({"app/__init__.py": "new"}, private, version=22)
+    result = app_update.apply_payload(
+        payload, base_dir=tmp_path, public_key_b64=public
+    )
+    assert result.ok is True and result.updated is True
+    assert sorted(p.name for p in tmp_path.iterdir() if p.is_dir()) == ["v21", "v22"]
+    assert result.notes == ""

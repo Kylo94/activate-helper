@@ -163,6 +163,7 @@ def _month_days(res: dict[str, Any]) -> int | None:
 
 @register
 class DjcDailySignActivity(Activity):
+    required_sessions = ("qc",)  # p_tk 优先取 djc_skey，不依赖 QQ 主态 skey
     # 道聚城每日签到，常驻入口，官方无结束日期（常驻/无官方时间窗，不设起止日期）。
     code = "djc_daily_sign"
     name = "道聚城每日签到"

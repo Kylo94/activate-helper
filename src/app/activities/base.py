@@ -142,6 +142,16 @@ class Activity(ABC):
     # 脚本无法代替用户完成的前置条件：游戏内行为、活动页手动绑定/预约、短信验证、微信内授权等。
     # 只写真正需要用户动手的部分；可扫码导入的凭证要求写在 description 里即可。
     manual_notes: str = ""
+    # 执行前登录态预检所需的渠道；默认 ("skey",) 表示必须 QQ 主态有效。
+    # 元素间为 AND；元素内用 "|" 表示任一渠道有效即可，如 "skey|qc"。
+    # 渠道名取 "skey" / "qc" / "helper" / "bbs" / "xinyue" / "start" / "wechat" / "colg"。
+    # 只列真正会被该活动用到的渠道：skey 失效时，不依赖它的活动不应被连带拦截。
+    required_sessions: tuple[str, ...] = ("skey",)
+
+    @classmethod
+    def session_requirements(cls) -> tuple[str, ...]:
+        """返回执行前所需的登录渠道声明（配置驱动活动可覆写）。"""
+        return cls.required_sessions
 
     @classmethod
     def is_available(cls) -> bool:

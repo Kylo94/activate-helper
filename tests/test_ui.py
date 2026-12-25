@@ -242,8 +242,11 @@ def test_run_batch_preflight_cached_and_blocks(monkeypatch) -> None:
 
     calls: list[int] = []
 
-    def fake_preflight(*, account_id: int, settings) -> str:
+    def fake_check(*, account_id: int, settings) -> object:
         calls.append(account_id)
+        return object()
+
+    def fake_preflight(*, account_id: int, settings, **_kw) -> str:
         return "登录态已失效，请先重新登录" if account_id == 1 else ""
 
     executed: list[str] = []
@@ -256,6 +259,7 @@ def test_run_batch_preflight_cached_and_blocks(monkeypatch) -> None:
             on_step("步骤B", "skipped", "已领取过，跳过")
         return _FakeRecord("success")
 
+    monkeypatch.setattr(services, "check_account_session", fake_check)
     monkeypatch.setattr(services, "preflight_session", fake_preflight)
     monkeypatch.setattr(services, "run_activity_for_account", fake_run)
     monkeypatch.setattr(services, "list_accounts", lambda: [_Account(1, "A"), _Account(2, "B")])
@@ -270,7 +274,7 @@ def test_run_batch_preflight_cached_and_blocks(monkeypatch) -> None:
     assert calls == [1, 2]  # 账号 1 两任务只探测一次
     assert executed == ["2:b1"]  # 失效账号的任务全部跳过
     blocked = [e for e in events if e.status == "blocked"]
-    assert len(blocked) == 1  # 只上报一次
+    assert [e.code for e in blocked] == ["a1", "a2"]  # 按活动分别上报拦截
     assert "重新登录" in blocked[0].message
 
     started = [e for e in events if e.kind == "task" and e.status == "running"]
@@ -311,7 +315,7 @@ def test_run_batch_accounts_parallel_within_account_serial(monkeypatch) -> None:
         with event_lock:
             events.append(e)
 
-    def fake_preflight(*, account_id: int, settings) -> str:
+    def fake_preflight(*, account_id: int, settings, **_kw) -> str:
         return ""
 
     def fake_run(*, account_id: int, activity_code: str, settings, on_step=None) -> _Record:
@@ -334,6 +338,16 @@ def test_run_batch_accounts_parallel_within_account_serial(monkeypatch) -> None:
             with active_lock:
                 active_per_account[account_id] -= 1
 
+    from app.session_verify import STATUS_OK, SessionCheckResult
+
+    monkeypatch.setattr(
+        services,
+        "check_account_session",
+        lambda **_kw: SessionCheckResult(
+            qc_status=STATUS_OK, qc_detail="有效",
+            skey_status=STATUS_OK, skey_detail="有效",
+        ),
+    )
     monkeypatch.setattr(services, "preflight_session", fake_preflight)
     monkeypatch.setattr(services, "run_activity_for_account", fake_run)
     monkeypatch.setattr(services, "list_accounts", lambda: [_Account(1, "A"), _Account(2, "B")])
@@ -376,6 +390,16 @@ def test_run_batch_stop_is_reported_once(monkeypatch) -> None:
     stop = threading.Event()
     stop.set()  # 一开始就要求中止
 
+    from app.session_verify import STATUS_OK, SessionCheckResult
+
+    monkeypatch.setattr(
+        services,
+        "check_account_session",
+        lambda **_kw: SessionCheckResult(
+            qc_status=STATUS_OK, qc_detail="有效",
+            skey_status=STATUS_OK, skey_detail="有效",
+        ),
+    )
     monkeypatch.setattr(services, "preflight_session", lambda **k: "")
     monkeypatch.setattr(
         services, "run_activity_for_account", lambda **k: _Record()
@@ -412,6 +436,16 @@ def test_run_batch_single_worker_keeps_original_order(monkeypatch) -> None:
         message: str = ""
 
     order: list[str] = []
+    from app.session_verify import STATUS_OK, SessionCheckResult
+
+    monkeypatch.setattr(
+        services,
+        "check_account_session",
+        lambda **_kw: SessionCheckResult(
+            qc_status=STATUS_OK, qc_detail="有效",
+            skey_status=STATUS_OK, skey_detail="有效",
+        ),
+    )
     monkeypatch.setattr(services, "preflight_session", lambda **k: "")
     monkeypatch.setattr(
         services,

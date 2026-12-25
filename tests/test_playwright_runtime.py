@@ -66,6 +66,7 @@ def test_download_runtime_extracts_and_rejects_traversal(
 
     class FakeResponse:
         status_code = 200
+        headers = {"Content-Length": str(len(payload))}
 
         def __enter__(self) -> FakeResponse:
             return self
@@ -85,10 +86,15 @@ def test_download_runtime_extracts_and_rejects_traversal(
     monkeypatch.setattr(playwright_runtime.requests, "get", fake_get)
     monkeypatch.setattr(playwright_runtime, "ensure_importable", lambda _v="": True)
 
+    progress: list[str] = []
     ok, message = playwright_runtime.download_runtime(
-        SimpleNamespace(license_server_url="https://example.test"), plat="darwin-arm64"
+        SimpleNamespace(license_server_url="https://example.test"),
+        plat="darwin-arm64",
+        on_progress=progress.append,
     )
     assert ok is True, message
+    assert any("100%" in line for line in progress)
+    assert any("解压安装" in line for line in progress)
     assert seen["url"] == "https://example.test/api/v1/playwright-runtime"
     assert seen["params"] == {
         "platform": "darwin-arm64",

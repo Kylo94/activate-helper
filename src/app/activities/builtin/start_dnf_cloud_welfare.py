@@ -50,6 +50,7 @@ def _lottery_flows(dnf_config: dict[str, Any]) -> list[tuple[str, int, int, int]
 
 @register
 class StartDnfCloudWelfareActivity(Activity):
+    required_sessions = ()  # 只用 start_token，完全不依赖 QQ/QC 登录态
     manual_notes = "需在账号页导入 START Token；云游戏登录态不能用 QQ skey 代替"
 
     # 用户确认该活动截止时间为长期有效：官方未公布下线日期，

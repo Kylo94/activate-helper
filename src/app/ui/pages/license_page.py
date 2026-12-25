@@ -21,6 +21,7 @@ from app.machine_id import get_machine_id
 from app.models import GameAccount
 from app.ui import state as ui_state
 from app.ui import usage_notice
+from app.update_notes import notes_line
 
 
 def _format_expiry(expires_at: str, timezone: str) -> str:
@@ -215,13 +216,17 @@ def render(settings: Settings) -> None:
                     )
                     if result.updated:
                         detail = f"已同步至版本 {result.version}（{result.files} 个活动）"
+                        note_text = notes_line(result.notes)
+                        if note_text:
+                            detail += f" · {note_text}"
                         if result.removed:
                             detail += f"，清理 {result.removed} 个过期活动"
                     else:
                         detail = result.reason
                     sync_hint.text = detail
                     ui.notify(
-                        "活动已更新到最新" if result.updated else result.reason,
+                        (notes_line(result.notes, prefix="活动已更新：") or "活动已更新到最新")
+                        if result.updated else result.reason,
                         type="positive" if result.ok else "warning",
                     )
                     if result.updated:
@@ -290,12 +295,18 @@ def render(settings: Settings) -> None:
                             if result.client_version
                             else ""
                         )
+                        note_text = notes_line(result.notes)
                         client_hint.text = (
                             f"已下载热更新 v{result.version}{cv}，点击「重启客户端」生效"
+                            + (f" · {note_text}" if note_text else "")
                         )
                         client_status.text = app_update.status_text()
                         restart_button.set_visibility(True)
-                        ui.notify("客户端热更新已下载，请点「重启客户端」生效", type="positive")
+                        ui.notify(
+                            ("客户端热更新：" + note_text if note_text else "客户端热更新已下载")
+                            + "，请点「重启客户端」生效",
+                            type="positive",
+                        )
                     else:
                         client_hint.text = result.reason
                         ui.notify(

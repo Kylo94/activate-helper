@@ -123,7 +123,7 @@ def test_driver_paths_missing_triggers_runtime_download(
 
     calls: list[str] = []
 
-    def fake_download() -> tuple[bool, str]:
+    def fake_download(**_kwargs: object) -> tuple[bool, str]:
         calls.append("download")
         return False, "下载 Playwright 驱动失败：网络不可用"
 
@@ -139,7 +139,7 @@ def test_install_chromium_official_success(monkeypatch: pytest.MonkeyPatch) -> N
     calls: list[dict[str, object]] = []
 
     def fake_install(
-        node: Path, cli: Path, *, mirror: bool, timeout: int
+        node: Path, cli: Path, *, mirror: bool, timeout: int, **_kw: object
     ) -> subprocess.CompletedProcess[str]:
         calls.append({"mirror": mirror})
         return subprocess.CompletedProcess([], 0, "", "")
@@ -148,18 +148,35 @@ def test_install_chromium_official_success(monkeypatch: pytest.MonkeyPatch) -> N
         browser_manager, "_driver_paths", lambda: (Path("/node"), Path("/cli.js"))
     )
     monkeypatch.setattr(browser_manager, "_install_once", fake_install)
+    monkeypatch.setattr(browser_manager, "chromium_installed", lambda: True)
 
     result = browser_manager.install_chromium()
     assert result.ok is True
     assert len(calls) == 1
     assert calls[0]["mirror"] is False
+    assert "已安装" in result.message
+
+
+def test_install_chromium_verifies_executable(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_install(*_a: object, **_kw: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess([], 0, "", "")
+
+    monkeypatch.setattr(
+        browser_manager, "_driver_paths", lambda: (Path("/node"), Path("/cli.js"))
+    )
+    monkeypatch.setattr(browser_manager, "_install_once", fake_install)
+    monkeypatch.setattr(browser_manager, "chromium_installed", lambda: False)
+
+    result = browser_manager.install_chromium()
+    assert result.ok is False
+    assert "未检测到 Chromium" in result.message
 
 
 def test_install_chromium_falls_back_to_mirror(monkeypatch: pytest.MonkeyPatch) -> None:
     mirrors: list[bool] = []
 
     def fake_install(
-        node: Path, cli: Path, *, mirror: bool, timeout: int
+        node: Path, cli: Path, *, mirror: bool, timeout: int, **_kw: object
     ) -> subprocess.CompletedProcess[str]:
         mirrors.append(mirror)
         return subprocess.CompletedProcess([], 0 if mirror else 1, "", "boom")
@@ -168,6 +185,7 @@ def test_install_chromium_falls_back_to_mirror(monkeypatch: pytest.MonkeyPatch) 
         browser_manager, "_driver_paths", lambda: (Path("/node"), Path("/cli.js"))
     )
     monkeypatch.setattr(browser_manager, "_install_once", fake_install)
+    monkeypatch.setattr(browser_manager, "chromium_installed", lambda: True)
 
     result = browser_manager.install_chromium()
     assert result.ok is True
@@ -676,12 +694,14 @@ def test_launcher_checks_both_client_and_activity_updates(
     monkeypatch.setattr(
         app_update,
         "check_update",
-        lambda *_a, **_k: app_update.UpdateCheck(available=True, version=6),
+        lambda *_a, **_k: app_update.UpdateCheck(
+            available=True, version=6, notes="修复内核下载进度与安装"
+        ),
     )
     monkeypatch.setattr(
         remote,
         "check_update",
-        lambda *_a, **_k: remote.UpdateCheck(available=True, version=19),
+        lambda *_a, **_k: remote.UpdateCheck(available=True, version=19, notes="新增井盖杯"),
     )
     obj, _events, _actions = _fake_launcher(running=False, background=True)
     monkeypatch.setattr(
@@ -689,9 +709,12 @@ def test_launcher_checks_both_client_and_activity_updates(
     )
     obj._check_updates_async()  # type: ignore[attr-defined]
     obj._poll_queue()  # type: ignore[attr-defined]
-    assert obj._pending_updates == {"client": 6, "activity": 19}  # type: ignore[attr-defined]
-    assert "客户端 v6" in obj._update_status.value  # type: ignore[attr-defined]
-    assert "活动脚本 v19" in obj._update_status.value  # type: ignore[attr-defined]
+    assert obj._pending_updates == {  # type: ignore[attr-defined]
+        "client": 6, "client_notes": "修复内核下载进度与安装",
+        "activity": 19, "activity_notes": "新增井盖杯",
+    }
+    assert "客户端 v6：修复内核下载进度与安装" in obj._update_status.value  # type: ignore[attr-defined]
+    assert "活动脚本 v19：新增井盖杯" in obj._update_status.value  # type: ignore[attr-defined]
     assert obj._update_busy is False  # type: ignore[attr-defined]
 
 
@@ -842,7 +865,7 @@ def test_launcher_uses_hierarchical_sidebar_navigation() -> None:
     assert "_NAV_GROUPS" in src
     assert [group for group, _items in launcher._NAV_GROUPS] == ["常用", "计划任务", "诊断"]
     labels = [label for _group, items in launcher._NAV_GROUPS for label, _key in items]
-    assert labels == ["服务与更新", "定时领取", "启动选项", "运行环境", "浏览器内核"]
+    assert labels == ["服务与更新", "定时领取", "启动选项", "运行环境", "浏览器内核", "数据目录"]
     # 常驻版本徽章与最近更新时间摘要，无需切换页面即可看到
     assert "self._version_badge_label = _Pill" in src
     assert "textvariable=self._sidebar_summary" in src

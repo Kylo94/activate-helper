@@ -10,9 +10,13 @@ cli.js 到用户目录并注入 ``sys.path``，随后统一走
 from __future__ import annotations
 
 import os
+import re
 import subprocess
+import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from app.desktop.subprocess_flags import no_window_kwargs
 
@@ -77,53 +81,130 @@ def chromium_installed() -> bool:
 
 
 def _install_once(
-    node: Path, cli: Path, *, mirror: bool, timeout: int
+    node: Path,
+    cli: Path,
+    *,
+    mirror: bool,
+    timeout: int,
+    on_progress: Callable[[str], None] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
     if mirror:
         env["PLAYWRIGHT_DOWNLOAD_HOST"] = MIRROR_HOST
-    return subprocess.run(
-        [str(node), str(cli), "install", "chromium"],
-        check=False,
-        capture_output=True,
+    cmd = [str(node), str(cli), "install", "chromium"]
+    if on_progress is None:
+        return subprocess.run(
+            cmd,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            env=env,
+            **no_window_kwargs(),
+        )
+
+    # 流式读取 CLI 输出：Playwright 用 \r 刷新百分比，按行/回车拆段后上报进度。
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
         text=True,
-        timeout=timeout,
+        bufsize=1,
         env=env,
         **no_window_kwargs(),
     )
+    lines: list[str] = []
+    last_pct = -1
+
+    def drain(stream: Any) -> None:
+        nonlocal last_pct
+        buf = ""
+        try:
+            for chunk in iter(lambda: stream.read(4096), ""):
+                buf += chunk
+                parts = re.split(r"[\r\n]", buf)
+                buf = parts.pop()
+                for part in parts:
+                    line = part.strip()
+                    if not line:
+                        continue
+                    lines.append(line)
+                    match = re.search(r"(\d{1,3})\s*%", line)
+                    if match:
+                        pct = int(match.group(1))
+                        if pct != last_pct:
+                            last_pct = pct
+                            on_progress(f"正在安装 Chromium 内核：{pct}%")
+                    elif "Downloading" in line or "Installing" in line:
+                        on_progress("正在安装 Chromium 内核…")
+        finally:
+            stream.close()
+        if buf.strip():
+            lines.append(buf.strip())
+
+    assert proc.stdout is not None
+    reader = threading.Thread(target=drain, args=(proc.stdout,), daemon=True)
+    reader.start()
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=5)
+        raise
+    reader.join(timeout=2)
+    output = "\n".join(lines)
+    return subprocess.CompletedProcess(cmd, proc.returncode or 0, output, "")
 
 
-def install_chromium(*, timeout: int = 600) -> InstallResult:
-    """下载 Chromium 内核：官方源失败自动回退国内镜像。
+def install_chromium(
+    *, timeout: int = 600, on_progress: Callable[[str], None] | None = None
+) -> InstallResult:
+    """下载并安装 Chromium 内核：官方源失败自动回退国内镜像。
 
-    供桌面启动器在后台线程调用；GUI 只展示结果，不阻塞事件循环。
+    供桌面启动器在后台线程调用；``on_progress`` 汇报驱动与内核的下载百分比，
+    结束后复核可执行文件确实存在，避免「下载成功但未安装」。
     """
+
+    def progress(text: str) -> None:
+        if on_progress is not None:
+            on_progress(text)
+
     paths = _driver_paths()
     if paths is None:
         from app import playwright_runtime
 
-        ok, message = playwright_runtime.download_runtime()
+        progress("首次使用：正在下载 Playwright 驱动…")
+        ok, message = playwright_runtime.download_runtime(on_progress=on_progress)
         if not ok:
             return InstallResult(False, message)
         paths = _driver_paths()
         if paths is None:
             return InstallResult(False, "Playwright 驱动未就绪，请重试下载内核")
     node, cli = paths
+    progress("正在安装 Chromium 内核…")
     try:
-        result = _install_once(node, cli, mirror=False, timeout=timeout)
+        result = _install_once(
+            node, cli, mirror=False, timeout=timeout, on_progress=on_progress
+        )
     except (OSError, subprocess.TimeoutExpired) as exc:
         return InstallResult(False, f"官方源下载失败：{exc}")
     if result.returncode == 0:
-        return InstallResult(True, "浏览器内核下载完成")
+        if not chromium_installed():
+            return InstallResult(False, "内核下载完成但未检测到 Chromium，请重试")
+        return InstallResult(True, "浏览器内核已安装")
 
     try:
-        result = _install_once(node, cli, mirror=True, timeout=timeout)
+        result = _install_once(
+            node, cli, mirror=True, timeout=timeout, on_progress=on_progress
+        )
     except (OSError, subprocess.TimeoutExpired) as exc:
         return InstallResult(False, f"镜像源下载失败：{exc}")
     if result.returncode == 0:
-        return InstallResult(True, "浏览器内核下载完成（国内镜像）")
+        if not chromium_installed():
+            return InstallResult(False, "内核下载完成但未检测到 Chromium，请重试")
+        return InstallResult(True, "浏览器内核已安装（国内镜像）")
 
-    detail = (result.stderr or result.stdout or "").strip().splitlines()
+    detail = (result.stdout or result.stderr or "").strip().splitlines()
     tail = detail[-1] if detail else f"exit={result.returncode}"
     return InstallResult(False, f"下载失败：{tail}")
 

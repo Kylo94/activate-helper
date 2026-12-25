@@ -117,6 +117,7 @@ def _extract_package(answer_result: Any) -> dict[str, str] | None:
 
 @register
 class XiaojiangyouActivity(Activity):
+    required_sessions = ("skey",)  # 完整 QQ Cookie（p_skey/pt4_token）同属主态
     # 小酱油周礼包，长期周常，官方无结束日期（常驻/无官方时间窗，不设起止日期）。
     """小酱油每周礼包与生日礼包。"""
 

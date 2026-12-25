@@ -66,8 +66,9 @@ def _show_error_dialog(message: str) -> None:
 def run(argv: Sequence[str] | None = None) -> int:
     """无参数双击显示桌面设置面板；确认后启动 Web UI，带参数走 CLI。"""
     # 必须在任何 app 模块导入之前挂载热更新覆盖层（缺失/损坏时自动回退内置代码）。
-    from app_update_boot import install_overlay
+    from app_update_boot import apply_data_dir_pref, install_overlay
 
+    apply_data_dir_pref()
     install_overlay()
     from app.cli import main
 

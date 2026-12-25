@@ -17,19 +17,21 @@ from __future__ import annotations
 
 import os
 import queue
+import re
 import sys
 import threading
 import tkinter as tk
 from collections.abc import Callable
+from pathlib import Path
 from tkinter import messagebox, ttk
 from typing import Any
 
-from app.desktop import browser_manager, environment, service, system_tasks
+from app.desktop import browser_manager, data_manager, environment, service, system_tasks
 
 WINDOW_TITLE = "DNF 蚊子腿助手"
 WINDOW_SUBTITLE = "轻量后台 · 定时领取 · 活动更新"
 # 窗口禁止缩放；侧栏分级导航（含底部最近更新摘要）+ 右侧内容区后，680×520 可完整容纳。
-WINDOW_SIZE = "680x520"
+WINDOW_SIZE = "700x580"
 PAD = 12
 SIDEBAR_WIDTH = 168
 
@@ -312,7 +314,10 @@ def _checkbutton(
 _NAV_GROUPS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     ("常用", (("服务与更新", "overview"),)),
     ("计划任务", (("定时领取", "schedule"), ("启动选项", "options"))),
-    ("诊断", (("运行环境", "environment"), ("浏览器内核", "browser"))),
+    (
+        "诊断",
+        (("运行环境", "environment"), ("浏览器内核", "browser"), ("数据目录", "data")),
+    ),
 )
 
 
@@ -341,6 +346,12 @@ class Launcher:
         # 退出停服务是异步的：等 service 队列回传后才结束主循环，避免卡住 UI。
         self._quit_on_stop = False
         self._browser_action_button: _RoundButton | None = None
+        self._browser_progress: ttk.Progressbar | None = None
+        self._data_path_text = tk.StringVar(value="")
+        self._data_usage_text = tk.StringVar(value="")
+        self._data_issues_frame: tk.Frame | None = None
+        self._data_card: tk.Frame | None = None
+        self._data_vars: dict[str, tk.BooleanVar] = {}
         self._start_button: _RoundButton | None = None
         self._stop_button: _RoundButton | None = None
         self._service_label: _Pill | None = None
@@ -457,7 +468,7 @@ class Launcher:
             foreground=_COLOR_MUTED, font=_font(8), justify=tk.LEFT, anchor=tk.W,
         ).pack(fill=tk.X)
 
-        for key in ("overview", "schedule", "options", "environment", "browser"):
+        for key in ("overview", "schedule", "options", "environment", "browser", "data"):
             page = tk.Frame(content, background=_COLOR_BG)
             page.grid(row=0, column=0, sticky="nsew")
             self._pages[key] = page
@@ -577,6 +588,9 @@ class Launcher:
             background=_COLOR_CARD, foreground=_COLOR_TEXT, font=_font(10),
             anchor=tk.W,
         ).pack(fill=tk.X, pady=(0, 8))
+        self._browser_progress = ttk.Progressbar(
+            browser_action, mode="indeterminate", maximum=100
+        )
         browser_buttons = tk.Frame(browser_action, background=_COLOR_CARD)
         browser_buttons.pack(fill=tk.X)
         self._browser_action_button = _RoundButton(
@@ -590,6 +604,41 @@ class Launcher:
         self._browser_help_button.pack(side=tk.LEFT)
         _RoundButton(
             browser_page, text="重新检测环境", command=self._refresh_environment_async,
+            variant="secondary", width=120,
+        ).pack(anchor=tk.E, pady=(PAD, 0))
+
+        # ---- 页面 6：数据目录（迁移 / 占用 / 重复清理）----
+        data_page = self._pages["data"]
+        data_frame = _card(data_page, "数据目录", fill=tk.X)
+        self._data_card = data_frame
+        tk.Label(
+            data_frame, textvariable=self._data_path_text,
+            background=_COLOR_CARD, foreground=_COLOR_TEXT, font=_font(9),
+            anchor=tk.W, justify=tk.LEFT, wraplength=440,
+        ).pack(fill=tk.X, pady=(0, 6))
+        tk.Label(
+            data_frame, textvariable=self._data_usage_text,
+            background=_COLOR_CARD, foreground=_COLOR_MUTED, font=_font(9),
+            anchor=tk.W, justify=tk.LEFT, wraplength=440,
+        ).pack(fill=tk.X, pady=(0, 8))
+        self._data_issues_frame = tk.Frame(data_frame, background=_COLOR_CARD)
+        self._data_issues_frame.pack(fill=tk.X, pady=(0, 8))
+        data_buttons = tk.Frame(data_frame, background=_COLOR_CARD)
+        data_buttons.pack(fill=tk.X)
+        _RoundButton(
+            data_buttons, text="更改目录并迁移", command=self._migrate_data_async,
+            variant="primary", width=120,
+        ).pack(side=tk.LEFT)
+        _RoundButton(
+            data_buttons, text="清理选中项", command=self._cleanup_data_async,
+            variant="secondary", width=100,
+        ).pack(side=tk.LEFT, padx=(8, 0))
+        _RoundButton(
+            data_buttons, text="重新扫描", command=self._refresh_data_async,
+            variant="ghost", width=90,
+        ).pack(side=tk.LEFT, padx=(8, 0))
+        _RoundButton(
+            data_page, text="重新扫描", command=self._refresh_data_async,
             variant="secondary", width=120,
         ).pack(anchor=tk.E, pady=(PAD, 0))
 
@@ -652,6 +701,17 @@ class Launcher:
                     )
                     self._sidebar_summary.set(f"客户端：{client_at}\n活动包：{activity_at}")
                     self._render_browser_action(payload.browser_installed)
+                elif kind == "download_progress":
+                    text = str(payload)
+                    self._browser_action_text.set(text)
+                    if self._browser_progress is not None:
+                        match = re.search(r"(\d{1,3})\s*%", text)
+                        if match:
+                            self._browser_progress.configure(mode="determinate")
+                            self._browser_progress["value"] = min(100, int(match.group(1)))
+                        else:
+                            self._browser_progress.configure(mode="indeterminate")
+                            self._browser_progress.start(12)
                 elif kind == "download":
                     self._status.set(payload.message)
                     self._render_browser_action(payload.ok)
@@ -660,6 +720,17 @@ class Launcher:
                         messagebox.showinfo("下载浏览器", payload.message)
                     else:
                         messagebox.showerror("下载浏览器", payload.message)
+                elif kind == "data_scan":
+                    self._render_data_scan(payload)
+                elif kind == "data_result":
+                    ok, message = payload
+                    self._status.set(message)
+                    messagebox.showinfo(
+                        "数据目录" if ok else "操作失败", message,
+                        icon=messagebox.INFO if ok else messagebox.ERROR,
+                    )
+                    self._refresh_data_async()
+                    self._refresh_environment_async()
                 elif kind == "task":
                     self._status.set(payload.message)
                     messagebox.showinfo("定时任务", payload.message)
@@ -698,10 +769,13 @@ class Launcher:
 
     def _render_browser_action(self, installed: bool) -> None:
         """按检测结果切换浏览器动作区：就绪文案或下载按钮。"""
+        if self._browser_progress is not None:
+            self._browser_progress.stop()
+            self._browser_progress.pack_forget()
         if self._browser_action_button is None:
             return
         if installed:
-            self._browser_action_text.set("浏览器内核：已就绪")
+            self._browser_action_text.set("浏览器内核：已安装")
             self._browser_action_button.pack_forget()
         else:
             self._browser_action_text.set("浏览器内核：未安装（可选下载）")
@@ -712,11 +786,110 @@ class Launcher:
         if browser_manager.chromium_installed():
             messagebox.showinfo("下载浏览器", "浏览器内核已安装，无需重复下载")
             return
-        self._browser_action_text.set("浏览器内核：下载中…")
+        self._browser_action_text.set("正在准备下载浏览器内核…")
         if self._browser_action_button is not None:
             self._browser_action_button.pack_forget()
-        self._status.set("正在下载浏览器驱动与内核（首次约 170MB），请稍候…")
-        self._run_in_thread(browser_manager.install_chromium, "download")
+        if self._browser_progress is not None:
+            self._browser_progress.configure(mode="indeterminate", value=0)
+            self._browser_progress.pack(fill=tk.X, pady=(0, 8))
+            self._browser_progress.start(12)
+        self._status.set("正在下载并安装浏览器驱动与内核（首次约 170MB），请稍候…")
+
+        def report(text: str) -> None:
+            self._queue.put(("download_progress", text))
+
+        self._run_in_thread(
+            lambda: browser_manager.install_chromium(on_progress=report), "download"
+        )
+
+    # ---- 数据目录管理 ----
+
+    def _refresh_data_async(self) -> None:
+        self._run_in_thread(data_manager.scan_data_dir, "data_scan")
+
+    def _render_data_scan(self, scan: data_manager.DataScan) -> None:
+        self._data_path_text.set(f"当前数据目录：{scan.root}")
+        parts = [f"总占用：{data_manager.format_bytes(scan.total)}"]
+        if scan.issues:
+            parts.append(f"可清理冗余：{data_manager.format_bytes(scan.wasted)}")
+        top = "、".join(
+            f"{name} {data_manager.format_bytes(size)}" for name, size in scan.entries[:4]
+        )
+        if top:
+            parts.append(top)
+        self._data_usage_text.set("\n".join(parts))
+        if self._data_card is None:
+            return
+        if self._data_issues_frame is not None:
+            self._data_issues_frame.destroy()
+        frame = tk.Frame(self._data_card, background=_COLOR_CARD)
+        frame.pack(fill=tk.X, pady=(0, 8))
+        self._data_issues_frame = frame
+        self._data_vars.clear()
+        if not scan.issues:
+            tk.Label(
+                frame, text="✅ 未发现旧版本、重复数据或缓存冗余",
+                background=_COLOR_CARD, foreground=_COLOR_SUCCESS, font=_font(9), anchor=tk.W,
+            ).pack(fill=tk.X)
+            return
+        tk.Label(
+            frame, text="检查结果（勾选后点「清理选中项」）：",
+            background=_COLOR_CARD, foreground=_COLOR_TEXT, font=_font(9, "bold"), anchor=tk.W,
+        ).pack(fill=tk.X, pady=(0, 4))
+        for item in scan.issues:
+            var = tk.BooleanVar(value=item.default_selected)
+            self._data_vars[item.key] = var
+            tk.Checkbutton(
+                frame,
+                text=f"{item.label} · {data_manager.format_bytes(item.size)} — {item.detail}",
+                variable=var,
+                background=_COLOR_CARD,
+                foreground=_COLOR_TEXT,
+                activebackground=_COLOR_CARD,
+                font=_font(8),
+                anchor=tk.W,
+                justify=tk.LEFT,
+                wraplength=440,
+            ).pack(fill=tk.X, pady=1)
+
+    def _cleanup_data_async(self) -> None:
+        keys = [key for key, var in self._data_vars.items() if var.get()]
+        if not keys:
+            messagebox.showinfo("数据目录", "请先勾选要清理的冗余项")
+            return
+        self._status.set("正在清理冗余数据…")
+
+        def job() -> tuple[bool, str]:
+            removed, freed = data_manager.cleanup(keys)
+            return True, f"已清理 {removed} 项，释放 {data_manager.format_bytes(freed)}"
+
+        self._run_in_thread(job, "data_result")
+
+    def _migrate_data_async(self) -> None:
+        from tkinter import filedialog
+
+        target = filedialog.askdirectory(title="选择新的数据目录（将复制现有数据并切换）")
+        if not target:
+            return
+        if self._service.is_running():
+            answer = messagebox.askyesno(
+                "迁移数据目录",
+                "主服务正在运行，迁移前需要先停止它。是否继续？",
+                icon=messagebox.QUESTION,
+            )
+            if not answer:
+                return
+            self._service.stop()
+        self._status.set("正在迁移数据目录…")
+
+        def job() -> tuple[bool, str]:
+            stages: list[str] = []
+            ok, msg = data_manager.migrate_data_dir(
+                Path(target), on_progress=stages.append
+            )
+            return ok, msg
+
+        self._run_in_thread(job, "data_result")
 
     def _set_schedule(self) -> None:
         try:
@@ -883,17 +1056,19 @@ class Launcher:
                 from app.activities import remote
 
                 settings = self._update_settings()
-                pending: dict[str, int] = {}
+                pending: dict[str, Any] = {}
                 if settings.license_sync_on_start:
                     if app_update.boot_supported():
                         self._queue.put(("update_stage", "正在检查客户端热更新…"))
                         check = app_update.check_update(settings, timeout=3.0)
                         if check.available:
                             pending["client"] = check.version
+                            pending["client_notes"] = check.notes
                     self._queue.put(("update_stage", "正在检查活动脚本包…"))
                     activity_check = remote.check_update(settings, timeout=3.0)
                     if activity_check.available:
                         pending["activity"] = activity_check.version
+                        pending["activity_notes"] = activity_check.notes
                 return {"ok": True, "pending": pending}
             except Exception as exc:  # noqa: BLE001 - 检查失败不阻塞面板
                 return {"ok": False, "message": f"检查更新失败：{exc}", "pending": {}}
@@ -930,9 +1105,14 @@ class Launcher:
                             "pending": pending,
                         }
                     if client_result.updated:
+                        from app.update_notes import short_notes
+
                         client_updated = True
+                        note = short_notes(client_result.notes)
                         done.append(
-                            f"客户端热更新 v{client_result.version}（点「重启客户端」生效）"
+                            f"客户端热更新 v{client_result.version}"
+                            + (f"：{note}" if note else "")
+                            + "（点「重启客户端」生效）"
                         )
                     else:
                         done.append("客户端已是最新版本")
@@ -951,8 +1131,12 @@ class Launcher:
                             "pending": pending,
                         }
                     if activity_result.updated:
+                        from app.update_notes import short_notes
+
+                        note = short_notes(activity_result.notes)
                         done.append(
                             f"活动脚本 v{activity_result.version}（{activity_result.files} 个活动）"
+                            + (f"：{note}" if note else "")
                         )
                     else:
                         done.append("活动脚本已是最新版本")
@@ -984,11 +1168,23 @@ class Launcher:
         if checking:
             if self._pending_updates:
                 parts: list[str] = []
+                from app.update_notes import short_notes
+
                 if "client" in self._pending_updates:
-                    parts.append(f"客户端 v{self._pending_updates['client']}")
+                    part = f"客户端 v{self._pending_updates['client']}"
+                    note = short_notes(self._pending_updates.get("client_notes"))
+                    if note:
+                        part += f"：{note}"
+                    parts.append(part)
                 if "activity" in self._pending_updates:
-                    parts.append(f"活动脚本 v{self._pending_updates['activity']}")
-                self._update_status.set("发现更新：" + "、".join(parts) + "，点「立即更新」")
+                    part = f"活动脚本 v{self._pending_updates['activity']}"
+                    note = short_notes(self._pending_updates.get("activity_notes"))
+                    if note:
+                        part += f"：{note}"
+                    parts.append(part)
+                self._update_status.set(
+                    "发现更新：" + "；".join(parts) + "\n点「立即更新」"
+                )
             else:
                 self._update_status.set(payload.get("message") or "已是最新版本")
         else:
@@ -1056,6 +1252,7 @@ class Launcher:
 
     def run(self) -> None:
         """显示面板；主服务由面板自己管理，退出面板后返回。"""
+        self._refresh_data_async()
         # 点「重启客户端」后由新进程接着拉起后台服务，用户无需再点启动。
         if os.environ.pop("DNF_LAUNCHER_AUTOSTART", "") == "1":
             self._service.start()
@@ -1065,4 +1262,5 @@ class Launcher:
 
 def show_launcher() -> None:
     """启动桌面设置面板。"""
+    data_manager.apply_data_dir_pref()
     Launcher().run()

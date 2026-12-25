@@ -361,15 +361,29 @@ def _cmd_run(args: argparse.Namespace) -> int:
         if not codes:
             print(f"账号 #{account_id} 没有启用活动，请使用 activity-enable 添加。")
             continue
-        # 每个账号只探测一次登录态，失效则跳过全部活动并给出明确提示
-        reason = preflight_session(account_id=account_id, settings=settings)
-        if reason:
+        # 每个账号只探测一次登录态，再按活动声明的 required_sessions 分别判定
+        try:
+            session_result = check_account_session(account_id=account_id, settings=settings)
+        except Exception as exc:  # noqa: BLE001  账号无登录态/解密失败按整体拦截
+            reason = f"登录态检查失败：{exc}"
             print(f"账号 #{account_id} 跳过全部活动：{reason}")
             notifications.append(
                 NotifyItem(names.get(account_id, f"#{account_id}"), "全部活动", "blocked", reason)
             )
             continue
         for code in codes:
+            reason = preflight_session(
+                account_id=account_id,
+                settings=settings,
+                activity_code=code,
+                result=session_result,
+            )
+            if reason:
+                print(f"账号 #{account_id} 跳过 {code}：{reason}")
+                notifications.append(
+                    NotifyItem(names.get(account_id, f"#{account_id}"), code, "blocked", reason)
+                )
+                continue
             record = run_activity_for_account(
                 account_id=account_id, activity_code=code, settings=get_settings()
             )

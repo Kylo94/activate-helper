@@ -6,7 +6,7 @@ from collections.abc import Callable
 from sqlalchemy.orm import Session
 
 from app.accounts import get_activity_extra, load_credentials_for_run
-from app.activities.base import ActivityContext, ActivityResult
+from app.activities.base import Activity, ActivityContext, ActivityResult
 from app.activities.errors import ActivityError, ErrorKind
 from app.activities.registry import get_activity
 from app.config import Settings
@@ -112,40 +112,117 @@ def _ensure_device_id(db: Session, login_session: LoginSession) -> str:
     return device_id
 
 
-def preflight_session(*, account_id: int, settings: Settings) -> str:
+_CHANNEL_STATUS_ATTR = {
+    "skey": "skey_status",
+    "qc": "qc_status",
+    "helper": "helper_status",
+}
+
+# 服务端下发的收费活动可能缓存的是旧版插件（尚未声明 required_sessions），
+# 这里按 code 兜底，保证热更新后老插件也能立即按新口径放行不依赖 skey 的活动。
+_LEGACY_SESSION_REQUIREMENTS: dict[str, tuple[str, ...]] = {
+    "djc_balance": ("qc",),
+    "djc_daily_sign": ("qc",),
+    "dnf_bbs_signin": (),
+    "dnf_chronicle": ("helper", "qc"),
+    "dnf_column_subscribe": ("helper", "qc"),
+    "dnf_netbar_privilege": ("qc",),
+    "dnf_sword_campaign": ("helper", "qc"),
+    "kazan_milestone": ("qc",),
+    "xinyue_battle_ground": ("qc",),
+    "xinyue_escort": ("qc",),
+    "xinyue_shangguang_cup": ("skey|qc",),
+    "dnf_miracle_gift": ("skey|qc",),
+    "dnf_cover_challenge": ("skey|qc",),
+    "dnf_dengxianlu": ("skey|qc",),
+    "dnf_wegame_carnival": ("skey|qc",),
+    "start_dnf_cloud_welfare": (),
+}
+
+
+def activity_session_requirements(
+    activity_code: str, activity_cls: type[Activity] | None = None
+) -> tuple[str, ...]:
+    """取活动的登录渠道要求；旧版缓存插件按 code 兜底，未知活动保守按 skey。"""
+    if activity_cls is None:
+        try:
+            activity_cls = type(get_activity(activity_code))
+        except ValueError:
+            return _LEGACY_SESSION_REQUIREMENTS.get(activity_code, ("skey",))
+    if "required_sessions" in activity_cls.__dict__:
+        return activity_cls.session_requirements()
+    if "session_requirements" in activity_cls.__dict__:
+        return activity_cls.session_requirements()
+    return _LEGACY_SESSION_REQUIREMENTS.get(activity_code, activity_cls.session_requirements())
+
+
+def session_block_reason(
+    result: SessionCheckResult, requirements: tuple[str, ...]
+) -> str:
+    """按活动声明的所需渠道判定是否拦截，返回空串表示通过。
+
+    只拦截**明确探测为 invalid** 的渠道；未导入凭证/网络异常导致的 unknown
+    不拦截（活动自身会用 ``required_credentials`` 短路提示）。论坛、心悦、
+    START、微信、COLG 等纯凭证渠道不参与这里判定，由活动自行校验。
+    """
+    blocked: list[str] = []
+    for item in requirements:
+        probed = [c for c in item.split("|") if c in _CHANNEL_STATUS_ATTR]
+        if probed and all(
+            str(getattr(result, _CHANNEL_STATUS_ATTR[c])) == STATUS_INVALID
+            for c in probed
+        ):
+            blocked.append(item)
+    if not blocked:
+        return ""
+    return f"登录态已失效（{'、'.join(blocked)}）：{relogin_hint(result)}。详情：{result.summary()}"
+
+
+def preflight_session(
+    *,
+    account_id: int,
+    settings: Settings,
+    activity_code: str = "",
+    result: SessionCheckResult | None = None,
+) -> str:
     """执行前的登录态预检，返回空串表示通过，否则返回跳过原因。
 
-    只读探测：复用 :func:`check_account_session` 的结果并写回 ``login_sessions``。
-    仅当 skey / 道聚城 QC **明确判定失效**（invalid）时拦截；未导入凭证、网络
-    异常导致的 unknown，以及助手票据失效，都不拦截——助手属纯凭证类登录态，
-    不能让不依赖助手的活动被连带跳过（其失效结论仍进检测报告）。
+    - 传入 ``activity_code`` 时只检查该活动声明的 ``required_sessions``：
+      skey 失效不会再连带拦截道聚城签到、论坛签到、心悦/助手等不依赖 skey 的活动。
+    - 不传 ``activity_code`` 时沿用旧的「skey / qc 任一失效即拦截」口径（兼容旧调用）。
+    - ``result`` 可复用 :func:`check_account_session` 的结果，避免同账号重复探测。
     """
-    try:
-        result = check_account_session(account_id=account_id, settings=settings)
-    except RunnerError as exc:
-        return f"登录态检查失败：{exc}"
-    # 助手失效只进检测报告，不拦截执行：它是纯凭证类登录态，
-    # 不依赖助手的活动（如道聚城签到）不应被连带跳过。
-    if STATUS_INVALID in (result.qc_status, result.skey_status):
-        # hybrid/auto_login 模式：失效时后台账密重登一次再验证（无密码则跳过）
-        if result.skey_status == STATUS_INVALID:
-            try:
-                from app.sessions.relogin import auto_relogin
+    if result is None:
+        try:
+            result = check_account_session(account_id=account_id, settings=settings)
+        except RunnerError as exc:
+            return f"登录态检查失败：{exc}"
+    if activity_code:
+        requirements = activity_session_requirements(activity_code)
+    else:
+        requirements = ("skey", "qc")
 
-                ok, detail = auto_relogin(account_id, settings)
-                if ok:
-                    result = check_account_session(account_id=account_id, settings=settings)
-                    if STATUS_INVALID not in (result.qc_status, result.skey_status):
-                        return ""
-            except Exception:  # noqa: BLE001  自动重登失败按原提示处理
-                detail = "自动重登异常"
-            return (
-                f"登录态已失效（{detail}）；"
-                f"{relogin_hint(result)}。详情：{result.summary()}"
-            )
-        # 按失效的一侧给出针对性引导，避免"重扫 QQ 却发现 QC 仍失效"的反复挫败
-        return f"登录态已失效：{relogin_hint(result)}。详情：{result.summary()}"
-    return ""
+    reason = session_block_reason(result, requirements)
+    if not reason:
+        return ""
+    # skey 失效且该活动需要它时，尝试一次后台账密重登（当前默认停用，立即返回 False）
+    if result.skey_status == STATUS_INVALID and any(
+        "skey" in item.split("|") for item in requirements
+    ):
+        try:
+            from app.sessions.relogin import auto_relogin
+
+            ok, detail = auto_relogin(account_id, settings)
+            if ok:
+                refreshed = check_account_session(account_id=account_id, settings=settings)
+                if not session_block_reason(refreshed, requirements):
+                    return ""
+                result = refreshed
+            else:
+                return f"登录态已失效（{detail}）；{relogin_hint(result)}。详情：{result.summary()}"
+        except Exception:  # noqa: BLE001  自动重登失败按原提示处理
+            return f"登录态已失效（自动重登异常）；{relogin_hint(result)}。详情：{result.summary()}"
+    return reason
 
 
 def check_account_session(

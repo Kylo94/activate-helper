@@ -67,6 +67,7 @@ def _emit(ctx: ActivityContext, label: str, status: str, detail: str = "") -> No
 
 @register
 class XinyueEscortActivity(Activity):
+    required_sessions = ("qc",)  # 心悦票据 + 道聚城角色；不依赖 skey
     manual_notes = "组队加成可到「镖局设置」绑定本地队友，或手填队伍 ID"
 
     # 心悦荣耀镖局，页面未公开固定时间窗（常驻/无官方时间窗，不设起止日期）。

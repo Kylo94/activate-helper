@@ -404,3 +404,77 @@ def test_device_id_persists_across_contexts(seeded: int) -> None:
         assert ctx2.device_id == first
         assert ctx2.credentials.get("activity_extra.goods_id") == extra1 == "753"
         ctx2.close()
+
+
+def test_preflight_per_activity_does_not_block_skey_independent_activities(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """skey 失效时只拦依赖 skey 的活动，道聚城/论坛/心悦/助手活动继续可跑。"""
+    from app.runner import preflight_session
+    from app.session_verify import STATUS_INVALID, STATUS_OK, SessionCheckResult
+
+    result = SessionCheckResult(
+        qc_status=STATUS_OK,
+        qc_detail="有效",
+        skey_status=STATUS_INVALID,
+        skey_detail="登录态已失效：请先登录",
+        helper_status=STATUS_OK,
+        helper_detail="有效",
+    )
+    monkeypatch.setattr(
+        "app.runner.check_account_session", lambda **_kw: result
+    )
+    settings = _settings()
+    assert preflight_session(
+        account_id=1, settings=settings, activity_code="dnf_bind_phone", result=result
+    )
+    assert preflight_session(
+        account_id=1, settings=settings, activity_code="xiaojiangyou", result=result
+    )
+    for code in (
+        "djc_daily_sign",
+        "djc_balance",
+        "dnf_bbs_signin",
+        "dnf_chronicle",
+        "xinyue_battle_ground",
+        "xinyue_escort",
+        "dnf_netbar_privilege",
+        "dnf_sword_campaign",
+        "xinyue_shangguang_cup",
+        "dnf_cover_challenge",
+        "start_dnf_cloud_welfare",
+    ):
+        assert (
+            preflight_session(
+                account_id=1, settings=settings, activity_code=code, result=result
+            )
+            == ""
+        ), code
+
+
+def test_preflight_per_activity_blocks_helper_when_helper_invalid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """助手失效只拦助手活动，不影响道聚城/论坛/心悦活动。"""
+    from app.runner import preflight_session
+    from app.session_verify import STATUS_INVALID, STATUS_OK, SessionCheckResult
+
+    result = SessionCheckResult(
+        qc_status=STATUS_OK,
+        qc_detail="有效",
+        skey_status=STATUS_OK,
+        skey_detail="有效",
+        helper_status=STATUS_INVALID,
+        helper_detail="登录态失效，请重新登录",
+    )
+    monkeypatch.setattr("app.runner.check_account_session", lambda **_kw: result)
+    settings = _settings()
+    assert preflight_session(
+        account_id=1, settings=settings, activity_code="dnf_chronicle", result=result
+    )
+    assert (
+        preflight_session(
+            account_id=1, settings=settings, activity_code="djc_daily_sign", result=result
+        )
+        == ""
+    )

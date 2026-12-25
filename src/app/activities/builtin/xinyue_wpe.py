@@ -61,6 +61,7 @@ def _b64(text: str) -> str:
 
 @register
 class XinyueBattleGroundActivity(Activity):
+    required_sessions = ("qc",)  # 心悦票据 + 道聚城角色；不依赖 skey
     # 心悦特权专区，长期入口，官方无结束日期（常驻/无官方时间窗，不设起止日期）。
     """心悦特权专区礼包。"""
 

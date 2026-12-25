@@ -28,19 +28,21 @@ _BUILT = False
 # 启动时只读检查得到的云端更新（build() 只跑一次，结果供各 client 首页弹窗消费）。
 # licensed=True 仅在 check_update.available 时置位——后者已验证账号持有有效 license，
 # 即「有激活账户」；无激活账户时绝不弹活动更新弹窗。
-_PENDING_UPDATE: dict[str, int | bool] = {
+_PENDING_UPDATE: dict[str, int | bool | str] = {
     "version": 0,
     "local_version": 0,
     "licensed": False,
+    "notes": "",
 }
 # 进程级标记：每次服务启动后，活动更新弹窗最多弹一次（首个打开的 client 消费）。
 # 用模块变量而非 app.storage.user，避免持久化后重启服务也不再弹。
 _UPDATE_PROMPTED = False
 # 启动时只读检查得到的客户端热更新；有新版才在首页弹「发现客户端更新」。
-_PENDING_CLIENT_UPDATE: dict[str, int | bool] = {
+_PENDING_CLIENT_UPDATE: dict[str, int | bool | str] = {
     "available": False,
     "version": 0,
     "local_version": 0,
+    "notes": "",
 }
 # 进程级标记：每次服务启动后，客户端热更新弹窗最多弹一次。
 _CLIENT_UPDATE_PROMPTED = False
@@ -155,6 +157,7 @@ def _build_page(settings: Settings) -> None:
             return
         _UPDATE_PROMPTED = True
         local_v = _PENDING_UPDATE.get("local_version", 0)
+        from app.update_notes import notes_line
 
         with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:420px"):
             ui.label("🆕 发现新活动").classes("ah-title q-mb-sm")
@@ -162,6 +165,9 @@ def _build_page(settings: Settings) -> None:
                 f"云端活动包已更新到 v{pending_version}（当前 v{local_v}）。"
                 "更新后可看到最新活动与修复。"
             ).classes("text-body2")
+            note_text = notes_line(_PENDING_UPDATE.get("notes", ""))
+            if note_text:
+                ui.label(note_text).classes("text-caption q-mt-xs")
             ui.label(
                 "授权仅用于拉取新活动；已下载的活动照常可用，不受授权到期影响。"
             ).classes("text-caption ah-muted q-mt-sm")
@@ -234,6 +240,7 @@ def _build_page(settings: Settings) -> None:
             return
         _CLIENT_UPDATE_PROMPTED = True
         local_v = _PENDING_CLIENT_UPDATE.get("local_version", 0)
+        from app.update_notes import notes_line
 
         with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:420px"):
             ui.label("🆕 发现客户端更新").classes("ah-title q-mb-sm")
@@ -241,6 +248,9 @@ def _build_page(settings: Settings) -> None:
                 f"客户端热更新已发布 v{pending_version}（当前 v{local_v}）。"
                 "下载校验后重启客户端即可生效，无需重新下载整包。"
             ).classes("text-body2")
+            note_text = notes_line(_PENDING_CLIENT_UPDATE.get("notes", ""))
+            if note_text:
+                ui.label(note_text).classes("text-caption q-mt-xs")
             ui.label(
                 "更新只覆盖程序代码与内置活动定义，不影响账号、登录态与授权。"
             ).classes("text-caption ah-muted q-mt-sm")
@@ -362,6 +372,7 @@ def build(settings: Settings | None = None) -> None:
                 _PENDING_UPDATE["licensed"] = True
                 _PENDING_UPDATE["version"] = check.version
                 _PENDING_UPDATE["local_version"] = check.local_version
+                _PENDING_UPDATE["notes"] = check.notes
                 logger.info(
                     "发现云端活动包更新：本地 v%s → 云端 v%s",
                     check.local_version, check.version,
@@ -380,6 +391,7 @@ def build(settings: Settings | None = None) -> None:
                     _PENDING_CLIENT_UPDATE["available"] = True
                     _PENDING_CLIENT_UPDATE["version"] = client_check.version
                     _PENDING_CLIENT_UPDATE["local_version"] = client_check.local_version
+                    _PENDING_CLIENT_UPDATE["notes"] = client_check.notes
                     logger.info(
                         "发现客户端热更新：本地 v%s → 云端 v%s",
                         client_check.local_version, client_check.version,

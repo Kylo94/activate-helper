@@ -53,6 +53,7 @@ class SyncResult:
     files: int = 0
     reason: str = ""
     removed: int = 0  # 新包中已不存在、从本地缓存清理掉的过期活动
+    notes: str = ""  # 简短更新内容
 
 
 @dataclass(frozen=True)
@@ -67,6 +68,7 @@ class UpdateCheck:
     version: int = 0  # 云端版本
     local_version: int = 0
     reason: str = ""
+    notes: str = ""  # 简短更新内容
 
 
 def cache_dir(settings: Settings | None = None) -> Path:
@@ -253,9 +255,15 @@ def check_update(settings: Settings, *, timeout: float | None = None) -> UpdateC
             return UpdateCheck(reason="已是最新版本", local_version=local)
         manifest = payload.get("manifest")
         cloud_version = manifest.get("version", 0) if isinstance(manifest, dict) else 0
+        from app.update_notes import short_notes
+
+        raw_notes = payload.get("notes") or (
+            manifest.get("notes") if isinstance(manifest, dict) else ""
+        )
         return UpdateCheck(
             available=True, version=int(cloud_version), local_version=local,
             reason="发现新版本",
+            notes=short_notes(raw_notes),
         )
     return UpdateCheck(reason="无已激活账号", local_version=local)
 
@@ -412,10 +420,14 @@ def sync(settings: Settings, qq: str, *, machine_id: str | None = None,
             path.unlink(missing_ok=True)
             removed += 1
 
+    from app.update_notes import short_notes
+
+    notes = short_notes(payload.get("notes") or manifest.get("notes"))
     meta_payload = {
         "version": new_version,
         "synced_at": dt.datetime.now(dt.UTC).isoformat(),
         "qq": qq,
+        "notes": notes,
         "files": {
             name: {
                 "sha256": hashlib.sha256(raw).hexdigest(),
@@ -431,5 +443,6 @@ def sync(settings: Settings, qq: str, *, machine_id: str | None = None,
     progress("注册已同步活动…")
     register_cached_activities()
     return SyncResult(
-        ok=True, updated=True, version=new_version, files=len(verified), removed=removed
+        ok=True, updated=True, version=new_version, files=len(verified), removed=removed,
+        notes=notes,
     )

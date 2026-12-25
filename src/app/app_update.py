@@ -25,6 +25,7 @@ import requests
 from app import license as license_mod
 from app.config import Settings
 from app.core.constants import APP_VERSION
+from app.update_notes import short_notes
 from app_update_boot import overlay_base_dir, valid_rel_path
 
 __all__ = [
@@ -53,6 +54,7 @@ class SyncResult:
     files: int = 0
     client_version: str = ""
     reason: str = ""
+    notes: str = ""
 
 
 @dataclass(frozen=True)
@@ -61,6 +63,7 @@ class UpdateCheck:
     version: int = 0
     local_version: int = 0
     reason: str = ""
+    notes: str = ""
 
 
 def _read_active(base_dir: Path) -> dict[str, Any] | None:
@@ -210,10 +213,20 @@ def apply_payload(
         shutil.rmtree(staging, ignore_errors=True)
         return SyncResult(ok=False, reason=f"写入热更新失败：{exc}")
 
-    # 保留最近两版目录，其余清理；active.json 已指向新版本。
+    # 按**数字版本号**保留最近两版（当前 + 1 个回退版），其余清理；
+    # 之前按目录名字符串排序会把 v21 排在 v8 前，导致旧版一直删不掉。
+    def version_num(path: Path) -> int:
+        try:
+            return int(path.name[1:])
+        except ValueError:
+            return -1
+
     old_dirs = sorted(
-        (p for p in base.iterdir() if p.is_dir() and p.name.startswith("v")),
-        key=lambda p: p.name,
+        (
+            p for p in base.iterdir()
+            if p.is_dir() and p.name.startswith("v") and p.name[1:].isdigit()
+        ),
+        key=version_num,
     )
     for stale in old_dirs[:-2]:
         if stale.name != target.name:
@@ -224,6 +237,7 @@ def apply_payload(
         version=new_version,
         files=len(verified),
         client_version=client_version,
+        notes=short_notes(payload.get("notes") or manifest.get("notes")),
     )
 
 
@@ -265,6 +279,7 @@ def check_update(
         version=int(manifest.get("version", 0)),
         local_version=local,
         reason="发现新版本",
+        notes=short_notes(data.get("notes") or manifest.get("notes")),
     )
 
 

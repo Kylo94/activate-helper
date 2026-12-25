@@ -12,7 +12,11 @@ from typing import Any
 from app.activities import configured_ide as engine
 from app.activities.base import Activity, ActivityContext, ActivityResult
 from app.activities.errors import ActivityError
-from app.activities.http_client import ConfiguredHttpClient, context_variables
+from app.activities.http_client import (
+    WPE_AUTHS,
+    ConfiguredHttpClient,
+    context_variables,
+)
 from app.activities.registry import register
 from app.services.role_binding import RoleBindingService
 
@@ -21,6 +25,37 @@ class ConfiguredHttpActivity(Activity):
     """由 JSON 配置定义的 HTTP 活动；实例由 register_configured_activities 生成。"""
 
     config: dict[str, Any] = {}
+
+    @classmethod
+    def session_requirements(cls) -> tuple[str, ...]:
+        """按配置里实际使用的 auth 推导预检渠道，避免 skey 失效误拦论坛/心悦活动。"""
+        config = cls.config
+        auths: set[str] = set()
+
+        def walk(steps: Any) -> None:
+            for step in steps or []:
+                if not isinstance(step, dict):
+                    continue
+                if step.get("auth"):
+                    auths.add(str(step["auth"]))
+                for key in ("then", "else", "steps"):
+                    if isinstance(step.get(key), list):
+                        walk(step[key])
+
+        walk(config.get("steps"))
+        requests = config.get("requests")
+        if isinstance(requests, dict):
+            for req in requests.values():
+                if isinstance(req, dict) and req.get("auth"):
+                    auths.add(str(req["auth"]))
+        reqs: list[str] = []
+        if "skey" in auths:
+            reqs.append("skey")
+        if auths & {"qc", "skey_qc", "djc_sign"}:
+            reqs.append("qc")
+        if auths & set(WPE_AUTHS):
+            reqs.append("skey|qc")
+        return tuple(reqs)
 
     def run(self, ctx: ActivityContext) -> ActivityResult:
         config = self.config
