@@ -86,7 +86,7 @@ Body：
 ```json
 {
   "activity_id": 1,
-  "flow_id": 558,
+  "flow_id": 559,
   "start_token": "<START Cookie>",
   "ext_data": {"act_version": 1, "act_list": "t1,t2,t3"}
 }
@@ -96,7 +96,7 @@ Body：
 
 ### 3.3 任务状态
 
-`activity_id=1`、`flow_id=558`（`query_status`），`ext_data = {"act_version":1, "act_list":"逗号分隔任务ID"}`。返回 `data` 是 `task_id -> {task_status, task_data}` 映射。前端枚举（`main-52f0199e` 的 `27101` 模块）：
+`activity_id=1`、`flow_id=559`（正式环境 `query_status`），`ext_data = {"act_version":1, "act_list":"逗号分隔任务ID"}`。返回 `data` 是 `task_id -> {task_status, task_data}` 映射。前端枚举（`main-52f0199e` 的 `27101` 模块）：
 
 | 值 | 含义 | 脚本处理 |
 | --- | --- | --- |
@@ -108,7 +108,7 @@ Body：
 
 ### 3.4 任务领奖
 
-由任务自身 `ams_cfg` 决定 flow；`present_type` 为 0/1 时走通用 `provide`（`activity_id=1`、`flow_id=559`）。本活动 10 个任务均为 `present_type=2`，各自 flow 为 2550–2558 / 1126。`ext_data = {"act_list": "<单个 task_id>"}`。
+由任务自身 `ams_cfg` 决定 flow；`present_type` 为 0/1 时走通用 `provide`（`activity_id=1`、`flow_id=558`）。本活动 10 个任务均为 `present_type=2`，各自 flow 为 2550–2558 / 1126。`ext_data = {"act_list": "<单个 task_id>"}`。
 
 成功判据：`code=0` 且 `iRet=0`；响应可能为 `data.iPackageId` 或 `jData.data`。失败语义：
 
@@ -171,7 +171,7 @@ Body：
 ## 8. 手写脚本要点
 
 - `query-act` 的 `module_list[].element_list[].tasks` 里就有任务元数据，不必再找 `GetTaskList`。
-- 任务状态 flow 是通用的 `activity_id=1/flow_id=558`，不是活动自己的 320。
-- 领奖 flow 多数来自任务 `ams_cfg`，例如每日任务 `320/2550`；`present_type=0/1` 才走通用 `provide 1/559`。
+- 任务状态 flow 是通用的 `activity_id=1/flow_id=559`，不是活动自己的 320；前端 `7820` 模块在正式环境（`isProdApi()`）把 `query_status` 映射为 `1/559`、`provide` 映射为 `1/558`，测试环境才是对调，写反会返回 `31999 system error`。
+- 领奖 flow 多数来自任务 `ams_cfg`，例如每日任务 `320/2550`；`present_type=0/1` 才走通用 `provide 1/558`。
 - 抽奖券查询与抽奖必须成对配置：`ams_flow_id1.query_ticket/lottery`、`ams_flow_id2.query_ticket/lottery`。
 - `message` 里的 `+` 是编码后的空格，错误展示先 `unquote_plus`。

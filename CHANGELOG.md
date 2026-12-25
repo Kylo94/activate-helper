@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [6.0.13] - 2026-12-26
+
+### 修复
+
+- **START DNF 云游戏福利查询任务状态报 `AMS 流程 1/558失败：system error`**：前端 `7820` 模块在正式环境（`isProdApi()`）把通用 AMS flow 映射为「任务状态 `1/559`、通用领取 `provide 1/558`」，测试环境才是 `558/559` 对调；代码写反导致正式环境拿 `1/558` 查状态返回 `31999 system error`。已改为 `QUERY_STATUS_FLOW_ID=559`、`PROVIDE_FLOW_ID=558`，并用真实 `start_token` 验证 `1/559` 正常返回 10 个任务状态。
+
 ## [6.0.12] - 2026-12-26
 
 ### 变更

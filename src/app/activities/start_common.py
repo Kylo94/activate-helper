@@ -7,9 +7,9 @@
   抽奖都走这个接口，鉴权靠 ``start_token``（浏览器 ``.start.qq.com`` Cookie）。
 
 任务状态值：1=未完成，2=可领取，3=已领取，4=无法完成，5=无法领取。
-任务领取 flow 优先取任务自身 ``ams_cfg``；``present_type`` 为 0/1 时走通用
-``provide`` 流程（activity_id=1 / flow_id=559）。抽奖券与抽奖 flow 从活动
-配置 ``ams_flow_id1`` / ``ams_flow_id2`` 动态读取，避免把 flow_id 硬编码进活动。
+通用 AMS flow 在正式环境是「查询任务状态 1/559、通用领取 provide 1/558」；
+任务领取另优先取任务自身 ``ams_cfg``。抽奖券与抽奖 flow 从活动配置
+``ams_flow_id1`` / ``ams_flow_id2`` 动态读取，避免把 flow_id 硬编码进活动。
 """
 
 from __future__ import annotations
@@ -29,9 +29,12 @@ PAAS_FLOW_PATH = "/capi/paas/flow"
 # my_activity_v2 的 webpc 客户端类型；前端 platform 映射 windows/mac=1/2、webpc=5。
 ACT_CLIENT_TYPE = 5
 QUERY_STATUS_ACTIVITY_ID = 1
-QUERY_STATUS_FLOW_ID = 558
+# 前端 main-182f79bf 的 7820 模块：正式环境 isProdApi() 时
+# query_status=1/559、provide=1/558（测试环境两者对调）。写反会返回
+# 31999 "system error"。
+QUERY_STATUS_FLOW_ID = 559
 PROVIDE_ACTIVITY_ID = 1
-PROVIDE_FLOW_ID = 559
+PROVIDE_FLOW_ID = 558
 
 TASK_STATUS_NO = 1
 TASK_STATUS_YES = 2
@@ -144,9 +147,12 @@ def ensure_success(response: dict[str, Any], *, context: str) -> dict[str, Any]:
     iret = _as_int(normalized.get("iRet")) or _as_int(data_dict.get("iRet"))
     if code == 0 and iret == 0:
         return data_dict
-    message = unquote_plus(
-        str(normalized.get("message") or normalized.get("sMsg") or data_dict.get("sMsg") or "")
-    ) or f"{context}失败（code={code}, iRet={iret}）"
+    message = (
+        unquote_plus(
+            str(normalized.get("message") or normalized.get("sMsg") or data_dict.get("sMsg") or "")
+        )
+        or f"{context}失败（code={code}, iRet={iret}）"
+    )
     raise ActivityError(f"{context}失败：{message}", kind=_error_kind(code, message))
 
 

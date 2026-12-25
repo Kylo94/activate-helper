@@ -149,7 +149,7 @@ def test_run_claims_claimable_task_and_draws_ticket(monkeypatch: pytest.MonkeyPa
     assert result.success and not result.skipped
     assert "领取 1 项，跳过 1 项" in result.message
     assert (320, 2550, {"act_list": "t1"}) in http.calls
-    assert (1, 558, {"act_version": 1, "act_list": "t1,t2,t3"}) in http.calls
+    assert (1, 559, {"act_version": 1, "act_list": "t1,t2,t3"}) in http.calls
     assert (320, 616, {}) in http.calls
     assert (320, 617, {}) in http.calls
     assert any("中奖 1 次" in detail for detail in result.details)
