@@ -1106,3 +1106,128 @@ def test_launcher_restart_service_reloads_activities(
     assert obj._restart_service_button.disabled is True  # type: ignore[attr-defined]
     assert "已重启生效" in obj._activity_status.value  # type: ignore[attr-defined]
 
+
+def test_download_info_reports_source_speed_and_percent() -> None:
+    """下载进度快照要同时给出源、百分比/大小和速度文案。"""
+    from app.download_progress import DownloadInfo, SpeedMeter
+
+    info = DownloadInfo(
+        source=browser_manager.MIRROR_LABEL,
+        stage="Chromium 内核（1/2）",
+        downloaded=52428800,
+        total=104857600,
+        speed_bps=8.4 * 1048576,
+    )
+    assert info.percent == 50
+    assert "50.0 / 100.0 MB" in info.size_text
+    assert info.speed_text == "8.4 MB/s"
+    text = info.format()
+    assert browser_manager.MIRROR_LABEL in text
+    assert "50%" in text
+    assert "8.4 MB/s" in text
+
+    meter = SpeedMeter()
+    meter.update(0)
+    assert meter.update(1048576) >= 0
+
+
+def test_stream_install_reports_source_speed_and_progress(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """流式安装要实时上报源、速度与百分比，并生成 Playwright 期望的目录与标记。"""
+    import io
+    import zipfile
+
+    from app.download_progress import DownloadInfo
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("chrome-win64/chrome.exe", b"x" * 4096)
+    payload = buf.getvalue()
+    chunk = max(1, len(payload) // 4)
+
+    class FakeResponse:
+        status_code = 200
+        headers = {"Content-Length": str(len(payload))}
+
+        def __enter__(self) -> FakeResponse:
+            return self
+
+        def __exit__(self, *_a: object) -> None:
+            return None
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def iter_content(self, chunk_size: int = 0) -> list[bytes]:
+            return [payload[i : i + chunk] for i in range(0, len(payload), chunk)]
+
+    urls: list[str] = []
+
+    def fake_get(url: str, **_kw: object) -> FakeResponse:
+        urls.append(url)
+        return FakeResponse()
+
+    monkeypatch.setattr(browser_manager.requests, "get", fake_get)
+    monkeypatch.setattr(
+        browser_manager, "_download_specs",
+        lambda _cli: [
+            ("Chromium 内核", "builds/cft/159.0.8154.6/win64/chrome-win64.zip", "chromium-1255")
+        ],
+    )
+    monkeypatch.setattr(browser_manager, "_browsers_roots", lambda: [tmp_path])
+    monkeypatch.setattr(
+        browser_manager.SpeedMeter, "update", lambda _self, _done: 8.4 * 1048576
+    )
+    events: list[DownloadInfo] = []
+    texts: list[str] = []
+    result = browser_manager._stream_install(
+        Path("/node"),
+        Path("/cli.js"),
+        mirror=True,
+        timeout=30,
+        label=browser_manager.MIRROR_LABEL,
+        on_progress=texts.append,
+        on_status=events.append,
+    )
+    assert result.returncode == 0
+    assert urls == [
+        "https://npmmirror.com/mirrors/playwright/builds/cft/159.0.8154.6/win64/chrome-win64.zip"
+    ]
+    assert (tmp_path / "chromium-1255" / "chrome-win64" / "chrome.exe").is_file()
+    assert (tmp_path / "chromium-1255" / "INSTALLATION_COMPLETE").is_file()
+    assert all(ev.source == browser_manager.MIRROR_LABEL for ev in events)
+    assert any(ev.percent == 100 for ev in events)
+    assert any("8.4 MB/s" in ev.speed_text for ev in events)
+    assert any(ev.state == "extracting" for ev in events)
+    assert any(browser_manager.MIRROR_LABEL in t and "8.4 MB/s" in t for t in texts)
+
+
+def test_launcher_render_download_status_shows_all_three_fields() -> None:
+    """启动器浏览器内核页要同时显示下载源、下载进度与下载速度。"""
+    from app.download_progress import DownloadInfo
+
+    obj = object.__new__(launcher.Launcher)
+    obj._browser_detail_frame = SimpleNamespace(
+        winfo_manager=lambda: "pack", pack=lambda **_kw: None
+    )
+    obj._browser_action_text = _FakeVar("")
+    obj._browser_source_text = _FakeVar("")
+    obj._browser_percent_text = _FakeVar("")
+    obj._browser_speed_text = _FakeVar("")
+    obj._browser_progress = SimpleNamespace(configure=lambda **_kw: None)
+
+    obj._render_download_status(
+        DownloadInfo(
+            source=browser_manager.MIRROR_LABEL,
+            stage="Chromium 内核（1/2）",
+            downloaded=52428800,
+            total=104857600,
+            speed_bps=8.4 * 1048576,
+        )
+    )
+    assert obj._browser_source_text.value == f"下载源：{browser_manager.MIRROR_LABEL}"
+    assert "下载进度：50%" in obj._browser_percent_text.value
+    assert "50.0 / 100.0 MB" in obj._browser_percent_text.value
+    assert obj._browser_speed_text.value == "下载速度：8.4 MB/s"
+

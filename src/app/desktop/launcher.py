@@ -36,6 +36,7 @@ from app.desktop import (
     service,
     system_tasks,
 )
+from app.download_progress import DownloadInfo
 
 WINDOW_TITLE = "DNF 蚊子腿助手"
 WINDOW_SUBTITLE = "轻量后台 · 定时领取 · 活动更新"
@@ -359,6 +360,10 @@ class Launcher:
         self._quit_on_stop = False
         self._browser_action_button: _RoundButton | None = None
         self._browser_progress: ttk.Progressbar | None = None
+        self._browser_detail_frame: tk.Frame | None = None
+        self._browser_source_text = tk.StringVar(value="")
+        self._browser_percent_text = tk.StringVar(value="")
+        self._browser_speed_text = tk.StringVar(value="")
         self._data_path_text = tk.StringVar(value="")
         self._data_usage_text = tk.StringVar(value="")
         self._data_issues_frame: tk.Frame | None = None
@@ -745,6 +750,17 @@ class Launcher:
             background=_COLOR_CARD, foreground=_COLOR_TEXT, font=_font(10),
             anchor=tk.W,
         ).pack(fill=tk.X, pady=(0, 8))
+        self._browser_detail_frame = tk.Frame(browser_action, background=_COLOR_CARD)
+        for var in (
+            self._browser_source_text,
+            self._browser_percent_text,
+            self._browser_speed_text,
+        ):
+            tk.Label(
+                self._browser_detail_frame, textvariable=var,
+                background=_COLOR_CARD, foreground=_COLOR_MUTED,
+                font=_font(8), anchor=tk.W, justify=tk.LEFT,
+            ).pack(fill=tk.X)
         self._browser_progress = ttk.Progressbar(
             browser_action, mode="indeterminate", maximum=100
         )
@@ -867,7 +883,7 @@ class Launcher:
                     self._render_browser_action(payload.browser_installed)
                 elif kind == "download_progress":
                     text = str(payload)
-                    self._browser_action_text.set(text)
+                    self._status.set(text)
                     if self._browser_progress is not None:
                         match = re.search(r"(\d{1,3})\s*%", text)
                         if match:
@@ -876,6 +892,8 @@ class Launcher:
                         else:
                             self._browser_progress.configure(mode="indeterminate")
                             self._browser_progress.start(12)
+                elif kind == "download_status":
+                    self._render_download_status(payload)
                 elif kind == "download":
                     self._status.set(payload.message)
                     self._render_browser_action(payload.ok)
@@ -958,6 +976,8 @@ class Launcher:
         if self._browser_progress is not None:
             self._browser_progress.stop()
             self._browser_progress.pack_forget()
+        if self._browser_detail_frame is not None:
+            self._browser_detail_frame.pack_forget()
         if self._browser_action_button is None:
             return
         if installed:
@@ -968,24 +988,64 @@ class Launcher:
             # 下载按钮放在说明按钮左侧（before），保证两者相邻且顺序稳定。
             self._browser_action_button.pack(side=tk.LEFT, before=self._browser_help_button)
 
+    def _render_download_status(self, info: DownloadInfo) -> None:
+        """把下载源、下载进度（含大小）与实时速度分行显示在浏览器内核页。"""
+        if (
+            self._browser_detail_frame is not None
+            and not self._browser_detail_frame.winfo_manager()
+        ):
+            self._browser_detail_frame.pack(fill=tk.X, pady=(0, 8))
+        pct = info.percent
+        if info.state == "extracting":
+            progress_text = "下载完成，正在解压安装…"
+        elif info.state == "done":
+            progress_text = "100% · 安装完成"
+        elif pct is not None:
+            progress_text = f"{pct}%（{info.size_text}）"
+        else:
+            progress_text = info.size_text
+        self._browser_source_text.set(f"下载源：{info.source}")
+        self._browser_percent_text.set(f"下载进度：{progress_text}")
+        self._browser_speed_text.set(f"下载速度：{info.speed_text}")
+        if info.state == "downloading":
+            self._browser_action_text.set(f"正在下载 {info.stage}…")
+        else:
+            self._browser_action_text.set(f"{info.stage}：{progress_text}")
+        if self._browser_progress is not None:
+            if pct is not None:
+                self._browser_progress.configure(mode="determinate", value=pct)
+            else:
+                self._browser_progress.start(12)
+
     def _download_browser_async(self) -> None:
         if browser_manager.chromium_installed():
             messagebox.showinfo("下载浏览器", "浏览器内核已安装，无需重复下载")
             return
         self._browser_action_text.set("正在准备下载浏览器内核…")
+        self._browser_source_text.set("下载源：检测中…")
+        self._browser_percent_text.set("下载进度：—")
+        self._browser_speed_text.set("下载速度：—")
+        if self._browser_detail_frame is not None:
+            self._browser_detail_frame.pack(fill=tk.X, pady=(0, 8))
         if self._browser_action_button is not None:
             self._browser_action_button.pack_forget()
         if self._browser_progress is not None:
             self._browser_progress.configure(mode="indeterminate", value=0)
             self._browser_progress.pack(fill=tk.X, pady=(0, 8))
             self._browser_progress.start(12)
-        self._status.set("正在下载并安装浏览器驱动与内核（首次约 170MB），请稍候…")
+        self._status.set("正在下载浏览器驱动与内核（首次约 300MB，含两个内核包），请稍候…")
 
         def report(text: str) -> None:
             self._queue.put(("download_progress", text))
 
+        def report_status(info: DownloadInfo) -> None:
+            self._queue.put(("download_status", info))
+
         self._run_in_thread(
-            lambda: browser_manager.install_chromium(on_progress=report), "download"
+            lambda: browser_manager.install_chromium(
+                on_progress=report, on_status=report_status
+            ),
+            "download",
         )
 
     # ---- 数据目录管理 ----

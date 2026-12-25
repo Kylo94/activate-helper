@@ -43,7 +43,7 @@ uv run python -m app.cli init
 
 ## 启动器里找不到「下载浏览器」按钮
 
-按钮在左侧「诊断 → 浏览器内核」页里，只有浏览器内核未安装时才显示；已安装则显示「浏览器内核：已就绪」。首次点击会自动从授权服务器免费补齐 Playwright 驱动（约 40–52MB），再**优先从国内镜像**下载 Chromium（约 130MB，失败回退官方源），显示百分比与进度心跳，无需重装或手动安装 Python；安装与检测统一 `PLAYWRIGHT_BROWSERS_PATH` 目录，避免「内核下载完成但未检测到 Chromium」；安装前会清理中断留下的半成品目录，完成后复核可执行文件确实存在。若提示下载失败，弹窗会带上具体原因与期望路径，检查网络后重试即可。若侧栏看不到「浏览器内核」入口，或 Windows 更新后重启报 `No module named cryptography.hazmat.bindings._rust` / `failed to remove temporary directory _MEI...`，说明还是旧内核 exe，请下载 v4.0.0 整包。日常扫码领取不需要浏览器内核。
+按钮在左侧「诊断 → 浏览器内核」页里，只有浏览器内核未安装时才显示；已安装则显示「浏览器内核：已就绪」。首次点击会自动从授权服务器免费补齐 Playwright 驱动（约 40–52MB），再**优先从国内镜像**下载 Chromium + Headless Shell 两个内核包（约 300MB，失败回退官方源）；启动器「诊断 → 浏览器内核」页会分行明确显示**下载源**（「国内镜像（npmmirror.com）」或「官方源（cdn.playwright.dev）」）、**下载进度**（精确百分比与已下载/总大小）和**下载速度**（实时 MB/s），无需重装或手动安装 Python；安装与检测统一 `PLAYWRIGHT_BROWSERS_PATH` 目录，避免「内核下载完成但未检测到 Chromium」；安装前会清理中断留下的半成品目录，完成后复核可执行文件确实存在。若提示下载失败，弹窗会带上具体原因与期望路径，检查网络后重试即可。若侧栏看不到「浏览器内核」入口，或 Windows 更新后重启报 `No module named cryptography.hazmat.bindings._rust` / `failed to remove temporary directory _MEI...`，说明还是旧内核 exe，请下载 v4.0.0 整包。日常扫码领取不需要浏览器内核。
 
 ## 提示「无激活用户 / 无已激活账号」
 

@@ -21,8 +21,11 @@ import zipfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import requests
+
+from app.download_progress import DownloadInfo, SpeedMeter
 
 # 与服务端 client_runtime/<version>/<platform>.zip 保持一致。
 RUNTIME_VERSION = "1.65.3"
@@ -142,6 +145,7 @@ def download_runtime(
     plat: str | None = None,
     timeout: float = 180.0,
     on_progress: Callable[[str], None] | None = None,
+    on_status: Callable[[DownloadInfo], None] | None = None,
 ) -> tuple[bool, str]:
     """下载并原子安装 Playwright 运行时；返回 (ok, message)。"""
     if settings is None:
@@ -165,7 +169,16 @@ def download_runtime(
         return False, f"未配置授权服务器：{exc}"
 
     url = f"{base_url}/api/v1/playwright-runtime"
-    progress("正在下载 Playwright 驱动（约 40MB）…")
+    source = f"授权服务器（{urlparse(base_url).netloc}）"
+    stage_label = "Playwright 驱动"
+    meter = SpeedMeter()
+
+    def emit(info: DownloadInfo) -> None:
+        progress(info.format())
+        if on_status is not None:
+            on_status(info)
+
+    emit(DownloadInfo(source=source, stage=stage_label))
     tmp_parent = runtime_dir(version).parent
     tmp_parent.mkdir(parents=True, exist_ok=True)
     zip_path = tmp_parent / f".playwright-runtime-{plat}-{os.getpid()}.zip"
@@ -195,18 +208,19 @@ def download_runtime(
                         if chunk:
                             out.write(chunk)
                             total += len(chunk)
-                            if size > 0:
-                                pct = min(100, int(total * 100 / size))
-                                progress(
-                                    f"Playwright 驱动：{pct}%（"
-                                    f"{total / 1048576:.1f}/{size / 1048576:.1f} MB）"
+                            emit(
+                                DownloadInfo(
+                                    source=source,
+                                    stage=stage_label,
+                                    downloaded=total,
+                                    total=size,
+                                    speed_bps=meter.update(total),
                                 )
-                            else:
-                                progress(f"Playwright 驱动：已下载 {total / 1048576:.1f} MB")
+                            )
         except requests.RequestException as exc:
             return False, f"下载 Playwright 驱动失败：{exc}"
 
-        progress("正在解压安装 Playwright 驱动…")
+        emit(DownloadInfo(source=source, stage=stage_label, state="extracting"))
         try:
             with zipfile.ZipFile(zip_path) as archive:
                 if archive.testzip() is not None:
@@ -229,7 +243,7 @@ def download_runtime(
             shutil.rmtree(target)
         os.replace(stage, target)
         ensure_importable(version)
-        progress("Playwright 驱动已就绪")
+        emit(DownloadInfo(source=source, stage=stage_label, state="done", downloaded=1, total=1))
         return True, "Playwright 驱动已就绪"
     finally:
         zip_path.unlink(missing_ok=True)

@@ -10,6 +10,7 @@
 - **Windows / macOS 下载 Chromium 路径不一致**：冻结版 Python 启动 Playwright 驱动时会注入 `PLAYWRIGHT_BROWSERS_PATH=0`，期望 `.local-browsers/chromium-1255/...`；而直接运行 `node cli.js install chromium` 时未设该变量，内核被装进系统默认缓存（macOS `~/Library/Caches/ms-playwright`、Windows `%LOCALAPPDATA%\ms-playwright`），于是出现「内核下载完成但未检测到 Chromium」，Windows 镜像下完又回退官方源并失败。现在安装与检测统一显式设置 `PLAYWRIGHT_BROWSERS_PATH`（完整版内置 `browsers/` 优先），并带出 CLI 失败输出尾部便于定位。
 - **打包兜底**：`packaging/dnf-helper.spec` 显式收集 `cryptography` 全部子模块与 `cryptography.hazmat.bindings._rust`，避免第三方 hook 覆盖官方 hook 导致 Windows 缺原生扩展；`app_update_boot.verify_signature` 在 `cryptography` 不可用时回退纯标准库 Ed25519 验签，已发出的旧 exe 也能安全加载热更新覆盖层。
 - **明确整包升级提示**：v3.0.0 及更早客户端在发请求前做 license 前置校验，未激活时根本不请求已免费的 `/api/v1/client-bundle`，无法靠热更新自愈；启动器「更新」页现在会显示检查更新的真实原因与「需要重新触发 GitHub 打包并下载新客户端整包」提示，不再把失败静默显示成「已是最新版本」。热更新可自愈的最低整包基线为 v4.0.0。
+- **内核下载进度透明化**：启动器「诊断 → 浏览器内核」下载时分行显示**下载源**（国内镜像 npmmirror.com / 官方源 cdn.playwright.dev / 授权服务器）、**下载进度**（精确百分比与已下载/总大小）与**实时下载速度**（MB/s）。改为流式下载并按 Playwright `browsers.json` 布局解包 Chromium 与 Headless Shell，原 Node CLI 安装保留为兜底；解决 CLI 非 TTY 下只有 10 档百分比且无速度的问题。
 
 ## [3.6.3] - 2026-12-25
 

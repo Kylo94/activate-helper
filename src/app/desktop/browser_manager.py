@@ -11,21 +11,30 @@ from __future__ import annotations
 
 import json
 import os
+import platform as platform_mod
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
+import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import requests
+
 from app.desktop.subprocess_flags import no_window_kwargs
+from app.download_progress import DownloadInfo, SpeedMeter
 
 # 国内用户直连 playwright CDN 下载 Chromium 1255 常只有 ~0.2MB/s（191~217MiB 需十几分钟），
 # 而 npmmirror 实测 ~8MB/s（约 16~30 秒）。默认走镜像，官方源仅作回退。
 MIRROR_HOST = "https://npmmirror.com/mirrors/playwright"
+MIRROR_LABEL = "国内镜像（npmmirror.com）"
+OFFICIAL_HOST = "https://cdn.playwright.dev"
+OFFICIAL_LABEL = "官方源（cdn.playwright.dev）"
 MIRROR_TIMEOUT = 420
 OFFICIAL_TIMEOUT = 180
 
@@ -42,7 +51,8 @@ BROWSER_HELP = """浏览器内核（Chromium）说明
 3. 依赖 JS 渲染的页面：少数活动页或授权流程靠脚本执行，纯 HTTP 无法完成。
 
 【精简版 vs 完整版】
-- 精简版：不含浏览器内核。首次遇到上述场景时程序会提示并按需下载（约 130MB）。
+- 精简版：不含浏览器内核。首次遇到上述场景时程序会提示并按需下载
+  （驱动 + Chromium + Headless Shell，约 300MB；下载页会显示下载源、实时速度与精确进度）。
 - 完整版（-full.zip）：已预下载并内置浏览器内核，解压即可用上述功能，无需再下载。
 
 【建议】
@@ -138,6 +148,213 @@ def _cleanup_partial_browsers() -> None:
                 shutil.rmtree(target, ignore_errors=True)
 
 
+def _playwright_platform() -> tuple[str, str] | None:
+    """映射到 Playwright 的 hostPlatform 与 CFT 压缩包后缀。"""
+    machine = platform_mod.machine().lower()
+    if sys.platform == "darwin":
+        return ("mac-arm64", "mac-arm64") if machine == "arm64" else ("mac-x64", "mac-x64")
+    if sys.platform == "win32":
+        return ("win64", "win64")
+    if sys.platform == "linux":
+        if machine in ("x86_64", "amd64"):
+            return ("linux64", "linux64")
+        if machine in ("aarch64", "arm64"):
+            return ("linux-arm64", "linux-arm64")
+    return None
+
+
+def _download_specs(cli: Path) -> list[tuple[str, str, str]] | None:
+    """从 browsers.json 读出 Chromium 与 Headless Shell 的下载路径与目录名。"""
+    plat = _playwright_platform()
+    if plat is None:
+        return None
+    try:
+        browsers = json.loads(
+            (cli.parent / "browsers.json").read_text(encoding="utf-8")
+        ).get("browsers", [])
+    except (OSError, ValueError):
+        return None
+    chromium = next((b for b in browsers if b.get("name") == "chromium"), None)
+    if chromium is None:
+        return None
+    version = chromium.get("browserVersion")
+    revision = chromium.get("revision")
+    if not version or not revision:
+        return None
+    key, suffix = plat
+    specs = [
+        (
+            "Chromium 内核",
+            f"builds/cft/{version}/{key}/chrome-{suffix}.zip",
+            f"chromium-{revision}",
+        )
+    ]
+    shell = next((b for b in browsers if b.get("name") == "chromium-headless-shell"), None)
+    if shell and shell.get("revision") == revision:
+        specs.append(
+            (
+                "Chrome Headless Shell",
+                f"builds/cft/{version}/{key}/chrome-headless-shell-{suffix}.zip",
+                f"chromium_headless_shell-{revision}",
+            )
+        )
+    return specs
+
+
+def _stream_download(
+    url: str,
+    zip_path: Path,
+    *,
+    source: str,
+    stage: str,
+    deadline: float,
+    on_progress: Callable[[str], None] | None,
+    on_status: Callable[[DownloadInfo], None] | None,
+) -> None:
+    """流式下载并实时上报下载源、百分比、已下载大小与速度。"""
+
+    def emit(info: DownloadInfo) -> None:
+        if on_progress is not None:
+            on_progress(info.format())
+        if on_status is not None:
+            on_status(info)
+
+    emit(DownloadInfo(source=source, stage=stage))
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("下载超时")
+    meter = SpeedMeter()
+    done = 0
+    with requests.get(url, stream=True, timeout=(15, min(60, remaining))) as resp:
+        resp.raise_for_status()
+        try:
+            total = int(resp.headers.get("Content-Length") or 0)
+        except ValueError:
+            total = 0
+        with zip_path.open("wb") as out:
+            for chunk in resp.iter_content(chunk_size=256 * 1024):
+                if not chunk:
+                    continue
+                if time.monotonic() > deadline:
+                    raise TimeoutError("下载超时")
+                out.write(chunk)
+                done += len(chunk)
+                emit(
+                    DownloadInfo(
+                        source=source,
+                        stage=stage,
+                        downloaded=done,
+                        total=total,
+                        speed_bps=meter.update(done),
+                    )
+                )
+    if total and done != total:
+        raise OSError(f"下载不完整：{done} / {total} 字节")
+
+
+def _extract_browser(
+    zip_path: Path,
+    target: Path,
+    *,
+    source: str,
+    stage: str,
+    on_progress: Callable[[str], None] | None,
+    on_status: Callable[[DownloadInfo], None] | None,
+) -> None:
+    """按 Playwright 目录布局解包并写 INSTALLATION_COMPLETE 标记。"""
+
+    def emit(info: DownloadInfo) -> None:
+        if on_progress is not None:
+            on_progress(info.format())
+        if on_status is not None:
+            on_status(info)
+
+    emit(DownloadInfo(source=source, stage=stage, state="extracting"))
+    if target.exists():
+        shutil.rmtree(target, ignore_errors=True)
+    target.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(zip_path) as archive:
+        if archive.testzip() is not None:
+            raise zipfile.BadZipFile("压缩包校验失败")
+        for info in archive.infolist():
+            name = info.filename.replace("\\", "/")
+            parts = name.split("/")
+            if not name or name.startswith("/") or ".." in parts:
+                raise OSError(f"压缩包包含非法路径：{name}")
+            dest = target / name
+            mode = (info.external_attr >> 16) & 0o170000
+            if mode == 0o120000:  # symlink
+                link = archive.read(info).decode("utf-8", errors="replace")
+                if link.startswith("/") or ".." in Path(link).parts:
+                    continue
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                if dest.is_symlink() or dest.exists():
+                    dest.unlink()
+                os.symlink(link, dest)
+                continue
+            if info.is_dir():
+                dest.mkdir(parents=True, exist_ok=True)
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with archive.open(info) as src, dest.open("wb") as out:
+                shutil.copyfileobj(src, out)
+    for candidate in target.rglob("*"):
+        if candidate.is_file() and candidate.name in (
+            "chrome",
+            "chrome-headless-shell",
+            "headless_shell",
+        ):
+            candidate.chmod(candidate.stat().st_mode | 0o755)
+    (target / "INSTALLATION_COMPLETE").write_text("", encoding="utf-8")
+    emit(DownloadInfo(source=source, stage=stage, state="done", downloaded=1, total=1))
+
+
+def _stream_install(
+    node: Path,
+    cli: Path,
+    *,
+    mirror: bool,
+    timeout: int,
+    label: str,
+    on_progress: Callable[[str], None] | None,
+    on_status: Callable[[DownloadInfo], None],
+) -> subprocess.CompletedProcess[str]:
+    """流式下载 Chromium/Headless Shell，提供真实的源、速度与百分比。"""
+    specs = _download_specs(cli)
+    roots = _browsers_roots()
+    if specs is None or not roots:
+        raise ValueError("无法解析 Chromium 下载信息")
+    host = MIRROR_HOST if mirror else OFFICIAL_HOST
+    root = roots[0]
+    deadline = time.monotonic() + timeout
+    for index, (title, rel, dir_name) in enumerate(specs, 1):
+        stage = f"{title}（{index}/{len(specs)}）"
+        url = f"{host}/{rel}"
+        target = root / dir_name
+        tmp_zip = root / f".{dir_name}.download.zip"
+        try:
+            _stream_download(
+                url,
+                tmp_zip,
+                source=label,
+                stage=stage,
+                deadline=deadline,
+                on_progress=on_progress,
+                on_status=on_status,
+            )
+            _extract_browser(
+                tmp_zip,
+                target,
+                source=label,
+                stage=stage,
+                on_progress=on_progress,
+                on_status=on_status,
+            )
+        finally:
+            tmp_zip.unlink(missing_ok=True)
+    return subprocess.CompletedProcess([str(node), str(cli), "install", "chromium"], 0, "", "")
+
+
 def _install_once(
     node: Path,
     cli: Path,
@@ -145,13 +362,29 @@ def _install_once(
     mirror: bool,
     timeout: int,
     on_progress: Callable[[str], None] | None = None,
-    label: str = "国内镜像",
+    label: str = MIRROR_LABEL,
+    on_status: Callable[[DownloadInfo], None] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     from app.playwright_runtime import ensure_browsers_path
 
     # 与冻结版 Python 驱动的 PLAYWRIGHT_BROWSERS_PATH=0 对齐，避免 CLI 下到
     # 系统默认缓存而 Python 在 .local-browsers 里找不到内核。
     ensure_browsers_path()
+    if on_status is not None:
+        try:
+            return _stream_install(
+                node,
+                cli,
+                mirror=mirror,
+                timeout=timeout,
+                label=label,
+                on_progress=on_progress,
+                on_status=on_status,
+            )
+        except (OSError, ValueError, TimeoutError, zipfile.BadZipFile) as exc:
+            # 流式下载不可用时退回 Playwright CLI，仍保持按源回退策略。
+            if on_progress is not None:
+                on_progress(f"{label}流式下载失败（{exc}），改用 Playwright 安装器…")
     env = os.environ.copy()
     if mirror:
         env["PLAYWRIGHT_DOWNLOAD_HOST"] = MIRROR_HOST
@@ -252,12 +485,16 @@ def _failure_detail(result: subprocess.CompletedProcess[str]) -> str:
 
 
 def install_chromium(
-    *, timeout: int | None = None, on_progress: Callable[[str], None] | None = None
+    *,
+    timeout: int | None = None,
+    on_progress: Callable[[str], None] | None = None,
+    on_status: Callable[[DownloadInfo], None] | None = None,
 ) -> InstallResult:
     """下载并安装 Chromium 内核：默认国内镜像，失败回退官方源。
 
-    供桌面启动器在后台线程调用；``on_progress`` 汇报驱动与内核的下载百分比与
-    心跳，结束后复核可执行文件确实存在，并在失败时给出具体原因与路径。
+    供桌面启动器在后台线程调用；``on_progress`` 汇报单行状态文案，
+    ``on_status`` 汇报结构化的下载源、百分比、已下载大小与实时速度。
+    结束后复核可执行文件确实存在，并在失败时给出具体原因与路径。
     """
 
     def progress(text: str) -> None:
@@ -272,7 +509,9 @@ def install_chromium(
         from app import playwright_runtime
 
         progress("首次使用：正在下载 Playwright 驱动…")
-        ok, message = playwright_runtime.download_runtime(on_progress=on_progress)
+        ok, message = playwright_runtime.download_runtime(
+            on_progress=on_progress, on_status=on_status
+        )
         if not ok:
             return InstallResult(False, message)
         paths = _driver_paths()
@@ -284,13 +523,13 @@ def install_chromium(
     # 压到 30 秒左右，也避免官方源超时残留导致「下载完成但未检测到」。
     if timeout is not None:
         sources: tuple[tuple[bool, int, str], ...] = (
-            (False, timeout, "官方源"),
-            (True, timeout, "国内镜像"),
+            (False, timeout, OFFICIAL_LABEL),
+            (True, timeout, MIRROR_LABEL),
         )
     else:
         sources = (
-            (True, MIRROR_TIMEOUT, "国内镜像"),
-            (False, OFFICIAL_TIMEOUT, "官方源"),
+            (True, MIRROR_TIMEOUT, MIRROR_LABEL),
+            (False, OFFICIAL_TIMEOUT, OFFICIAL_LABEL),
         )
     last_error = "未知错误"
     for mirror, source_timeout, label in sources:
@@ -304,6 +543,7 @@ def install_chromium(
                 timeout=source_timeout,
                 on_progress=on_progress,
                 label=label,
+                on_status=on_status,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             last_error = f"{label}下载失败：{exc}"
