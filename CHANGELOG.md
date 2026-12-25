@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [6.0.2] - 2026-12-25
+
+### 修复
+
+- **COLG 论坛 Cookie 行「登录」按钮点击无反应、没有任何窗口**：`open_colg_cookie_dialog` 在 Web 异步事件循环里同步调用旧的 `chromium_installed()`（内部启动 Playwright 同步 API），抛出 `It looks like you are using Playwright Sync API inside the asyncio loop`，弹窗构建在 `dlg.open()` 前就中断，异常被 NiceGUI 吞掉，表现为点击毫无反应。现改为 `browser_kernel_available()` 静默检测（不启动 Playwright，异常按未安装处理并退回手工导入 Cookie），弹窗构建遇到任何异常改为红字提示「打开 COLG 登录窗口失败」，不再静默失败。与 6.0.1「备用浏览器扫码无反应」为同一根因。
+
 ## [6.0.1] - 2026-12-25
 
 ### 修复

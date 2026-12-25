@@ -146,12 +146,26 @@ def _cleanup_and_close(cleanup: Callable[[], None], dialog: ui.dialog) -> None:
     dialog.close()
 
 
+def browser_kernel_available() -> bool:
+    """静默检测浏览器内核；任何异常一律按「不可用」处理，避免点击后静默无反应。
+
+    内核检测只读文件系统，不启动 Playwright；但在异常环境（驱动元数据损坏等）
+    仍可能抛错，这里兜底保证登录弹窗总能打开（退回手工导入 Cookie）。
+    """
+    try:
+        from app.desktop.browser_manager import chromium_installed
+
+        return bool(chromium_installed())
+    except Exception:  # noqa: BLE001
+        _LOGGER.exception("浏览器内核检测失败，按未安装处理")
+        return False
+
+
 def browser_kernel_ready() -> bool:
     """检测本机浏览器内核；缺失时弹窗提示回启动窗口下载，绝不自动下载。"""
-    from app.desktop.browser_manager import chromium_installed
     from app.sessions.browser import KERNEL_MISSING_HINT
 
-    if chromium_installed():
+    if browser_kernel_available():
         return True
     with root_dialog() as dlg, ui.card().classes(
         "ah-card q-pa-lg items-center"
@@ -443,13 +457,19 @@ def render(settings: Settings) -> None:
 
     # ---------- 弹窗：COLG 论坛 QQ 扫码（有内核才出码，否则仅导入 Cookie） ----------
     def open_colg_cookie_dialog() -> None:
+        """打开 COLG 弹窗；任何异常都提示出来，不静默失败。"""
+        try:
+            build_colg_cookie_dialog()
+        except Exception as exc:  # noqa: BLE001
+            _LOGGER.exception("打开 COLG 登录弹窗失败")
+            ui.notify(f"打开 COLG 登录窗口失败：{exc}", type="negative")
+
+    def build_colg_cookie_dialog() -> None:
         aid = selected["id"]
         if not aid:
             ui.notify("请先在左侧选择账号", type="warning")
             return
-        from app.desktop.browser_manager import chromium_installed
-
-        has_kernel = chromium_installed()
+        has_kernel = browser_kernel_available()
         cached = services.list_credential_values(aid, settings).get(services.COLG_COOKIE_KEY, "")
         account = next((a for a in list_accounts() if a.id == aid), None)
         name = account.name if account else f"#{aid}"

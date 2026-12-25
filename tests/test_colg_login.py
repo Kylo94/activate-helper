@@ -3,6 +3,8 @@
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from app.sessions.colg_login import (
     COLG_LOGIN_URL,
     ColgQrSession,
@@ -68,7 +70,32 @@ def test_colg_dialog_gates_qr_on_browser_kernel() -> None:
         == "如果想要扫码的话，需要回到登录器安装内核。"
     )
     src = Path(accounts_page.__file__).read_text(encoding="utf-8")
-    assert "has_kernel = chromium_installed()" in src
+    assert "has_kernel = browser_kernel_available()" in src
     assert "if has_kernel:" in src
     assert "if has_kernel:\n            start_qr()" in src
     assert "COLG_NO_KERNEL_HINT" in src
+
+
+def test_colg_dialog_never_fails_silently(monkeypatch: pytest.MonkeyPatch) -> None:
+    """内核检测抛错按未安装处理、弹窗构建异常要 toast，点击后绝不静默无反应。"""
+    import asyncio
+
+    from app.desktop import browser_manager
+    from app.ui.pages import accounts_page
+
+    monkeypatch.setattr(
+        browser_manager,
+        "chromium_installed",
+        lambda: (_ for _ in ()).throw(RuntimeError("kernel probe boom")),
+    )
+    assert accounts_page.browser_kernel_available() is False
+
+    async def in_loop() -> bool:
+        return accounts_page.browser_kernel_available()
+
+    assert asyncio.run(in_loop()) is False
+
+    src = Path(accounts_page.__file__).read_text(encoding="utf-8")
+    assert "def open_colg_cookie_dialog() -> None:" in src
+    assert "打开 COLG 登录窗口失败" in src
+    assert "browser_kernel_available()" in src
