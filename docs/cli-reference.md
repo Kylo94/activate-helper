@@ -7,7 +7,7 @@
 | 命令 | 作用 | 主要参数 |
 | --- | --- | --- |
 | `init` | 初始化本地数据库 | — |
-| `qr-login` | QQ 主态扫码登录并保存账号 | `--name` 或 `--account` 二选一（`--account` 用于失效重登到已有账号），`--timeout` 默认 300 秒；`--http` 走纯 HTTP 扫码（二维码存当前目录 `qq_main_qr.png`，无需浏览器），不加则用浏览器扫码 |
+| `qr-login` | QQ 主态扫码登录并保存账号 | `--name` 或 `--account` 二选一（`--account` 用于失效重登到已有账号），`--timeout` 默认 300 秒；`--http` 走纯 HTTP 扫码（二维码存当前目录 `qq_main_qr.png`，无需浏览器），不加则用浏览器扫码（需浏览器内核，缺失时提示回启动器下载，不自动下载） |
 | `import-cookie` | 从浏览器 Cookie 导入 | `--name` 必填，`--cookie` 必填，`--uin` 可选 |
 | `qc-login` | 扫码补充道聚城 QC 凭证 | `--account` 必填，`--timeout` 默认 300 秒；`--http` 走纯 HTTP 扫码（只写 openid/access_token，保留已有道域 skey），不加则走浏览器并写入道域 skey |
 | `qc-import` | 手动合并 QC 凭证 | `--account`、`--cookie` 必填 |
@@ -18,9 +18,9 @@
 | `login-mode` | 查看/设置登录方式与自动重登密码 | `--account` 必填；`--mode` / `--password` / `--clear-password` 可选 |
 | `helper-link-import` | 从助手分享链接导入 helper 三件套 | `--account`、`--url` 必填 |
 | `helper-cdp-import` | 实验性：从助手 WebView 抓取票据（多数 release 版不可用） | `--account` 必填，`--timeout` 默认 120 秒，`--adb` 可选 |
-| `bbs-login` | 浏览器登录论坛并写入 `bbs_cookie` | `--account` 必填，`--timeout` 默认 300 秒 |
-| `colg-login` | 浏览器 QQ 扫码登录 COLG 并写入 `colg_cookie`（Web UI 账号页改为页面内投屏二维码，见 [登录流程速查](login-guide.md)） | `--account` 必填，`--timeout` 默认 300 秒 |
-| `xinyue-login` | 浏览器扫码心悦页面并写入票据 | `--account` 必填，`--timeout` 默认 300 秒 |
+| `bbs-login` | 登录论坛并写入 `bbs_cookie`（复用已存 Cookie 与主态静默登录，失败才浏览器扫码） | `--account` 必填，`--timeout` 默认 300 秒；需浏览器内核时提示回启动器下载 |
+| `colg-login` | QQ 扫码登录 COLG 并写入 `colg_cookie`（Web UI 账号页改为页面内投屏二维码，见 [登录流程速查](login-guide.md)） | `--account` 必填，`--timeout` 默认 300 秒；`--http` 走无头二维码投屏（`colg_qr.png`，不弹外部浏览器），均需浏览器内核 |
+| `xinyue-login` | 扫码心悦页面并写入票据（优先复用已有道聚城票据） | `--account` 必填，`--timeout` 默认 300 秒；需浏览器内核时提示回启动器下载 |
 | `accounts` | 列出全部账号 | — |
 | `account-remove` | 删除账号及其登录态、凭证、开关、记录 | 位置参数 `account_id` |
 | `verify` | 探测 skey / 道聚城 QC / 助手三套登录态是否有效 | `--account` 必填 |
@@ -36,7 +36,24 @@
 | `license-activate` | 用激活码为账号激活授权 | `--account`、`--code` 必填 |
 | `license-status` | 查看账号授权状态 | `--account` 可选，不填则列出全部 |
 | `activities-sync` | 从授权服务器同步收费活动，逐阶段打印进度并清理已过期缓存 | `--account` 可选，不填则取第一个有有效授权的账号 |
-| `client-update` | 从授权服务器下载并校验客户端源码热更新包（免费、无需授权；原子写入用户目录，重启生效） | — |
+| `client-update` | 从授权服务器下载并校验客户端源码热更新包（免费、无需授权；原子写入用户目录，重启生效；旧内核需整包升级时给出明确提示） | — |
+| `browser-kernel` | 检测浏览器内核；缺失返回码 2，仅 `--install` 才显式下载安装（与启动器同源显示下载源、速度、进度） | `--install` 可选 |
+| `data-status` | 只读查看数据目录占用、顶层条目与可清理的冗余项 | — |
+| `data-clean` | 清理数据目录冗余项；默认只预览 | `--key` 可重复指定清理项；`--apply` 才真正删除 |
+| `data-migrate` | 迁移数据目录（复制校验后切换，旧目录保留可回退；执行前先停后台服务） | `--target` 必填，新目录路径 |
+
+## 浏览器内核与数据目录
+
+Web 与 CLI 中需要浏览器内核的登录入口（QQ 主态/道聚城「备用：浏览器扫码」、论坛、心悦、COLG、账密登录）都**只检测、不自动下载**：缺失时提示回启动窗口（登录器）的「诊断 → 浏览器内核」下载安装。CLI 可用 `browser-kernel` 只读检测（未安装返回码 2），或显式执行 `browser-kernel --install` 安装。
+
+```bash
+uv run python -m app.cli browser-kernel          # 只读检测
+uv run python -m app.cli browser-kernel --install  # 显式下载安装（显示源/速度/进度）
+uv run python -m app.cli data-status             # 查看数据目录占用与冗余
+uv run python -m app.cli data-clean              # 预览将清理的冗余项
+uv run python -m app.cli data-clean --apply      # 真正清理
+uv run python -m app.cli data-migrate --target /path/to/new-data  # 迁移目录
+```
 
 ## 账号与活动开关
 

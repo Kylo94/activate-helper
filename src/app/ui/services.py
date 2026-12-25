@@ -123,13 +123,13 @@ def mask(value: str) -> str:
 
 # 账号页「其他登录 / 导入方式」折叠区承载的渠道：仍计入渠道就绪度，但不占主卡片。
 # 论坛/心悦多为派生渠道（主态/道聚城登录后自动补齐），无需常驻主登录区，收进「其他」。
-OTHER_CHANNEL_KEYS = frozenset({"wechat", "start", "bbs", "xinyue"})
+OTHER_CHANNEL_KEYS = frozenset({"start", "bbs", "xinyue"})
 # COLG 活动汇总帖需要独立论坛 Cookie，与 DNF 论坛 bbs_cookie 不要混用。
 COLG_COOKIE_KEY = "colg_cookie"
 
 
 def is_primary_channel(key: str) -> bool:
-    """是否显示在账号页「登录渠道」主卡片（微信/START 归「其他」区）。"""
+    """是否显示在账号页「登录渠道」主卡片（START/论坛/心悦归「其他」区）。"""
     return key not in OTHER_CHANNEL_KEYS
 
 
@@ -142,7 +142,6 @@ LOGIN_CHANNELS: dict[str, tuple[str, ...]] = {
     "helper": ("helper_userId", "helper_token", "helper_roleId"),
     "bbs": ("bbs_cookie",),
     "xinyue": ("xy_openid", "xy_token"),
-    "wechat": ("wechat_game_url",),
     "start": ("start_token",),
 }
 CHANNEL_LABELS = {
@@ -151,7 +150,6 @@ CHANNEL_LABELS = {
     "bbs": "DNF 论坛",
     "xinyue": "心悦",
     "helper": "助手凭证",
-    "wechat": "微信游戏",
     "start": "START 云游戏",
 }
 # 每个渠道的用途说明：新手据此判断该扫哪个码，而不是面对一列抽象凭证名。
@@ -161,7 +159,6 @@ CHANNEL_PURPOSES = {
     "helper": "编年史、心悦周礼包等活动必需",
     "bbs": "主态登录后自动补齐，一般无需手动扫",
     "xinyue": "道聚城登录后自动补齐，一般无需手动扫",
-    "wechat": "微信云游戏签到，需在手机微信内取票据",
     "start": "START 云游戏活动，QQ 主态 skey 不能替代",
 }
 # 需要手动扫码的主渠道（引导条第 ② 步据此判断完成度），论坛/心悦为派生渠道不计入。
@@ -173,7 +170,6 @@ CHANNEL_ACTION_LABELS = {
     "bbs": "论坛登录",
     "xinyue": "心悦登录",
     "helper": "扫码登录",
-    "wechat": "扫码回填",
     "start": "导入 Token",
 }
 CHANNEL_ACTION_ICONS = {
@@ -182,7 +178,6 @@ CHANNEL_ACTION_ICONS = {
     "bbs": "login",
     "xinyue": "login",
     "helper": "qr_code",
-    "wechat": "qr_code",
     "start": "key",
 }
 

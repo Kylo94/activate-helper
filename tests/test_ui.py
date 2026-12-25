@@ -47,7 +47,6 @@ def test_channel_actions_are_explicit_buttons() -> None:
         "bbs": "论坛登录",
         "xinyue": "心悦登录",
         "helper": "扫码登录",
-        "wechat": "扫码回填",
         "start": "导入 Token",
     }
     assert services.CHANNEL_ACTION_LABELS == expected
@@ -59,14 +58,14 @@ def test_channel_actions_are_explicit_buttons() -> None:
 
 
 def test_derived_and_cloud_channels_live_in_other_section() -> None:
-    """论坛/心悦/微信/START 都归「其他」，但仍计入渠道就绪度；主卡片只留三个主码。"""
+    """论坛/心悦/START 归「其他」，但仍计入渠道就绪度；Web 端已去掉微信登录。"""
     assert services.COLG_COOKIE_KEY == "colg_cookie"
-    for key in ("wechat", "start", "bbs", "xinyue"):
+    for key in ("start", "bbs", "xinyue"):
         assert not services.is_primary_channel(key), f"{key} 应归入其他登录"
     for key in ("qq", "djc", "helper"):
         assert services.is_primary_channel(key), f"{key} 应留在主渠道卡片"
     assert len(services.PRIMARY_QR_CHANNELS) == 3
-    assert "wechat" in services.LOGIN_CHANNELS
+    assert "wechat" not in services.LOGIN_CHANNELS
     assert "start" in services.LOGIN_CHANNELS
     assert services.COLG_COOKIE_KEY not in services.LOGIN_CHANNELS
 
@@ -77,10 +76,10 @@ def test_extra_credential_rows_attach_to_expansion_container() -> None:
 
     source = Path(accounts_page.__file__).read_text(encoding="utf-8")
     start = source.index("def refresh_extra_credentials")
-    end = source.index("# ---------- 弹窗：微信游戏圈票据导入", start)
+    end = source.index("# ---------- 弹窗：START 云游戏 start_token 导入", start)
     block = source[start:end]
     row_start = block.index("def render_row")
-    row_block = block[row_start : block.index("wechat = statuses.get", row_start)]
+    row_block = block[row_start : block.index("start = statuses.get", row_start)]
     assert "with area:" in row_block
     assert row_block.index("with area:") < row_block.index(
         'with ui.row().classes("w-full items-center'
@@ -936,3 +935,76 @@ def test_activity_cards_merged_aggregates_accounts(monkeypatch: pytest.MonkeyPat
 
 def test_activity_cards_merged_empty() -> None:
     assert services.activity_cards_merged([], object()) == []  # type: ignore[arg-type]
+
+
+def test_browser_kernel_ready_detects_and_prompts_to_launcher(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """内核入口先检测：装了直接放行，没装弹窗提示回启动窗口下载，绝不自动下载。"""
+    from app.desktop import browser_manager
+    from app.sessions.browser import KERNEL_MISSING_HINT
+    from app.ui.pages import accounts_page
+
+    opened: list[str] = []
+
+    class _Elem:
+        def __enter__(self) -> _Elem:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+        def classes(self, *_a: object, **_k: object) -> _Elem:
+            return self
+
+        def style(self, *_a: object, **_k: object) -> _Elem:
+            return self
+
+        def props(self, *_a: object, **_k: object) -> _Elem:
+            return self
+
+        def open(self) -> None:
+            opened.append("dialog")
+
+        def close(self) -> None:
+            return None
+
+    fake_ui = SimpleNamespace(
+        dialog=_Elem,
+        card=_Elem,
+        label=lambda *_a, **_k: _Elem(),
+        icon=lambda *_a, **_k: _Elem(),
+        button=lambda *_a, **_k: _Elem(),
+    )
+    monkeypatch.setattr(accounts_page, "ui", fake_ui)
+    monkeypatch.setattr(accounts_page, "root_dialog", _Elem)
+    monkeypatch.setattr(browser_manager, "chromium_installed", lambda: True)
+    assert accounts_page.browser_kernel_ready() is True
+    assert opened == []
+
+    monkeypatch.setattr(browser_manager, "chromium_installed", lambda: False)
+    assert accounts_page.browser_kernel_ready() is False
+    assert opened == ["dialog"]
+    assert "启动窗口" in KERNEL_MISSING_HINT
+
+
+def test_kernel_based_login_entries_require_kernel_and_no_wechat_login() -> None:
+    """QQ 主态/道聚城备用登录先检测内核；Web 端不再提供微信登录。"""
+    from app.ui.pages import accounts_page
+
+    source = Path(accounts_page.__file__).read_text(encoding="utf-8")
+    assert source.count("if not browser_kernel_ready():") >= 4
+    for marker in (
+        "备用：浏览器扫码",
+        "await do_qr_browser()",
+        "await with_account(services.do_qc_login)",
+    ):
+        assert marker in source
+    for removed in (
+        "open_wechat_url_dialog",
+        "open_wechat_relay_dialog",
+        "微信链接回填",
+        "微信云游戏票据",
+        "微信",
+    ):
+        assert removed not in source, f"Web 端不应残留微信登录元素：{removed}"

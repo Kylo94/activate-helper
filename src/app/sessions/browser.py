@@ -1,4 +1,7 @@
-"""Playwright 浏览器内核的共享检测、安装与持久化登录态逻辑。"""
+"""Playwright 浏览器内核的共享检测与持久化登录态逻辑。
+
+内核只由桌面启动器统一下载与安装；Web / CLI 登录路径一律只检测，不自动下载。
+"""
 
 from __future__ import annotations
 
@@ -7,6 +10,17 @@ from pathlib import Path
 from typing import Any
 
 from app.sessions.login_cancel import LoginCancel
+
+KERNEL_MISSING_HINT = (
+    "未检测到浏览器内核，请回到启动窗口（登录器）的「诊断 → 浏览器内核」下载安装内核。"
+)
+
+
+class BrowserKernelMissing(RuntimeError):
+    """需要浏览器内核但本机尚未安装；提示用户回启动器安装。"""
+
+    def __init__(self, hint: str = KERNEL_MISSING_HINT) -> None:
+        super().__init__(hint)
 
 # 固定 profile：扫码/账密登录成功后 QQ 把 pt_recent_uins 等写进这里，
 # 下次打开登录页即可显示头像，点一下就能登录，不必每次扫码。
@@ -297,36 +311,13 @@ def wait_and_reveal_captcha(
 
 
 def ensure_browser(playwright: Any) -> None:
-    """确保 Chromium 内核已安装；缺失时自动下载，官方源失败则回退国内镜像。
+    """检测 Chromium 内核是否已就绪；缺失时提示回启动器下载，绝不自动下载。
 
-    qc-login / bbs-login / xinyue-login 与扫码登录共用这一份逻辑，
-    避免新增登录命令时漏掉自动安装导致裸 traceback。
+    Web / CLI 中所有需要内核的登录路径（QQ 主态备用浏览器扫码、道聚城备用
+    浏览器扫码、论坛/心悦/COLG 等）共用这一份检测，统一给出可执行的引导。
+    内核安装统一由桌面启动器「诊断 → 浏览器内核」负责，那里才有下载源、
+    速度与进度显示。
     """
-    import os
-    import subprocess
-    import sys
-    from pathlib import Path
-
-    if Path(playwright.chromium.executable_path).exists():
+    if Path(playwright.chromium.executable_path).is_file():
         return
-
-    print("未检测到浏览器内核，正在自动下载（约 130MB，仅需一次）…")
-    command = [sys.executable, "-m", "playwright", "install", "chromium"]
-    try:
-        subprocess.run(command, check=True)
-        return
-    except (subprocess.CalledProcessError, OSError):
-        print("官方源下载失败，尝试国内镜像…")
-
-    env = os.environ.copy()
-    env["PLAYWRIGHT_DOWNLOAD_HOST"] = "https://npmmirror.com/mirrors/playwright"
-    try:
-        subprocess.run(command, check=True, env=env)
-    except (subprocess.CalledProcessError, OSError) as exc:
-        raise RuntimeError(
-            "浏览器内核自动安装失败，请手动执行：\n"
-            "  uv run playwright install chromium\n"
-            "国内网络可改用镜像：\n"
-            '  $env:PLAYWRIGHT_DOWNLOAD_HOST="https://npmmirror.com/mirrors/playwright"\n'
-            "  uv run playwright install chromium"
-        ) from exc
+    raise BrowserKernelMissing()

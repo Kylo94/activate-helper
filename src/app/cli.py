@@ -6,6 +6,7 @@ import argparse
 import json
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 
 from sqlalchemy import select
 
@@ -21,7 +22,6 @@ from app.accounts import (
     list_credentials,
     merge_qc_cookies,
     parse_cookie_string,
-    save_cookies_for_account,
     set_activity_enabled,
     set_activity_extra,
     set_credential,
@@ -40,13 +40,6 @@ from app.runner import (
     preflight_session,
     run_activity_for_account,
 )
-from app.sessions import (
-    collect_bbs_cookies,
-    collect_cookies,
-    collect_qc_cookies,
-    collect_xinyue_tickets,
-)
-from app.sessions.colg_login import collect_colg_cookie
 from app.sessions.helper_cdp import (
     CDPTargetNotFound,
     CDPUnavailable,
@@ -76,7 +69,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("init", help="初始化本地数据库")
 
-    qr = sub.add_parser("qr-login", help="打开本地浏览器扫码登录并保存登录态")
+    qr = sub.add_parser("qr-login", help="扫码登录并保存登录态（浏览器模式需内核，--http 免内核）")
     qr.add_argument("--name", help="账号名（新建或按名字更新；与 --account 二选一）")
     qr.add_argument(
         "--account", type=int, help="扫码重登到指定账号 ID（失效时一键重登用，推荐）"
@@ -86,7 +79,9 @@ def _build_parser() -> argparse.ArgumentParser:
         "--http", action="store_true", help="纯 HTTP 扫码（无需浏览器；二维码存到当前目录）"
     )
 
-    qc = sub.add_parser("qc-login", help="打开道聚城页面补充 openid/access_token")
+    qc = sub.add_parser(
+        "qc-login", help="补充道聚城 openid/access_token（浏览器模式需内核，--http 免内核）"
+    )
     qc.add_argument("--account", type=int, required=True, help="要更新的账号 id")
     qc.add_argument("--timeout", type=float, default=300, help="等待登录的秒数")
     qc.add_argument(
@@ -147,13 +142,16 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     helper_cdp.add_argument("--adb", help="adb 可执行文件路径（PATH 找不到时指定）")
 
-    bbs = sub.add_parser("bbs-login", help="浏览器登录 DNF 论坛并写入 bbs_cookie")
+    bbs = sub.add_parser("bbs-login", help="登录 DNF 论坛并写入 bbs_cookie（需浏览器内核）")
     bbs.add_argument("--account", type=int, required=True)
     bbs.add_argument("--timeout", type=float, default=300)
 
-    colg = sub.add_parser("colg-login", help="QQ 扫码登录 COLG 并写入 colg_cookie")
+    colg = sub.add_parser("colg-login", help="QQ 扫码登录 COLG 并写入 colg_cookie（需浏览器内核）")
     colg.add_argument("--account", type=int, required=True)
     colg.add_argument("--timeout", type=float, default=300)
+    colg.add_argument(
+        "--http", action="store_true", help="无头二维码投屏（二维码存当前目录，无需弹外部浏览器）"
+    )
 
     xinyue = sub.add_parser(
         "xinyue-login", help="浏览器扫码心悦特权专区并写入心悦票据"
@@ -214,6 +212,20 @@ def _build_parser() -> argparse.ArgumentParser:
     sub.add_parser(
         "desktop", help="启动桌面设置面板（tkinter，与打包版双击一致）"
     )
+
+    kernel = sub.add_parser(
+        "browser-kernel", help="检测浏览器内核；--install 才显式下载安装（登录命令不会自动下载）"
+    )
+    kernel.add_argument("--install", action="store_true", help="显式下载并安装 Chromium 内核")
+
+    sub.add_parser("data-status", help="查看数据目录占用与可清理的冗余项（只读）")
+    data_clean = sub.add_parser("data-clean", help="清理数据目录中的冗余项")
+    data_clean.add_argument(
+        "--key", action="append", help="要清理的项 key（可重复；默认清理全部默认勾选项）"
+    )
+    data_clean.add_argument("--apply", action="store_true", help="真正删除；不加只预览")
+    data_migrate = sub.add_parser("data-migrate", help="迁移数据目录到新位置（复制校验后切换）")
+    data_migrate.add_argument("--target", required=True, help="新数据目录路径")
     return parser
 
 
@@ -337,6 +349,104 @@ def _cmd_client_update(args: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
+def _cmd_browser_kernel(args: argparse.Namespace) -> int:
+    """检测内核；只有显式 --install 才触发下载，与启动器共享同一套安装逻辑。"""
+    from app.desktop import browser_manager
+
+    if not args.install:
+        print(browser_manager.browser_ready_text())
+        return 0 if browser_manager.chromium_installed() else 2
+    if browser_manager.chromium_installed():
+        print("浏览器内核已安装，无需重复下载")
+        return 0
+    result = browser_manager.install_chromium(on_progress=print)
+    print(result.message)
+    return 0 if result.ok else 1
+
+
+def _cmd_data_status() -> int:
+    from app.desktop import data_manager
+
+    scan = data_manager.scan_data_dir()
+    print(f"数据目录：{scan.root}")
+    print(f"总占用：{data_manager.format_bytes(scan.total)}")
+    if scan.entries:
+        print("顶层条目：")
+        for name, size in scan.entries:
+            print(f"  {data_manager.format_bytes(size):>10}  {name}")
+    if scan.issues:
+        print(f"可清理冗余（共 {data_manager.format_bytes(scan.wasted)}）：")
+        for item in scan.issues:
+            print(f"  {item.key}\t{data_manager.format_bytes(item.size):>10}\t{item.label}")
+            if item.detail:
+                print(f"      {item.detail}")
+    else:
+        print("未发现冗余数据。")
+    return 0
+
+
+def _cmd_data_clean(args: argparse.Namespace) -> int:
+    from app.desktop import data_manager
+
+    scan = data_manager.scan_data_dir()
+    keys = set(args.key) if args.key else {i.key for i in scan.issues if i.default_selected}
+    valid = {i.key for i in scan.issues}
+    unknown = keys - valid
+    if unknown:
+        print(f"未知的清理项：{', '.join(sorted(unknown))}", file=sys.stderr)
+        return 1
+    if not keys:
+        print("无需清理。")
+        return 0
+    selected = [i for i in scan.issues if i.key in keys]
+    if not args.apply:
+        print("预览（未删除；加 --apply 才真正执行）：")
+        for item in selected:
+            print(f"  {item.key}\t{data_manager.format_bytes(item.size):>10}\t{item.label}")
+        return 0
+    removed, freed = data_manager.cleanup(keys)
+    print(f"已清理 {removed} 个条目，释放 {data_manager.format_bytes(freed)}")
+    return 0
+
+
+def _cmd_data_migrate(args: argparse.Namespace) -> int:
+    from app.desktop import data_manager
+
+    ok, message = data_manager.migrate_data_dir(Path(args.target), on_progress=print)
+    print(message)
+    return 0 if ok else 1
+
+
+def _collect_colg_qr_cookie(timeout: float) -> str:
+    """CLI 的 COLG 无头二维码投屏：写 colg_qr.png 到当前目录并轮询 *_auth。"""
+    import time
+
+    from app.sessions.colg_login import ColgQrSession
+
+    session = ColgQrSession(timeout=timeout)
+    qr_path = Path.cwd() / "colg_qr.png"
+    last_image: bytes | None = None
+    session.start()
+    try:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            image, _ = session.get_qr()
+            if image and image != last_image:
+                qr_path.write_bytes(image)
+                last_image = image
+                print(f"二维码已保存：{qr_path}")
+                print("请用手机 QQ 扫码并在手机上确认…")
+            done, cookie, error = session.get_result()
+            if error:
+                raise RuntimeError(error)
+            if done and cookie:
+                return cookie
+            time.sleep(0.5)
+        raise TimeoutError("等待 COLG 扫码超时，请重试")
+    finally:
+        session.stop()
+
+
 def _cmd_activities() -> int:
     for cls in all_activities():
         if cls.is_available():
@@ -455,21 +565,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                 label = args.name or f"#{args.account}"
                 print(f"账号「{label}」的 QQ 登录态已保存（#{account_id}）")
                 return 0
-            cookies = collect_cookies(timeout=args.timeout)
-            uin = cookies.get("uin") or cookies.get("p_uin", "")
-            if not uin:
-                raise RuntimeError("扫码完成但未获取到 uin，请改用 import-cookie")
-            if args.account is not None:
-                account = get_account(args.account)
-                if account is None:
-                    raise ValueError(f"账号 #{args.account} 不存在")
-                save_cookies_for_account(args.account, uin, cookies, settings)
-                print(f"账号「{account.name}」（#{args.account}）的 QQ 登录态已更新")
             else:
-                account_id = upsert_account_with_cookies(
-                    name=args.name, uin=uin, cookies=cookies, settings=settings
+                from app.ui import services as ui_services
+
+                account_id = ui_services.do_qr_login(
+                    args.name or "", args.timeout, settings, args.account
                 )
-                print(f"账号「{args.name}」已保存（#{account_id}）")
+                label = args.name or f"#{account_id}"
+                print(f"账号「{label}」（#{account_id}）的 QQ 登录态已保存")
         elif args.command == "qc-login":
             if args.http:
                 from app.ui.services import do_djc_qr_login
@@ -477,8 +580,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 do_djc_qr_login(args.account, args.timeout, settings)
                 print(f"账号 #{args.account} 的 QC 登录态已更新（已有道域 skey 保留）")
             else:
-                cookies = collect_qc_cookies(timeout=args.timeout)
-                merge_qc_cookies(args.account, cookies, settings, include_skey=True)
+                from app.ui import services as ui_services
+
+                if get_account(args.account) is None:
+                    raise ValueError(f"账号 #{args.account} 不存在")
+                ui_services.do_qc_login(args.account, args.timeout, settings)
                 print(f"账号 #{args.account} 的 QC 登录态与道域 skey 已更新")
         elif args.command == "qc-import":
             cookies = parse_cookie_string(args.cookie)
@@ -567,23 +673,28 @@ def main(argv: Sequence[str] | None = None) -> int:
                 + (f"（QQ {cdp_tickets.uin}）" if cdp_tickets.uin else "")
             )
         elif args.command == "bbs-login":
-            cookie = collect_bbs_cookies(timeout=args.timeout)
-            set_credential(args.account, "bbs_cookie", cookie, settings)
-            print(f"账号 #{args.account} 的 bbs_cookie 已保存")
+            if get_account(args.account) is None:
+                raise ValueError(f"账号 #{args.account} 不存在")
+            from app.ui import services as ui_services
+
+            ui_services.do_bbs_login(args.account, args.timeout, settings)
+            print(f"账号 #{args.account} 的 bbs_cookie 已就绪")
         elif args.command == "colg-login":
-            cookie = collect_colg_cookie(timeout=args.timeout)
-            set_credential(args.account, "colg_cookie", cookie, settings)
+            if get_account(args.account) is None:
+                raise ValueError(f"账号 #{args.account} 不存在")
+            if args.http:
+                cookie = _collect_colg_qr_cookie(args.timeout)
+                set_credential(args.account, "colg_cookie", cookie, settings)
+            else:
+                from app.ui import services as ui_services
+
+                ui_services.do_colg_login(args.account, args.timeout, settings)
             print(f"账号 #{args.account} 的 colg_cookie 已保存")
         elif args.command == "xinyue-login":
-            account = get_account(args.account)
-            if account is None:
-                raise ValueError(f"账号 #{args.account} 不存在")
-            tickets = collect_xinyue_tickets(
-                timeout=args.timeout, expected_uin=account.uin
-            )
-            for key, value in tickets.items():
-                set_credential(args.account, key, value, settings)
-            print(f"账号 #{args.account} 的心悦票据已保存")
+            from app.ui import services as ui_services
+
+            ui_services.do_xinyue_login(args.account, args.timeout, settings)
+            print(f"账号 #{args.account} 的心悦票据已就绪")
         elif args.command == "license-activate":
             return _cmd_license_activate(args, settings)
         elif args.command == "license-status":
@@ -633,6 +744,14 @@ def main(argv: Sequence[str] | None = None) -> int:
 
             # 与打包版双击行为一致：面板以后台子进程管理 Web UI，主线程不阻塞。
             show_launcher()
+        elif args.command == "browser-kernel":
+            return _cmd_browser_kernel(args)
+        elif args.command == "data-status":
+            return _cmd_data_status()
+        elif args.command == "data-clean":
+            return _cmd_data_clean(args)
+        elif args.command == "data-migrate":
+            return _cmd_data_migrate(args)
         return 0
     except KeyboardInterrupt:
         # uvicorn/uvloop 下 Ctrl+C 会以 KeyboardInterrupt 逃出 asyncio.run，

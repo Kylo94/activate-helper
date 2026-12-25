@@ -8,8 +8,10 @@ import pytest
 
 from app.sessions.browser import (
     BROWSER_PROFILE_DIR,
+    KERNEL_MISSING_HINT,
     LOGIN_VIEWPORT,
     OAUTH_VIEWPORT,
+    BrowserKernelMissing,
     add_cached_cookies,
     close_login_context,
     reveal_captcha,
@@ -216,40 +218,23 @@ def _playwright_stub(exists: bool) -> SimpleNamespace:
 
 
 def test_ensure_browser_skips_when_installed(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(Path, "exists", lambda self: True)
+    monkeypatch.setattr(Path, "is_file", lambda self: True)
     called: list[object] = []
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: called.append((a, k)))
     _ensure_browser(_playwright_stub(exists=True))
     assert called == []
 
 
-def test_ensure_browser_falls_back_to_mirror(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(Path, "exists", lambda self: False)
-    calls: list[dict[str, object]] = []
-
-    def fake_run(*args: object, **kwargs: object) -> None:
-        calls.append({"args": args, "kwargs": kwargs})
-        if len(calls) == 1:
-            raise subprocess.CalledProcessError(1, "playwright install")
-
-    monkeypatch.setattr(subprocess, "run", fake_run)
-    _ensure_browser(_playwright_stub(exists=False))
-    assert len(calls) == 2
-    assert (
-        calls[1]["kwargs"].get("env", {}).get("PLAYWRIGHT_DOWNLOAD_HOST")
-        == "https://npmmirror.com/mirrors/playwright"
-    )
-
-
-def test_ensure_browser_raises_friendly_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(Path, "exists", lambda self: False)
-
-    def always_fail(*args: object, **kwargs: object) -> None:
-        raise subprocess.CalledProcessError(1, "playwright install")
-
-    monkeypatch.setattr(subprocess, "run", always_fail)
-    with pytest.raises(RuntimeError, match="浏览器内核自动安装失败"):
+def test_ensure_browser_never_auto_downloads(monkeypatch: pytest.MonkeyPatch) -> None:
+    """缺失内核只提示回启动窗口下载，绝不触发任何自动安装。"""
+    monkeypatch.setattr(Path, "is_file", lambda self: False)
+    called: list[object] = []
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: called.append((a, k)))
+    with pytest.raises(BrowserKernelMissing) as exc:
         _ensure_browser(_playwright_stub(exists=False))
+    assert str(exc.value) == KERNEL_MISSING_HINT
+    assert "启动窗口" in KERNEL_MISSING_HINT
+    assert called == []
 
 
 def test_bbs_login_auto_refreshes_after_qr_frame_disappears(

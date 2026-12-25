@@ -1,10 +1,7 @@
 """扫码回填凭证：PC 生成二维码 → 手机中间页两步操作 → 写回账号。
 
-提供两条渠道，共享同一套 HMAC 令牌 / 二维码 / 中间页框架：
-
-* 助手凭证：中间页唤起助手 App，用户分享链接后粘贴，走 ``parse_helper_share_url``；
-* 微信游戏票据：中间页跳转微信活动 H5，用户复制带票据的当前页 URL 后粘贴，
-  走 ``parse_wechat_game_url``。两者都因凭证只能在手机端产生、难以传回 PC 而存在。
+目前仅服务于助手凭证：中间页唤起助手 App，用户分享链接后粘贴，走
+``parse_helper_share_url``。凭证只能在手机端产生、难以传回 PC 而存在。
 
 本模块只负责：
 
@@ -14,8 +11,7 @@
 
 局域网访问地址默认取本机网卡 IP + UI 端口，可用 ``DNF_SHARE_RELAY_HOST`` 覆盖；
 服务器部署时把它设成公网地址即可让手机访问。助手唤起按钮默认用官方活动页 scheme，
-可用 ``DNF_HELPER_APP_SCHEME`` 覆盖；微信活动页入口可用 ``DNF_WECHAT_ACT_URL`` 覆盖，
-页面上也允许手动输入。
+可用 ``DNF_HELPER_APP_SCHEME`` 覆盖，页面上也允许手动输入。
 """
 
 from __future__ import annotations
@@ -41,27 +37,10 @@ from app.ui import services, state
 
 _RELAY_PATH = "/share-relay"
 _SUBMIT_PATH = "/api/share-relay/submit"
-_WECHAT_RELAY_PATH = "/wechat-relay"
-_WECHAT_SUBMIT_PATH = "/api/wechat-relay/submit"
 # 取自 https://dnf.txmmp.cn/ 官方活动页「点击跳转助手」按钮：唤起 App 并直达三国活动页。
 _DEFAULT_SCHEME = (
     "dnfgamehelper://webopenapi/startapp?action=20002&gameId=1006"
     "&url=https://game.bilibili.com/nslg/gw/h5/"
-)
-# 微信活动 H5 入口：必须带完整的 act_query_str（含签到有礼的 kid），否则打开的
-# 只是圈子首页 / LiteApp，既看不到「签到有礼」，右上角也没有普通 H5 的复制链接菜单。
-# realnameversion=1 让页面留在普通 WebView 而非 LiteApp，这样复制的当前页 URL 才带票据。
-_WECHAT_ACT_KID = (
-    "A1Obt6ah6RdLSO8M1TOMAhr8yX04iwB5qC8iJ_1WiKYIdu0tRq7LUr79GZL8Ws46wNgG5x2Sj3Jm1ofhYzkipw-v2"
-)
-_DEFAULT_WECHAT_ACT_URL = (
-    "https://game.weixin.qq.com/cgi-bin/h5/lite/circlecenter/index.html"
-    "?ssid=203&appid=wx59d0befe3cd8bedb&tab_id=162375&wxag_act_id=658894"
-    "&wxag_act_type=3&realnameversion=1"
-    "&act_query_str=%7B%22bid%22%3A%22acs_page%22%2C%22aid%22%3A%22658894%22%2C"
-    "%22pid%22%3A0%2C%22kid%22%3A%22"
-    + _WECHAT_ACT_KID
-    + "%22%7D"
 )
 _TOKEN_TTL_SECONDS = 30 * 60
 _MAX_URL_LENGTH = 8192
@@ -189,14 +168,6 @@ def build_relay_url(account_id: int, settings: Settings, *, port: int | None = N
     return f"{relay_base_url(settings, port=port)}{_RELAY_PATH}?t={quote(token)}"
 
 
-def build_wechat_relay_url(
-    account_id: int, settings: Settings, *, port: int | None = None
-) -> str:
-    """生成微信票据回填二维码内容：带签名令牌的微信中间页 URL。"""
-    token = make_token(account_id, settings)
-    return f"{relay_base_url(settings, port=port)}{_WECHAT_RELAY_PATH}?t={quote(token)}"
-
-
 def qrcode_svg(url: str) -> str:
     """生成内联 SVG 二维码，可直接交给 ``ui.html()`` 显示。"""
     qr = segno.make(url, error="m")
@@ -310,106 +281,6 @@ document.getElementById('submit').onclick = async () => {{
 </html>"""
 
 
-def render_wechat_relay_page(token: str, account_name: str, act_url: str) -> str:
-    """渲染手机端微信票据中间页：跳转微信活动页 → 复制带票据 URL 回填。"""
-    safe_name = _escape(account_name)
-    safe_act_url = _escape(act_url)
-    return f"""<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>微信游戏票据回填</title>
-<style>
-  body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-         margin: 0; padding: 20px; background: #f5f6f8; color: #1a1a1a; }}
-  .wrap {{ max-width: 520px; margin: 0 auto; }}
-  .card {{ background: #fff; border-radius: 12px; padding: 20px; margin-bottom: 16px;
-           box-shadow: 0 1px 3px rgba(0,0,0,.08); }}
-  h1 {{ font-size: 18px; margin: 0 0 6px; }}
-  h2 {{ font-size: 15px; margin: 0 0 10px; }}
-  .muted {{ color: #666; font-size: 13px; line-height: 1.6; }}
-  ol {{ margin: 10px 0 0; padding-left: 20px; font-size: 13px; line-height: 1.8; color: #444; }}
-  button {{ background: #1976d2; color: #fff; border: 0; border-radius: 8px;
-            padding: 12px 18px; font-size: 15px; width: 100%; }}
-  button.ghost {{ background: #eef3f8; color: #1976d2; }}
-  textarea {{ width: 100%; box-sizing: border-box; min-height: 96px; border: 1px solid #ccc;
-              border-radius: 8px; padding: 10px; font-size: 14px; }}
-  input {{ width: 100%; box-sizing: border-box; border: 1px solid #ccc;
-           border-radius: 8px; padding: 8px 10px; font-size: 13px; }}
-  .msg {{ margin-top: 10px; font-size: 13px; line-height: 1.6; }}
-  .ok {{ color: #2e7d32; }}
-  .err {{ color: #c62828; }}
-</style>
-</head>
-<body>
-<div class="wrap">
-  <div class="card">
-    <h1>微信游戏票据回填</h1>
-    <div class="muted">正在为账号 <b>{safe_name}</b> 导入微信游戏票据。
-      两步完成后即可关闭本页。</div>
-  </div>
-  <div class="card">
-    <h2>第 1 步 · 在微信里打开活动页</h2>
-    <ol>
-      <li>点「打开签到有礼」进入 DNF 游戏圈活动页</li>
-      <li>点右上角「… → 复制链接」复制当前页链接</li>
-      <li>回到本页，把链接粘贴到下面第 2 步</li>
-    </ol>
-    <div class="muted" style="margin-top:10px">活动页地址（已指向签到有礼，如有变化可修改）：</div>
-    <input id="actUrl" value="{safe_act_url}" placeholder="微信活动 H5 地址">
-    <div style="margin-top:10px"><button id="openAct" class="ghost">打开签到有礼</button></div>
-    <div class="muted" style="margin-top:8px">
-      必须在微信内置浏览器打开；普通浏览器不会注入票据，复制的链接无法使用。
-      若页面跳到 LiteApp 导致没有复制链接菜单，请把地址末尾的 wechat_pkgid 参数删掉再打开。
-    </div>
-  </div>
-  <div class="card">
-    <h2>第 2 步 · 提交票据</h2>
-    <textarea id="url" placeholder="粘贴微信「… → 复制链接」得到的完整链接"></textarea>
-    <div style="margin-top:10px"><button id="submit">提交并写入票据</button></div>
-    <div class="msg" id="msg"></div>
-  </div>
-</div>
-<script>
-const TOKEN = {json.dumps(token)};
-const SUBMIT = {json.dumps(_WECHAT_SUBMIT_PATH)};
-const msg = document.getElementById('msg');
-const urlBox = document.getElementById('url');
-document.getElementById('openAct').onclick = () => {{
-  const value = document.getElementById('actUrl').value.trim();
-  if (value) window.location.href = value;
-}};
-
-async function submitUrl(url) {{
-  if (!url) {{ msg.textContent = '请先粘贴链接'; msg.className = 'msg err'; return false; }}
-  if (url.length > {_MAX_URL_LENGTH}) {{
-    msg.textContent = '链接过长'; msg.className = 'msg err'; return false;
-  }}
-  msg.textContent = '正在校验并提交…'; msg.className = 'msg';
-  try {{
-    const resp = await fetch(SUBMIT, {{
-      method: 'POST', headers: {{'Content-Type': 'application/json'}},
-      body: JSON.stringify({{token: TOKEN, url: url}})
-    }});
-    const data = await resp.json();
-    if (data.ok) {{
-      msg.textContent = '已保存微信票据（' + data.keys.join('、') + '），可关闭本页';
-      msg.className = 'msg ok';
-      return true;
-    }}
-    msg.textContent = data.error || '写入失败'; msg.className = 'msg err';
-  }} catch (e) {{
-    msg.textContent = '网络错误：' + e; msg.className = 'msg err';
-  }}
-  return false;
-}}
-document.getElementById('submit').onclick = () => submitUrl(urlBox.value.trim());
-</script>
-</body>
-</html>"""
-
-
 def handle_relay_page(request: Request, settings: Settings) -> HTMLResponse:
     """中间页 GET 处理：校验令牌并渲染两步页面。"""
     token = request.query_params.get("t", "")
@@ -422,20 +293,6 @@ def handle_relay_page(request: Request, settings: Settings) -> HTMLResponse:
         return HTMLResponse("<h3>账号不存在，请在电脑上重新生成二维码</h3>", status_code=400)
     scheme = settings.helper_app_scheme.strip() or _DEFAULT_SCHEME
     return HTMLResponse(render_relay_page(token, account.name, scheme))
-
-
-def handle_wechat_relay_page(request: Request, settings: Settings) -> HTMLResponse:
-    """微信票据中间页 GET 处理：校验令牌并渲染两步页面。"""
-    token = request.query_params.get("t", "")
-    try:
-        account_id = verify_token(token, settings)
-    except ValueError as exc:
-        return HTMLResponse(f"<h3>二维码无效：{_escape(str(exc))}</h3>", status_code=400)
-    account = get_account(account_id)
-    if account is None:
-        return HTMLResponse("<h3>账号不存在，请在电脑上重新生成二维码</h3>", status_code=400)
-    act_url = (getattr(settings, "wechat_act_url", "") or "").strip() or _DEFAULT_WECHAT_ACT_URL
-    return HTMLResponse(render_wechat_relay_page(token, account.name, act_url))
 
 
 async def handle_submit(request: Request, settings: Settings) -> JSONResponse:
@@ -467,36 +324,6 @@ async def handle_submit(request: Request, settings: Settings) -> JSONResponse:
     return JSONResponse({"ok": True, "keys": sorted(imported)})
 
 
-async def handle_wechat_submit(request: Request, settings: Settings) -> JSONResponse:
-    """微信票据提交接口：校验令牌 → 解析票据 → 写入 wechat_game_url。"""
-    try:
-        body = await request.json()
-    except (ValueError, UnicodeDecodeError):
-        return JSONResponse({"ok": False, "error": "请求格式错误"}, status_code=400)
-    if not isinstance(body, dict):
-        return JSONResponse({"ok": False, "error": "请求格式错误"}, status_code=400)
-    token = body.get("token", "")
-    url = body.get("url", "")
-    if not isinstance(token, str) or not isinstance(url, str):
-        return JSONResponse({"ok": False, "error": "参数错误"}, status_code=400)
-    if len(url) > _MAX_URL_LENGTH:
-        return JSONResponse({"ok": False, "error": "链接过长"}, status_code=400)
-    try:
-        account_id = verify_token(token, settings)
-    except ValueError as exc:
-        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
-
-    from app.activities.wechat_acs_common import parse_wechat_game_url
-
-    try:
-        auth = parse_wechat_game_url(url)
-    except ValueError as exc:
-        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
-    services.set_credential_value(account_id, "wechat_game_url", url, settings)
-    state.notify_credential_updated("微信游戏票据已回填，页面已自动刷新")
-    return JSONResponse({"ok": True, "keys": sorted(auth)})
-
-
 def register_routes(settings: Settings) -> None:
     """在 NiceGUI 的 FastAPI app 上注册中间页与提交接口（幂等）。"""
     from nicegui import app
@@ -508,11 +335,3 @@ def register_routes(settings: Settings) -> None:
     @app.post(_SUBMIT_PATH)
     async def _submit(request: Request) -> JSONResponse:
         return await handle_submit(request, settings)
-
-    @app.get(_WECHAT_RELAY_PATH, response_class=HTMLResponse)
-    def _wechat_relay_page(request: Request) -> HTMLResponse:
-        return handle_wechat_relay_page(request, settings)
-
-    @app.post(_WECHAT_SUBMIT_PATH)
-    async def _wechat_submit(request: Request) -> JSONResponse:
-        return await handle_wechat_submit(request, settings)

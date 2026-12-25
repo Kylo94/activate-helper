@@ -15,7 +15,6 @@
 | `DNF_DEFINITIONS_DIR` | 空（用内置定义） | 自定义活动定义目录；容器/打包版建议指向持久卷 |
 | `DNF_SHARE_RELAY_HOST` | 空（自动探测本机网卡 IP） | 扫码回填的中间页访问地址，如 `192.168.1.9:8080` |
 | `DNF_HELPER_APP_SCHEME` | 空（用官方三国活动页 scheme） | 扫码回填页唤起助手 App 的自定义链接 |
-| `DNF_WECHAT_ACT_URL` | 空（内置签到有礼入口） | 微信票据扫码回填中间页的默认活动 H5 地址 |
 | `DNF_HELPER_QR_TRUST_ENV` | `false` | 助手与 QQ 主态两条纯 HTTP 扫码是否走系统代理；默认关闭避免代理干扰腾讯直连，仅代理环境需要开启 |
 | `DNF_LICENSE_SERVER_URL` | `https://kylols.top` | 授权与活动包/客户端热更新服务地址；本地调试可覆盖 |
 | `DNF_LICENSE_SYNC_ON_START` | `true` | 启动时是否自动同步授权与活动包（首页更新检测与手动同步仍可用） |

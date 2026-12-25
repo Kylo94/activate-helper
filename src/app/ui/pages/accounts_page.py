@@ -125,9 +125,9 @@ LOGIN_GUIDE_SECTIONS: tuple[tuple[str, str, str], ...] = (
         "派生凭证，自动写入",
     ),
     (
-        "微信 / START 云游戏",
-        "云游戏签到专用，需要在对应客户端内取票据后回填。",
-        "票据由用户粘贴回填",
+        "START 云游戏",
+        "云游戏活动专用，需要在 my.start.qq.com 取 Token 后回填。",
+        "Token 由用户粘贴回填",
     ),
 )
 
@@ -144,6 +144,27 @@ def _cleanup_and_close(cleanup: Callable[[], None], dialog: ui.dialog) -> None:
     """
     cleanup()
     dialog.close()
+
+
+def browser_kernel_ready() -> bool:
+    """检测本机浏览器内核；缺失时弹窗提示回启动窗口下载，绝不自动下载。"""
+    from app.desktop.browser_manager import chromium_installed
+    from app.sessions.browser import KERNEL_MISSING_HINT
+
+    if chromium_installed():
+        return True
+    with root_dialog(), ui.dialog() as dlg, ui.card().classes(
+        "ah-card q-pa-lg items-center"
+    ).style("min-width:440px"):
+        ui.icon("warning_amber", size="42px", color="warning").classes("q-mb-sm")
+        ui.label("未安装浏览器内核").classes("ah-title q-mb-sm")
+        ui.label(KERNEL_MISSING_HINT).classes("ah-muted text-caption text-center")
+        ui.label(
+            "纯 HTTP 扫码（QQ 主态 / 道聚城 / 助手）无需内核，仍可正常使用。"
+        ).classes("ah-muted text-caption text-center q-mt-sm")
+        ui.button("知道了", on_click=dlg.close).classes("ah-btn q-mt-md").props("color=primary")
+    dlg.open()
+    return False
 
 
 def render(settings: Settings) -> None:
@@ -363,16 +384,6 @@ def render(settings: Settings) -> None:
                 [(action_label, action_icon, lambda k=key: open_channel(k))],
             )
 
-        wechat = statuses.get("wechat")
-        render_row(
-            "微信云游戏票据",
-            bool(wechat and wechat.ready),
-            "已导入票据" if wechat and wechat.ready else "待配置：wechat_game_url",
-            [
-                ("扫码回填", "qr_code", open_wechat_relay_dialog),
-                ("链接回填", "link", open_wechat_url_dialog),
-            ],
-        )
         start = statuses.get("start")
         render_row(
             "START 云游戏 Token",
@@ -389,97 +400,6 @@ def render(settings: Settings) -> None:
             else "待配置：colg_cookie（COLG 活动帖登录态）",
             [("登录", "qr_code", open_colg_cookie_dialog)],
         )
-
-    # ---------- 弹窗：微信游戏圈票据导入 ----------
-    def open_wechat_url_dialog() -> None:
-        from app.activities.wechat_acs_common import parse_wechat_game_url
-
-        aid = selected["id"]
-        if not aid:
-            ui.notify("请先在左侧选择账号", type="warning")
-            return
-        cached = services.list_credential_values(aid, settings).get("wechat_game_url", "")
-        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:600px"):
-            ui.label("导入微信游戏票据").classes("ah-title q-mb-sm")
-            ui.label(
-                "在手机微信里打开「签到有礼」活动页，右上角「… → 复制链接」或"
-                "「发送给文件传输助手」，把拿到的完整链接粘贴到下方。"
-            ).classes("ah-muted text-caption")
-            ui.label(
-                "必须是带 uin / key / pass_ticket 的链接；只有活动参数的分享链接无法使用。"
-                "票据有时效，失效后需重新导入。"
-            ).classes("text-caption text-warning")
-            url_input = ui.textarea("微信活动链接", value=cached).classes("w-full").props("rows=4")
-
-            def do_import() -> None:
-                raw = (url_input.value or "").strip()
-                if not raw:
-                    ui.notify("请先粘贴链接", type="warning")
-                    return
-                try:
-                    auth = parse_wechat_game_url(raw)
-                except ValueError as exc:
-                    ui.notify(f"链接无效：{exc}", type="negative")
-                    return
-                services.set_credential_value(aid, "wechat_game_url", raw, settings)
-                ui.notify(
-                    f"微信票据已保存（{', '.join(sorted(auth))}），签到活动即可使用",
-                    type="positive",
-                )
-                dlg.close()
-                refresh_credentials()
-
-            with ui.row().classes("w-full justify-end q-mt-md gap-2"):
-                ui.button("关闭", on_click=dlg.close).classes("ah-btn").props("flat")
-                ui.button("保存", icon="save", on_click=do_import).classes("ah-btn").props(
-                    "color=primary"
-                )
-        dlg.open()
-
-    # ---------- 弹窗：微信票据扫码回填（主用，手机端直接写库） ----------
-    def open_wechat_relay_dialog() -> None:
-        aid = selected["id"]
-        if not aid:
-            ui.notify("请先在左侧选择账号", type="warning")
-            return
-        account = next((a.name for a in list_accounts() if a.id == aid), f"#{aid}")
-        url = share_relay.build_wechat_relay_url(aid, settings)
-        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:440px"):
-            ui.label("微信游戏票据 · 扫码回填").classes("ah-title q-mb-sm")
-            ui.label(f"账号：{account}").classes("ah-muted text-caption")
-            ui.label(
-                "带票据的微信链接只能在手机微信里产生，传回电脑很麻烦。用手机微信扫码"
-                "打开中间页，点「打开签到有礼」进入活动，再用微信「… → 复制链接」把链接"
-                "粘回页面提交，票据会直接写入当前账号。二维码 30 分钟内有效。"
-            ).classes("ah-muted text-caption")
-            ui.html(share_relay.qrcode_svg(url)).classes("self-center q-my-sm").style(
-                "width:240px;height:240px"
-            )
-            with ui.row().classes("w-full items-center gap-2"):
-                ui.input("手机访问地址", value=url).classes("flex-1").props("readonly")
-                ui.button(
-                    icon="content_copy",
-                    on_click=lambda: ui.run_javascript(f"navigator.clipboard.writeText({url!r})"),
-                ).props("flat dense round").tooltip("复制地址")
-            if url.startswith("http://127.0.0.1"):
-                ui.label(
-                    "当前探测到回环地址：若手机无法访问，请设 "
-                    "DNF_SHARE_RELAY_HOST=192.168.x.x:8080（服务器部署填公网地址）后重启助手。"
-                ).classes("text-caption text-warning")
-            ui.label(
-                "中间页的活动地址已指向「签到有礼」并带完整参数；若跳到 LiteApp 导致"
-                "没有复制链接菜单，把地址末尾的 wechat_pkgid 参数删掉再打开。"
-            ).classes("text-caption text-warning")
-            def switch_to_manual() -> None:
-                dlg.close()
-                open_wechat_url_dialog()
-
-            with ui.row().classes("w-full justify-between q-mt-md"):
-                ui.button("改用手动粘贴", icon="link", on_click=switch_to_manual).classes(
-                    "ah-btn"
-                ).props("flat size=sm")
-                ui.button("关闭", on_click=dlg.close).classes("ah-btn").props("flat")
-        dlg.open()
 
     # ---------- 弹窗：START 云游戏 start_token 导入 ----------
     def open_start_token_dialog() -> None:
@@ -722,6 +642,8 @@ def render(settings: Settings) -> None:
             # 主用：纯 HTTP 扫码（无需浏览器内核）；弹窗内保留网页扫码降级
             open_djc_qr_dialog()
         elif key in {"bbs", "xinyue"}:
+            if not browser_kernel_ready():
+                return
             # 容器内无图形界面：有头浏览器会直接失败，改用二维码投屏
             if _in_container() and selected["id"]:
                 current = {a.id: a.name for a in list_accounts()}
@@ -735,9 +657,6 @@ def render(settings: Settings) -> None:
         elif key == "helper":
             # 主用：纯 HTTP 扫码（无需手机跳转助手）；网页回填保留在备用区
             open_helper_qr_dialog()
-        elif key == "wechat":
-            # 主用：扫码回填（手机端直接写库）；手动粘贴保留在备用区
-            open_wechat_relay_dialog()
         elif key == "start":
             open_start_token_dialog()
 
@@ -965,6 +884,8 @@ def render(settings: Settings) -> None:
                         ui.notify("容器内不支持账密登录，请改用扫码登录", type="warning")
                         return
                     dlg.close()
+                    if not browser_kernel_ready():
+                        return
                     cancel = LoginCancel()
                     active_login["cancel"] = cancel
                     ui.notify("即将打开浏览器，请按页面提示完成登录…")
@@ -1235,6 +1156,8 @@ def render(settings: Settings) -> None:
             if _in_container():
                 ui.notify("容器内无图形界面，请用手机扫码或手动导入 Cookie", type="warning")
                 return
+            if not browser_kernel_ready():
+                return
             await do_qr_browser()
 
         with (
@@ -1254,7 +1177,9 @@ def render(settings: Settings) -> None:
             status_label = ui.label("正在获取二维码…").classes("ah-muted text-caption")
             ui.button(
                 "备用：浏览器扫码", icon="open_in_browser", on_click=switch_to_browser
-            ).classes("ah-btn q-mt-sm").props("flat size=sm")
+            ).classes("ah-btn q-mt-sm").props("flat size=sm").tooltip(
+                "需要本机浏览器内核；未安装时会提示回启动窗口下载，不会自动下载"
+            )
             ui.button(
                 "取消", on_click=lambda: _cleanup_and_close(on_close, dlg)
             ).classes("ah-btn q-mt-sm").props("flat")
@@ -1326,6 +1251,8 @@ def render(settings: Settings) -> None:
             if _in_container():
                 ui.notify("容器内无图形界面，请用手机扫码或手动导入 Cookie", type="warning")
                 return
+            if not browser_kernel_ready():
+                return
             await with_account(services.do_qc_login)
 
         with (
@@ -1345,7 +1272,9 @@ def render(settings: Settings) -> None:
             status_label = ui.label("正在获取二维码…").classes("ah-muted text-caption")
             ui.button(
                 "备用：浏览器扫码", icon="open_in_browser", on_click=switch_to_browser
-            ).classes("ah-btn q-mt-sm").props("flat size=sm")
+            ).classes("ah-btn q-mt-sm").props("flat size=sm").tooltip(
+                "需要本机浏览器内核；未安装时会提示回启动窗口下载，不会自动下载"
+            )
             ui.button(
                 "取消", on_click=lambda: _cleanup_and_close(on_close, dlg)
             ).classes("ah-btn q-mt-sm").props("flat")
@@ -1596,7 +1525,9 @@ def render(settings: Settings) -> None:
         open_main_qr_dialog(aid, label)
 
     async def do_qr_browser() -> None:
-        """备用：有头浏览器扫码（容器内无法使用）。"""
+        """备用：有头浏览器扫码（容器内无法使用，需先检测内核）。"""
+        if not browser_kernel_ready():
+            return
         current = list_accounts()
         aid = selected["id"]
         label = next((a.name for a in current if a.id == aid), "") if aid else ""
@@ -1856,7 +1787,7 @@ def render(settings: Settings) -> None:
         ):
             _header("派生渠道 / 云游戏凭证", "🎮")
             ui.label(
-                "论坛、心悦通常由主态/道聚城登录后自动补齐；微信/START 云游戏票据在此导入；"
+                "论坛、心悦通常由主态/道聚城登录后自动补齐；START 云游戏 Token 在此导入；"
                 "COLG 论坛 Cookie 供活动帖监控使用。"
             ).classes("ah-muted text-caption q-mb-sm")
             holder["extra_area"] = ui.column().classes("w-full q-mb-sm")
@@ -1869,11 +1800,6 @@ def render(settings: Settings) -> None:
                     "ah-btn"
                 ).props("outline size=sm").tooltip(
                     "备用：手机扫码打开页面 → 唤起助手分享 → 粘贴链接回填"
-                )
-                ui.button(
-                    "微信链接回填", icon="link", on_click=open_wechat_url_dialog
-                ).classes("ah-btn").props("outline size=sm").tooltip(
-                    "备用：在电脑端粘贴从微信复制的带票据链接"
                 )
                 ui.button("QC导入", icon="content_paste", on_click=open_qc_import_dialog).classes(
                     "ah-btn"

@@ -127,7 +127,7 @@ uv run python -m app.cli qc-clear --account 1     # 填错了清掉重来
 | `xy_team_mode` | 荣耀镖局组队模式 | 活动设置页「镖局设置」：`off`（默认，仅个人）/ `local_leader`（谁点设置谁当队长，选本地另一个有登录态账号作队友）/ `local_member`（本地固定队队友，识别已入队时对比当前队长队伍 ID：同队显示「已加入队伍」）/ `manual`（手填队伍 ID 互组，兼容手机端已建队） |
 | `xy_team_partner` | 荣耀镖局本地固定队搭档账号 ID | 在「镖局设置」选中本地队友后由双方自动写入；队长与队友各自用自己的登录态调官方接口，队伍 ID 通过本地缓存 `escort_team_cache.json` 交接 |
 | `xy_team_code` | 荣耀镖局手动互组的队伍 ID | 仅 `manual` 模式使用：填队友创建的队伍 ID；在「镖局设置」里保存 |
-| `wechat_game_url` | 微信游戏圈签到有礼 | **Web UI「账号 → 其他登录 / 导入方式 → 云游戏 / 论坛凭证输入 → 微信云游戏票据」**（扫码回填为主，手机端直接写库；旁侧「链接回填」手动粘贴备用）；也可在微信内打开活动 H5（带 `realnameversion=1`），右上角「… → 复制链接」复制含 `uin/key/pass_ticket` 的当前页 URL；「发送给文件传输助手」的 `openlink` 链接也能识别。票据失效需重新导入，无需 ADB |
+| `wechat_game_url` | 微信游戏圈签到有礼 | **Web 端已去掉微信登录**；仍需该凭证时可在微信内打开活动 H5（带 `realnameversion=1`），右上角「… → 复制链接」复制含 `uin/key/pass_ticket` 的当前页 URL，再用 `credential-set --account 1 --key wechat_game_url --value '完整链接'` 写入（「发送给文件传输助手」的 `openlink` 链接也能识别） |
 | `start_token` | START 云游戏 DNF 福利 | **Web UI「账号 → 其他登录 / 导入方式 → 云游戏 / 论坛凭证输入 → START 云游戏 Token → 导入 Token」**；在电脑浏览器登录 `https://my.start.qq.com/`，从开发者工具 Cookie 里复制 `start_token` 的值（也支持粘贴整段 Cookie，导入时会自动提取）。QQ 主态 skey 不能替代；Token 失效后重新导入即可 |
 | `colg_cookie` | COLG 活动汇总帖监控 | **Web UI「账号 → 其他登录 / 导入方式 → 云游戏 / 论坛凭证输入 → COLG 论坛 Cookie → 登录」**：与 QQ 主态同款扫码登录，点「登录」弹窗直接投屏 COLG 的 QQ 登录二维码，点「登录」会先检测本机是否已装浏览器内核：**已装**才投屏 QQ 二维码，手机 QQ 扫码确认后自动写入 `*_auth` 登录态，无需弹外部浏览器或手工复制 Cookie（另有「刷新二维码」「备用：打开浏览器扫码」与手工粘贴兜底）；**未装**则只显示导入 Cookie 输入框与占位提示「如果想要扫码的话，需要回到登录器安装内核。」，不尝试拉二维码。COLG 登录回调落在 `bbs.colg.cn`，该站前有 EdgeOne 安全校验会拦截纯 HTTP 请求，因此底层需本机 Chromium 完成回调（仅用于通过风控，不弹外部窗口）；二维码与轮询仍走 QQ 侧。命令行等价命令 `colg-login --account 1`。与 `bbs_cookie`（DNF 论坛）分开存放，不可混用；随后用 `--account-id` 让监控脚本直接读取，无需落盘 Cookie 文件 |
 
@@ -192,18 +192,9 @@ Web UI「账号 → 助手凭证 → 扫码登录」是主用方式：页面投�
 
 > 多账号不要在同一台手机上依次登录登出取 token——登录下一个账号会使前一个 token 失效。请用应用多开或模拟器多开。
 
-### 微信游戏票据：扫码回填（推荐）
+### 微信游戏票据：Web 端已移除
 
-微信票据链接（含 `uin/key/pass_ticket`）只能在手机微信内置浏览器里产生，手动传回电脑很麻烦。扫码回填把这条链路也搬到手机上完成，与助手回填共用同一套 HMAC 令牌 / 二维码 / 中间页框架。Web UI「账号 → 登录渠道 → 微信游戏 → 扫码回填」：
-
-1. 电脑上选中账号，弹出绑定该账号的二维码（30 分钟有效）与手机访问地址。
-2. **用手机微信「扫一扫」**（必须用微信内置浏览器打开，普通浏览器不会注入票据）：第 1 步点「打开签到有礼」进入 DNF 游戏圈活动页，右上角「… → 复制链接」；第 2 步把链接粘贴回页面提交。
-3. 提交时服务端用 `parse_wechat_game_url` 强校验 `uin/key/pass_ticket`，缺票据的分享链接一律拒绝；通过后直接写入二维码绑定的 `wechat_game_url`，PC 端自动刷新并提示「微信游戏票据已回填」。
-
-- 访问地址默认取本机物理网卡 IP + UI 端口（按 `192.168 > 10 > 172` 打分选，避开 Docker/VPN 虚拟网卡）；手机连不上时设 `DNF_SHARE_RELAY_HOST=192.168.x.x:8080`（服务器部署填公网地址）后重启助手。
-- 中间页默认活动入口指向「签到有礼」：带完整 `act_query_str`（含活动 `kid`）、带 `realnameversion=1` 并去掉 `wechat_pkgid`，避免跳到 LiteApp / 圈子首页导致复制不到可用链接；可用 `DNF_WECHAT_ACT_URL` 覆盖，页面上也可直接修改。
-- 若不方便扫码，可在「其他登录 / 导入方式 → 微信链接回填」里把手机复制的链接粘贴到电脑端，效果相同（同样强校验票据）。
-- 票据有时效，失效后重新走一遍即可；仍需先在微信里完成一次 QQ 互联授权，脚本才能自动绑定角色领奖（见 [微信活动生成记录](activity-generation/wechat_circle_signin.md)）。
+Web 端登录已去掉微信登录：账号页不再有「微信游戏」渠道、「扫码回填 / 链接回填」入口，服务端也不再注册 `/wechat-relay` 与 `/api/wechat-relay/submit`。微信签到/抽奖活动当前是纯提醒（不读 `wechat_game_url`），无需导入；若后续活动确实需要该凭证，可用 `credential-set --account 1 --key wechat_game_url --value '完整链接'` 手动写入，解析时仍会强校验 `uin/key/pass_ticket`。
 
 ### 助手三件套：手机自动抓取（实验性，通常不可用）
 
@@ -232,7 +223,7 @@ uv run python -m app.cli bbs-login --account 1        # 打开论坛签到页扫
 uv run python -m app.cli xinyue-login --account 1     # 打开心悦特权专区扫码，写入 xy_openid/xy_token
 ```
 
-兜底命令复用 `qr-login` 的浏览器内核自动安装逻辑，首次运行也会自动装 Chromium；心悦登录会校验页面 QQ 与账号一致，避免串号。论坛扫码后 QQ 登录 iframe 会先消失、登录 Cookie 稍后才写入，工具会自动刷新页面最多 3 次，无需手动按 F5。
+兜底命令与 Web 共用检测逻辑：内核未安装时提示回启动窗口的「诊断 → 浏览器内核」下载，不会自动装 Chromium（需要先显式安装时可执行 `browser-kernel --install`）；心悦登录会校验页面 QQ 与账号一致，避免串号。论坛扫码后 QQ 登录 iframe 会先消失、登录 Cookie 稍后才写入，工具会自动刷新页面最多 3 次，无需手动按 F5。
 
 论坛静默登录的协议实现在 `app/sessions/bbs_silent_login.py`，心悦票据复用的纯函数在 `app/sessions/credential_reuse.py`；服务层 `auto_fill_derived()` 在登录成功后串联两者。
 

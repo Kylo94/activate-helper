@@ -12,6 +12,12 @@
 - **明确整包升级提示**：v3.0.0 及更早客户端在发请求前做 license 前置校验，未激活时根本不请求已免费的 `/api/v1/client-bundle`，无法靠热更新自愈；启动器「更新」页现在会显示检查更新的真实原因与「需要重新触发 GitHub 打包并下载新客户端整包」提示，不再把失败静默显示成「已是最新版本」。热更新可自愈的最低整包基线为 v4.0.0。
 - **内核下载进度透明化**：启动器「诊断 → 浏览器内核」下载时分行显示**下载源**（国内镜像 npmmirror.com / 官方源 cdn.playwright.dev / 授权服务器）、**下载进度**（精确百分比与已下载/总大小）与**实时下载速度**（MB/s）。改为流式下载并按 Playwright `browsers.json` 布局解包 Chromium 与 Headless Shell，原 Node CLI 安装保留为兜底；解决 CLI 非 TTY 下只有 10 档百分比且无速度的问题。
 
+### 变更
+
+- **Web 端内核登录改为检测优先、不自动下载**：QQ 主态与道聚城弹窗的「备用：浏览器扫码」，以及论坛/心悦/COLG/账密登录入口点击前先检测本机内核；未装则弹窗提示回启动窗口（登录器）的「诊断 → 浏览器内核」下载，不再自动触发 Chromium 下载。`sessions/browser.py` 的 `ensure_browser` 改为只检测并抛 `BrowserKernelMissing`，Web 与 CLI 共用。
+- **Web 端去掉微信登录**：移除账号页「微信游戏」渠道、「扫码回填 / 链接回填」弹窗与备用按钮，以及 `/wechat-relay`、`/api/wechat-relay/submit` 路由；`wechat_game_url` 如需仍可通过 `credential-set` 手动写入。
+- **CLI 与现有功能对齐**：`qr-login` / `qc-login` / `bbs-login` / `xinyue-login` 统一复用 `services` 公共登录层（补齐派生凭证自动填充、已存票据与静默登录复用）；`colg-login` 新增 `--http` 无头二维码投屏；新增 `browser-kernel`（默认检测、`--install` 显式安装）、`data-status`、`data-clean`（默认预览、`--apply` 执行）、`data-migrate` 命令，并补上「CLI 命令与文档一致」的回归检测。
+
 ## [3.6.3] - 2026-12-25
 
 ### 变更
