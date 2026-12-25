@@ -66,7 +66,7 @@ docs/activity-editor.md        # ★ 活动配置编辑器操作教程
 docs/scheduling.md             # ★ 定时执行指南（cron / Docker ofelia）
 docs/activity-dates.md         # 时间窗判定规则与实时活动清单查看方式
 docs/change-summary.md         # 历史改动总览（扫码统一化与分发修复）
-docs/activity-generation/      # 从活动链接生成脚本的完整分析记录
+docs/activity-generation/      # 从活动链接生成脚本的完整分析记录（收费活动同步归档在服务端 dev-docs/activity-generation/）
 .github/workflows/release.yml  # 三平台打包与 Release（仅大版本 vX.0.0 tag 触发）
 .github/workflows/docker.yml   # 构建并推送 Docker Hub 镜像（仅大版本 vX.0.0 tag 触发）
 docker-compose.cron.yml        # Docker 定时执行示例（ofelia，同样拉取远端镜像）

@@ -56,6 +56,7 @@ uv run python -m app.cli ui --show  # Web UI 启动后自动打开浏览器；�
 | [活动配置文档](docs/activity-config.md) | JSON 字段、步骤类型、表达式与认证插件 |
 | [活动日期与时间窗](docs/activity-dates.md) | 时间窗判定规则与实时活动清单查询方式 |
 | [活动配置编辑器使用教程](docs/activity-editor.md) | 从零新建活动的逐步示例 |
+| [活动生成记录](docs/activity-generation/) | 各活动从链接到脚本的完整逆向、接口与验证记录 |
 | [架构说明](docs/architecture.md) | 目录结构与一次运行的调用链 |
 | [定时执行指南](docs/scheduling.md) | 系统 cron 与 Docker ofelia 定时执行 |
 | [打包与发布](docs/packaging.md) | 精简版打包、Docker 镜像、Release 触发方式 |
