@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [3.6.1] - 2026-12-25
+
+### 变更
+
+- Web UI「账号 → 其他登录 / 导入方式」中 COLG 论坛行的按钮由「导入 Cookie」改为「登录」（二维码图标），明确点开即投屏 QQ 扫码登录、自动写入 `colg_cookie`，无需手工复制 Cookie；同步 `docs/web-ui.md`、`docs/login-guide.md`、`docs/credentials.md` 并补按钮回归测试。
+
 ## [3.6.0] - 2026-12-25
 
 ### 变更

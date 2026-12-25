@@ -47,3 +47,14 @@ def test_colg_qr_session_stop_closes_cleanly() -> None:
     session.stop()
     done, cookie, error = session.get_result()
     assert done is True and cookie is None and error == ""
+
+
+def test_accounts_page_colg_entry_is_login_button() -> None:
+    """COLG 入口是「登录」（扫码），不是「导入 Cookie」，避免误导手工粘贴。"""
+    from pathlib import Path
+
+    from app.ui.pages import accounts_page
+
+    src = Path(accounts_page.__file__).read_text(encoding="utf-8")
+    assert '[("登录", "qr_code", open_colg_cookie_dialog)]' in src
+    assert '[("导入 Cookie"' not in src

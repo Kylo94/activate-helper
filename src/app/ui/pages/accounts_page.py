@@ -386,7 +386,7 @@ def render(settings: Settings) -> None:
             "已保存，监控脚本可用 --account-id 读取"
             if colg_ready
             else "待配置：colg_cookie（COLG 活动帖登录态）",
-            [("导入 Cookie", "content_paste", open_colg_cookie_dialog)],
+            [("登录", "qr_code", open_colg_cookie_dialog)],
         )
 
     # ---------- 弹窗：微信游戏圈票据导入 ----------
