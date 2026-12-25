@@ -1,5 +1,6 @@
 """COLG QQ 扫码登录的离线测试。"""
 
+from pathlib import Path
 from types import SimpleNamespace
 
 from app.sessions.colg_login import (
@@ -51,10 +52,23 @@ def test_colg_qr_session_stop_closes_cleanly() -> None:
 
 def test_accounts_page_colg_entry_is_login_button() -> None:
     """COLG 入口是「登录」（扫码），不是「导入 Cookie」，避免误导手工粘贴。"""
-    from pathlib import Path
-
     from app.ui.pages import accounts_page
 
     src = Path(accounts_page.__file__).read_text(encoding="utf-8")
     assert '[("登录", "qr_code", open_colg_cookie_dialog)]' in src
     assert '[("导入 Cookie"' not in src
+
+
+def test_colg_dialog_gates_qr_on_browser_kernel() -> None:
+    """无浏览器内核时只显示 Cookie 导入框与占位提示，不尝试拉二维码。"""
+    from app.ui.pages import accounts_page
+
+    assert (
+        accounts_page.COLG_NO_KERNEL_HINT
+        == "如果想要扫码的话，需要回到登录器安装内核。"
+    )
+    src = Path(accounts_page.__file__).read_text(encoding="utf-8")
+    assert "has_kernel = chromium_installed()" in src
+    assert "if has_kernel:" in src
+    assert "if has_kernel:\n            start_qr()" in src
+    assert "COLG_NO_KERNEL_HINT" in src

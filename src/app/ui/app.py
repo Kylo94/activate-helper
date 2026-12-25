@@ -132,15 +132,18 @@ def _build_page(settings: Settings) -> None:
         },
     )
 
+    # panel 声明顺序必须与顶部 tabs 完全一致：Quasar 按 panel 索引方向决定
+    # slide-left / slide-right 动画；若「活动定义」排在「运行记录」前面，
+    # 从运行记录切到活动定义时动画就会左右颠倒。
     with ui.tab_panels(tabs, value=workbench).classes("w-full ah-page"):
         with ui.tab_panel(workbench):
             dashboard_page.render(settings)
         with ui.tab_panel(accounts):
             accounts_page.render(settings)
-        with ui.tab_panel(activities):
-            activities_page.render(settings)
         with ui.tab_panel(records):
             records_page.render(settings)
+        with ui.tab_panel(activities):
+            activities_page.render(settings)
 
 
 def build(settings: Settings | None = None) -> None:

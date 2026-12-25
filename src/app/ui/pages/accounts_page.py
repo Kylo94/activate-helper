@@ -31,6 +31,7 @@ from app.ui import services, session_check_card, share_relay, state
 from app.ui.dialogs import root_dialog
 
 _LOGGER = logging.getLogger(__name__)
+COLG_NO_KERNEL_HINT = "如果想要扫码的话，需要回到登录器安装内核。"
 
 
 def _in_container() -> bool:
@@ -519,12 +520,15 @@ def render(settings: Settings) -> None:
                 )
         dlg.open()
 
-    # ---------- 弹窗：COLG 论坛 QQ 扫码（与 QQ 主态一致，页面内投屏二维码） ----------
+    # ---------- 弹窗：COLG 论坛 QQ 扫码（有内核才出码，否则仅导入 Cookie） ----------
     def open_colg_cookie_dialog() -> None:
         aid = selected["id"]
         if not aid:
             ui.notify("请先在左侧选择账号", type="warning")
             return
+        from app.desktop.browser_manager import chromium_installed
+
+        has_kernel = chromium_installed()
         cached = services.list_credential_values(aid, settings).get(services.COLG_COOKIE_KEY, "")
         account = next((a for a in list_accounts() if a.id == aid), None)
         name = account.name if account else f"#{aid}"
@@ -545,16 +549,18 @@ def render(settings: Settings) -> None:
             if session is None:
                 return
             image, age = session.get_qr()
-            if image:
+            if image and qr_image is not None:
                 qr_image.set_source(
                     f"data:image/png;base64,{base64.b64encode(image).decode()}"
                 )
-                status_label.text = (
-                    f"二维码已加载（{age:.0f} 秒前刷新），手机 QQ 扫码并在手机上确认"
-                )
+                if status_label is not None:
+                    status_label.text = (
+                        f"二维码已加载（{age:.0f} 秒前刷新），手机 QQ 扫码并在手机上确认"
+                    )
             done, cookie, error = session.get_result()
             if error:
-                status_label.text = f"错误：{error}"
+                if status_label is not None:
+                    status_label.text = f"错误：{error}"
                 timer = colg_qr["timer"]
                 if timer:
                     timer.deactivate()
@@ -576,8 +582,10 @@ def render(settings: Settings) -> None:
             from app.sessions.colg_login import ColgQrSession
 
             stop_qr()
-            qr_image.set_source("")
-            status_label.text = "正在获取 COLG 的 QQ 登录二维码…"
+            if qr_image is not None:
+                qr_image.set_source("")
+            if status_label is not None:
+                status_label.text = "正在获取 COLG 的 QQ 登录二维码…"
             session = ColgQrSession(timeout=180)
             colg_qr["session"] = session
             session.start()
@@ -606,28 +614,51 @@ def render(settings: Settings) -> None:
                 finally:
                     active_login["cancel"] = None
 
-            ui.label("COLG 论坛登录态（QQ 扫码）").classes("ah-title q-mb-sm")
             ui.label(
-                f"账号：{name}。用手机 QQ 扫描下方二维码并在手机上确认，"
-                "colg_cookie 会自动写入当前账号（无需打开浏览器、无需复制 Cookie）。"
-            ).classes("ah-muted text-caption text-center")
-            qr_image = (
-                ui.image()
-                .classes("w-64 h-64 rounded q-my-sm")
-                .style("border:1px solid var(--ah-border)")
-            )
-            status_label = ui.label("正在获取二维码…").classes("ah-muted text-caption")
-            with ui.row().classes("gap-2 q-mt-sm"):
-                ui.button("刷新二维码", icon="refresh", on_click=start_qr).classes(
-                    "ah-btn"
-                ).props("flat size=sm")
-                ui.button(
-                    "备用：打开浏览器扫码", icon="open_in_browser", on_click=do_qr_browser
-                ).classes("ah-btn").props("flat size=sm")
-            ui.label(
-                "这份 Cookie 仅用于读取 COLG 活动与活动汇总帖；与 DNF 论坛的 bbs_cookie "
-                "分开存放，不会覆盖游戏内论坛登录态。也可手工粘贴 Cookie 作备用："
-            ).classes("text-caption text-warning q-mt-md self-start")
+                "COLG 论坛登录态（QQ 扫码）" if has_kernel else "COLG 论坛登录态（导入 Cookie）"
+            ).classes("ah-title q-mb-sm")
+            if has_kernel:
+                ui.label(
+                    f"账号：{name}。用手机 QQ 扫描下方二维码并在手机上确认，"
+                    "colg_cookie 会自动写入当前账号（无需打开浏览器、无需复制 Cookie）。"
+                ).classes("ah-muted text-caption text-center")
+                qr_image: ui.image | None = (
+                    ui.image()
+                    .classes("w-64 h-64 rounded q-my-sm")
+                    .style("border:1px solid var(--ah-border)")
+                )
+                status_label: ui.label | None = ui.label(
+                    "正在获取二维码…"
+                ).classes("ah-muted text-caption")
+                with ui.row().classes("gap-2 q-mt-sm"):
+                    ui.button("刷新二维码", icon="refresh", on_click=start_qr).classes(
+                        "ah-btn"
+                    ).props("flat size=sm")
+                    ui.button(
+                        "备用：打开浏览器扫码",
+                        icon="open_in_browser",
+                        on_click=do_qr_browser,
+                    ).classes("ah-btn").props("flat size=sm")
+                ui.label(
+                    "这份 Cookie 仅用于读取 COLG 活动与活动汇总帖；与 DNF 论坛的 bbs_cookie "
+                    "分开存放，不会覆盖游戏内论坛登录态。也可手工粘贴 Cookie 作备用："
+                ).classes("text-caption text-warning q-mt-md self-start")
+            else:
+                ui.label(
+                    f"账号：{name}。当前未安装浏览器内核，暂不支持扫码登录，"
+                    "请在下方手工粘贴 bbs.colg.cn 的 Cookie 导入。"
+                ).classes("ah-muted text-caption text-center")
+                with ui.column().classes(
+                    "w-64 h-64 rounded q-my-sm items-center justify-center text-center q-pa-md"
+                ).style("border:1px dashed var(--ah-border); background:var(--ah-surface-2)"):
+                    ui.icon("qr_code_2", size="48px", color="grey-6").classes("q-mb-sm")
+                    ui.label(COLG_NO_KERNEL_HINT).classes("text-caption ah-muted")
+                qr_image = None
+                status_label = None
+                ui.label(
+                    "这份 Cookie 仅用于读取 COLG 活动与活动汇总帖；与 DNF 论坛的 bbs_cookie "
+                    "分开存放，不会覆盖游戏内论坛登录态。"
+                ).classes("text-caption text-warning q-mt-md self-start")
             cookie_input = ui.textarea("Cookie 原文", value=cached).classes("w-full").props(
                 "rows=3"
             )
@@ -675,7 +706,8 @@ def render(settings: Settings) -> None:
                     "color=primary"
                 )
         dlg.on("close", lambda: stop_qr())
-        start_qr()
+        if has_kernel:
+            start_qr()
         dlg.open()
 
     async def open_channel(key: str) -> None:

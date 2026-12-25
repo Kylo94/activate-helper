@@ -88,7 +88,7 @@ body {
   color: #fff !important; border-radius: 999px;
   padding: 2px 10px; font-size: .72rem; backdrop-filter: blur(8px);
 }
-.ah-run-account-select { min-width: 220px; max-width: 360px; }
+.ah-run-account-btn { min-width: 190px; text-transform: none; }
 .ah-badge-run-summary { background: rgba(127,127,127,.14); }
 .ah-header-health { cursor: pointer; text-transform: none; font-weight: 500; }
 .ah-header-health:hover { background: rgba(255,255,255,.28) !important; }
