@@ -27,12 +27,26 @@ CLAIM_INTERVAL = 1.5
 LOTTERY_INTERVAL = 1.5
 MAX_LOTTERY_PER_FLOW = 20
 
+_STATUS_LABELS = {
+    sc.TASK_STATUS_NO: "未完成",
+    sc.TASK_STATUS_YES: "可领取",
+    sc.TASK_STATUS_RECEIVED: "已领取",
+    sc.TASK_STATUS_CANNOT_COMPLETE: "无法完成",
+    sc.TASK_STATUS_CANNOT_PROVIDE: "无法领取",
+}
+
 
 def _as_int(value: Any) -> int:
     try:
         return int(value)
     except (TypeError, ValueError):
         return 0
+
+
+def _reason(exc: ActivityError) -> str:
+    """去掉 ``AMS 流程 x/y失败：`` 前缀，只保留业务原因用于跳过提示。"""
+    text = str(exc)
+    return text.split("失败：", 1)[-1] if "失败：" in text else text
 
 
 def _lottery_flows(dnf_config: dict[str, Any]) -> list[tuple[str, int, int, int]]:
@@ -102,21 +116,33 @@ class StartDnfCloudWelfareActivity(Activity):
         except ActivityError as exc:
             emit("查询任务状态", "failed", str(exc))
             raise
-        claimable = [
-            task_id
-            for task_id in ids
-            if sc.task_status_code(statuses.get(task_id, {})) == sc.TASK_STATUS_YES
+        claimable: list[str] = []
+        received: list[str] = []
+        counts: dict[int, int] = {}
+        for task_id in ids:
+            task = tasks[task_id]
+            name = str(task.get("name") or task_id)
+            code = sc.task_status_code(statuses.get(task_id, {}))
+            label = _STATUS_LABELS.get(code, f"状态 {code}")
+            details.append(f"{name}：{label}")
+            counts[code] = counts.get(code, 0) + 1
+            if code == sc.TASK_STATUS_YES:
+                claimable.append(task_id)
+            elif code == sc.TASK_STATUS_RECEIVED:
+                received.append(task_id)
+        summary_parts = [
+            f"{label} {counts[code]} 项"
+            for code, label in _STATUS_LABELS.items()
+            if counts.get(code)
         ]
-        received = [
-            task_id
-            for task_id in ids
-            if sc.task_status_code(statuses.get(task_id, {})) == sc.TASK_STATUS_RECEIVED
-        ]
-        details.append(f"可领取 {len(claimable)} 项，已领取 {len(received)} 项")
-        emit("查询任务状态", "success", f"可领取 {len(claimable)} 项，已领取 {len(received)} 项")
+        status_summary = "，".join(summary_parts) or f"共 {len(ids)} 项"
+        details.append(status_summary)
+        emit("查询任务状态", "success", status_summary)
 
         claimed = 0
-        skipped = len(received)
+        # 未处于「可领取」的任务（未完成/已领取/无法完成/无法领取）都计入跳过，
+        # 领取阶段再叠加条件不满足而跳过的可领取任务。
+        skipped = len(ids) - len(claimable)
         failed: list[str] = []
         for index, task_id in enumerate(claimable):
             task = tasks[task_id]
@@ -131,8 +157,8 @@ class StartDnfCloudWelfareActivity(Activity):
                     raise
                 if exc.kind in (ErrorKind.ALREADY_DONE, ErrorKind.NOT_ELIGIBLE):
                     skipped += 1
-                    details.append(f"{name} 跳过：{exc}")
-                    emit(f"领取-{name}", "skipped", str(exc))
+                    details.append(f"{name} 跳过：{_reason(exc)}")
+                    emit(f"领取-{name}", "skipped", _reason(exc))
                     continue
                 failed.append(f"{name}: {exc}")
                 emit(f"领取-{name}", "failed", str(exc))
@@ -148,14 +174,21 @@ class StartDnfCloudWelfareActivity(Activity):
             except ActivityError as exc:
                 if exc.kind is ErrorKind.LOGIN_INVALID:
                     raise
+                if exc.kind in (ErrorKind.ALREADY_DONE, ErrorKind.NOT_ELIGIBLE):
+                    lottery_details.append(f"{label}跳过：{_reason(exc)}")
+                    emit(f"{label}查询抽奖券", "skipped", _reason(exc))
+                    continue
                 failed.append(f"{label}查询抽奖券: {exc}")
                 lottery_details.append(f"{label}查询抽奖券失败：{exc}")
+                emit(f"{label}查询抽奖券", "failed", str(exc))
                 continue
             if ticket <= 0:
                 lottery_details.append(f"{label}暂无抽奖券")
                 continue
             count = min(ticket, MAX_LOTTERY_PER_FLOW)
             wins = 0
+            drawn = 0
+            stopped = False
             for index in range(count):
                 if index > 0:
                     time.sleep(LOTTERY_INTERVAL)
@@ -164,14 +197,22 @@ class StartDnfCloudWelfareActivity(Activity):
                 except ActivityError as exc:
                     if exc.kind is ErrorKind.LOGIN_INVALID:
                         raise
-                    failed.append(f"{label}第 {index + 1} 次抽奖: {exc}")
+                    if exc.kind in (ErrorKind.ALREADY_DONE, ErrorKind.NOT_ELIGIBLE):
+                        lottery_details.append(f"{label}第 {index + 1} 次跳过：{_reason(exc)}")
+                    else:
+                        failed.append(f"{label}第 {index + 1} 次抽奖: {exc}")
+                    stopped = True
                     break
+                drawn += 1
                 if prize["iPackageId"] and prize["iPackageId"] != "0":
                     wins += 1
                     prize_name = prize["sPackageName"] or prize["iPackageId"]
                     lottery_details.append(f"{label}获得 {prize_name}")
-            details.append(f"{label}抽奖 {count} 次，中奖 {wins} 次")
-            emit(label, "success", f"抽奖 {count} 次，中奖 {wins} 次")
+            summary = f"抽奖 {drawn} 次，中奖 {wins} 次"
+            if stopped and drawn < count:
+                summary += f"（原计划 {count} 次）"
+            details.append(f"{label}{summary}")
+            emit(label, "success", summary)
 
         details.extend(lottery_details)
         if failed:

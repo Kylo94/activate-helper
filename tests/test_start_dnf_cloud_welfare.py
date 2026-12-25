@@ -65,6 +65,7 @@ class FakeHttp:
         statuses: dict[str, Any] | None = None,
         tickets: dict[int, int] | None = None,
         claim_errors: dict[str, dict[str, Any]] | None = None,
+        ticket_errors: dict[int, dict[str, Any]] | None = None,
     ) -> None:
         self.act_data = _act_data()
         self.statuses = statuses or {
@@ -74,6 +75,7 @@ class FakeHttp:
         }
         self.tickets = tickets or {616: 1, 2547: 0}
         self.claim_errors = claim_errors or {}
+        self.ticket_errors = ticket_errors or {}
         self.calls: list[tuple[int, int, dict[str, Any]]] = []
 
     def post_json(
@@ -103,6 +105,8 @@ class FakeHttp:
             assert set(str(ext.get("act_list", "")).split(",")) == {"t1", "t2", "t3"}
             return {"code": 0, "data": self.statuses}
         if flow_id in (616, 2547):
+            if flow_id in self.ticket_errors:
+                return self.ticket_errors[flow_id]
             return {"code": 0, "data": {"ticket": self.tickets.get(flow_id, 0)}}
         if flow_id in (617, 2548):
             return {"code": 0, "data": {"iPackageId": "8304076", "sPackageName": "+10增幅券"}}
@@ -147,12 +151,15 @@ def test_run_claims_claimable_task_and_draws_ticket(monkeypatch: pytest.MonkeyPa
     result = start_activity.StartDnfCloudWelfareActivity().run(ctx)
 
     assert result.success and not result.skipped
-    assert "领取 1 项，跳过 1 项" in result.message
+    assert "领取 1 项，跳过 2 项" in result.message
     assert (320, 2550, {"act_list": "t1"}) in http.calls
     assert (1, 559, {"act_version": 1, "act_list": "t1,t2,t3"}) in http.calls
     assert (320, 616, {}) in http.calls
     assert (320, 617, {}) in http.calls
     assert any("中奖 1 次" in detail for detail in result.details)
+    assert "每日启动DNF云游戏：可领取" in result.details
+    assert "每周活跃30分钟：已领取" in result.details
+    assert "未完成任务：未完成" in result.details
     assert ("领取-每日启动DNF云游戏", "success") in steps
 
 
@@ -168,7 +175,7 @@ def test_run_skips_not_eligible_claim(monkeypatch: pytest.MonkeyPatch) -> None:
     http = FakeHttp(claim_errors={"t1": {"code": 22076, "message": "need+bind+role"}})
     result = start_activity.StartDnfCloudWelfareActivity().run(_ctx(http))
     assert result.success and not result.skipped
-    assert "跳过 2 项" in result.message  # t1 未绑定 + t2 已领取
+    assert "跳过 3 项" in result.message  # t1 未绑定 + t2 已领取 + t3 未完成
     assert "领取 0 项" in result.message
 
 
@@ -178,3 +185,21 @@ def test_run_raises_login_invalid(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ActivityError) as exc:
         start_activity.StartDnfCloudWelfareActivity().run(_ctx(http))
     assert exc.value.kind is ErrorKind.LOGIN_INVALID
+
+
+def test_run_skips_lottery_when_game_account_unbound(monkeypatch: pytest.MonkeyPatch) -> None:
+    """未绑定游戏账号时抽奖券查询应逐项跳过，而不是把整个活动判为失败。"""
+    monkeypatch.setattr(start_activity.time, "sleep", lambda _: None)
+    http = FakeHttp(
+        tickets={616: 1, 2547: 0},
+        ticket_errors={616: {"code": 22069, "message": "not+bind+account"}},
+    )
+    steps: list[tuple[str, str]] = []
+    ctx = _ctx(http)
+    ctx.on_step = lambda label, status, detail: steps.append((label, status))
+    result = start_activity.StartDnfCloudWelfareActivity().run(ctx)
+    assert result.success and not result.skipped
+    assert any("跳过" in detail and "not bind account" in detail for detail in result.details)
+    assert ("幸运抽奖查询抽奖券", "skipped") in steps
+    assert not any("失败" in detail for detail in result.details)
+    assert "幸运抽奖跳过：not bind account" in result.details
