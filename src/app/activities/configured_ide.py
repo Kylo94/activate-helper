@@ -16,13 +16,16 @@
 from __future__ import annotations
 
 import datetime
+import re
 import time
 from collections.abc import Callable
 from typing import Any
 
 from app.activities import expressions, templating
 from app.activities.base import Activity, ActivityContext, ActivityResult
+from app.activities.browser_client import BROWSER_READONLY_ACTIONS
 from app.activities.config_loader import load_activity_configs
+from app.activities.config_settings import setting_variables
 from app.activities.errors import ActivityError, ErrorKind
 from app.activities.ide import IdeClient, is_stop_message
 from app.activities.registry import register
@@ -109,6 +112,9 @@ def _extract_vars(
         type_name = conf.get("type", "str")
         root = path.split(".")[0]
         if root not in response:
+            if isinstance(conf, dict) and "default" in conf:
+                extracted[name] = conf["default"]
+                continue
             raise ActivityError(
                 f"查询信息响应解析失败: 缺少字段 {root}",
                 kind=ErrorKind.SERVER,
@@ -230,6 +236,8 @@ def _user_visible(step: dict[str, Any]) -> bool:
         return False
     if kind == "branch":
         return bool(step.get("detail"))
+    if kind == "emit":
+        return not step.get("details_only")
     if kind in ("foreach", "repeat", "while"):
         # 容器在子步骤跑完后按聚合结果决定是否发一行，开头不预发 running
         return False
@@ -243,7 +251,7 @@ def _has_action(steps: list[dict[str, Any]] | None) -> bool:
     时用户只看到查询行、看不到领取任务的跳过结论。含动作的步骤必须留一行结果。
     """
     for step in steps or []:
-        if step.get("kind", "op") in ("op", "query"):
+        if step.get("kind", "op") in ("op", "query", "browser"):
             return True
         for key in ("then", "else", "steps"):
             nested = step.get(key)
@@ -320,12 +328,54 @@ def _set_value(spec: Any, variables: dict[str, Any]) -> Any:
     if isinstance(spec, dict) and "func" in spec:
         args = [_set_value(arg, variables) for arg in (spec.get("args") or [])]
         return expressions.call(str(spec["func"]), args)
-    return templating.render_tree(spec, variables)
+    if isinstance(spec, dict):
+        # 嵌套对象/数组里也允许写字面量与 {"func": ...}，并按类型保留变量
+        return {str(key): _set_value(item, variables) for key, item in spec.items()}
+    if isinstance(spec, list):
+        return [_set_value(item, variables) for item in spec]
+    if isinstance(spec, str):
+        # 整串就是单个占位符时保留原始类型（dict/list/bool/int），
+        # 供 len/json_get 等表达式接收真实对象，而不是字符串化后的值。
+        match = re.fullmatch(r"\{([^{}]+)\}", spec)
+        if match:
+            key = match.group(1)
+            if key in variables:
+                return variables[key]
+            try:
+                return templating.get_path(variables, key)
+            except (KeyError, ValueError, TypeError):
+                return spec
+        return templating.render_text(spec, variables)
+    return spec
 
 
 def _execute_set(step: dict[str, Any], variables: dict[str, Any]) -> None:
     for name, spec in (step.get("set") or {}).items():
         variables[str(name)] = _set_value(spec, variables)
+
+
+def _apply_set_map(spec: Any, variables: dict[str, Any]) -> None:
+    """按 set 映射写变量（供 op 的 success_set / error_set 等复用）。"""
+    if isinstance(spec, dict):
+        _execute_set({"set": spec}, variables)
+
+
+def _soft_error_allowed(
+    exc: ActivityError, step: dict[str, Any]
+) -> bool:
+    """soft_error=true 时，除面向用户的硬错误（登录失效/网络异常等）外都软跳过。"""
+    if step.get("soft_error") is not True:
+        return False
+    kind_name = str(getattr(exc.kind, "value", exc.kind))
+    allowed = step.get("soft_error_kinds")
+    if isinstance(allowed, (list, tuple)) and allowed:
+        return kind_name in {str(item) for item in allowed}
+    excluded = step.get("soft_error_exclude")
+    if isinstance(excluded, (list, tuple)):
+        names = {str(item) for item in excluded}
+    else:
+        names = {"login_invalid", "network"}
+    return kind_name not in names
 
 
 def _execute_assert(
@@ -366,6 +416,138 @@ def _step_is_readonly(step: dict[str, Any], client: StepClient) -> bool:
     return False
 
 
+def _steps_runnable_readonly(steps: list[dict[str, Any]] | None, client: StepClient) -> bool:
+    """子树在只读试跑下是否有可执行步骤（query 或声明了 readonly 的 op）。"""
+    for step in steps or []:
+        kind = step.get("kind", "op")
+        if kind == "query" and step.get("write") is not True:
+            return True
+        if kind == "op" and _step_is_readonly(step, client):
+            return True
+        if kind == "browser" and str(step.get("action") or "") in BROWSER_READONLY_ACTIONS:
+            return True
+        for key in ("then", "else", "steps"):
+            nested = step.get(key)
+            if isinstance(nested, list) and _steps_runnable_readonly(nested, client):
+                return True
+    return False
+
+
+def _steps_have_write_op(steps: list[dict[str, Any]] | None, client: StepClient) -> bool:
+    """子树里是否含写操作 op（只读试跑下需要被跳过）。"""
+    for step in steps or []:
+        kind = step.get("kind", "op")
+        if kind == "op" and not _step_is_readonly(step, client):
+            return True
+        if kind == "query" and step.get("write") is True:
+            return True
+        if kind == "browser" and str(step.get("action") or "") not in BROWSER_READONLY_ACTIONS:
+            return True
+        for key in ("then", "else", "steps"):
+            nested = step.get(key)
+            if isinstance(nested, list) and _steps_have_write_op(nested, client):
+                return True
+    return False
+
+
+def _skip_loop_in_readonly(
+    nested: list[dict[str, Any]], client: StepClient
+) -> bool:
+    """整段循环是否只剩写操作：是则只读试跑直接跳过，避免逐项刷「跳过写操作」。"""
+    return (
+        bool(nested)
+        and not _steps_runnable_readonly(nested, client)
+        and _steps_have_write_op(nested, client)
+    )
+
+
+_BROWSER_STEP_META = frozenset(
+    {
+        "kind",
+        "label",
+        "action",
+        "when",
+        "silent",
+        "else_detail",
+        "soft_error",
+        "soft_error_kinds",
+        "soft_error_exclude",
+        "soft_error_detail",
+        "success_set",
+        "error_set",
+        "extract",
+        "var",
+        "detail",
+        "delay",
+        "replay_detail",
+        "vars",
+        "readonly",
+    }
+)
+
+
+def _execute_browser_step(
+    step: dict[str, Any],
+    label: str,
+    variables: dict[str, Any],
+    client: StepClient,
+    details: list[str],
+    on_step: Callable[[str, str, str], None] | None,
+    readonly_only: bool,
+) -> None:
+    """执行浏览器页面动作（kind=browser）；回放模式与只读试跑按语义跳过。"""
+    action = str(step.get("action") or "").strip()
+    if readonly_only and action not in BROWSER_READONLY_ACTIONS:
+        text = "只读试跑：跳过浏览器操作"
+        details.append(f"{label}：{text}")
+        _emit_step(on_step, label, "skipped", text)
+        return
+    if getattr(client, "replay_mode", False):
+        text = _render(str(step.get("replay_detail") or "回放环境跳过浏览器页面操作"), variables)
+        details.append(f"{label}：{text}")
+        _emit_step(on_step, label, "skipped", text)
+        return
+    handler = getattr(client, "browser_action", None)
+    if not callable(handler):
+        raise ActivityError(
+            f"{label}：当前活动未启用浏览器页面能力（缺少 browser 配置）",
+            kind=ErrorKind.INTERNAL,
+            details=details,
+        )
+    if not action:
+        raise ActivityError(f"{label} 缺少 action", details=details)
+    params: dict[str, Any] = {}
+    for key, value in step.items():
+        if key in _BROWSER_STEP_META:
+            continue
+        params[key] = _render(str(value), variables) if isinstance(value, str) else value
+    try:
+        result = handler(action, params)
+    except ActivityError as exc:
+        if _soft_error_allowed(exc, step):
+            text = _render(
+                str(step.get("soft_error_detail") or "{error}"),
+                {**variables, "error": str(exc)},
+            )
+            details.append(text)
+            _emit_step(on_step, label, "skipped", text)
+            _apply_set_map(step.get("error_set"), variables)
+            return
+        _emit_step(on_step, label, "failed", str(exc))
+        raise
+    if isinstance(step.get("extract"), dict) and step["extract"]:
+        payload = result if isinstance(result, dict) else {"value": result}
+        variables.update(_extract_vars(payload, step["extract"], details))
+    if step.get("var"):
+        variables[str(step["var"])] = result
+    _apply_set_map(step.get("success_set"), variables)
+    text = _render(str(step.get("detail") or ""), variables) if step.get("detail") else ""
+    if text:
+        details.append(text)
+    _emit_step(on_step, label, "success", text)
+    _apply_delay(step)
+
+
 def _execute_one_step(
     step: dict[str, Any],
     variables: dict[str, Any],
@@ -385,10 +567,13 @@ def _execute_one_step(
     variables.update(
         {str(key): value for key, value in (step.get("vars") or {}).items()}
     )
+    if step.get("hidden") is True:
+        # 后台辅助步骤只写 details，不向 UI 播报（与原生活动「只展示核心结论行」一致）
+        on_step = None
     label = _render(step["label"], variables)
     kind = step.get("kind", "op")
     detail_start = len(details)
-    if _user_visible(step):
+    if _user_visible(step) and kind != "emit":
         _emit_step(on_step, label, "running")
 
     if kind == "assert":
@@ -396,6 +581,9 @@ def _execute_one_step(
         return
 
     if kind != "branch" and not _eval_when(step.get("when"), variables):
+        # skip 步骤只在条件命中时提前结束；条件不满足是正常继续，不产生日志。
+        if kind == "skip" or step.get("silent") is True:
+            return
         else_detail = _render(step.get("else_detail") or "条件不满足，跳过", variables)
         if step.get("else_detail"):
             details.append(else_detail)
@@ -407,12 +595,24 @@ def _execute_one_step(
         _execute_set(step, variables)
         return
 
+    if kind == "emit":
+        text = _render(str(step.get("detail") or ""), variables)
+        status = _render(str(step.get("status") or "success"), variables) or "success"
+        if text:
+            details.append(text)
+        if not step.get("details_only"):
+            _emit_step(on_step, label, status, text)
+        _apply_delay(step)
+        return
+
     if kind == "branch":
         matched = _eval_when(step.get("when"), variables)
         branch = step.get("then") if matched else step.get("else")
         explicit = _render(step.get("detail", ""), variables)
-        fallback = f"{label}：{'条件成立' if matched else '条件不成立'}"
-        details.append(explicit or fallback)
+        # 无显式 detail 的分支只用于流程控制：不再把「条件不成立」写进 details
+        # 刷屏（循环里每条判断都记一行，会把真正的领取结果淹没）。
+        if explicit:
+            details.append(explicit)
         if branch:
             _execute_steps(
                 branch,
@@ -427,13 +627,25 @@ def _execute_one_step(
         # 会把子步骤的失败文案错位挂到父分支上（40006 曾挂在「检查登录态」下）。
         if explicit:
             _emit_step(on_step, label, "success", explicit)
-        elif not in_loop and not matched and _has_action(branch or step.get("then")):
-            # 领取型分支未命中且不在循环内：给用户一行「跳过」结论。
-            # 纯判断分支（子树无 op）仍静默；循环内的分支由父 foreach 聚合，
+        elif (
+            (not in_loop or step.get("else_detail"))
+            and not matched
+            and step.get("silent") is not True
+            and _has_action(branch or step.get("then"))
+        ):
+            # 领取型分支未命中：给用户一行「跳过」结论。
+            # 纯判断分支（子树无 op）仍静默；循环内只有显式写了 else_detail 的分支
+            # 才逐项播报原因（如逐档积分兑换/逐档里程碑），其余由父 foreach 聚合，
             # 避免每个资格项都冒一行「条件不成立」。
             text = _render(step.get("else_detail") or "已领取或条件不满足，跳过", variables)
             details.append(text)
             _emit_step(on_step, label, "skipped", text)
+        return
+
+    if kind == "browser":
+        _execute_browser_step(
+            step, label, variables, client, details, on_step, readonly_only
+        )
         return
 
     if kind == "op" and readonly_only and not _step_is_readonly(step, client):
@@ -454,6 +666,11 @@ def _execute_one_step(
         raise _SkipActivity(text)
 
     if kind == "query":
+        if readonly_only and step.get("write") is True:
+            text = "只读试跑：跳过写操作"
+            details.append(f"{label}：{text}")
+            _emit_step(on_step, label, "skipped", text)
+            return
         try:
             response = client.op(flow_id, label, extra=params or None)
         except ActivityError as exc:
@@ -465,9 +682,20 @@ def _execute_one_step(
             if in_loop and _should_break(exc, step.get("break_codes") or []):
                 _emit_step(on_step, label, "skipped", str(exc))
                 raise _BreakLoop from exc
+            if _soft_error_allowed(exc, step):
+                variables["error"] = str(exc)
+                text = _render(
+                    step.get("soft_error_detail") or "{error}",
+                    {**variables, "error": str(exc)},
+                )
+                details.append(text)
+                _emit_step(on_step, label, "skipped", text)
+                _apply_set_map(step.get("error_set"), variables)
+                return
             _emit_step(on_step, label, "failed", str(exc))
             raise
         variables.update(_extract_vars(response, step.get("extract") or {}, details))
+        _apply_set_map(step.get("success_set"), variables)
         step_detail = step.get("detail")
         text = _render(step_detail, variables) if step_detail else ""
         if text:
@@ -496,13 +724,25 @@ def _execute_one_step(
                     raise _BreakLoop from exc
                 soft = _match_skip(on_error, str(exc))
                 if soft:
+                    variables["error"] = str(exc)
                     text = _render(soft, variables)
                     details.append(text)
                     _emit_step(on_step, label, "skipped", text)
+                    _apply_set_map(step.get("error_set"), variables)
+                elif _soft_error_allowed(exc, step):
+                    variables["error"] = str(exc)
+                    text = _render(
+                        step.get("soft_error_detail") or str(exc),
+                        {**variables, "error": str(exc)},
+                    )
+                    details.append(text)
+                    _emit_step(on_step, label, "skipped", text)
+                    _apply_set_map(step.get("error_set"), variables)
                 else:
                     _emit_step(on_step, label, "failed", str(exc))
                     raise
             else:
+                _apply_set_map(step.get("success_set"), variables)
                 added = details[detail_start:]
                 text = added[-1] if added else ""
                 done_words = ("已领取", "已结算", "已发放", "上限", "跳过", "已参与", "已签到")
@@ -517,13 +757,25 @@ def _execute_one_step(
                     raise _BreakLoop from exc
                 soft = _match_skip(on_error, str(exc))
                 if soft:
+                    variables["error"] = str(exc)
                     text = _render(soft, variables)
                     details.append(text)
                     _emit_step(on_step, label, "skipped", text)
+                    _apply_set_map(step.get("error_set"), variables)
+                elif _soft_error_allowed(exc, step):
+                    variables["error"] = str(exc)
+                    text = _render(
+                        step.get("soft_error_detail") or str(exc),
+                        {**variables, "error": str(exc)},
+                    )
+                    details.append(text)
+                    _emit_step(on_step, label, "skipped", text)
+                    _apply_set_map(step.get("error_set"), variables)
                 else:
                     _emit_step(on_step, label, "failed", str(exc))
                     raise
             else:
+                _apply_set_map(step.get("success_set"), variables)
                 text = f"{label} 已完成"
                 details.append(text)
                 _emit_step(on_step, label, "success", text)
@@ -538,6 +790,11 @@ def _execute_one_step(
         item_name = str(step.get("item_var", "item"))
         index_name = str(step.get("index_var", "index"))
         nested = step.get("steps") or []
+        if items and readonly_only and _skip_loop_in_readonly(nested, client):
+            text = "只读试跑：跳过写操作"
+            details.append(f"{label}：{text}")
+            _emit_step(on_step, label, "skipped", text)
+            return
         broke = False
         forwarded: set[str] = set()
         child_on_step = _child_step_forwarder(on_step, forwarded)
@@ -568,9 +825,10 @@ def _execute_one_step(
         # 循环父步骤只聚合「实质结果」：判断噪音由 _condense_ui_detail 过滤，
         # skipped/failed 已由 _child_step_forwarder 冒成独立行，这里不重复。
         text = _condense_ui_detail(details[detail_start:], forwarded)
-        if not text and not broke and _has_action(nested):
+        if not text and not broke and not forwarded and _has_action(nested):
             # 领取型循环本次没有任何动作（礼包全已领/无资格）：仍给用户一行结论，
             # 否则「遍历专属礼资格」整行消失，用户以为活动没跑（v1.32.2 回归）。
+            # 已经冒过 skipped/failed 行时不再追加「无可领取项」，避免重复误导。
             text = _render(
                 step.get("empty_detail") or "无可领取项（已领取或条件不满足）", variables
             )
@@ -584,6 +842,11 @@ def _execute_one_step(
         count = _repeat_count(step, variables)
         index_var = str(step.get("index_var", "index"))
         nested = step.get("steps") or []
+        if count > 0 and readonly_only and _skip_loop_in_readonly(nested, client):
+            text = "只读试跑：跳过写操作"
+            details.append(f"{label}：{text}")
+            _emit_step(on_step, label, "skipped", text)
+            return
         broke = False
         # 循环子步骤的 success 不单独刷列表（几十行噪音）；skipped/failed 冒泡可见
         forwarded_repeat: set[str] = set()
@@ -612,7 +875,7 @@ def _execute_one_step(
             _apply_delay(step)
         variables.pop(index_var, None)
         text = _condense_ui_detail(details[detail_start:], forwarded_repeat)
-        if not text and not broke and _has_action(nested):
+        if not text and not broke and not forwarded_repeat and _has_action(nested):
             text = _render(
                 step.get("empty_detail") or "无可领取项（已领取或条件不满足）", variables
             )
@@ -626,6 +889,15 @@ def _execute_one_step(
         limit = max(1, min(int(step.get("max_iterations", 10)), _MAX_REPEAT))
         index_var = str(step.get("index_var", "index"))
         nested = step.get("steps") or []
+        if (
+            readonly_only
+            and _skip_loop_in_readonly(nested, client)
+            and _eval_when(step.get("when"), variables)
+        ):
+            text = "只读试跑：跳过写操作"
+            details.append(f"{label}：{text}")
+            _emit_step(on_step, label, "skipped", text)
+            return
         broke = False
         forwarded_while: set[str] = set()
         child_on_step = _child_step_forwarder(on_step, forwarded_while)
@@ -655,7 +927,7 @@ def _execute_one_step(
             _apply_delay(step)
         variables.pop(index_var, None)
         text = _condense_ui_detail(details[detail_start:], forwarded_while)
-        if not text and not broke and _has_action(nested):
+        if not text and not broke and not forwarded_while and _has_action(nested):
             text = _render(
                 step.get("empty_detail") or "循环条件不满足或无可执行项", variables
             )
@@ -756,6 +1028,11 @@ class ConfiguredIdeActivity(Activity):
             for key, value in ctx.credentials.items():
                 if key.startswith("activity_extra."):
                     variables.setdefault(key, value)
+            # 配置 settings_schema 声明的默认值：已保存值优先，缺省回落默认。
+            for key, value in setting_variables(
+                config.get("settings_schema") or [], ctx.credentials
+            ).items():
+                variables.setdefault(key, value)
             try:
                 _execute_steps(
                     config["steps"],
@@ -763,6 +1040,7 @@ class ConfiguredIdeActivity(Activity):
                     client,
                     details,
                     on_step=getattr(ctx, "on_step", None),
+                    readonly_only=bool(config.get("readonly_only")),
                 )
             except _SkipActivity as exc:
                 return ActivityResult.skip(str(exc), details=details)
@@ -789,6 +1067,12 @@ def register_configured_activities() -> None:
                 "description": config.get("description", ""),
                 "one_time": bool(config.get("one_time")),
                 "manual_notes": str(config.get("manual_notes") or ""),
+                "settings_schema": list(config.get("settings_schema") or []),
+                "settings_meta": (
+                    config.get("settings_meta")
+                    if isinstance(config.get("settings_meta"), dict)
+                    else {}
+                ),
                 # 仍然注册但标记为不可用：看板能显示「不可用：原因」，
                 # runner 的 is_available() 检查会在执行前拦截。
                 "unavailable_reason": reason,

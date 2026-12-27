@@ -1,0 +1,1007 @@
+{
+  "code": "start_dnf_cloud_welfare",
+  "name": "START DNF云游戏福利",
+  "description": "AI 生成：START 云游戏 DNF 夏日福利（act_id=320）——按活动配置动态读取 DNF 任务与抽奖 flow，领取可领取任务奖励并消耗抽奖券；需导入 start_token。",
+  "manual_notes": "活动原名：START DNF云游戏福利。入口 https://my.start.qq.com/act/my_activity_v2/?group_id=7&act_id=320 。活动任务、AMS flow_id、抽奖 flow 由 query-act 动态下发；鉴权只用 START 账号 Cookie 的 start_token（在账号页「START 云游戏 → QQ 官方登录」扫码或手工导入），不能用 QQ skey 代替。",
+  "engine": "http",
+  "url": "https://my.start.qq.com/act/my_activity_v2/?group_id=7&act_id=320",
+  "required_credentials": [
+    "start_token"
+  ],
+  "required_sessions": [],
+  "one_time": false,
+  "requests": {
+    "query_act": {
+      "url": "https://my.start.qq.com/capi/svip/act/query-act",
+      "method": "POST_JSON",
+      "auth": "start",
+      "readonly": true,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "group_id": "7",
+        "act_id": "320",
+        "start_token": "{st}"
+      },
+      "ok_checks": [
+        {
+          "field": "code",
+          "values": [
+            0
+          ]
+        }
+      ],
+      "code_fields": [
+        "code"
+      ],
+      "error_message_fields": [
+        "message",
+        "msg"
+      ],
+      "unquote_error": true,
+      "login_invalid_codes": [
+        22001
+      ],
+      "not_eligible_codes": [
+        99998,
+        22060,
+        22061,
+        22069,
+        22076,
+        22077,
+        22078,
+        22079
+      ],
+      "not_eligible_words": [
+        "绑定"
+      ],
+      "risk_control_words": [
+        "频繁",
+        "过快",
+        "风控",
+        "操作太急"
+      ],
+      "done_codes": [
+        -4004
+      ],
+      "done_tokens": [
+        "已达上限",
+        "领取过",
+        "已领取",
+        "已发放",
+        "已结算",
+        "重复领取"
+      ]
+    },
+    "paas_flow": {
+      "url": "https://my.start.qq.com/capi/paas/flow",
+      "method": "POST_JSON",
+      "auth": "start",
+      "readonly": true,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "params": {
+        "act_client_type": 5,
+        "act_adtag": ""
+      },
+      "body": {
+        "activity_id": "{paas_activity_id}",
+        "flow_id": "{paas_flow_id}",
+        "start_token": "{st}",
+        "ext_data": "{paas_ext_data}"
+      },
+      "ok_checks": [
+        {
+          "field": "code",
+          "values": [
+            0
+          ]
+        }
+      ],
+      "code_fields": [
+        "code"
+      ],
+      "error_message_fields": [
+        "message",
+        "msg"
+      ],
+      "unquote_error": true,
+      "login_invalid_codes": [
+        22001
+      ],
+      "not_eligible_codes": [
+        99998,
+        22060,
+        22061,
+        22069,
+        22076,
+        22077,
+        22078,
+        22079
+      ],
+      "not_eligible_words": [
+        "绑定"
+      ],
+      "risk_control_words": [
+        "频繁",
+        "过快",
+        "风控",
+        "操作太急"
+      ],
+      "done_codes": [
+        -4004
+      ],
+      "done_tokens": [
+        "已达上限",
+        "领取过",
+        "已领取",
+        "已发放",
+        "已结算",
+        "重复领取"
+      ]
+    }
+  },
+  "steps": [
+    {
+      "kind": "set",
+      "label": "准备 START 参数",
+      "set": {
+        "st": {
+          "func": "parse_start_token",
+          "args": [
+            "{start_token}"
+          ]
+        },
+        "paas_activity_id": 1,
+        "paas_flow_id": 559,
+        "paas_ext_data": {},
+        "claimable": [],
+        "claimed_count": 0,
+        "cnt_no": 0,
+        "cnt_yes": 0,
+        "cnt_received": 0,
+        "cnt_cannot": 0,
+        "cnt_cannot_provide": 0
+      },
+      "hidden": true
+    },
+    {
+      "kind": "query",
+      "flow_id": "query_act",
+      "label": "拉取 START 活动配置",
+      "hidden": true,
+      "extract": {
+        "act_data": {
+          "path": "data",
+          "type": "any",
+          "default": {}
+        }
+      }
+    },
+    {
+      "kind": "set",
+      "label": "解析活动配置",
+      "set": {
+        "act_title": {
+          "func": "json_get_default",
+          "args": [
+            "{act_data}",
+            "title",
+            "320"
+          ]
+        },
+        "act_view": {
+          "func": "start_act_view",
+          "args": [
+            "{act_data}"
+          ]
+        }
+      },
+      "hidden": true
+    },
+    {
+      "kind": "set",
+      "label": "提取 DNF 任务",
+      "set": {
+        "dnf_cfg": {
+          "func": "json_get_default",
+          "args": [
+            "{act_view}",
+            "dnf",
+            {}
+          ]
+        },
+        "task_list": {
+          "func": "json_get_default",
+          "args": [
+            "{act_view}",
+            "tasks",
+            []
+          ]
+        },
+        "task_count": {
+          "func": "len",
+          "args": [
+            {
+              "func": "json_get_default",
+              "args": [
+                "{act_view}",
+                "tasks",
+                []
+              ]
+            }
+          ]
+        }
+      },
+      "hidden": true
+    },
+    {
+      "kind": "skip",
+      "label": "检查 DNF 任务配置",
+      "hidden": true,
+      "when": [
+        {
+          "var": "task_count",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "message": "活动配置里没有 DNF 任务，跳过"
+    },
+    {
+      "kind": "emit",
+      "label": "查询活动配置",
+      "detail": "{act_title}，共 {task_count} 个任务",
+      "status": "success"
+    },
+    {
+      "kind": "set",
+      "label": "准备任务查询",
+      "set": {
+        "task_ids_text": {
+          "func": "join_text",
+          "args": [
+            ",",
+            {
+              "func": "list_fields",
+              "args": [
+                "{task_list}",
+                "task_id"
+              ]
+            }
+          ]
+        },
+        "paas_activity_id": 1,
+        "paas_flow_id": 559,
+        "paas_ext_data": {
+          "act_version": 1,
+          "act_list": "{task_ids_text}"
+        }
+      },
+      "hidden": true
+    },
+    {
+      "kind": "query",
+      "flow_id": "paas_flow",
+      "label": "查询任务状态",
+      "hidden": true,
+      "extract": {
+        "status_map": {
+          "path": "data",
+          "type": "any",
+          "default": {}
+        }
+      }
+    },
+    {
+      "kind": "set",
+      "label": "准备状态统计",
+      "set": {
+        "cnt_no": 0,
+        "cnt_yes": 0,
+        "cnt_received": 0,
+        "cnt_cannot": 0,
+        "cnt_cannot_provide": 0,
+        "claimable": []
+      },
+      "hidden": true
+    },
+    {
+      "kind": "foreach",
+      "label": "任务状态明细",
+      "list_var": "task_list",
+      "item_var": "task_item",
+      "hidden": true,
+      "steps": [
+        {
+          "kind": "set",
+          "label": "解析任务状态",
+          "set": {
+            "cur_task_id": {
+              "func": "json_get_default",
+              "args": [
+                "{task_item}",
+                "task_id",
+                ""
+              ]
+            },
+            "cur_name": {
+              "func": "json_get_default",
+              "args": [
+                "{task_item}",
+                "name",
+                "{cur_task_id}"
+              ]
+            },
+            "cur_status": {
+              "func": "json_get_default",
+              "args": [
+                "{status_map}",
+                "{cur_task_id}",
+                {}
+              ]
+            }
+          },
+          "hidden": true
+        },
+        {
+          "kind": "set",
+          "label": "计算状态码",
+          "set": {
+            "cur_status_code": {
+              "func": "safe_int",
+              "args": [
+                {
+                  "func": "json_get_default",
+                  "args": [
+                    "{cur_status}",
+                    "task_status",
+                    0
+                  ]
+                },
+                0
+              ]
+            }
+          },
+          "hidden": true
+        },
+        {
+          "kind": "set",
+          "label": "更新状态标签",
+          "set": {
+            "cur_status_label": {
+              "func": "start_status_label",
+              "args": [
+                "{cur_status_code}"
+              ]
+            },
+            "cur_status_ui": {
+              "func": "if_else",
+              "args": [
+                {
+                  "func": "equals",
+                  "args": [
+                    "{cur_status_code}",
+                    2
+                  ]
+                },
+                "success",
+                "skipped"
+              ]
+            }
+          },
+          "hidden": true
+        },
+        {
+          "kind": "set",
+          "label": "累计状态数量",
+          "set": {
+            "cnt_no": {
+              "func": "add",
+              "args": [
+                "{cnt_no}",
+                {
+                  "func": "equals",
+                  "args": [
+                    "{cur_status_code}",
+                    1
+                  ]
+                }
+              ]
+            },
+            "cnt_yes": {
+              "func": "add",
+              "args": [
+                "{cnt_yes}",
+                {
+                  "func": "equals",
+                  "args": [
+                    "{cur_status_code}",
+                    2
+                  ]
+                }
+              ]
+            },
+            "cnt_received": {
+              "func": "add",
+              "args": [
+                "{cnt_received}",
+                {
+                  "func": "equals",
+                  "args": [
+                    "{cur_status_code}",
+                    3
+                  ]
+                }
+              ]
+            },
+            "cnt_cannot": {
+              "func": "add",
+              "args": [
+                "{cnt_cannot}",
+                {
+                  "func": "equals",
+                  "args": [
+                    "{cur_status_code}",
+                    4
+                  ]
+                }
+              ]
+            },
+            "cnt_cannot_provide": {
+              "func": "add",
+              "args": [
+                "{cnt_cannot_provide}",
+                {
+                  "func": "equals",
+                  "args": [
+                    "{cur_status_code}",
+                    5
+                  ]
+                }
+              ]
+            },
+            "claimable": {
+              "func": "if_else",
+              "args": [
+                {
+                  "func": "equals",
+                  "args": [
+                    "{cur_status_code}",
+                    2
+                  ]
+                },
+                {
+                  "func": "list_append",
+                  "args": [
+                    "{claimable}",
+                    "{cur_task_id}"
+                  ]
+                },
+                "{claimable}"
+              ]
+            }
+          },
+          "hidden": true
+        },
+        {
+          "kind": "emit",
+          "label": "任务-{cur_name}",
+          "detail": "{cur_status_label}",
+          "status": "{cur_status_ui}",
+          "details_only": true
+        }
+      ]
+    },
+    {
+      "kind": "set",
+      "label": "汇总任务状态",
+      "set": {
+        "status_summary": {
+          "func": "concat",
+          "args": [
+            "可领取 ",
+            "{cnt_yes}",
+            " 项，未完成 ",
+            "{cnt_no}",
+            " 项，已领取 ",
+            "{cnt_received}",
+            " 项，无法完成 ",
+            "{cnt_cannot}",
+            " 项，无法领取 ",
+            "{cnt_cannot_provide}",
+            " 项"
+          ]
+        }
+      },
+      "hidden": true
+    },
+    {
+      "kind": "emit",
+      "label": "查询任务状态",
+      "detail": "{status_summary}",
+      "status": "success"
+    },
+    {
+      "kind": "foreach",
+      "label": "任务领奖",
+      "list_var": "claimable",
+      "item_var": "claim_task_id",
+      "empty_detail": "没有可领取的任务（未完成或已领取）",
+      "steps": [
+        {
+          "kind": "set",
+          "label": "解析领取任务",
+          "set": {
+            "claim_task": {
+              "func": "find_item",
+              "args": [
+                "{task_list}",
+                "task_id",
+                "{claim_task_id}",
+                {}
+              ]
+            },
+            "claim_name": {
+              "func": "json_get_default",
+              "args": [
+                {
+                  "func": "find_item",
+                  "args": [
+                    "{task_list}",
+                    "task_id",
+                    "{claim_task_id}",
+                    {}
+                  ]
+                },
+                "name",
+                "{claim_task_id}"
+              ]
+            }
+          },
+          "hidden": true
+        },
+        {
+          "kind": "set",
+          "label": "决定领取 flow",
+          "set": {
+            "claim_flow": {
+              "func": "start_task_flow",
+              "args": [
+                {
+                  "func": "find_item",
+                  "args": [
+                    "{task_list}",
+                    "task_id",
+                    "{claim_task_id}",
+                    {}
+                  ]
+                }
+              ]
+            },
+            "paas_activity_id": {
+              "func": "json_get_default",
+              "args": [
+                "{claim_flow}",
+                "activity_id",
+                1
+              ]
+            },
+            "paas_flow_id": {
+              "func": "json_get_default",
+              "args": [
+                "{claim_flow}",
+                "flow_id",
+                558
+              ]
+            },
+            "paas_ext_data": {
+              "act_list": "{claim_task_id}"
+            }
+          },
+          "hidden": true
+        },
+        {
+          "kind": "query",
+          "flow_id": "paas_flow",
+          "label": "领取-{claim_name}",
+          "write": true,
+          "extract": {
+            "claim_res": {
+              "path": "data",
+              "type": "any",
+              "default": {}
+            }
+          },
+          "success_set": {
+            "claimed_count": {
+              "func": "add",
+              "args": [
+                "{claimed_count}",
+                1
+              ]
+            }
+          },
+          "soft_error": true,
+          "soft_error_kinds": [
+            "already_done",
+            "not_eligible"
+          ],
+          "soft_error_detail": "跳过：{error}",
+          "detail": "{claim_name} 领取成功",
+          "delay": 1.5
+        }
+      ]
+    },
+    {
+      "kind": "set",
+      "label": "提取抽奖配置",
+      "set": {
+        "lottery_flows": {
+          "func": "start_lottery_flows",
+          "args": [
+            "{dnf_cfg}"
+          ]
+        }
+      },
+      "hidden": true
+    },
+    {
+      "kind": "foreach",
+      "label": "抽奖",
+      "list_var": "lottery_flows",
+      "item_var": "lottery_flow",
+      "empty_detail": "活动未配置抽奖 flow",
+      "steps": [
+        {
+          "kind": "set",
+          "label": "解析抽奖 flow",
+          "set": {
+            "lottery_label": {
+              "func": "json_get_default",
+              "args": [
+                "{lottery_flow}",
+                "label",
+                "抽奖"
+              ]
+            },
+            "lottery_activity_id": {
+              "func": "json_get_default",
+              "args": [
+                "{lottery_flow}",
+                "activity_id",
+                320
+              ]
+            },
+            "lottery_query_flow": {
+              "func": "json_get_default",
+              "args": [
+                "{lottery_flow}",
+                "query_ticket",
+                0
+              ]
+            },
+            "lottery_draw_flow": {
+              "func": "json_get_default",
+              "args": [
+                "{lottery_flow}",
+                "lottery",
+                0
+              ]
+            },
+            "ticket_failed": 0,
+            "ticket_count": 0,
+            "ticket_error": "",
+            "paas_activity_id": {
+              "func": "json_get_default",
+              "args": [
+                "{lottery_flow}",
+                "activity_id",
+                320
+              ]
+            },
+            "paas_flow_id": {
+              "func": "json_get_default",
+              "args": [
+                "{lottery_flow}",
+                "query_ticket",
+                0
+              ]
+            },
+            "paas_ext_data": {}
+          },
+          "hidden": true
+        },
+        {
+          "kind": "query",
+          "flow_id": "paas_flow",
+          "label": "查询抽奖券-{lottery_label}",
+          "hidden": true,
+          "extract": {
+            "ticket_data": {
+              "path": "data",
+              "type": "any",
+              "default": {}
+            }
+          },
+          "success_set": {
+            "ticket_failed": 0
+          },
+          "error_set": {
+            "ticket_failed": 1,
+            "ticket_error": "{error}"
+          },
+          "soft_error": true,
+          "soft_error_kinds": [
+            "already_done",
+            "not_eligible"
+          ],
+          "soft_error_detail": " "
+        },
+        {
+          "kind": "set",
+          "label": "计算抽奖券数量",
+          "set": {
+            "ticket_val": {
+              "func": "json_get_default",
+              "args": [
+                "{ticket_data}",
+                "ticket",
+                -1
+              ]
+            },
+            "ticket_raw": {
+              "func": "if_else",
+              "args": [
+                {
+                  "func": "equals",
+                  "args": [
+                    "{ticket_val}",
+                    -1
+                  ]
+                },
+                {
+                  "func": "json_get_default",
+                  "args": [
+                    "{ticket_data}",
+                    "Used",
+                    0
+                  ]
+                },
+                "{ticket_val}"
+              ]
+            },
+            "ticket_count": {
+              "func": "safe_int",
+              "args": [
+                {
+                  "func": "if_else",
+                  "args": [
+                    {
+                      "func": "equals",
+                      "args": [
+                        "{ticket_val}",
+                        -1
+                      ]
+                    },
+                    {
+                      "func": "json_get_default",
+                      "args": [
+                        "{ticket_data}",
+                        "Used",
+                        0
+                      ]
+                    },
+                    "{ticket_val}"
+                  ]
+                },
+                0
+              ]
+            },
+            "draw_count": {
+              "func": "min",
+              "args": [
+                20,
+                {
+                  "func": "safe_int",
+                  "args": [
+                    {
+                      "func": "if_else",
+                      "args": [
+                        {
+                          "func": "equals",
+                          "args": [
+                            "{ticket_val}",
+                            -1
+                          ]
+                        },
+                        {
+                          "func": "json_get_default",
+                          "args": [
+                            "{ticket_data}",
+                            "Used",
+                            0
+                          ]
+                        },
+                        "{ticket_val}"
+                      ]
+                    },
+                    0
+                  ]
+                }
+              ]
+            },
+            "drawn": 0,
+            "wins": 0
+          },
+          "hidden": true
+        },
+        {
+          "kind": "branch",
+          "label": "抽奖券查询失败",
+          "silent": true,
+          "when": [
+            {
+              "var": "ticket_failed",
+              "op": "eq",
+              "value": 1
+            }
+          ],
+          "then": [
+            {
+              "kind": "emit",
+              "label": "{lottery_label}",
+              "detail": "查询抽奖券跳过：{ticket_error}",
+              "status": "skipped"
+            }
+          ]
+        },
+        {
+          "kind": "branch",
+          "label": "无抽奖券",
+          "silent": true,
+          "when": [
+            {
+              "var": "ticket_failed",
+              "op": "eq",
+              "value": 0
+            },
+            {
+              "var": "ticket_count",
+              "op": "eq",
+              "value": 0
+            }
+          ],
+          "then": [
+            {
+              "kind": "emit",
+              "label": "{lottery_label}",
+              "detail": "暂无抽奖券",
+              "status": "skipped"
+            }
+          ]
+        },
+        {
+          "kind": "branch",
+          "label": "执行抽奖",
+          "silent": true,
+          "when": [
+            {
+              "var": "ticket_failed",
+              "op": "eq",
+              "value": 0
+            },
+            {
+              "var": "ticket_count",
+              "op": "gt",
+              "value": 0
+            }
+          ],
+          "then": [
+            {
+              "kind": "set",
+              "label": "准备抽奖",
+              "set": {
+                "paas_activity_id": "{lottery_activity_id}",
+                "paas_flow_id": "{lottery_draw_flow}",
+                "paas_ext_data": {}
+              },
+              "hidden": true
+            },
+            {
+              "kind": "repeat",
+              "label": "抽奖",
+              "hidden": true,
+              "count_var": "draw_count",
+              "break_detail": "抽奖中止（无抽奖券或已达上限）",
+              "steps": [
+                {
+                  "kind": "query",
+                  "flow_id": "paas_flow",
+                  "label": "抽奖",
+                  "hidden": true,
+                  "write": true,
+                  "extract": {
+                    "prize_id": {
+                      "path": "data.iPackageId",
+                      "type": "any",
+                      "default": "0"
+                    },
+                    "prize_name": {
+                      "path": "data.sPackageName",
+                      "type": "any",
+                      "default": ""
+                    }
+                  },
+                  "success_set": {
+                    "drawn": {
+                      "func": "add",
+                      "args": [
+                        "{drawn}",
+                        1
+                      ]
+                    },
+                    "wins": {
+                      "func": "add",
+                      "args": [
+                        "{wins}",
+                        {
+                          "func": "if_else",
+                          "args": [
+                            {
+                              "func": "and_",
+                              "args": [
+                                {
+                                  "func": "len",
+                                  "args": [
+                                    "{prize_id}"
+                                  ]
+                                },
+                                {
+                                  "func": "not_",
+                                  "args": [
+                                    {
+                                      "func": "equals",
+                                      "args": [
+                                        "{prize_id}",
+                                        "0"
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            1,
+                            0
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "break_codes": [
+                    "失败"
+                  ],
+                  "delay": 1.5
+                }
+              ]
+            },
+            {
+              "kind": "emit",
+              "label": "{lottery_label}",
+              "detail": "抽奖 {drawn} 次，中奖 {wins} 次",
+              "status": "success"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "emit",
+      "label": "任务领奖",
+      "detail": "共领取 {claimed_count} 项奖励",
+      "status": "success"
+    }
+  ]
+}

@@ -41,8 +41,6 @@ def test_settings_dialogs_use_root_dialog() -> None:
     """从工作台卡片打开的四类设置弹窗统一挂根槽。"""
     for rel in (
         "escort_settings.py",
-        "chronicle_settings.py",
-        "bind_phone_settings.py",
         "activity_settings_dialog.py",
     ):
         src = _src(rel)

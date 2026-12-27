@@ -25,8 +25,6 @@ from app.runner import RunnerError, build_activity_context
 from app.ui import (
     activity_settings_dialog,
     activity_wizard_dialog,
-    bind_phone_settings,
-    chronicle_settings,
     escort_settings,
     form_editor,
     script_guide,
@@ -63,12 +61,10 @@ def use_cached_debug_config(source: str, debug_config: dict[str, Any]) -> bool:
 _FOCUS_REQUEST: dict[str, str] = {}
 
 # 专属设置弹窗的 opener 映射：key 与 services.ACTIVITY_OWN_SETTINGS 一一对应。
-# 「哪些活动有设置」由那张注册表决定；这里只负责「怎么打开」。
-# 新活动加专属设置时：注册表加一行 + 这里加一个 opener。
+# 「哪些活动有设置」由注册表（静态表 + 活动 schema）决定；这里只负责「怎么打开」。
+# 未在表里的活动统一走 schema 驱动的通用设置弹窗（见 ui/activity_settings_dialog.py）。
 _OWN_SETTING_OPENERS = {
-    "dnf_chronicle": chronicle_settings.open_chronicle_dialog,
     "xinyue_escort": escort_settings.open_escort_dialog,
-    "dnf_bind_phone": bind_phone_settings.open_bind_phone_dialog,
 }
 
 

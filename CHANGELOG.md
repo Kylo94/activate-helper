@@ -2,6 +2,19 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [6.1.14] - 2026-12-28
+
+### 变更
+
+- **全部 17 个活动脚本切换为配置驱动并重新划分免费/收费**：11 个常驻免费活动（道聚城聚豆余额、道聚城每日签到、DNF 论坛签到、绑定手机活动、DNF 助手编年史、专栏订阅有礼、回流引导秘籍、START 云游戏福利、小酱油周礼包、心悦特权专区、荣耀镖局）改为客户端内置 `definitions/*.json`（固定免费、随客户端热更新），删除对应 8 个旧 Python 内置模块；6 个限时收费活动（DNF 登仙录、DNF 通关太初之路、神迹冒险家见面礼、网吧特权·福利大家、登仙录·鉴宝、卡赞预约里程碑）改为服务端活动包下发的 JSON 定义（需授权更新），删除服务端旧 `.py` 插件与旧 `dnf_bbs_signin.json` 修复包，不再有同名实现互相覆盖。
+- **编年史 / 百宝库设置菜单改由活动 `settings_schema` 生成**：编年史设置改为固定搭档 userId + 兑换模式（默认「不自动兑换」）+ 可勾选道具列表（当前商店 10 项，含价格/限购/等级说明）+ 每项次数上限（默认 100）+ 碎片抽奖开关；百宝库改为兑换模式 + 勾选档位 + 次数；删除键名不匹配的旧自定义弹窗（`chronicle_settings.py` / `bind_phone_settings.py`），荣耀镖局保留自定义弹窗（含队伍状态查询与一键绑定）。
+
+### 修复
+
+- **荣耀镖局本地组队缓存未生效 / 组队模式误判**：HTTP 活动变量表补充 `xy_team_mode` / `xy_team_code` / `xy_team_partner` 默认空串与 `account_id`，修复未配置组队变量时 `{xy_team_mode}` 被渲染成字面量导致 `coalesce(..., "off")` 误判并进入组队分支；新增 `escort_cached_team` / `escort_remember_team` 表达式函数，`local_leader` 建队或同步已有队伍后写入本地队伍缓存，`local_member` 自动按缓存中的队伍 ID 加入，`local_leader` 分支跳过建队冲突。
+- **活动设置入口判定**：`services.activity_settings_spec` 统一为静态专属弹窗（仅镖局）优先、其余按 `settings_schema` 动态生成；`has_own_settings` 对新编年史/百宝库定义同样返回 True。
+- **文档与测试**：同步架构/编辑器/配置/Web UI 文档中的内置活动形态说明；移除旧 Python 实现的活动单元测试，新增内置定义校验、免费清单一致性、编年史/百宝库 schema 与镖局缓存测试。
+
 ## [6.1.13] - 2026-12-28
 
 ### 新增

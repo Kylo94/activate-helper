@@ -1,6 +1,6 @@
 # 活动配置文档
 
-`dnf-helper` 的可用活动主要由 `src/app/activities/definitions/*.json` 定义，支持两套引擎：`engine=ide`（腾讯 AMS IDE 网关）与 `engine=http`（任意 HTTP 接口）。两者共用同一套步骤语义（`op/query/skip/repeat`、`when`、`extract`），新增活动通常不需要写 Python 代码；只有协议特别复杂的活动才用 `builtin/` 里的 Python 适配器。
+`dnf-helper` 的可用活动全部由 `src/app/activities/definitions/*.json`（免费常驻）或服务端活动包（付费限时）中的 JSON 定义提供，支持两套引擎：`engine=ide`（腾讯 AMS IDE 网关）与 `engine=http`（任意 HTTP 接口）。两者共用同一套步骤语义（`op/query/skip/repeat`、`when`、`extract`），新增活动通常不需要写 Python 代码；只有协议特别复杂的活动才写服务端下发的 `.py` 插件。
 
 本文覆盖字段含义、两套引擎、步骤类型、变量与条件、循环、完成码语义，以及如何从零新增一个活动。
 
@@ -505,14 +505,13 @@ uv run python -m app.cli credential-clear --account 1 --key bbs_cookie
 
 ### 什么时候改用 Python 适配器
 
-按活动时间属性决定：长期/常驻活动默认写 Python；有明确时限的活动优先 JSON，只有下面情况才放 `builtin/`：
+按活动时间属性决定：常驻/长期活动也以 JSON 定义放进 `definitions/`（免费）或服务端活动包（付费）；只有下列情况才写服务端下发的 Python 插件：
 
 - 请求体需要程序化构造且白名单表达式无法表达
 - 响应需要多层解析再决定下一步，超出 `query` + `extract` + `when` 能力
 - 需要按查询结果分支选不同流程，且 `foreach` + `branch` 无法表达
 - 私有协议没有对应 `auth` 插件
-
-现有例子：`xiaojiangyou.py`、`xinyue_wpe.py`、`start_dnf_cloud_welfare.py`。
+- 活动需要真实浏览器交互（`browser` 引擎/步骤）且表达式无法描述
 
 ---
 

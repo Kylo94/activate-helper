@@ -14,7 +14,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from app.activities.base import ActivityContext
-from app.activities.errors import ActivityError
+from app.activities.errors import ActivityError, ErrorKind
 
 AuthPlugin = Callable[
     [ActivityContext, dict[str, Any], dict[str, str], dict[str, Any], Any],
@@ -57,15 +57,36 @@ def _milo(
     headers: dict[str, str],
     body: Any,
 ) -> tuple[dict[str, str], dict[str, Any], Any]:
+    """Milo/AMS 白模板：补登录 Cookie、g_tk、Referer/eas_url。
+
+    与 ``milo_common._auth`` 对齐：优先 QQ 主态 uin/skey，缺失时回退
+    QC 互联票据（appid 101491592，g_tk 按固定 skey 计算）。
+    """
     from app.http.tencent import calc_g_tk
 
+    if ctx.skey:
+        cookie = f"uin={ctx.uin}; skey={ctx.skey};"
+        g_tk = calc_g_tk(ctx.skey)
+    elif ctx.openid and ctx.access_token:
+        cookie = (
+            f"acctype=qc; appid=101491592; openid={ctx.openid}; "
+            f"access_token={ctx.access_token};"
+        )
+        g_tk = calc_g_tk("a1b2c3")
+    else:
+        raise ActivityError(
+            "缺少 QQ 主态 skey 或 QC 互联登录态，无法调用 Milo 活动接口",
+            kind=ErrorKind.LOGIN_INVALID,
+        )
+
     page_url = str(spec.get("page_url") or spec.get("referer") or "")
-    merged_headers = dict(headers)
+    merged_headers = {**headers, "Cookie": cookie}
     if page_url:
         merged_headers["Referer"] = page_url
         merged_headers["eas_url"] = page_url
+        merged_headers.setdefault("Origin", "https://dnf.qq.com")
     merged_params = dict(params)
-    merged_params["g_tk"] = str(calc_g_tk(ctx.skey))
+    merged_params["g_tk"] = str(g_tk)
     return merged_headers, merged_params, body
 
 
@@ -117,14 +138,19 @@ def _helper_hmac(
     body: Any,
 ) -> tuple[dict[str, str], dict[str, Any], Any]:
     from app.chronicle_sign import sign_params
+    from app.http.tencent import qq_number
 
     token = ctx.credentials.get("helper_token", "")
     user_id = ctx.credentials.get("helper_userId", "")
-    verify = base64.b64encode(f"{token};{ctx.uin};{user_id}".encode()).decode()
+    # 与线上脚本/助手原生签名一致：cookie uin 需去掉 o/d 前缀（保留前导 0）
+    verify = base64.b64encode(
+        f"{token};{qq_number(ctx.uin)};{user_id}".encode()
+    ).decode()
     merged_headers = {**headers, "Clsq-Verify": verify}
     merged_params = dict(params)
     if spec.get("sign"):
-        method = str(spec.get("method", "POST")).upper()
+        # 配置里的 method 可能是 POST_FORM/GET_TEXT 等传输方式，签名只认 HTTP 动词
+        method = str(spec.get("method", "POST")).upper().split("_")[0]
         path = urlparse(str(spec.get("url", ""))).path
         merged_params = dict(sign_params(method, path, merged_params))
     return merged_headers, merged_params, body

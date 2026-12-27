@@ -492,7 +492,7 @@ def build_draft(
     return {
         "code": code,
         "name": name,
-        "description": description or f"由录制样本自动生成（平台：{connector.label}）",
+        "description": description or f"AI 生成：由录制样本自动整理（平台：{connector.label}）",
         "engine": "http",
         "extends": template_name,
         "url": sanitize_page_url(page_url or calls[0].url),

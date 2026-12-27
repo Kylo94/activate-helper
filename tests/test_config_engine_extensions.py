@@ -231,7 +231,7 @@ def test_helper_hmac_plugin_signs_request() -> None:
     client.op("one", "订阅")
     assert "sig" in fake.last["data"]
     assert "tghappid" in fake.last["data"]
-    expected = base64.b64encode(b"tok;o123456;42").decode()
+    expected = base64.b64encode(b"tok;123456;42").decode()
     assert fake.last["headers"]["Clsq-Verify"] == expected
 
 

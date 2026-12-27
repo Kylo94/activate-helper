@@ -310,26 +310,17 @@ class OwnSettingSpec:
     hint: str = ""  # 工作台「设置」按钮的悬浮提示
 
 
-# 活动专属设置静态注册表（存量内置活动）：key 是 activity code，value 是展示文案。
-# 新活动不要往这里加——直接在服务端活动插件类上声明 settings_schema / settings_meta，
-# 客户端会按 schema 自动渲染通用设置弹窗（见 ui/activity_settings_dialog.py），
-# 改设置项只发活动包、无需发客户端版本。静态表里的活动仍走各自的自定义弹窗，
-# 判定「有没有设置」统一走 activity_settings_spec（静态优先 + schema 兜底）。
+# 活动专属设置静态注册表（仅保留交互复杂的活动）：key 是 activity code，value 是展示文案。
+# 普通活动不要往这里加——直接在活动声明（JSON 的 settings_schema / Python 插件的类属性）里
+# 写 settings_schema / settings_meta，客户端会按 schema 自动渲染通用设置弹窗
+# （见 ui/activity_settings_dialog.py），改设置项只发活动包、无需发客户端版本。
+# 静态表里的活动仍走各自的自定义弹窗，判定「有没有设置」统一走
+# activity_settings_spec（静态优先 + schema 兜底）。
 ACTIVITY_OWN_SETTINGS: dict[str, OwnSettingSpec] = {
-    "dnf_chronicle": OwnSettingSpec(
-        label="编年史设置",
-        description="固定搭档、兑换清单与抽奖开关按账号保存，执行编年史时读取。",
-        hint="设置编年史搭档、自动碎片兑换清单与抽奖开关",
-    ),
     "xinyue_escort": OwnSettingSpec(
         label="镖局设置",
         description="运镖/抽奖无需抓包密文；支持本地固定队与手动队伍 ID。",
         hint="查看队伍状态、绑定本地队友或填写队伍 ID",
-    ),
-    "dnf_bind_phone": OwnSettingSpec(
-        label="百宝库设置",
-        description="百宝库兑换道具与次数按账号保存；不自动兑换时可在活动页自行兑换。",
-        hint="设置百宝库自动兑换的道具与次数",
     ),
 }
 
@@ -1880,13 +1871,6 @@ def check_accounts_health(
         ]
         results = [f.result() for f in futures]
     return sorted(results, key=lambda h: h.account_id)
-
-
-def fetch_chronicle_exchange_items(account_id: int, settings: Settings) -> list[Any]:
-    """读取编年史可兑换道具列表，供账号凭证页设置弹窗展示。"""
-    from app.activities.builtin.dnf_chronicle import fetch_exchange_items
-
-    return list(fetch_exchange_items(account_id, settings))
 
 
 def verify_session_with_relogin(

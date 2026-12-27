@@ -139,12 +139,25 @@ def record_page_har(
     click_texts: list[str] | tuple[str, ...] = (),
     wait_seconds: float = 6.0,
     headless: bool = True,
+    cookie_credentials: list[str] | tuple[str, ...] = (),
+    cookie_domain: str = "",
 ) -> RecordingResult:
-    """打开页面录制 HAR；``ctx`` 为已构建的 ActivityContext，调用方负责关闭。"""
+    """打开页面录制 HAR；``ctx`` 为已构建的 ActivityContext，调用方负责关闭。
+
+    ``cookie_credentials`` 可指定账号扩展凭证里的 Cookie 字段（如 ``colg_cookie``），
+    用于页面需要独立站点 Cookie 的场景；``cookie_domain`` 显式指定其归属域
+    （缺省按目标主机后两段推导）。
+    """
     from app import playwright_runtime
 
     playwright_runtime.ensure_importable()
     from playwright.sync_api import sync_playwright
+
+    from app.activities.browser_client import (
+        browser_cookies_from_credentials,
+        cookie_domain_for,
+    )
+    from app.sessions.browser import _launch_target, launch_headless
 
     connector = detect(url)
     defaults = connector.request_defaults.get("headers") if connector.request_defaults else {}
@@ -152,16 +165,22 @@ def record_page_har(
     mobile = "Mobile" in ua or connector.name == "zangyi"
     target_url = build_login_url(url, connector, ctx)
     cookies = _cookies_from_ctx(ctx)
+    creds = getattr(ctx, "credentials", {}) or {}
+    extra_cookies = browser_cookies_from_credentials(creds, list(cookie_credentials or []))
     parts = urlsplit(target_url)
     host = parts.hostname or ""
-    cookie_domain = ".qq.com" if host.endswith("qq.com") else ("." + host if host else "")
+    base_cookie_domain = ".qq.com" if host.endswith("qq.com") else ("." + host if host else "")
     ws_domain = "." + host if host else ""
+    extra_domain = cookie_domain_for(target_url, cookie_domain)
 
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     clicks: list[dict[str, Any]] = []
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=headless, channel="msedge")
+        if headless:
+            browser = launch_headless(pw)
+        else:
+            browser = pw.chromium.launch(headless=False, **_launch_target(pw, headless=False))
         context = browser.new_context(
             record_har_path=str(out),
             record_har_content="embed",
@@ -170,17 +189,28 @@ def record_page_har(
             is_mobile=mobile,
         )
         contexts: list[dict[str, Any]] = []
-        if connector.name != "zangyi" and cookie_domain:
+        if connector.name != "zangyi" and base_cookie_domain:
             for name, value in cookies.items():
                 contexts.append(
-                    {"name": name, "value": value, "domain": cookie_domain, "path": "/"}
+                    {"name": name, "value": value, "domain": base_cookie_domain, "path": "/"}
                 )
             # 页面与页面发起的接口不同站点时，再补一份到目标主机域
-            if ws_domain and ws_domain != cookie_domain:
+            if ws_domain and ws_domain != base_cookie_domain:
                 for name, value in cookies.items():
                     contexts.append(
                         {"name": name, "value": value, "domain": ws_domain, "path": "/"}
                     )
+        if connector.name != "zangyi" and extra_cookies:
+            # 账号扩展凭证里的站点 Cookie（如 colg_cookie）注入到其归属域
+            for item in extra_cookies:
+                contexts.append(
+                    {
+                        "name": item["name"],
+                        "value": item["value"],
+                        "domain": extra_domain,
+                        "path": "/",
+                    }
+                )
         if contexts:
             try:
                 context.add_cookies(contexts)

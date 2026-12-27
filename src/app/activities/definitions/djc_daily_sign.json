@@ -1,0 +1,295 @@
+{
+  "code": "djc_daily_sign",
+  "name": "道聚城每日签到",
+  "description": "AI 生成：道聚城每日签到并领取签到聚豆（新版 IGW app.sign.query/checkin/receive 链路），自动识别今日是否已签到并幂等跳过。",
+  "manual_notes": "活动原名：道聚城每日签到。需要道聚城 QC 登录态与 QQ 主态 skey（派生 p_tk）；签到与领取聚豆均由脚本自动完成。",
+  "engine": "http",
+  "url": "https://daoju.qq.com/index.shtml",
+  "required_sessions": [
+    "qc",
+    "skey"
+  ],
+  "one_time": false,
+  "requests": {
+    "status": {
+      "url": "https://djcapp.game.qq.com/daoju/igw/main/",
+      "method": "GET",
+      "auth": "qc",
+      "readonly": true,
+      "params": {
+        "_service": "app.sign.query",
+        "iAppId": "1001",
+        "_app_id": "1001",
+        "appSource": "android",
+        "appVersion": "{app_version}",
+        "ch": "10000",
+        "sDeviceID": "{device_id}",
+        "osVersion": "Android-34",
+        "sVersionName": "v5.0.7.38",
+        "djcFrom": "kuikly",
+        "pageName": "home",
+        "djcRequestId": "{djc_request_id}",
+        "p_tk": "{p_tk}",
+        "sDjcSign": "{djc_sign_v2}"
+      },
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Referer": "https://daoju.qq.com/index.shtml"
+      },
+      "code_fields": [
+        "ret",
+        "iRet",
+        "code",
+        "ecode"
+      ],
+      "login_invalid_words": [
+        "登录信息已失效",
+        "请先登录",
+        "请重新登录",
+        "重新登录qq",
+        "登录态无效",
+        "手Q互联登录态校验失败"
+      ],
+      "risk_control_words": [
+        "频繁",
+        "操作过快"
+      ],
+      "error_message_fields": [
+        "modRet.sMsg",
+        "flowRet.sMsg",
+        "msg"
+      ]
+    },
+    "checkin": {
+      "url": "https://djcapp.game.qq.com/daoju/igw/main/",
+      "method": "GET",
+      "auth": "qc",
+      "readonly": false,
+      "params": {
+        "_service": "app.sign.checkin",
+        "iAppId": "1001",
+        "_app_id": "1001",
+        "appSource": "android",
+        "appVersion": "{app_version}",
+        "ch": "10000",
+        "sDeviceID": "{device_id}",
+        "osVersion": "Android-34",
+        "sVersionName": "v5.0.7.38",
+        "djcFrom": "kuikly",
+        "pageName": "home",
+        "djcRequestId": "{djc_request_id}",
+        "p_tk": "{p_tk}",
+        "sDjcSign": "{djc_sign_v2}"
+      },
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Referer": "https://daoju.qq.com/index.shtml"
+      },
+      "code_fields": [
+        "ret",
+        "iRet",
+        "code",
+        "ecode"
+      ],
+      "done_tokens": [
+        "已领取",
+        "领取过",
+        "已签到",
+        "已经签到",
+        "无需再次签到",
+        "重复",
+        "已达",
+        "上限"
+      ],
+      "login_invalid_words": [
+        "登录信息已失效",
+        "请先登录",
+        "请重新登录",
+        "重新登录qq",
+        "登录态无效",
+        "手Q互联登录态校验失败"
+      ],
+      "risk_control_words": [
+        "频繁",
+        "操作过快"
+      ],
+      "retry_on_words": [
+        "系统繁忙",
+        "请稍后再试",
+        "繁忙"
+      ],
+      "retry_max": 2,
+      "retry_base_delay": 2.0,
+      "error_message_fields": [
+        "modRet.sMsg",
+        "flowRet.sMsg",
+        "msg"
+      ]
+    },
+    "receive": {
+      "url": "https://djcapp.game.qq.com/daoju/igw/main/",
+      "method": "GET",
+      "auth": "qc",
+      "readonly": false,
+      "params": {
+        "_service": "app.sign.receive",
+        "iAppId": "1001",
+        "_app_id": "1001",
+        "appSource": "android",
+        "appVersion": "{app_version}",
+        "ch": "10000",
+        "sDeviceID": "{device_id}",
+        "osVersion": "Android-34",
+        "sVersionName": "v5.0.7.38",
+        "djcFrom": "kuikly",
+        "pageName": "home",
+        "djcRequestId": "{djc_request_id}",
+        "p_tk": "{p_tk}",
+        "sDjcSign": "{djc_sign_v2}"
+      },
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Referer": "https://daoju.qq.com/index.shtml"
+      },
+      "code_fields": [
+        "ret",
+        "iRet",
+        "code",
+        "ecode"
+      ],
+      "done_tokens": [
+        "已领取",
+        "领取过",
+        "已达",
+        "上限",
+        "获取每日签到礼包单版本new异常",
+        "礼包单版本",
+        "700"
+      ],
+      "login_invalid_words": [
+        "登录信息已失效",
+        "请先登录",
+        "请重新登录",
+        "重新登录qq",
+        "登录态无效",
+        "手Q互联登录态校验失败"
+      ],
+      "risk_control_words": [
+        "频繁",
+        "操作过快"
+      ],
+      "retry_on_words": [
+        "系统繁忙",
+        "请稍后再试",
+        "繁忙"
+      ],
+      "retry_max": 2,
+      "retry_base_delay": 2.0,
+      "error_message_fields": [
+        "modRet.sMsg",
+        "flowRet.sMsg",
+        "msg"
+      ]
+    }
+  },
+  "steps": [
+    {
+      "kind": "set",
+      "label": "初始化签到状态",
+      "set": {
+        "signed_today": 0
+      }
+    },
+    {
+      "kind": "query",
+      "flow_id": "status",
+      "label": "查询签到状态",
+      "extract": {
+        "sign_dates": {
+          "path": "modRet.data",
+          "type": "list",
+          "default": []
+        },
+        "sign_total": {
+          "path": "modRet.total",
+          "type": "int",
+          "default": 0
+        }
+      },
+      "detail": "累计签到 {sign_total} 天"
+    },
+    {
+      "kind": "foreach",
+      "label": "判断今日是否已签到",
+      "list_var": "sign_dates",
+      "item_var": "sign_row",
+      "steps": [
+        {
+          "kind": "set",
+          "label": "比较签到日期",
+          "set": {
+            "day_match": {
+              "func": "equals",
+              "args": [
+                "{sign_row.FupdateDate}",
+                "{today}"
+              ]
+            }
+          }
+        },
+        {
+          "kind": "branch",
+          "label": "检查签到日期",
+          "when": [
+            {
+              "var": "day_match",
+              "op": "eq",
+              "value": 1
+            }
+          ],
+          "then": [
+            {
+              "kind": "set",
+              "label": "标记今日已签到",
+              "set": {
+                "signed_today": 1
+              }
+            }
+          ],
+          "else": []
+        }
+      ]
+    },
+    {
+      "kind": "branch",
+      "label": "每日签到",
+      "when": [
+        {
+          "var": "signed_today",
+          "op": "ne",
+          "value": 1
+        }
+      ],
+      "else_detail": "今日已签到，跳过重复签到",
+      "then": [
+        {
+          "flow_id": "checkin",
+          "label": "执行每日签到",
+          "expect_done": true,
+          "delay": 1.0,
+          "done_detail": "每日签到成功",
+          "already_detail": "今日已签到，跳过"
+        }
+      ]
+    },
+    {
+      "kind": "op",
+      "flow_id": "receive",
+      "label": "领取签到聚豆",
+      "expect_done": true,
+      "delay": 1.0,
+      "done_detail": "已领取签到聚豆",
+      "already_detail": "签到聚豆已领取过或今日已满足领取条件，跳过"
+    }
+  ]
+}

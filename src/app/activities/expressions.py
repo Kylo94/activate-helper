@@ -10,6 +10,7 @@ import base64
 import hashlib
 import hmac
 import json
+import random
 import time
 import uuid
 from collections.abc import Callable
@@ -19,14 +20,192 @@ from urllib.parse import quote
 from app.activities.templating import get_path
 from app.chronicle_sign import make_signature
 from app.http.tencent import calc_g_tk
+from app.http.tencent import triple_quote as _triple_quote
+
+
+def _truthy(value: Any) -> bool:
+    """配置表达式里的真值判定：0/空串/false/none 为假，其余为真。"""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    if value is None:
+        return False
+    return str(value).strip().lower() not in ("", "0", "false", "none", "null")
+
+
+def _num(value: Any) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _find_item(items: Any, key: Any, value: Any, default: Any = None) -> Any:
+    """在字典列表里找第一个 key==value 的项；找不到返回 default（默认 {}）。"""
+    if not isinstance(items, list):
+        items = []
+    for item in items:
+        if isinstance(item, dict) and str(item.get(str(key), "")) == str(value):
+            return item
+    return {} if default is None else default
+
+
+def _list_fields(items: Any, key: Any) -> list[str]:
+    if not isinstance(items, list):
+        return []
+    return [
+        str(item.get(str(key), "")) for item in items if isinstance(item, dict)
+    ]
+
+
+def _list_append(items: Any, item: Any) -> list[Any]:
+    base = list(items) if isinstance(items, list) else []
+    base.append(item)
+    return base
+
+
+def _cookie_header(cookies: Any) -> str:
+    if isinstance(cookies, str):
+        try:
+            cookies = json.loads(cookies)
+        except (ValueError, TypeError):
+            return cookies
+    if not isinstance(cookies, dict):
+        return ""
+    return "; ".join(f"{key}={value}" for key, value in cookies.items() if value is not None)
+
+
+def _parse_start_token(raw: Any) -> str:
+    from app.activities.start_common import parse_start_token
+
+    return parse_start_token(str(raw or ""))
+
+
+def _start_act_view(act_data: Any) -> dict[str, Any]:
+    """解析 START query-act 返回的 data：提取 dnf 配置与有序任务列表。"""
+    from app.activities.start_common import parse_activity_config
+
+    data = act_data if isinstance(act_data, dict) else {}
+    try:
+        dnf, tasks = parse_activity_config(data)
+    except Exception:  # noqa: BLE001  畸形数据按空处理，交由配置侧跳过
+        return {"dnf": {}, "tasks": []}
+    ordered: list[dict[str, Any]] = []
+    for task_id in sorted(tasks):
+        item = dict(tasks[task_id])
+        item["task_id"] = str(task_id)
+        ordered.append(item)
+    return {"dnf": dnf, "tasks": ordered}
+
+
+def _start_task_flow(task: Any) -> dict[str, int]:
+    from app.activities.start_common import task_flow
+
+    activity_id, flow_id = task_flow(task if isinstance(task, dict) else {})
+    return {"activity_id": int(activity_id), "flow_id": int(flow_id)}
+
+
+def _start_lottery_flows(dnf_config: Any) -> list[dict[str, Any]]:
+    """提取 START DNF 的两个抽奖 flow（查询券 flow + 抽奖 flow）。"""
+    from app.activities.start_common import json_object
+
+    config = dnf_config if isinstance(dnf_config, dict) else {}
+    result: list[dict[str, Any]] = []
+    for label, key in (("幸运抽奖", "ams_flow_id1"), ("DNF 抽奖", "ams_flow_id2")):
+        flow = json_object(config.get(key))
+        try:
+            activity_id = int(flow.get("activity_id") or 320) or 320
+            lottery_id = int(flow.get("lottery") or 0)
+            query_id = int(flow.get("query_ticket") or 0)
+        except (TypeError, ValueError):
+            continue
+        if lottery_id and query_id:
+            result.append(
+                {
+                    "label": label,
+                    "activity_id": activity_id,
+                    "query_ticket": query_id,
+                    "lottery": lottery_id,
+                }
+            )
+    return result
+
+
+def _start_status_label(code: Any) -> str:
+    mapping = {1: "未完成", 2: "可领取", 3: "已领取", 4: "无法完成", 5: "无法领取"}
+    try:
+        return mapping.get(int(code), f"状态 {code}")
+    except (TypeError, ValueError):
+        return f"状态 {code}"
+
+
+def _xjy_package(answer_result: Any) -> dict[str, str]:
+    """从小酱油 ask 的 result.answer 提取礼包四元组（token/ams_id/...）。"""
+    if not isinstance(answer_result, dict):
+        return {}
+    items = answer_result.get("answer")
+    if not isinstance(items, list):
+        return {}
+    keys = ("token", "ams_id", "package_group_id", "tool_id")
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        content = item.get("content")
+        candidate: Any = None
+        if item.get("tpl_type") == "package" and isinstance(content, dict):
+            candidate = content
+        elif isinstance(content, str) and content.strip().startswith("{"):
+            try:
+                candidate = json.loads(content)
+            except ValueError:
+                continue
+        if isinstance(candidate, dict):
+            package = {
+                key: str(candidate[key])
+                for key in keys
+                if candidate.get(key) is not None
+            }
+            if len(package) == len(keys):
+                return package
+    return {}
+
+
+def _escort_cached_team(partner_account_id: Any) -> str:
+    """读取本地队伍缓存中队长账号保存的队伍 ID（仅数字账号 ID 有效）。"""
+    raw = str(partner_account_id or "").strip()
+    if not raw.isdigit():
+        return ""
+    from app import escort_team
+
+    return escort_team.read_team_cache(int(raw))
+
+
+def _escort_remember_team(
+    account_id: Any, team_code: Any, partner_account_id: Any = ""
+) -> str:
+    """把当前账号建好/已有的队伍 ID 写入本地队伍缓存，供队友账号读取。"""
+    code = str(team_code or "").strip()
+    raw = str(account_id or "").strip()
+    if not code or not raw.isdigit():
+        return code
+    from app import escort_team
+
+    partner_raw = str(partner_account_id or "").strip()
+    escort_team.write_team_cache(
+        int(raw),
+        code,
+        member_account_id=int(partner_raw) if partner_raw.isdigit() else None,
+    )
+    return code
 
 
 def _has_path(value: Any, path: str) -> bool:
-    current = value
-    for part in path.split("."):
-        if not isinstance(current, dict) or part not in current:
-            return False
-        current = current[part]
+    """路径是否存在；复用 get_path 以支持数组下标与逐层 JSON 字符串。"""
+    try:
+        get_path(value, path)
+    except (KeyError, ValueError, TypeError):
+        return False
     return True
 
 
@@ -58,15 +237,67 @@ FUNCTIONS: dict[str, Callable[..., Any]] = {
     "safe_int": lambda value, default=0: (
         int(value) if str(value).strip().lstrip("-").isdigit() else int(default)
     ),
+    "bool_int": lambda value: 1
+    if value is True
+    or str(value).strip().lower() in {"1", "true", "yes", "on"}
+    else 0,
+    "add": lambda *values: sum(int(item) for item in values),
+    "randint": lambda start, end: random.randint(int(start), int(end)),
+    "triple_quote": lambda value: _triple_quote(str(value)),
     "floor_div": lambda value, divisor: int(value) // int(divisor),
+    "sub": lambda left, right: int(left) - int(right),
+    "in_list": lambda value, items: str(value)
+    in (
+        [str(item).strip() for item in items]
+        if isinstance(items, (list, tuple, set))
+        else [
+            part.strip()
+            for part in str(items or "").replace("，", ",").split(",")
+            if part.strip()
+        ]
+    ),
     "min": min,
     "max": max,
     "uuid": lambda: uuid.uuid4().hex,
+    "concat": lambda *values: "".join(str(value) for value in values),
     "ts": lambda: int(time.time()),
     "ts_ms": lambda: int(time.time() * 1000),
     "dict_items": lambda value: [
         {"key": key, "value": item} for key, item in dict(value).items()
     ],
+    "substr": lambda value, start, end=None: (
+        str(value)[int(start) :] if end is None else str(value)[int(start) : int(end)]
+    ),
+    "split_text": lambda value, sep: str(value).split(str(sep)),
+    "equals": lambda left, right: 1 if str(left) == str(right) else 0,
+    "text_lte": lambda left, right: 1 if str(left) <= str(right) else 0,
+    "text_gte": lambda left, right: 1 if str(left) >= str(right) else 0,
+    "text_contains": lambda text, part: 1 if str(part) in str(text) else 0,
+    "strip_spaces": lambda value: "".join(str(value).split()),
+    "if_else": lambda cond, yes, no: yes if _truthy(cond) else no,
+    "and_": lambda *values: 1 if all(_truthy(v) for v in values) else 0,
+    "or_": lambda *values: 1 if any(_truthy(v) for v in values) else 0,
+    "not_": lambda value: 0 if _truthy(value) else 1,
+    "gt": lambda left, right: 1 if _num(left) > _num(right) else 0,
+    "gte": lambda left, right: 1 if _num(left) >= _num(right) else 0,
+    "lt": lambda left, right: 1 if _num(left) < _num(right) else 0,
+    "lte": lambda left, right: 1 if _num(left) <= _num(right) else 0,
+    "safe_floor_div": lambda value, divisor: (
+        int(_num(value)) // int(_num(divisor)) if int(_num(divisor)) else 0
+    ),
+    "find_item": _find_item,
+    "list_fields": _list_fields,
+    "list_append": _list_append,
+    "join_text": lambda sep, items: str(sep).join(str(item) for item in (items or [])),
+    "cookie_header": _cookie_header,
+    "parse_start_token": _parse_start_token,
+    "start_act_view": _start_act_view,
+    "start_task_flow": _start_task_flow,
+    "start_lottery_flows": _start_lottery_flows,
+    "start_status_label": _start_status_label,
+    "xjy_package": _xjy_package,
+    "escort_cached_team": _escort_cached_team,
+    "escort_remember_team": _escort_remember_team,
     "len": len,
     "str": str,
     "int": int,

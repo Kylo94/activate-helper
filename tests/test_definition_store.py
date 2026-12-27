@@ -107,8 +107,14 @@ def test_filename_traversal_rejected(defs_dir: Path) -> None:
         store.delete_definition("sub/demo.json")
 
 
-def test_code_conflicts_with_builtin(defs_dir: Path) -> None:
-    payload = dict(MINIMAL, code="dnf_chronicle")
+def test_code_conflicts_with_builtin(
+    defs_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Python 内置活动（付费插件/适配器）占用的 code 不允许被本地定义覆盖。"""
+    import app.activities.definition_store as ds
+
+    monkeypatch.setattr(ds, "_builtin_codes", lambda: {"legacy_python_activity"})
+    payload = dict(MINIMAL, code="legacy_python_activity")
     with pytest.raises(ValueError, match="内置 Python 活动"):
         store.save_definition("conflict.json", json.dumps(payload), create=True)
 

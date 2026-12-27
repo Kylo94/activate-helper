@@ -239,8 +239,8 @@ def test_dynamic_opener_falls_back_to_generic_dialog(monkeypatch: Any) -> None:
     assert activities_page._opener_for("fake_plain_activity") is None
     # 静态专属设置仍优先走各自自定义弹窗
     assert (
-        activities_page._opener_for("dnf_chronicle")
-        is activities_page._OWN_SETTING_OPENERS["dnf_chronicle"]
+        activities_page._opener_for("xinyue_escort")
+        is activities_page._OWN_SETTING_OPENERS["xinyue_escort"]
     )
 
 

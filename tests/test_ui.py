@@ -599,15 +599,15 @@ def test_is_archived_paid_activity_without_local_config(monkeypatch) -> None:
 
 
 def test_activity_setting_items_include_builtin_activities() -> None:
-    """活动设置页列表必须同时含 JSON 脚本活动与 Python 固定活动。"""
+    """活动设置页列表必须包含封装定义的免费活动（现由 definitions/*.json 提供）。"""
     items = services.activity_setting_items()
     by_code = {item.code: item for item in items}
     assert "dnf_bind_phone" in by_code  # definitions/*.json
     assert by_code["dnf_bind_phone"].source == "script"
     assert by_code["dnf_bind_phone"].filename == "dnf_bind_phone.json"
-    assert "dnf_chronicle" in by_code  # builtin Python 适配器
-    assert by_code["dnf_chronicle"].source == "builtin"
-    assert by_code["dnf_chronicle"].filename == ""
+    assert "dnf_chronicle" in by_code  # definitions/*.json
+    assert by_code["dnf_chronicle"].source == "script"
+    assert by_code["dnf_chronicle"].filename == "dnf_chronicle.json"
     assert by_code["dnf_chronicle"].name
 
 
@@ -623,10 +623,11 @@ def test_dashboard_settings_button_only_for_activities_with_own_settings() -> No
     from app.ui.pages import dashboard_page
 
     registry = services.ACTIVITY_OWN_SETTINGS
-    # 这三个活动都有专属设置弹窗（编年史/镖局是 builtin，百宝库是 script）
-    assert {"dnf_chronicle", "xinyue_escort", "dnf_bind_phone"} <= set(registry)
-    assert services.has_own_settings("dnf_chronicle") is True
+    # 镖局保留自定义弹窗；编年史/百宝库改由活动自身 settings_schema 驱动
+    assert "xinyue_escort" in registry
     assert services.has_own_settings("xinyue_escort") is True
+    assert services.has_own_settings("dnf_chronicle") is True
+    assert services.has_own_settings("dnf_bind_phone") is True
     # 一个没有专属设置的普通活动必须为 False
     assert services.has_own_settings("definitely_no_such_activity") is False
 
@@ -781,15 +782,11 @@ def test_own_setting_openers_all_open_dialog() -> None:
     """专属设置弹窗都必须真正 open()，否则齿轮点了没反应。"""
     from app.ui import (
         activity_settings_dialog,
-        bind_phone_settings,
-        chronicle_settings,
         escort_settings,
     )
 
     for mod in (
-        chronicle_settings,
         escort_settings,
-        bind_phone_settings,
         activity_settings_dialog,
     ):
         source = Path(mod.__file__).read_text(encoding="utf-8")

@@ -1,0 +1,819 @@
+{
+  "code": "xiaojiangyou",
+  "name": "小酱油周礼包",
+  "description": "AI 生成：小酱油每周礼包与生日礼包——用完整 QQ Cookie 换加密角色凭证，走 JSONP 问答取礼包参数并领取；需完整 QQ Cookie（含 p_skey/pt4_token）与道聚城绑定角色。",
+  "manual_notes": "活动原名：小酱油周礼包。每周礼包问答 question_id=11175574，生日礼包=11090757；必须导入完整 QQ Cookie（含 p_skey/pt4_token 等，仅 uin+skey 会被判游客态），依赖道聚城绑定角色。",
+  "engine": "http",
+  "url": "https://tool.helper.qq.com/",
+  "required_credentials": [],
+  "required_sessions": [
+    "skey"
+  ],
+  "require_role": true,
+  "one_time": false,
+  "requests": {
+    "redirect": {
+      "url": "https://user.game.qq.com/php/helper/xychat/open/redirect/1/2",
+      "method": "GET_COOKIES",
+      "readonly": true,
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/92.0.4515.159 Safari/537.36 Edg/92.0.902.78",
+        "Referer": "https://tool.helper.qq.com/",
+        "Cookie": "{cookies_header}"
+      },
+      "params": {
+        "areaId": "{service_id}",
+        "roleName": "{role_name}"
+      },
+      "ok_checks": [
+        {
+          "field": "__always__",
+          "values": [
+            0
+          ],
+          "optional": true
+        }
+      ],
+      "code_fields": [
+        "__always__"
+      ],
+      "done_tokens": []
+    },
+    "async": {
+      "url": "https://xyapi.game.qq.com/xiaoyue/service/async",
+      "method": "GET_TEXT",
+      "readonly": true,
+      "text_mode": "jsonp",
+      "params": {
+        "_": "{now_ms}",
+        "callback": "jQuery171004811813596127945_{now_ms}"
+      },
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/92.0.4515.159 Safari/537.36 Edg/92.0.902.78",
+        "Referer": "https://tool.helper.qq.com/",
+        "Cookie": "{xy_cookie}"
+      },
+      "ok_checks": [
+        {
+          "field": "err_code",
+          "values": [
+            0
+          ]
+        }
+      ],
+      "code_fields": [
+        "err_code"
+      ],
+      "error_message_fields": [
+        "err_msg"
+      ],
+      "login_invalid_codes": [
+        11001,
+        10001
+      ],
+      "done_codes": [
+        24002
+      ],
+      "done_tokens": [
+        "24002",
+        "已领取"
+      ]
+    },
+    "ask": {
+      "url": "https://xyapi.game.qq.com/xiaoyue/service/ask",
+      "method": "GET_TEXT",
+      "readonly": true,
+      "text_mode": "jsonp",
+      "params": {
+        "question": "{ask_question}",
+        "question_id": "{ask_question_id}",
+        "robot_type": "0",
+        "option_type": "0",
+        "filter": "{ask_question}",
+        "rec_more": "",
+        "certificate": "{certificate}",
+        "_": "{now_ms}",
+        "callback": "jQuery171004811813596127945_{now_ms}"
+      },
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/92.0.4515.159 Safari/537.36 Edg/92.0.902.78",
+        "Referer": "https://tool.helper.qq.com/",
+        "Cookie": "{xy_cookie}"
+      },
+      "ok_checks": [
+        {
+          "field": "err_code",
+          "values": [
+            0
+          ]
+        }
+      ],
+      "code_fields": [
+        "err_code"
+      ],
+      "error_message_fields": [
+        "err_msg"
+      ],
+      "login_invalid_codes": [
+        11001,
+        10001
+      ],
+      "done_codes": [
+        24002
+      ],
+      "done_tokens": [
+        "24002",
+        "已领取"
+      ]
+    },
+    "package_get": {
+      "url": "https://xyapi.game.qq.com/xiaoyue/helper/package/get",
+      "method": "GET_TEXT",
+      "readonly": false,
+      "text_mode": "jsonp",
+      "params": {
+        "token": "{pkg_token}",
+        "ams_id": "{pkg_ams}",
+        "package_group_id": "{pkg_group}",
+        "tool_id": "{pkg_tool}",
+        "certificate": "{certificate}",
+        "_": "{now_ms}",
+        "callback": "jQuery171004811813596127945_{now_ms}"
+      },
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/92.0.4515.159 Safari/537.36 Edg/92.0.902.78",
+        "Referer": "https://tool.helper.qq.com/",
+        "Cookie": "{xy_cookie}"
+      },
+      "ok_checks": [
+        {
+          "field": "err_code",
+          "values": [
+            0
+          ]
+        }
+      ],
+      "code_fields": [
+        "err_code"
+      ],
+      "error_message_fields": [
+        "err_msg"
+      ],
+      "login_invalid_codes": [
+        11001,
+        10001
+      ],
+      "done_codes": [
+        24002
+      ],
+      "done_tokens": [
+        "24002",
+        "已领取"
+      ]
+    }
+  },
+  "steps": [
+    {
+      "kind": "set",
+      "label": "准备小酱油参数",
+      "set": {
+        "xy_cookie": "",
+        "certificate": "",
+        "claimed_count": 0,
+        "claimed_text": "",
+        "ask_done": 0
+      },
+      "hidden": true
+    },
+    {
+      "kind": "query",
+      "flow_id": "redirect",
+      "label": "获取小酱油角色凭证",
+      "extract": {
+        "xy_cookies": {
+          "path": "cookies",
+          "type": "any",
+          "default": {}
+        },
+        "lumen_role": {
+          "path": "cookies.xychat_lumen_role",
+          "type": "str",
+          "default": ""
+        }
+      }
+    },
+    {
+      "kind": "set",
+      "label": "拼装小酱油 Cookie",
+      "set": {
+        "xy_cookie": {
+          "func": "concat",
+          "args": [
+            "{cookies_header}",
+            "; ",
+            {
+              "func": "cookie_header",
+              "args": [
+                "{xy_cookies}"
+              ]
+            }
+          ]
+        }
+      },
+      "hidden": true
+    },
+    {
+      "kind": "assert",
+      "label": "检查小酱油角色凭证",
+      "hidden": true,
+      "when": [
+        {
+          "var": "lumen_role",
+          "op": "exists"
+        }
+      ],
+      "message": "小酱油未下发角色凭证（xychat_lumen_role），请重新导入完整 QQ Cookie",
+      "category": "login_invalid"
+    },
+    {
+      "kind": "query",
+      "flow_id": "async",
+      "label": "获取小酱油登录凭证",
+      "hidden": true,
+      "extract": {
+        "certificate": {
+          "path": "result.certificate",
+          "type": "str",
+          "default": ""
+        }
+      },
+      "detail": "已获取小酱油登录凭证"
+    },
+    {
+      "kind": "assert",
+      "label": "检查小酱油登录凭证",
+      "hidden": true,
+      "when": [
+        {
+          "var": "certificate",
+          "op": "exists"
+        }
+      ],
+      "message": "小酱油未返回有效 certificate",
+      "category": "server"
+    },
+    {
+      "kind": "set",
+      "label": "准备每周礼包",
+      "set": {
+        "gift_label": "每周礼包",
+        "ask_question": "每周礼包",
+        "ask_question_id": "11175574",
+        "ask_done": 0
+      },
+      "hidden": true
+    },
+    {
+      "kind": "query",
+      "flow_id": "ask",
+      "label": "每周礼包问答",
+      "hidden": true,
+      "extract": {
+        "ask_result_raw": {
+          "path": "result",
+          "type": "any",
+          "default": {}
+        }
+      },
+      "success_set": {
+        "ask_done": 0
+      },
+      "error_set": {
+        "ask_done": 1
+      },
+      "soft_error": true,
+      "soft_error_kinds": [
+        "already_done"
+      ],
+      "soft_error_detail": " "
+    },
+    {
+      "kind": "branch",
+      "label": "每周礼包已领取",
+      "silent": true,
+      "when": [
+        {
+          "var": "ask_done",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "then": [
+        {
+          "kind": "emit",
+          "label": "{gift_label}",
+          "detail": "已领取，跳过",
+          "status": "skipped"
+        }
+      ]
+    },
+    {
+      "kind": "branch",
+      "label": "每周礼包处理",
+      "silent": true,
+      "when": [
+        {
+          "var": "ask_done",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "then": [
+        {
+          "kind": "set",
+          "label": "解析每周礼包问答",
+          "set": {
+            "guest_flag": {
+              "func": "and_",
+              "args": [
+                {
+                  "func": "json_get_default",
+                  "args": [
+                    "{ask_result_raw}",
+                    "answer_need_login",
+                    0
+                  ]
+                },
+                {
+                  "func": "json_get_default",
+                  "args": [
+                    "{ask_result_raw}",
+                    "xy_guest",
+                    0
+                  ]
+                }
+              ]
+            }
+          },
+          "hidden": true
+        },
+        {
+          "kind": "assert",
+          "label": "每周礼包登录态检查",
+          "hidden": true,
+          "when": [
+            {
+              "var": "guest_flag",
+              "op": "eq",
+              "value": 0
+            }
+          ],
+          "message": "{gift_label}需要重新登录小酱油（游客态）",
+          "category": "login_invalid"
+        },
+        {
+          "kind": "set",
+          "label": "提取每周礼包礼包",
+          "set": {
+            "pkg": {
+              "func": "xjy_package",
+              "args": [
+                "{ask_result_raw}"
+              ]
+            },
+            "has_pkg": {
+              "func": "if_else",
+              "args": [
+                {
+                  "func": "len",
+                  "args": [
+                    {
+                      "func": "xjy_package",
+                      "args": [
+                        "{ask_result_raw}"
+                      ]
+                    }
+                  ]
+                },
+                1,
+                0
+              ]
+            },
+            "pkg_token": {
+              "func": "json_get_default",
+              "args": [
+                {
+                  "func": "xjy_package",
+                  "args": [
+                    "{ask_result_raw}"
+                  ]
+                },
+                "token",
+                ""
+              ]
+            },
+            "pkg_ams": {
+              "func": "json_get_default",
+              "args": [
+                {
+                  "func": "xjy_package",
+                  "args": [
+                    "{ask_result_raw}"
+                  ]
+                },
+                "ams_id",
+                ""
+              ]
+            },
+            "pkg_group": {
+              "func": "json_get_default",
+              "args": [
+                {
+                  "func": "xjy_package",
+                  "args": [
+                    "{ask_result_raw}"
+                  ]
+                },
+                "package_group_id",
+                ""
+              ]
+            },
+            "pkg_tool": {
+              "func": "json_get_default",
+              "args": [
+                {
+                  "func": "xjy_package",
+                  "args": [
+                    "{ask_result_raw}"
+                  ]
+                },
+                "tool_id",
+                ""
+              ]
+            }
+          },
+          "hidden": true
+        },
+        {
+          "kind": "branch",
+          "label": "领取每周礼包",
+          "silent": true,
+          "when": [
+            {
+              "var": "has_pkg",
+              "op": "eq",
+              "value": 1
+            }
+          ],
+          "then": [
+            {
+              "kind": "query",
+              "flow_id": "package_get",
+              "label": "{gift_label}",
+              "write": true,
+              "extract": {
+                "pkg_res": {
+                  "path": "err_code",
+                  "type": "any",
+                  "default": 0
+                }
+              },
+              "success_set": {
+                "claimed_count": {
+                  "func": "add",
+                  "args": [
+                    "{claimed_count}",
+                    1
+                  ]
+                },
+                "claimed_text": {
+                  "func": "concat",
+                  "args": [
+                    "{claimed_text}",
+                    "{gift_label}",
+                    "、"
+                  ]
+                }
+              },
+              "soft_error": true,
+              "soft_error_kinds": [
+                "already_done",
+                "not_eligible"
+              ],
+              "soft_error_detail": "已领取，跳过",
+              "detail": "领取成功"
+            }
+          ],
+          "else": [
+            {
+              "kind": "emit",
+              "label": "{gift_label}",
+              "detail": "当前无礼包（已领取或不在领取期）",
+              "status": "skipped"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "set",
+      "label": "准备生日礼包",
+      "set": {
+        "gift_label": "生日礼包",
+        "ask_question": "生日礼包",
+        "ask_question_id": "11090757",
+        "ask_done": 0
+      },
+      "hidden": true
+    },
+    {
+      "kind": "query",
+      "flow_id": "ask",
+      "label": "生日礼包问答",
+      "hidden": true,
+      "extract": {
+        "ask_result_raw": {
+          "path": "result",
+          "type": "any",
+          "default": {}
+        }
+      },
+      "success_set": {
+        "ask_done": 0
+      },
+      "error_set": {
+        "ask_done": 1
+      },
+      "soft_error": true,
+      "soft_error_kinds": [
+        "already_done"
+      ],
+      "soft_error_detail": " "
+    },
+    {
+      "kind": "branch",
+      "label": "生日礼包已领取",
+      "silent": true,
+      "when": [
+        {
+          "var": "ask_done",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "then": [
+        {
+          "kind": "emit",
+          "label": "{gift_label}",
+          "detail": "已领取，跳过",
+          "status": "skipped"
+        }
+      ]
+    },
+    {
+      "kind": "branch",
+      "label": "生日礼包处理",
+      "silent": true,
+      "when": [
+        {
+          "var": "ask_done",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "then": [
+        {
+          "kind": "set",
+          "label": "解析生日礼包问答",
+          "set": {
+            "guest_flag": {
+              "func": "and_",
+              "args": [
+                {
+                  "func": "json_get_default",
+                  "args": [
+                    "{ask_result_raw}",
+                    "answer_need_login",
+                    0
+                  ]
+                },
+                {
+                  "func": "json_get_default",
+                  "args": [
+                    "{ask_result_raw}",
+                    "xy_guest",
+                    0
+                  ]
+                }
+              ]
+            }
+          },
+          "hidden": true
+        },
+        {
+          "kind": "assert",
+          "label": "生日礼包登录态检查",
+          "hidden": true,
+          "when": [
+            {
+              "var": "guest_flag",
+              "op": "eq",
+              "value": 0
+            }
+          ],
+          "message": "{gift_label}需要重新登录小酱油（游客态）",
+          "category": "login_invalid"
+        },
+        {
+          "kind": "set",
+          "label": "提取生日礼包礼包",
+          "set": {
+            "pkg": {
+              "func": "xjy_package",
+              "args": [
+                "{ask_result_raw}"
+              ]
+            },
+            "has_pkg": {
+              "func": "if_else",
+              "args": [
+                {
+                  "func": "len",
+                  "args": [
+                    {
+                      "func": "xjy_package",
+                      "args": [
+                        "{ask_result_raw}"
+                      ]
+                    }
+                  ]
+                },
+                1,
+                0
+              ]
+            },
+            "pkg_token": {
+              "func": "json_get_default",
+              "args": [
+                {
+                  "func": "xjy_package",
+                  "args": [
+                    "{ask_result_raw}"
+                  ]
+                },
+                "token",
+                ""
+              ]
+            },
+            "pkg_ams": {
+              "func": "json_get_default",
+              "args": [
+                {
+                  "func": "xjy_package",
+                  "args": [
+                    "{ask_result_raw}"
+                  ]
+                },
+                "ams_id",
+                ""
+              ]
+            },
+            "pkg_group": {
+              "func": "json_get_default",
+              "args": [
+                {
+                  "func": "xjy_package",
+                  "args": [
+                    "{ask_result_raw}"
+                  ]
+                },
+                "package_group_id",
+                ""
+              ]
+            },
+            "pkg_tool": {
+              "func": "json_get_default",
+              "args": [
+                {
+                  "func": "xjy_package",
+                  "args": [
+                    "{ask_result_raw}"
+                  ]
+                },
+                "tool_id",
+                ""
+              ]
+            }
+          },
+          "hidden": true
+        },
+        {
+          "kind": "branch",
+          "label": "领取生日礼包",
+          "silent": true,
+          "when": [
+            {
+              "var": "has_pkg",
+              "op": "eq",
+              "value": 1
+            }
+          ],
+          "then": [
+            {
+              "kind": "query",
+              "flow_id": "package_get",
+              "label": "{gift_label}",
+              "write": true,
+              "extract": {
+                "pkg_res": {
+                  "path": "err_code",
+                  "type": "any",
+                  "default": 0
+                }
+              },
+              "success_set": {
+                "claimed_count": {
+                  "func": "add",
+                  "args": [
+                    "{claimed_count}",
+                    1
+                  ]
+                },
+                "claimed_text": {
+                  "func": "concat",
+                  "args": [
+                    "{claimed_text}",
+                    "{gift_label}",
+                    "、"
+                  ]
+                }
+              },
+              "soft_error": true,
+              "soft_error_kinds": [
+                "already_done",
+                "not_eligible"
+              ],
+              "soft_error_detail": "已领取，跳过",
+              "detail": "领取成功"
+            }
+          ],
+          "else": [
+            {
+              "kind": "emit",
+              "label": "{gift_label}",
+              "detail": "当前无礼包（已领取或不在领取期）",
+              "status": "skipped"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "set",
+      "label": "汇总小酱油结果",
+      "set": {
+        "final_status": {
+          "func": "if_else",
+          "args": [
+            {
+              "func": "gt",
+              "args": [
+                "{claimed_count}",
+                0
+              ]
+            },
+            "success",
+            "skipped"
+          ]
+        },
+        "final_detail": {
+          "func": "if_else",
+          "args": [
+            {
+              "func": "gt",
+              "args": [
+                "{claimed_count}",
+                0
+              ]
+            },
+            {
+              "func": "concat",
+              "args": [
+                "小酱油领取成功：",
+                "{claimed_text}"
+              ]
+            },
+            "小酱油无可领取礼包"
+          ]
+        }
+      },
+      "hidden": true
+    },
+    {
+      "kind": "emit",
+      "label": "小酱油周礼包",
+      "detail": "{final_detail}",
+      "status": "{final_status}"
+    }
+  ]
+}

@@ -19,6 +19,16 @@ def _iter_containers(call: dict[str, Any]) -> list[dict[str, Any]]:
         return []
     containers = [response]
     data = response.get("data")
+    if isinstance(data, str):
+        # 心悦 WPE 等接口把业务数据放在 JSON 字符串里
+        import json
+
+        try:
+            parsed = json.loads(data)
+        except (TypeError, ValueError):
+            parsed = None
+        if isinstance(parsed, dict):
+            data = parsed
     if isinstance(data, dict):
         containers.append(data)
     return containers

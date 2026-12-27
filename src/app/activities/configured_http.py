@@ -11,6 +11,7 @@ from typing import Any
 
 from app.activities import configured_ide as engine
 from app.activities.base import Activity, ActivityContext, ActivityResult
+from app.activities.config_settings import setting_variables
 from app.activities.errors import ActivityError
 from app.activities.http_client import (
     WPE_AUTHS,
@@ -30,6 +31,9 @@ class ConfiguredHttpActivity(Activity):
     def session_requirements(cls) -> tuple[str, ...]:
         """按配置里实际使用的 auth 推导预检渠道，避免 skey 失效误拦论坛/心悦活动。"""
         config = cls.config
+        configured_sessions = config.get("required_sessions")
+        if isinstance(configured_sessions, (list, tuple)) and configured_sessions:
+            return tuple(str(item) for item in configured_sessions)
         auths: set[str] = set()
 
         def walk(steps: Any) -> None:
@@ -51,6 +55,8 @@ class ConfiguredHttpActivity(Activity):
         reqs: list[str] = []
         if "skey" in auths:
             reqs.append("skey")
+        if "milo" in auths:
+            reqs.append("skey|qc")
         if auths & {"qc", "skey_qc", "djc_sign"}:
             reqs.append("qc")
         if auths & set(WPE_AUTHS):
@@ -71,11 +77,36 @@ class ConfiguredHttpActivity(Activity):
             )
 
         variables = context_variables(ctx, ctx.device_id or "http-activity")
+        # 配置声明的专属设置（settings_schema）按「已保存值或默认值」注入；步骤里
+        # 直接用 {activity_extra.<key>} 读取，缺省即按声明的默认行为执行。
+        variables.update(
+            setting_variables(
+                config.get("settings_schema") or [], ctx.credentials
+            )
+        )
+        # 配置顶层 browser 块：所有请求默认走真实浏览器页面上下文（请求级
+        # transport="http" 可回退普通 HTTP）。传输对象此处只构造不启动，
+        # 角色解析/时间窗等前置短路时无需拉起浏览器。
+        browser_transport = None
+        if isinstance(config.get("browser"), dict):
+            from app.activities.browser_client import build_transport_from_config
+
+            try:
+                browser_transport = build_transport_from_config(config, ctx)
+            except Exception as exc:  # noqa: BLE001
+                return ActivityResult(
+                    False,
+                    f"浏览器配置无效：{exc}",
+                    details=details,
+                    category="internal",
+                )
+
         client = ConfiguredHttpClient(
             ctx=ctx,
             requests=config.get("requests") or {},
             variables=variables,
             details=details,
+            transport=browser_transport,
         )
 
         role_keys = {
@@ -110,8 +141,13 @@ class ConfiguredHttpActivity(Activity):
                     details=details,
                 )
                 role = None
+                service = RoleBindingService(ctx, dummy)
                 try:
-                    role = RoleBindingService(ctx, dummy).resolve_role()
+                    if config.get("role_proof"):
+                        # Milo 白模板自动绑定需要 ams_md5str / ams_checkparam 校验串
+                        role = service.resolve_role_with_proof(details)
+                    else:
+                        role = service.resolve_role()
                 except ActivityError as exc:
                     if not optional_role and (
                         "绑定大区" in str(exc) or "绑定角色" in str(exc)
@@ -135,6 +171,9 @@ class ConfiguredHttpActivity(Activity):
                             "service_name": role.service_name,
                             "area_id": role.area_id,
                             "area_name": role.area_name,
+                            "role_md5str": getattr(role, "md5str", "") or "",
+                            "role_checkparam": getattr(role, "checkparam", "") or "",
+                            "role_force_id": getattr(role, "force_id", "") or "",
                         }
                     )
                     details.append(f"使用道聚城角色：{role.service_name}-{role.role_name}")
@@ -144,20 +183,43 @@ class ConfiguredHttpActivity(Activity):
         if not windows:
             return ActivityResult.skip("当前不在活动开放时间，跳过", details=details)
 
-        for window_vars in windows:
-            variables.update(window_vars)
-            client.set_variables(variables)
+        if browser_transport is not None:
+            from app.activities.browser_client import BrowserUnavailableError
+
             try:
-                engine._execute_steps(
-                    config["steps"],
-                    variables,
-                    client,
-                    details,
-                    on_step=getattr(ctx, "on_step", None),
-                    readonly_only=bool(config.get("readonly_only")),
+                browser_transport.start()
+            except BrowserUnavailableError as exc:
+                browser_transport.close()
+                return ActivityResult(
+                    False, str(exc), details=details, category="internal"
                 )
-            except engine._SkipActivity as exc:
-                return ActivityResult.skip(str(exc), details=details)
+            except Exception as exc:  # noqa: BLE001
+                browser_transport.close()
+                return ActivityResult(
+                    False,
+                    f"浏览器初始化失败：{type(exc).__name__}: {exc}",
+                    details=details,
+                    category="internal",
+                )
+
+        try:
+            for window_vars in windows:
+                variables.update(window_vars)
+                client.set_variables(variables)
+                try:
+                    engine._execute_steps(
+                        config["steps"],
+                        variables,
+                        client,
+                        details,
+                        on_step=getattr(ctx, "on_step", None),
+                        readonly_only=bool(config.get("readonly_only")),
+                    )
+                except engine._SkipActivity as exc:
+                    return ActivityResult.skip(str(exc), details=details)
+        finally:
+            if browser_transport is not None:
+                browser_transport.close()
 
         return ActivityResult(True, f"{self.name}执行完成", details=details)
 
@@ -183,6 +245,12 @@ def register_configured_http_activities() -> None:
                 "description": config.get("description", ""),
                 "one_time": bool(config.get("one_time")),
                 "manual_notes": str(config.get("manual_notes") or ""),
+                "settings_schema": list(config.get("settings_schema") or []),
+                "settings_meta": (
+                    config.get("settings_meta")
+                    if isinstance(config.get("settings_meta"), dict)
+                    else {}
+                ),
                 # 注册但标记不可用，让看板能显示原因，执行前由 runner 拦截
                 "unavailable_reason": reason,
                 "config": config,

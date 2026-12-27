@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 from typing import Any
@@ -32,7 +33,25 @@ _STEP_KINDS = {
     "set",
     "assert",
     "while",
+    "browser",
+    "emit",
 }
+_BROWSER_STEP_ACTIONS = {
+    "goto",
+    "wait",
+    "wait_selector",
+    "click",
+    "click_text",
+    "fill",
+    "press",
+    "eval",
+    "text",
+    "title",
+    "url",
+    "expect_response_click",
+    "screenshot",
+}
+_REQUEST_TRANSPORTS = {"http", "browser"}
 _ERROR_CATEGORIES = {
     "already_done",
     "login_invalid",
@@ -251,6 +270,13 @@ def _validate_steps(steps: Any, label: str) -> None:
             continue
         if kind == "set" and not isinstance(step.get("set"), dict):
             raise ValueError(f"活动配置 {label} 的 set 步骤缺少 set 映射")
+        if kind == "browser":
+            action = str(step.get("action") or "")
+            if action not in _BROWSER_STEP_ACTIONS:
+                raise ValueError(
+                    f"活动配置 {label} 的 browser 步骤 action 不支持: {action or '(空)'}"
+                )
+            continue
         # op/query 凭 flow_id 定位（HTTP 步骤用它引用 requests 里的请求定义）；
         # skip 只做条件判断，不需要 flow_id
         if kind in {"op", "query"} and not step.get("flow_id"):
@@ -269,8 +295,54 @@ def _validate_requests(requests: Any, label: str) -> None:
         if not isinstance(spec, dict) or not spec.get("url"):
             raise ValueError(f"活动配置 {label} 的请求 {name} 缺少 url")
         method = str(spec.get("method", "GET")).upper()
-        if method not in {"GET", "GET_TEXT", "POST_FORM", "POST_FORM_TEXT", "POST_JSON"}:
+        if method not in {
+            "GET",
+            "GET_TEXT",
+            "POST_FORM",
+            "POST_FORM_TEXT",
+            "POST_JSON",
+            "GET_COOKIES",
+        }:
             raise ValueError(f"活动配置 {label} 的请求 {name} method 不支持: {method}")
+        transport = spec.get("transport")
+        if transport is not None and str(transport).lower() not in _REQUEST_TRANSPORTS:
+            raise ValueError(
+                f"活动配置 {label} 的请求 {name} transport 不支持: {transport}"
+            )
+
+
+def _validate_browser(spec: Any, label: str) -> None:
+    """校验顶层 browser 块（真实浏览器传输与页面动作的启动参数）。"""
+    if not isinstance(spec, dict):
+        raise ValueError(f"活动配置 {label} 的 browser 必须是对象")
+    for key in ("page_url", "cookie_domain", "user_agent"):
+        if key in spec and not isinstance(spec[key], str):
+            raise ValueError(f"活动配置 {label} 的 browser.{key} 必须是字符串")
+    keys = spec.get("cookie_credentials")
+    if keys is not None and (
+        not isinstance(keys, list) or any(not isinstance(item, str) for item in keys)
+    ):
+        raise ValueError(f"活动配置 {label} 的 browser.cookie_credentials 必须是字符串数组")
+    for key in (
+        "wait_after_load_ms",
+        "blocked_retries",
+        "blocked_wait_ms",
+        "timeout_ms",
+        "page_load_timeout_ms",
+    ):
+        if key in spec and (
+            not isinstance(spec[key], (int, float)) or isinstance(spec[key], bool)
+            or spec[key] < 0
+        ):
+            raise ValueError(f"活动配置 {label} 的 browser.{key} 必须是非负数字")
+    viewport = spec.get("viewport")
+    if viewport is not None and (
+        not isinstance(viewport, dict)
+        or not all(isinstance(viewport.get(k), int) for k in ("width", "height"))
+    ):
+        raise ValueError(
+            f"活动配置 {label} 的 browser.viewport 必须包含整数 width/height"
+        )
 
 
 def validate_config_data(data: Any, label: str = "配置") -> dict[str, Any]:
@@ -290,10 +362,32 @@ def validate_config_data(data: Any, label: str = "配置") -> dict[str, Any]:
             raise ValueError(f"活动配置 {label} 缺少字段: {key}")
     if data["engine"] not in {"ide", "http"}:
         raise ValueError(f"活动配置 {label} 暂不支持 engine={data['engine']}")
+    if re.search(r"ai\s*(自动)?生成", str(data["name"]), re.IGNORECASE):
+        raise ValueError(
+            f"活动配置 {label} 的名称不要带「AI生成」字样：name 请用活动官方原名，"
+            "AI 生成说明写到 description / manual_notes"
+        )
     if data["engine"] == "ide" and not (data.get("activity_id") and data.get("url")):
         raise ValueError(f"IDE 活动配置 {label} 缺少 activity_id/url")
     if data["engine"] == "http":
+        if "browser" in data:
+            _validate_browser(data.get("browser"), label)
         _validate_requests(data.get("requests"), label)
+        requests = data.get("requests")
+        if isinstance(requests, dict):
+            for name, spec in requests.items():
+                if (
+                    isinstance(spec, dict)
+                    and str(spec.get("transport") or "").lower() == "browser"
+                    and not isinstance(data.get("browser"), dict)
+                ):
+                    raise ValueError(
+                        f"活动配置 {label} 的请求 {name} 使用 transport=browser，"
+                        "但缺少顶层 browser 配置块"
+                    )
+    from app.activities.config_settings import validate_settings_config
+
+    validate_settings_config(data, label)
     _validate_steps(data.get("steps"), label)
     return data
 

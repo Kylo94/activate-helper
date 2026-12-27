@@ -57,6 +57,16 @@ _VOLATILE_PARAM_KEYS = frozenset(
         "access_token",
         "skey",
         "ticket",
+        # 账号/设备相关或运行时生成的参数：值随账号与时间变化，回放只校验键存在
+        "roleid",
+        "role_id",
+        "cuin",
+        "crand",
+        "cdeviceid",
+        "g_tk",
+        "smilotag",
+        # 登仙录「测一测本命法宝」的图片编号由前端随机生成
+        "itemid",
     }
 )
 
@@ -183,6 +193,14 @@ def replay_activity(
         timezone="Asia/Shanghai",
     )
     variables_map = context_variables(ctx, "replay")
+    # 配置声明的专属设置默认值先注入，fixture / 调用方 variables 可再覆盖（便于测不同设置分支）
+    from app.activities.config_settings import setting_variables
+
+    variables_map.update(
+        setting_variables(
+            resolved.get("settings_schema") or [], ctx.credentials
+        )
+    )
     if isinstance(fixture, dict) and isinstance(fixture.get("variables"), dict):
         variables_map.update(fixture["variables"])
     variables_map.update(variables or {})
@@ -194,6 +212,7 @@ def replay_activity(
         variables=variables_map,
         details=details,
         trace=trace,
+        replay_mode=True,
     )
     label = "（只读试跑）" if readonly_only else ""
     try:

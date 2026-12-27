@@ -1,0 +1,1072 @@
+{
+  "code": "xinyue_battle_ground",
+  "name": "心悦特权专区",
+  "description": "AI 生成：心悦特权专区自动查询心悦等级并按等级领取周礼包、月礼包与返利勇士币；需导入心悦票据 xy_openid/xy_token 与道聚城绑定角色。",
+  "manual_notes": "活动原名：心悦特权专区（心悦战场）。需要心悦票据（账号页心悦扫码登录）与道聚城绑定 DNF 角色；周/月礼包按心悦会员等级自动选择对应档位，等级不足时领特邀会员礼包，未知等级不盲领。",
+  "engine": "http",
+  "url": "https://xinyue.qq.com/",
+  "required_credentials": [
+    "xy_openid",
+    "xy_token"
+  ],
+  "required_sessions": [
+    "qc"
+  ],
+  "require_role": true,
+  "one_time": false,
+  "requests": {
+    "level": {
+      "url": "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex",
+      "method": "POST_JSON",
+      "auth": "xinyue",
+      "readonly": true,
+      "body": {
+        "biz_id": "tgclub",
+        "act_id": "15488",
+        "flow_id": 131053,
+        "role": "{role_obj}",
+        "data": "{wpe_data_text}"
+      },
+      "code_fields": [
+        "data.ret",
+        "ret"
+      ],
+      "login_invalid_ranges": [
+        [
+          7000,
+          7999
+        ]
+      ],
+      "ok_checks": [
+        {
+          "field": "__always__",
+          "values": [
+            0
+          ],
+          "optional": true
+        }
+      ],
+      "error_message_fields": [
+        "data.msg",
+        "msg"
+      ]
+    },
+    "gift_special": {
+      "url": "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex",
+      "method": "POST_JSON",
+      "auth": "xinyue",
+      "readonly": false,
+      "body": {
+        "biz_id": "tgclub",
+        "act_id": "15488",
+        "flow_id": 130718,
+        "role": "{role_obj}",
+        "data": "{wpe_data_text}"
+      },
+      "code_fields": [
+        "data.ret",
+        "ret"
+      ],
+      "login_invalid_ranges": [
+        [
+          7000,
+          7999
+        ]
+      ],
+      "ok_checks": [
+        {
+          "field": "ret",
+          "values": [
+            0
+          ]
+        },
+        {
+          "field": "data.ret",
+          "values": [
+            0
+          ]
+        }
+      ],
+      "done_tokens": [
+        "已领取",
+        "已发放",
+        "已结算",
+        "已达上限",
+        "上限",
+        "已经取过",
+        "取过一次",
+        "已经领过",
+        "已完成",
+        "今日已",
+        "暂无可领取",
+        "没有可领取",
+        "每日只能完成一个任务",
+        "今日已完成"
+      ],
+      "error_message_fields": [
+        "data.msg",
+        "msg"
+      ],
+      "retry_on_words": [
+        "操作过于频繁",
+        "请稍后重试",
+        "稍后再试"
+      ],
+      "retry_max": 3,
+      "retry_base_delay": 2.0,
+      "not_eligible_words": [
+        "正在维护",
+        "仅限特邀"
+      ]
+    },
+    "gift_special_month": {
+      "url": "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex",
+      "method": "POST_JSON",
+      "auth": "xinyue",
+      "readonly": false,
+      "body": {
+        "biz_id": "tgclub",
+        "act_id": "15488",
+        "flow_id": 130745,
+        "role": "{role_obj}",
+        "data": "{wpe_data_text}"
+      },
+      "code_fields": [
+        "data.ret",
+        "ret"
+      ],
+      "login_invalid_ranges": [
+        [
+          7000,
+          7999
+        ]
+      ],
+      "ok_checks": [
+        {
+          "field": "ret",
+          "values": [
+            0
+          ]
+        },
+        {
+          "field": "data.ret",
+          "values": [
+            0
+          ]
+        }
+      ],
+      "done_tokens": [
+        "已领取",
+        "已发放",
+        "已结算",
+        "已达上限",
+        "上限",
+        "已经取过",
+        "取过一次",
+        "已经领过",
+        "已完成",
+        "今日已",
+        "暂无可领取",
+        "没有可领取",
+        "每日只能完成一个任务",
+        "今日已完成"
+      ],
+      "error_message_fields": [
+        "data.msg",
+        "msg"
+      ],
+      "retry_on_words": [
+        "操作过于频繁",
+        "请稍后重试",
+        "稍后再试"
+      ],
+      "retry_max": 3,
+      "retry_base_delay": 2.0,
+      "not_eligible_words": [
+        "正在维护",
+        "仅限特邀"
+      ]
+    },
+    "gift_vip1": {
+      "url": "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex",
+      "method": "POST_JSON",
+      "auth": "xinyue",
+      "readonly": false,
+      "body": {
+        "biz_id": "tgclub",
+        "act_id": "15488",
+        "flow_id": 130742,
+        "role": "{role_obj}",
+        "data": "{wpe_data_text}"
+      },
+      "code_fields": [
+        "data.ret",
+        "ret"
+      ],
+      "login_invalid_ranges": [
+        [
+          7000,
+          7999
+        ]
+      ],
+      "ok_checks": [
+        {
+          "field": "ret",
+          "values": [
+            0
+          ]
+        },
+        {
+          "field": "data.ret",
+          "values": [
+            0
+          ]
+        }
+      ],
+      "done_tokens": [
+        "已领取",
+        "已发放",
+        "已结算",
+        "已达上限",
+        "上限",
+        "已经取过",
+        "取过一次",
+        "已经领过",
+        "已完成",
+        "今日已",
+        "暂无可领取",
+        "没有可领取",
+        "每日只能完成一个任务",
+        "今日已完成"
+      ],
+      "error_message_fields": [
+        "data.msg",
+        "msg"
+      ],
+      "retry_on_words": [
+        "操作过于频繁",
+        "请稍后重试",
+        "稍后再试"
+      ],
+      "retry_max": 3,
+      "retry_base_delay": 2.0,
+      "not_eligible_words": [
+        "正在维护"
+      ]
+    },
+    "gift_vip1_month": {
+      "url": "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex",
+      "method": "POST_JSON",
+      "auth": "xinyue",
+      "readonly": false,
+      "body": {
+        "biz_id": "tgclub",
+        "act_id": "15488",
+        "flow_id": 130746,
+        "role": "{role_obj}",
+        "data": "{wpe_data_text}"
+      },
+      "code_fields": [
+        "data.ret",
+        "ret"
+      ],
+      "login_invalid_ranges": [
+        [
+          7000,
+          7999
+        ]
+      ],
+      "ok_checks": [
+        {
+          "field": "ret",
+          "values": [
+            0
+          ]
+        },
+        {
+          "field": "data.ret",
+          "values": [
+            0
+          ]
+        }
+      ],
+      "done_tokens": [
+        "已领取",
+        "已发放",
+        "已结算",
+        "已达上限",
+        "上限",
+        "已经取过",
+        "取过一次",
+        "已经领过",
+        "已完成",
+        "今日已",
+        "暂无可领取",
+        "没有可领取",
+        "每日只能完成一个任务",
+        "今日已完成"
+      ],
+      "error_message_fields": [
+        "data.msg",
+        "msg"
+      ],
+      "retry_on_words": [
+        "操作过于频繁",
+        "请稍后重试",
+        "稍后再试"
+      ],
+      "retry_max": 3,
+      "retry_base_delay": 2.0,
+      "not_eligible_words": [
+        "正在维护"
+      ]
+    },
+    "gift_vip23": {
+      "url": "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex",
+      "method": "POST_JSON",
+      "auth": "xinyue",
+      "readonly": false,
+      "body": {
+        "biz_id": "tgclub",
+        "act_id": "15488",
+        "flow_id": 130743,
+        "role": "{role_obj}",
+        "data": "{wpe_data_text}"
+      },
+      "code_fields": [
+        "data.ret",
+        "ret"
+      ],
+      "login_invalid_ranges": [
+        [
+          7000,
+          7999
+        ]
+      ],
+      "ok_checks": [
+        {
+          "field": "ret",
+          "values": [
+            0
+          ]
+        },
+        {
+          "field": "data.ret",
+          "values": [
+            0
+          ]
+        }
+      ],
+      "done_tokens": [
+        "已领取",
+        "已发放",
+        "已结算",
+        "已达上限",
+        "上限",
+        "已经取过",
+        "取过一次",
+        "已经领过",
+        "已完成",
+        "今日已",
+        "暂无可领取",
+        "没有可领取",
+        "每日只能完成一个任务",
+        "今日已完成"
+      ],
+      "error_message_fields": [
+        "data.msg",
+        "msg"
+      ],
+      "retry_on_words": [
+        "操作过于频繁",
+        "请稍后重试",
+        "稍后再试"
+      ],
+      "retry_max": 3,
+      "retry_base_delay": 2.0,
+      "not_eligible_words": [
+        "正在维护"
+      ]
+    },
+    "gift_vip23_month": {
+      "url": "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex",
+      "method": "POST_JSON",
+      "auth": "xinyue",
+      "readonly": false,
+      "body": {
+        "biz_id": "tgclub",
+        "act_id": "15488",
+        "flow_id": 130785,
+        "role": "{role_obj}",
+        "data": "{wpe_data_text}"
+      },
+      "code_fields": [
+        "data.ret",
+        "ret"
+      ],
+      "login_invalid_ranges": [
+        [
+          7000,
+          7999
+        ]
+      ],
+      "ok_checks": [
+        {
+          "field": "ret",
+          "values": [
+            0
+          ]
+        },
+        {
+          "field": "data.ret",
+          "values": [
+            0
+          ]
+        }
+      ],
+      "done_tokens": [
+        "已领取",
+        "已发放",
+        "已结算",
+        "已达上限",
+        "上限",
+        "已经取过",
+        "取过一次",
+        "已经领过",
+        "已完成",
+        "今日已",
+        "暂无可领取",
+        "没有可领取",
+        "每日只能完成一个任务",
+        "今日已完成"
+      ],
+      "error_message_fields": [
+        "data.msg",
+        "msg"
+      ],
+      "retry_on_words": [
+        "操作过于频繁",
+        "请稍后重试",
+        "稍后再试"
+      ],
+      "retry_max": 3,
+      "retry_base_delay": 2.0,
+      "not_eligible_words": [
+        "正在维护"
+      ]
+    },
+    "gift_vip45": {
+      "url": "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex",
+      "method": "POST_JSON",
+      "auth": "xinyue",
+      "readonly": false,
+      "body": {
+        "biz_id": "tgclub",
+        "act_id": "15488",
+        "flow_id": 130744,
+        "role": "{role_obj}",
+        "data": "{wpe_data_text}"
+      },
+      "code_fields": [
+        "data.ret",
+        "ret"
+      ],
+      "login_invalid_ranges": [
+        [
+          7000,
+          7999
+        ]
+      ],
+      "ok_checks": [
+        {
+          "field": "ret",
+          "values": [
+            0
+          ]
+        },
+        {
+          "field": "data.ret",
+          "values": [
+            0
+          ]
+        }
+      ],
+      "done_tokens": [
+        "已领取",
+        "已发放",
+        "已结算",
+        "已达上限",
+        "上限",
+        "已经取过",
+        "取过一次",
+        "已经领过",
+        "已完成",
+        "今日已",
+        "暂无可领取",
+        "没有可领取",
+        "每日只能完成一个任务",
+        "今日已完成"
+      ],
+      "error_message_fields": [
+        "data.msg",
+        "msg"
+      ],
+      "retry_on_words": [
+        "操作过于频繁",
+        "请稍后重试",
+        "稍后再试"
+      ],
+      "retry_max": 3,
+      "retry_base_delay": 2.0,
+      "not_eligible_words": [
+        "正在维护"
+      ]
+    },
+    "gift_vip45_month": {
+      "url": "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex",
+      "method": "POST_JSON",
+      "auth": "xinyue",
+      "readonly": false,
+      "body": {
+        "biz_id": "tgclub",
+        "act_id": "15488",
+        "flow_id": 130786,
+        "role": "{role_obj}",
+        "data": "{wpe_data_text}"
+      },
+      "code_fields": [
+        "data.ret",
+        "ret"
+      ],
+      "login_invalid_ranges": [
+        [
+          7000,
+          7999
+        ]
+      ],
+      "ok_checks": [
+        {
+          "field": "ret",
+          "values": [
+            0
+          ]
+        },
+        {
+          "field": "data.ret",
+          "values": [
+            0
+          ]
+        }
+      ],
+      "done_tokens": [
+        "已领取",
+        "已发放",
+        "已结算",
+        "已达上限",
+        "上限",
+        "已经取过",
+        "取过一次",
+        "已经领过",
+        "已完成",
+        "今日已",
+        "暂无可领取",
+        "没有可领取",
+        "每日只能完成一个任务",
+        "今日已完成"
+      ],
+      "error_message_fields": [
+        "data.msg",
+        "msg"
+      ],
+      "retry_on_words": [
+        "操作过于频繁",
+        "请稍后重试",
+        "稍后再试"
+      ],
+      "retry_max": 3,
+      "retry_base_delay": 2.0,
+      "not_eligible_words": [
+        "正在维护"
+      ]
+    },
+    "rebate": {
+      "url": "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex",
+      "method": "POST_JSON",
+      "auth": "xinyue",
+      "readonly": false,
+      "body": {
+        "biz_id": "tgclub",
+        "act_id": "15488",
+        "flow_id": 131143,
+        "role": "{role_obj}",
+        "data": "{wpe_data_text}"
+      },
+      "code_fields": [
+        "data.ret",
+        "ret"
+      ],
+      "login_invalid_ranges": [
+        [
+          7000,
+          7999
+        ]
+      ],
+      "ok_checks": [
+        {
+          "field": "ret",
+          "values": [
+            0
+          ]
+        },
+        {
+          "field": "data.ret",
+          "values": [
+            0
+          ]
+        }
+      ],
+      "done_tokens": [
+        "已领取",
+        "已发放",
+        "已结算",
+        "已达上限",
+        "上限",
+        "已经取过",
+        "取过一次",
+        "已经领过",
+        "已完成",
+        "今日已",
+        "暂无可领取",
+        "没有可领取",
+        "每日只能完成一个任务",
+        "今日已完成",
+        "已领取过",
+        "没有可"
+      ],
+      "error_message_fields": [
+        "data.msg",
+        "msg"
+      ],
+      "not_eligible_words": [
+        "正在维护"
+      ],
+      "risk_control_words": [
+        "操作过于频繁",
+        "请稍后重试"
+      ],
+      "retry_on_words": [
+        "操作过于频繁",
+        "请稍后重试",
+        "稍后再试"
+      ],
+      "retry_max": 3,
+      "retry_base_delay": 2.0
+    }
+  },
+  "steps": [
+    {
+      "kind": "set",
+      "label": "初始化心悦礼包分组",
+      "set": {
+        "gift_group": ""
+      }
+    },
+    {
+      "kind": "set",
+      "label": "准备角色信息",
+      "set": {
+        "role_obj": {
+          "game_open_id": "{qq_plain}",
+          "game_app_id": "",
+          "area_id": {
+            "func": "int",
+            "args": [
+              "{service_id}"
+            ]
+          },
+          "plat_id": 2,
+          "partition_id": {
+            "func": "int",
+            "args": [
+              "{service_id}"
+            ]
+          },
+          "partition_name": {
+            "func": "base64",
+            "args": [
+              "{service_name}"
+            ]
+          },
+          "role_id": "{role_id}",
+          "role_name": {
+            "func": "base64",
+            "args": [
+              "{role_name}"
+            ]
+          },
+          "device": "pc",
+          "flag": 0
+        },
+        "wpe_data": {
+          "pNum": 1,
+          "ceiba_plat_id": "ios",
+          "user_attach": {
+            "func": "json_encode",
+            "args": [
+              {
+                "nickName": {
+                  "func": "urlencode",
+                  "args": [
+                    "{role_name}"
+                  ]
+                }
+              }
+            ]
+          },
+          "cExtData": {}
+        },
+        "wpe_data_text": {
+          "func": "json_encode",
+          "args": [
+            "{wpe_data}"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "query",
+      "flow_id": "level",
+      "label": "查询心悦会员类型",
+      "extract": {
+        "level_raw": {
+          "path": "data",
+          "type": "any",
+          "default": ""
+        }
+      },
+      "success_set": {
+        "level": {
+          "func": "safe_int",
+          "args": [
+            {
+              "func": "json_get_default",
+              "args": [
+                "{level_raw}",
+                "value",
+                0
+              ]
+            },
+            0
+          ]
+        }
+      },
+      "detail": "心悦会员类型={level}"
+    },
+    {
+      "kind": "branch",
+      "label": "判定特邀会员档位",
+      "when": [
+        {
+          "var": "level",
+          "op": "lt",
+          "value": 3
+        }
+      ],
+      "then": [
+        {
+          "kind": "set",
+          "label": "锁定特邀档位",
+          "set": {
+            "gift_group": "special"
+          }
+        }
+      ],
+      "else": []
+    },
+    {
+      "kind": "branch",
+      "label": "判定特邀会员档位",
+      "when": [
+        {
+          "var": "level",
+          "op": "eq",
+          "value": 10
+        }
+      ],
+      "then": [
+        {
+          "kind": "set",
+          "label": "锁定特邀档位",
+          "set": {
+            "gift_group": "special"
+          }
+        }
+      ],
+      "else": []
+    },
+    {
+      "kind": "branch",
+      "label": "判定心悦VIP1档位",
+      "when": [
+        {
+          "var": "level",
+          "op": "eq",
+          "value": 3
+        }
+      ],
+      "then": [
+        {
+          "kind": "set",
+          "label": "锁定VIP1档位",
+          "set": {
+            "gift_group": "vip1"
+          }
+        }
+      ],
+      "else": []
+    },
+    {
+      "kind": "branch",
+      "label": "判定心悦VIP2-3档位",
+      "when": [
+        {
+          "var": "level",
+          "op": "in",
+          "value": [
+            4,
+            5
+          ]
+        }
+      ],
+      "then": [
+        {
+          "kind": "set",
+          "label": "锁定VIP2-3档位",
+          "set": {
+            "gift_group": "vip23"
+          }
+        }
+      ],
+      "else": []
+    },
+    {
+      "kind": "branch",
+      "label": "判定心悦VIP4-5档位",
+      "when": [
+        {
+          "var": "level",
+          "op": "in",
+          "value": [
+            6,
+            7
+          ]
+        }
+      ],
+      "then": [
+        {
+          "kind": "set",
+          "label": "锁定VIP4-5档位",
+          "set": {
+            "gift_group": "vip45"
+          }
+        }
+      ],
+      "else": []
+    },
+    {
+      "kind": "branch",
+      "label": "领取特邀会员周/月礼包",
+      "when": [
+        {
+          "var": "gift_group",
+          "op": "eq",
+          "value": "special"
+        }
+      ],
+      "else_detail": "当前心悦会员类型 {level} 非特邀会员档位，跳过特邀礼包",
+      "then": [
+        {
+          "flow_id": "gift_special",
+          "label": "周礼包-特邀会员",
+          "expect_done": true,
+          "delay": 3.0,
+          "done_detail": "周礼包-特邀会员已领取",
+          "already_detail": "周礼包-特邀会员已领取过，跳过",
+          "soft_error": true,
+          "soft_error_kinds": [
+            "not_eligible"
+          ],
+          "soft_error_detail": "周礼包-特邀会员跳过：{error}"
+        },
+        {
+          "flow_id": "gift_special_month",
+          "label": "月礼包-特邀会员",
+          "expect_done": true,
+          "delay": 3.0,
+          "done_detail": "月礼包-特邀会员已领取",
+          "already_detail": "月礼包-特邀会员已领取过，跳过",
+          "soft_error": true,
+          "soft_error_kinds": [
+            "not_eligible"
+          ],
+          "soft_error_detail": "月礼包-特邀会员跳过：{error}"
+        }
+      ]
+    },
+    {
+      "kind": "branch",
+      "label": "领取心悦VIP1周/月礼包",
+      "when": [
+        {
+          "var": "gift_group",
+          "op": "eq",
+          "value": "vip1"
+        }
+      ],
+      "else_detail": "当前心悦会员类型 {level} 非VIP1档位，跳过VIP1礼包",
+      "then": [
+        {
+          "flow_id": "gift_vip1",
+          "label": "周礼包-心悦VIP1",
+          "expect_done": true,
+          "delay": 3.0,
+          "done_detail": "周礼包-心悦VIP1已领取",
+          "already_detail": "周礼包-心悦VIP1已领取过，跳过",
+          "soft_error": true,
+          "soft_error_kinds": [
+            "not_eligible"
+          ],
+          "soft_error_detail": "周礼包-心悦VIP1跳过：{error}"
+        },
+        {
+          "flow_id": "gift_vip1_month",
+          "label": "月礼包-心悦VIP1",
+          "expect_done": true,
+          "delay": 3.0,
+          "done_detail": "月礼包-心悦VIP1已领取",
+          "already_detail": "月礼包-心悦VIP1已领取过，跳过",
+          "soft_error": true,
+          "soft_error_kinds": [
+            "not_eligible"
+          ],
+          "soft_error_detail": "月礼包-心悦VIP1跳过：{error}"
+        }
+      ]
+    },
+    {
+      "kind": "branch",
+      "label": "领取心悦VIP2-3周/月礼包",
+      "when": [
+        {
+          "var": "gift_group",
+          "op": "eq",
+          "value": "vip23"
+        }
+      ],
+      "else_detail": "当前心悦会员类型 {level} 非VIP2-3档位，跳过VIP2-3礼包",
+      "then": [
+        {
+          "flow_id": "gift_vip23",
+          "label": "周礼包-心悦VIP2-3",
+          "expect_done": true,
+          "delay": 3.0,
+          "done_detail": "周礼包-心悦VIP2-3已领取",
+          "already_detail": "周礼包-心悦VIP2-3已领取过，跳过",
+          "soft_error": true,
+          "soft_error_kinds": [
+            "not_eligible"
+          ],
+          "soft_error_detail": "周礼包-心悦VIP2-3跳过：{error}"
+        },
+        {
+          "flow_id": "gift_vip23_month",
+          "label": "月礼包-心悦VIP2-3",
+          "expect_done": true,
+          "delay": 3.0,
+          "done_detail": "月礼包-心悦VIP2-3已领取",
+          "already_detail": "月礼包-心悦VIP2-3已领取过，跳过",
+          "soft_error": true,
+          "soft_error_kinds": [
+            "not_eligible"
+          ],
+          "soft_error_detail": "月礼包-心悦VIP2-3跳过：{error}"
+        }
+      ]
+    },
+    {
+      "kind": "branch",
+      "label": "领取心悦VIP4-5周/月礼包",
+      "when": [
+        {
+          "var": "gift_group",
+          "op": "eq",
+          "value": "vip45"
+        }
+      ],
+      "else_detail": "当前心悦会员类型 {level} 非VIP4-5档位，跳过VIP4-5礼包",
+      "then": [
+        {
+          "flow_id": "gift_vip45",
+          "label": "周礼包-心悦VIP4-5",
+          "expect_done": true,
+          "delay": 3.0,
+          "done_detail": "周礼包-心悦VIP4-5已领取",
+          "already_detail": "周礼包-心悦VIP4-5已领取过，跳过",
+          "soft_error": true,
+          "soft_error_kinds": [
+            "not_eligible"
+          ],
+          "soft_error_detail": "周礼包-心悦VIP4-5跳过：{error}"
+        },
+        {
+          "flow_id": "gift_vip45_month",
+          "label": "月礼包-心悦VIP4-5",
+          "expect_done": true,
+          "delay": 3.0,
+          "done_detail": "月礼包-心悦VIP4-5已领取",
+          "already_detail": "月礼包-心悦VIP4-5已领取过，跳过",
+          "soft_error": true,
+          "soft_error_kinds": [
+            "not_eligible"
+          ],
+          "soft_error_detail": "月礼包-心悦VIP4-5跳过：{error}"
+        }
+      ]
+    },
+    {
+      "kind": "branch",
+      "label": "等级未匹配档位提示",
+      "when": [
+        {
+          "var": "gift_group",
+          "op": "eq",
+          "value": ""
+        }
+      ],
+      "detail": "未知心悦会员类型 {level}，不盲领周/月礼包",
+      "then": [
+        {
+          "kind": "set",
+          "label": "记录未匹配",
+          "set": {
+            "gift_none": 1
+          }
+        }
+      ],
+      "else": []
+    },
+    {
+      "flow_id": "rebate",
+      "label": "领取返利勇士币",
+      "expect_done": true,
+      "delay": 3.0,
+      "done_detail": "返利勇士币已处理",
+      "already_detail": "返利勇士币暂无可领取或已领取，跳过",
+      "soft_error": true,
+      "soft_error_kinds": [
+        "not_eligible"
+      ],
+      "soft_error_detail": "返利勇士币跳过：{error}"
+    }
+  ]
+}

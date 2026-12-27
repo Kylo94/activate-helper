@@ -16,12 +16,15 @@ def test_base_activity_homepage_defaults_empty() -> None:
 
 
 def test_python_activities_have_expected_homepage() -> None:
-    """有官方活动页的 Python 活动填写真实 URL；常驻入口留空。"""
-    by_code = {cls.code: cls.homepage for cls in all_activities()}
-    assert by_code["dnf_column_subscribe"].startswith("https://dzhu.qq.com/")
-    assert by_code["start_dnf_cloud_welfare"].startswith("https://my.start.qq.com/")
-    assert by_code["djc_balance"] == ""
-    assert by_code["djc_daily_sign"] == ""
+    """有官方活动页的活动在卡片上展示真实 URL；常驻入口留空。"""
+    settings = SimpleNamespace(timezone="Asia/Shanghai", secret_key="x")  # type: ignore[arg-type]
+    by_code = {
+        c.code: c for c in services.activity_cards(None, settings)  # type: ignore[arg-type]
+    }
+    assert by_code["dnf_column_subscribe"].homepage.startswith("https://dzhu.qq.com/")
+    assert by_code["start_dnf_cloud_welfare"].homepage.startswith("https://my.start.qq.com/")
+    assert by_code["djc_balance"].homepage.startswith("https://daoju.qq.com/")
+    assert by_code["djc_daily_sign"].homepage.startswith("https://daoju.qq.com/")
 
 
 def test_activity_cards_homepage_from_python_and_json() -> None:
@@ -29,13 +32,11 @@ def test_activity_cards_homepage_from_python_and_json() -> None:
     settings = SimpleNamespace(timezone="Asia/Shanghai", secret_key="x")  # type: ignore[arg-type]
     cards = {c.code: c for c in services.activity_cards(None, settings)}  # type: ignore[arg-type]
 
-    # Python 活动：类属性 homepage
+    # JSON 活动：从配置顶层 url 回退为活动主页
     assert cards["dnf_column_subscribe"].homepage.startswith("https://dzhu.qq.com/")
-    # JSON 活动：类 homepage 为空，回退 config['url']
     assert cards["dnf_bind_phone"].homepage == "https://dnf.qq.com/cp/a20230817info/"
     assert cards["dnf_recall_guide"].homepage.startswith("https://dnf.qq.com/")
-    # 常驻活动：无 homepage 也无 config url
-    assert cards["djc_balance"].homepage == ""
+    assert cards["djc_balance"].homepage.startswith("https://daoju.qq.com/")
 
 
 def test_dashboard_renders_external_link() -> None:
@@ -61,10 +62,10 @@ def test_activity_card_metadata_values() -> None:
         "dnf_column_subscribe",
         "dnf_recall_guide",
     }
-    assert "周任务查看地区排行榜" in by_code["dnf_chronicle"].manual_notes
-    assert "4. 登录游戏" in by_code["dnf_chronicle"].manual_notes
+    assert "固定搭档" in by_code["dnf_chronicle"].manual_notes
+    assert "兑换默认不开启" in by_code["dnf_chronicle"].manual_notes
     assert "队伍 ID" in by_code["xinyue_escort"].manual_notes
-    assert "START Token" in by_code["start_dnf_cloud_welfare"].manual_notes
+    assert "start_token" in by_code["start_dnf_cloud_welfare"].manual_notes
     assert "手机绑定" in by_code["dnf_bind_phone"].manual_notes
 
 
@@ -72,10 +73,10 @@ def test_activity_cards_expose_metadata() -> None:
     settings = SimpleNamespace(timezone="Asia/Shanghai", secret_key="x")  # type: ignore[arg-type]
     cards = {c.code: c for c in services.activity_cards(None, settings)}  # type: ignore[arg-type]
     assert cards["dnf_column_subscribe"].one_time is True
-    assert "每日任务：" in cards["dnf_chronicle"].manual_notes
-    assert "通过电商 3 次" in cards["dnf_chronicle"].manual_notes
+    assert "兑换默认不开启" in cards["dnf_chronicle"].manual_notes
+    assert "设置菜单" in cards["dnf_chronicle"].manual_notes
     assert cards["djc_daily_sign"].one_time is False
-    assert cards["djc_daily_sign"].manual_notes == ""
+    assert "道聚城 QC" in cards["djc_daily_sign"].manual_notes
 
 
 def test_dashboard_card_hides_engine_code_and_log() -> None:

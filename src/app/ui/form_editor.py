@@ -27,6 +27,22 @@ KINDS = {
     "set": "计算 set",
     "assert": "断言 assert",
     "while": "条件循环 while",
+    "browser": "浏览器 browser",
+}
+BROWSER_STEP_ACTIONS = {
+    "goto": "打开页面 goto",
+    "wait": "等待 wait",
+    "wait_selector": "等待元素 wait_selector",
+    "click": "点击 click",
+    "click_text": "按文案点击 click_text",
+    "fill": "填表 fill",
+    "press": "按键 press",
+    "eval": "执行脚本 eval",
+    "text": "读取文本 text",
+    "title": "读取标题 title",
+    "url": "读取地址 url",
+    "expect_response_click": "点击并等待响应 expect_response_click",
+    "screenshot": "截图 screenshot",
 }
 ENGINES = {"ide": "腾讯 IDE 网关", "http": "HTTP 请求"}
 METHODS = {m: m for m in ["GET", "GET_TEXT", "POST_FORM", "POST_FORM_TEXT", "POST_JSON"]}
@@ -461,6 +477,69 @@ def step_fields(
                 lambda e: put(step, "max_iterations", int(e.value or 1), changed)
             )
 
+        if kind == "browser":
+            action = as_text(step.get("action", ""))
+
+            def text_field(key: str, label: str) -> None:
+                ui.input(label, value=as_text(step.get(key, ""))).on_value_change(
+                    lambda e: put(step, key, e.value, changed)
+                )
+
+            def number_field(key: str, label: str, minimum: float = 0) -> None:
+                current = step.get(key)
+                ui.number(
+                    label,
+                    value=float(current) if isinstance(current, (int, float)) else 0,
+                    min=minimum,
+                    step=100,
+                ).on_value_change(lambda e: put(step, key, int(e.value or 0), changed))
+
+            def on_action(e: Any) -> None:
+                put(step, "action", e.value, changed)
+                rebuild_list()
+
+            ui.select(
+                _options(action, BROWSER_STEP_ACTIONS),
+                value=action,
+                label="浏览器动作",
+            ).on_value_change(on_action)
+            if action == "goto":
+                text_field("url", "目标地址 url")
+                text_field("wait_until", "等待时机 wait_until（默认 domcontentloaded）")
+                number_field("wait_ms", "打开后额外等待（毫秒）")
+            elif action == "wait":
+                number_field("ms", "等待时长（毫秒）", 500)
+            elif action == "wait_selector":
+                text_field("selector", "元素选择器 selector")
+                number_field("timeout_ms", "超时（毫秒）")
+            elif action == "click":
+                text_field("selector", "元素选择器 selector")
+                number_field("timeout_ms", "超时（毫秒）")
+            elif action == "click_text":
+                text_field("text", "按钮/链接文案 text")
+            elif action == "fill":
+                text_field("selector", "输入框选择器 selector")
+                text_field("value", "填入内容 value")
+                number_field("timeout_ms", "超时（毫秒）")
+            elif action == "press":
+                text_field("selector", "元素选择器 selector")
+                text_field("key", "按键 key（如 Enter）")
+            elif action == "eval":
+                text_field("script", "脚本 script")
+            elif action == "text":
+                text_field("selector", "元素选择器 selector（默认 body）")
+                number_field("timeout_ms", "超时（毫秒）")
+            elif action == "expect_response_click":
+                text_field("url_contains", "响应地址包含 url_contains")
+                text_field("selector", "点击元素 selector")
+                text_field("text", "或按文案点击 text")
+                text_field("script", "或脚本点击 script")
+                number_field("timeout_ms", "超时（毫秒）")
+            elif action == "screenshot":
+                text_field("path", "保存路径 path")
+            text_field("var", "结果变量名 var")
+            text_field("detail", "成功后详情 detail")
+
         ui.label("🔀 执行条件 when").classes("ah-form-subtitle")
         when_editor(ui.element("div").classes("w-full"), step, changed)
 
@@ -472,13 +551,14 @@ def step_fields(
                     ensure_dict(step, "vars"),
                     changed,
                 )
-            with ui.column().classes("ah-form-col"):
-                ui.label("请求参数 params").classes("ah-muted text-caption")
-                kv_editor(
-                    ui.element("div").classes("w-full"),
-                    ensure_dict(step, "params"),
-                    changed,
-                )
+            if kind != "browser":
+                with ui.column().classes("ah-form-col"):
+                    ui.label("请求参数 params").classes("ah-muted text-caption")
+                    kv_editor(
+                        ui.element("div").classes("w-full"),
+                        ensure_dict(step, "params"),
+                        changed,
+                    )
         ui.label("🛡 错误软跳过 on_error（关键词 → 提示）").classes("ah-form-subtitle")
         kv_editor(
             ui.element("div").classes("w-full"),

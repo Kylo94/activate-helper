@@ -226,6 +226,9 @@ def reload_activities() -> list[str]:
         config_loader.parse_config_text(
             path.read_text(encoding="utf-8"), path.name
         )
+    # 先触发内置活动首次加载（它内部会注册一遍配置定义），再统一卸载重注册；
+    # 否则新进程首次直接 reload 时，随后的 all_activities() 会再注册一次导致 code 重复。
+    registry.all_activities()
     registry.unregister_configured()
     register_configured_activities()
     register_configured_http_activities()

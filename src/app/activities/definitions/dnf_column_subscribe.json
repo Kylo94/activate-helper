@@ -1,0 +1,788 @@
+{
+  "code": "dnf_column_subscribe",
+  "name": "专栏订阅有礼",
+  "description": "AI 生成：DNF 助手专栏订阅有礼——订阅未订阅专栏并领取订阅里程碑奖励；需助手凭证（helper_userId/helper_token）与道聚城绑定角色。",
+  "manual_notes": "活动原名：专栏订阅有礼。入口在 DNF 助手 App 内（dzhu.qq.com/fe/dnf/column-subscribtion/...），act_id=1049。依赖助手三件套与道聚城绑定角色（QC 票据）。订阅走 /yoyo/subinfocolumn（HMAC-SHA1 签名），查询/领奖走 /zangyi/*。",
+  "engine": "http",
+  "url": "https://dzhu.qq.com/fe/dnf/column-subscribtion/dz_share/dz_5gjp1z9o5igv/?share=1&subGameId=10014&fromSource=3&gameId=1006",
+  "required_credentials": [
+    "helper_userId",
+    "helper_token"
+  ],
+  "required_sessions": [
+    "helper",
+    "qc"
+  ],
+  "require_role": true,
+  "one_time": true,
+  "requests": {
+    "info": {
+      "url": "https://dzhu.qq.com/zangyi/share/subcolumn",
+      "method": "POST_FORM",
+      "readonly": true,
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "ok_checks": [
+        {
+          "field": "result",
+          "values": [
+            0,
+            "0"
+          ]
+        },
+        {
+          "field": "returnCode",
+          "values": [
+            0,
+            "0",
+            ""
+          ],
+          "optional": true
+        }
+      ],
+      "code_fields": [
+        "result",
+        "returnCode"
+      ],
+      "error_message_fields": [
+        "returnMsg",
+        "msg"
+      ],
+      "done_tokens": [
+        "已领取",
+        "已订阅",
+        "已关注",
+        "已达成",
+        "领取成功",
+        "订阅成功",
+        "已经领取过"
+      ],
+      "login_invalid_words": [
+        "登录态失效",
+        "auth verification failed",
+        "请重新登录",
+        "30003"
+      ],
+      "params": {
+        "userId": "{helper_userId}",
+        "token": "{helper_token}",
+        "activityId": "1049",
+        "r": "getInfo"
+      }
+    },
+    "user_info": {
+      "url": "https://dzhu.qq.com/zangyi/dnf/subcloumn",
+      "method": "POST_FORM",
+      "readonly": true,
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "ok_checks": [
+        {
+          "field": "result",
+          "values": [
+            0,
+            "0"
+          ]
+        },
+        {
+          "field": "returnCode",
+          "values": [
+            0,
+            "0",
+            ""
+          ],
+          "optional": true
+        }
+      ],
+      "code_fields": [
+        "result",
+        "returnCode"
+      ],
+      "error_message_fields": [
+        "returnMsg",
+        "msg"
+      ],
+      "done_tokens": [
+        "已领取",
+        "已订阅",
+        "已关注",
+        "已达成",
+        "领取成功",
+        "订阅成功",
+        "已经领取过"
+      ],
+      "login_invalid_words": [
+        "登录态失效",
+        "auth verification failed",
+        "请重新登录",
+        "30003"
+      ],
+      "auth": "helper_hmac",
+      "params": {
+        "userId": "{helper_userId}",
+        "token": "{helper_token}",
+        "activityId": "1049",
+        "source": "dz",
+        "cCurrentGameId": "20014",
+        "areaId": "{area_id}",
+        "serverId": "{service_id}",
+        "originalRoleId": "{role_id}",
+        "r": "getUserInfo"
+      }
+    },
+    "subscribe": {
+      "url": "https://dzhu.qq.com/yoyo/subinfocolumn",
+      "method": "POST_FORM",
+      "readonly": false,
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "ok_checks": [
+        {
+          "field": "result",
+          "values": [
+            0,
+            "0"
+          ]
+        },
+        {
+          "field": "returnCode",
+          "values": [
+            0,
+            "0",
+            ""
+          ],
+          "optional": true
+        }
+      ],
+      "code_fields": [
+        "result",
+        "returnCode"
+      ],
+      "error_message_fields": [
+        "returnMsg",
+        "msg"
+      ],
+      "done_tokens": [
+        "已领取",
+        "已订阅",
+        "已关注",
+        "已达成",
+        "领取成功",
+        "订阅成功",
+        "已经领取过"
+      ],
+      "login_invalid_words": [
+        "登录态失效",
+        "auth verification failed",
+        "请重新登录",
+        "30003"
+      ],
+      "auth": "helper_hmac",
+      "sign": true,
+      "params": {
+        "userId": "{helper_userId}",
+        "token": "{helper_token}",
+        "gameId": "10014",
+        "type": "1",
+        "columnId": "{col_id}"
+      }
+    },
+    "pickup": {
+      "url": "https://dzhu.qq.com/zangyi/dnf/subcloumn",
+      "method": "POST_FORM",
+      "readonly": false,
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "ok_checks": [
+        {
+          "field": "result",
+          "values": [
+            0,
+            "0"
+          ]
+        },
+        {
+          "field": "returnCode",
+          "values": [
+            0,
+            "0",
+            ""
+          ],
+          "optional": true
+        }
+      ],
+      "code_fields": [
+        "result",
+        "returnCode"
+      ],
+      "error_message_fields": [
+        "returnMsg",
+        "msg"
+      ],
+      "done_tokens": [
+        "已领取",
+        "已订阅",
+        "已关注",
+        "已达成",
+        "领取成功",
+        "订阅成功",
+        "已经领取过"
+      ],
+      "login_invalid_words": [
+        "登录态失效",
+        "auth verification failed",
+        "请重新登录",
+        "30003"
+      ],
+      "auth": "helper_hmac",
+      "params": {
+        "userId": "{helper_userId}",
+        "token": "{helper_token}",
+        "activityId": "1049",
+        "source": "dz",
+        "cCurrentGameId": "20014",
+        "areaId": "{area_id}",
+        "serverId": "{service_id}",
+        "originalRoleId": "{role_id}",
+        "r": "pickUp",
+        "taskId": "{cur_task_id}"
+      }
+    }
+  },
+  "steps": [
+    {
+      "kind": "set",
+      "label": "初始化统计",
+      "set": {
+        "user_ok": 0,
+        "user_tasks": [],
+        "sub_total": 0,
+        "sub_new": 0,
+        "sub_max": 0,
+        "claim_count": 0
+      }
+    },
+    {
+      "kind": "query",
+      "flow_id": "info",
+      "label": "读取活动信息",
+      "extract": {
+        "columns": {
+          "path": "data.userinfo",
+          "type": "list",
+          "default": []
+        },
+        "tasks": {
+          "path": "data.tasklist",
+          "type": "list",
+          "default": []
+        }
+      }
+    },
+    {
+      "kind": "set",
+      "label": "统计活动规模",
+      "set": {
+        "column_count": {
+          "func": "len",
+          "args": [
+            "{columns}"
+          ]
+        },
+        "task_count": {
+          "func": "len",
+          "args": [
+            "{tasks}"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "assert",
+      "label": "校验活动数据",
+      "when": [
+        {
+          "var": "column_count",
+          "op": "gt",
+          "value": 0
+        },
+        {
+          "var": "task_count",
+          "op": "gt",
+          "value": 0
+        }
+      ],
+      "message": "活动数据为空（可能已下线）",
+      "category": "server",
+      "detail": "{column_count} 个专栏 / {task_count} 个任务"
+    },
+    {
+      "kind": "query",
+      "flow_id": "user_info",
+      "label": "查询订阅进度",
+      "extract": {
+        "user_tasks": {
+          "path": "data.tasklist",
+          "type": "list",
+          "default": []
+        }
+      },
+      "success_set": {
+        "user_ok": 1
+      },
+      "error_set": {
+        "user_ok": 0,
+        "user_tasks": []
+      },
+      "soft_error": true,
+      "soft_error_kinds": [
+        "server",
+        "not_eligible",
+        "risk_control"
+      ],
+      "soft_error_detail": "App 内接口不可用，按分享页数据推断",
+      "detail": "已读取 App 内任务状态"
+    },
+    {
+      "kind": "set",
+      "label": "计算任务查询模式",
+      "set": {
+        "have_user_tasks": {
+          "func": "and_",
+          "args": [
+            "{user_ok}",
+            {
+              "func": "len",
+              "args": [
+                "{user_tasks}"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "kind": "foreach",
+      "label": "订阅专栏",
+      "list_var": "columns",
+      "item_var": "col",
+      "steps": [
+        {
+          "kind": "set",
+          "label": "解析专栏",
+          "set": {
+            "col_id": {
+              "func": "json_get_default",
+              "args": [
+                "{col}",
+                "columnId",
+                ""
+              ]
+            },
+            "col_name": {
+              "func": "json_get_default",
+              "args": [
+                "{col}",
+                "name",
+                {
+                  "func": "json_get_default",
+                  "args": [
+                    "{col}",
+                    "columnId",
+                    ""
+                  ]
+                }
+              ]
+            },
+            "col_is_sub": {
+              "func": "safe_int",
+              "args": [
+                {
+                  "func": "json_get_default",
+                  "args": [
+                    "{col}",
+                    "isSub",
+                    0
+                  ]
+                },
+                0
+              ]
+            },
+            "col_subcount": {
+              "func": "safe_int",
+              "args": [
+                {
+                  "func": "json_get_default",
+                  "args": [
+                    "{col}",
+                    "subCount",
+                    0
+                  ]
+                },
+                0
+              ]
+            }
+          }
+        },
+        {
+          "kind": "set",
+          "label": "累计订阅统计",
+          "set": {
+            "sub_max": {
+              "func": "max",
+              "args": [
+                "{sub_max}",
+                "{col_subcount}"
+              ]
+            },
+            "sub_total": {
+              "func": "add",
+              "args": [
+                "{sub_total}",
+                {
+                  "func": "if_else",
+                  "args": [
+                    {
+                      "func": "equals",
+                      "args": [
+                        "{col_is_sub}",
+                        1
+                      ]
+                    },
+                    1,
+                    0
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "kind": "branch",
+          "label": "订阅-{col_name}",
+          "when": [
+            {
+              "var": "col_is_sub",
+              "op": "eq",
+              "value": 1
+            }
+          ],
+          "then": [
+            {
+              "kind": "emit",
+              "label": "订阅-{col_name}",
+              "detail": "已订阅",
+              "status": "skipped"
+            }
+          ],
+          "else": [
+            {
+              "kind": "query",
+              "flow_id": "subscribe",
+              "label": "订阅-{col_name}",
+              "write": true,
+              "extract": {
+                "sub_result": {
+                  "path": "result",
+                  "type": "any",
+                  "default": "-1"
+                }
+              },
+              "success_set": {
+                "sub_new": {
+                  "func": "add",
+                  "args": [
+                    "{sub_new}",
+                    1
+                  ]
+                }
+              },
+              "soft_error": true,
+              "soft_error_kinds": [
+                "server",
+                "not_eligible",
+                "risk_control",
+                "already_done"
+              ],
+              "soft_error_detail": "订阅失败，跳过（{error}）",
+              "detail": "订阅成功（{col_name}）",
+              "delay": 0.3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "set",
+      "label": "合并订阅数",
+      "set": {
+        "sub_count": {
+          "func": "add",
+          "args": [
+            "{sub_total}",
+            "{sub_new}"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "emit",
+      "label": "订阅统计",
+      "detail": "已订阅 {sub_total} 个，新增 {sub_new} 个",
+      "status": "success",
+      "details_only": true
+    },
+    {
+      "kind": "foreach",
+      "label": "领取里程碑奖励",
+      "list_var": "tasks",
+      "item_var": "task",
+      "steps": [
+        {
+          "kind": "set",
+          "label": "解析任务",
+          "set": {
+            "cur_task_id": {
+              "func": "json_get_default",
+              "args": [
+                "{task}",
+                "id",
+                ""
+              ]
+            },
+            "cur_title": {
+              "func": "json_get_default",
+              "args": [
+                "{task}",
+                "title",
+                {
+                  "func": "concat",
+                  "args": [
+                    "任务",
+                    "{cur_task_id}"
+                  ]
+                }
+              ]
+            },
+            "cur_condition": {
+              "func": "safe_int",
+              "args": [
+                {
+                  "func": "json_get_default",
+                  "args": [
+                    "{task}",
+                    "conditionVal",
+                    0
+                  ]
+                },
+                0
+              ]
+            },
+            "cur_tags": {
+              "func": "json_get_default",
+              "args": [
+                "{task}",
+                "tags",
+                ""
+              ]
+            },
+            "cur_share_status": {
+              "func": "safe_int",
+              "args": [
+                {
+                  "func": "json_get_default",
+                  "args": [
+                    "{task}",
+                    "status",
+                    0
+                  ]
+                },
+                0
+              ]
+            }
+          }
+        },
+        {
+          "kind": "set",
+          "label": "计算领取状态",
+          "set": {
+            "matched_task": {
+              "func": "if_else",
+              "args": [
+                "{have_user_tasks}",
+                {
+                  "func": "find_item",
+                  "args": [
+                    "{user_tasks}",
+                    "id",
+                    "{cur_task_id}",
+                    {}
+                  ]
+                },
+                {}
+              ]
+            },
+            "task_count_value": {
+              "func": "if_else",
+              "args": [
+                {
+                  "func": "equals",
+                  "args": [
+                    "{cur_tags}",
+                    "user_sub_count"
+                  ]
+                },
+                "{sub_count}",
+                "{sub_max}"
+              ]
+            },
+            "fallback_status": {
+              "func": "if_else",
+              "args": [
+                {
+                  "func": "gte",
+                  "args": [
+                    "{task_count_value}",
+                    "{cur_condition}"
+                  ]
+                },
+                1,
+                0
+              ]
+            },
+            "user_status": {
+              "func": "safe_int",
+              "args": [
+                {
+                  "func": "json_get_default",
+                  "args": [
+                    "{matched_task}",
+                    "status",
+                    "{cur_share_status}"
+                  ]
+                },
+                "{cur_share_status}"
+              ]
+            },
+            "claim_status": {
+              "func": "if_else",
+              "args": [
+                "{have_user_tasks}",
+                "{user_status}",
+                "{fallback_status}"
+              ]
+            }
+          }
+        },
+        {
+          "kind": "branch",
+          "label": "领取-{cur_title}",
+          "when": [
+            {
+              "var": "claim_status",
+              "op": "eq",
+              "value": 1
+            }
+          ],
+          "then": [
+            {
+              "kind": "query",
+              "flow_id": "pickup",
+              "label": "领取-{cur_title}",
+              "write": true,
+              "params": {
+                "taskId": "{cur_task_id}"
+              },
+              "extract": {
+                "pickup_result": {
+                  "path": "result",
+                  "type": "any",
+                  "default": "-1"
+                }
+              },
+              "success_set": {
+                "claim_count": {
+                  "func": "add",
+                  "args": [
+                    "{claim_count}",
+                    1
+                  ]
+                }
+              },
+              "soft_error": true,
+              "soft_error_kinds": [
+                "server",
+                "not_eligible",
+                "risk_control",
+                "already_done"
+              ],
+              "soft_error_detail": "领取跳过：{error}",
+              "detail": "{cur_title}领取成功",
+              "delay": 0.5
+            }
+          ],
+          "else": [
+            {
+              "kind": "branch",
+              "label": "领取-{cur_title}",
+              "when": [
+                {
+                  "var": "claim_status",
+                  "op": "eq",
+                  "value": 2
+                }
+              ],
+              "then": [
+                {
+                  "kind": "emit",
+                  "label": "领取-{cur_title}",
+                  "detail": "{cur_title}已领取，跳过",
+                  "status": "skipped"
+                }
+              ],
+              "else": [
+                {
+                  "kind": "branch",
+                  "label": "领取-{cur_title}",
+                  "when": [
+                    {
+                      "var": "claim_status",
+                      "op": "eq",
+                      "value": 0
+                    }
+                  ],
+                  "then": [
+                    {
+                      "kind": "emit",
+                      "label": "领取-{cur_title}",
+                      "detail": "{cur_title}里程碑未达成，跳过",
+                      "status": "skipped"
+                    }
+                  ],
+                  "else": [
+                    {
+                      "kind": "emit",
+                      "label": "领取-{cur_title}",
+                      "detail": "{cur_title}状态异常（{claim_status}），跳过",
+                      "status": "skipped"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "emit",
+      "label": "专栏订阅有礼",
+      "detail": "处理完成：领取 {claim_count} 项",
+      "status": "success"
+    }
+  ]
+}

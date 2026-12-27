@@ -6,6 +6,7 @@ HTTP 客户端各自维护一套字符串替换逻辑。
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
@@ -17,6 +18,15 @@ def get_path(data: Any, path: str) -> Any:
     parts = [part for part in re.split(r"\.|\[|\]", path) if part]
     current = data
     for part in parts:
+        # 双层 JSON 响应（如心悦 WPE 的 data 是 JSON 字符串）：继续向下取值前
+        # 自动解一层，避免查询抽取/条件判断必须写 Python 预处理。
+        if isinstance(current, str):
+            stripped = current.lstrip()
+            if stripped[:1] in ("{", "["):
+                try:
+                    current = json.loads(current)
+                except ValueError:
+                    pass
         if isinstance(current, dict) and part in current:
             current = current[part]
             continue

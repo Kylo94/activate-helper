@@ -1,12 +1,14 @@
 {
   "code": "dnf_bbs_signin",
   "name": "DNF论坛签到",
-  "description": "DNF 官方论坛每日签到；需导入论坛独立 Cookie（与 QQ 登录态不同）",
+  "description": "AI 生成：DNF 官方论坛每日签到并检测积分商城状态；需导入论坛独立 Cookie（bbs_cookie，与 QQ 登录态不同）。",
+  "manual_notes": "活动原名：DNF论坛签到。需在账号页「登录渠道 → DNF 官方论坛」导入论坛 Cookie（bbs_cookie）；签到积分可在论坛积分商城手动兑换。",
   "engine": "http",
   "url": "https://dnf.gamebbs.qq.com/plugin.php?id=k_misign:sign",
   "required_credentials": [
     "bbs_cookie"
   ],
+  "one_time": false,
   "requests": {
     "home": {
       "url": "https://dnf.gamebbs.qq.com/home.php",
@@ -26,7 +28,13 @@
       "ok_field": "formhash",
       "ok_values": [
         "__nonempty__"
-      ]
+      ],
+      "login_invalid_words": [
+        "登录",
+        "请先登录",
+        "需要登录"
+      ],
+      "readonly": true
     },
     "signin": {
       "url": "https://dnf.gamebbs.qq.com/plugin.php",
@@ -66,7 +74,13 @@
         "已结算",
         "已参与",
         "重复"
-      ]
+      ],
+      "login_invalid_words": [
+        "请先登录",
+        "需要登录",
+        "登录后"
+      ],
+      "readonly": false
     },
     "mall": {
       "url": "https://dnf.gamebbs.qq.com/plugin.php",
@@ -87,7 +101,8 @@
       "ok_field": "raw",
       "ok_values": [
         "__nonempty__"
-      ]
+      ],
+      "readonly": true
     }
   },
   "steps": [
@@ -101,13 +116,14 @@
           "type": "str"
         }
       },
-      "detail": "已获取论坛 formhash"
+      "detail": "已获取论坛登录态与 formhash"
     },
     {
       "flow_id": "signin",
       "label": "论坛每日签到",
       "expect_done": true,
-      "done_detail": "论坛签到已完成",
+      "delay": 1.0,
+      "done_detail": "论坛每日签到完成",
       "already_detail": "论坛今日已签到，跳过"
     },
     {
@@ -115,41 +131,46 @@
       "flow_id": "mall",
       "label": "检测积分商城",
       "extract": {
-        "mall_status": { "path": "mall_status", "type": "str", "default": "" },
-        "mall_item": { "path": "mall_item", "type": "str", "default": "" }
+        "mall_status": {
+          "path": "mall_status",
+          "type": "str",
+          "default": ""
+        },
+        "mall_item": {
+          "path": "mall_item",
+          "type": "str",
+          "default": ""
+        }
       },
-      "detail": "已检测论坛积分商城"
+      "detail": "已检测论坛积分商城状态"
     },
     {
       "kind": "branch",
       "label": "积分商城状态",
-      "when": [{ "var": "mall_status", "op": "eq", "value": "已结束" }],
+      "when": [
+        {
+          "var": "mall_status",
+          "op": "eq",
+          "value": "已结束"
+        }
+      ],
+      "detail": "积分商城状态：{mall_status}（有可兑换商品：{mall_item}），请到论坛积分商城自行兑换",
       "then": [
         {
-          "kind": "branch",
-          "label": "积分商城全部到期",
-          "detail": "积分商城商品已全部到期，签到积分暂无法兑换",
-          "then": [
-            {
-              "kind": "set",
-              "label": "记录商城到期",
-              "set": { "mall_state": "expired" }
-            }
-          ]
+          "kind": "set",
+          "label": "记录积分商城状态",
+          "set": {
+            "mall_state": "expired"
+          }
         }
       ],
       "else": [
         {
-          "kind": "branch",
-          "label": "积分商城可兑换提醒",
-          "detail": "积分商城有可兑换商品（如 {mall_item}），请到网页自行兑换",
-          "then": [
-            {
-              "kind": "set",
-              "label": "记录商城可兑换",
-              "set": { "mall_state": "active" }
-            }
-          ]
+          "kind": "set",
+          "label": "记录积分商城状态",
+          "set": {
+            "mall_state": "active"
+          }
         }
       ]
     }

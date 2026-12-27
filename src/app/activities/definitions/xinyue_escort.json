@@ -1,0 +1,1516 @@
+{
+  "code": "xinyue_escort",
+  "name": "荣耀镖局",
+  "description": "AI 生成：荣耀镖局自动完成三档运镖、队伍幸运加成、抽奖券抽奖与队伍查询；需心悦票据 xy_openid/xy_token 与道聚城绑定角色，无需抓包密文。",
+  "manual_notes": "活动原名：荣耀镖局（心悦战场）。三档运镖每日只能完成一档，运镖次数/疲劳与队伍需游戏内或心悦页面配合；组队模式读取账号凭证 xy_team_mode（off=个人运镖；manual=使用 xy_team_code 队伍 ID 或自动建队；local_leader=自动建队并写入本地队伍缓存，队友自动按缓存加入；local_member=自动从本地队伍缓存读取队长队伍 ID 加入，也可手填 xy_team_code）。",
+  "engine": "http",
+  "url": "https://xinyue.qq.com/",
+  "required_credentials": [
+    "xy_openid",
+    "xy_token"
+  ],
+  "required_sessions": [
+    "qc"
+  ],
+  "require_role": true,
+  "one_time": false,
+  "requests": {
+    "level": {
+      "url": "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex",
+      "method": "POST_JSON",
+      "auth": "xinyue",
+      "readonly": true,
+      "body": {
+        "biz_id": "tgclub",
+        "act_id": "15488",
+        "flow_id": 131053,
+        "role": "{role_obj}",
+        "data": "{wpe_data_text}"
+      },
+      "code_fields": [
+        "data.ret",
+        "ret"
+      ],
+      "login_invalid_ranges": [
+        [
+          7000,
+          7999
+        ]
+      ],
+      "error_message_fields": [
+        "data.msg",
+        "msg"
+      ],
+      "ok_checks": [
+        {
+          "field": "__always__",
+          "values": [
+            0
+          ],
+          "optional": true
+        }
+      ]
+    },
+    "my_team": {
+      "url": "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex",
+      "method": "POST_JSON",
+      "auth": "xinyue",
+      "readonly": true,
+      "body": {
+        "biz_id": "tgclub",
+        "act_id": "15488",
+        "flow_id": 131104,
+        "role": "{role_obj}",
+        "data": "{team_query_data}"
+      },
+      "code_fields": [
+        "data.ret",
+        "ret"
+      ],
+      "login_invalid_ranges": [
+        [
+          7000,
+          7999
+        ]
+      ],
+      "error_message_fields": [
+        "data.msg",
+        "msg"
+      ],
+      "ok_checks": [
+        {
+          "field": "__always__",
+          "values": [
+            0
+          ],
+          "optional": true
+        }
+      ]
+    },
+    "team_by_id": {
+      "url": "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex",
+      "method": "POST_JSON",
+      "auth": "xinyue",
+      "readonly": true,
+      "body": {
+        "biz_id": "tgclub",
+        "act_id": "15488",
+        "flow_id": 131114,
+        "role": "{role_obj}",
+        "data": "{team_by_id_data}"
+      },
+      "code_fields": [
+        "data.ret",
+        "ret"
+      ],
+      "login_invalid_ranges": [
+        [
+          7000,
+          7999
+        ]
+      ],
+      "error_message_fields": [
+        "data.msg",
+        "msg"
+      ],
+      "ok_checks": [
+        {
+          "field": "__always__",
+          "values": [
+            0
+          ],
+          "optional": true
+        }
+      ]
+    },
+    "join_team": {
+      "url": "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex",
+      "method": "POST_JSON",
+      "auth": "xinyue",
+      "readonly": false,
+      "body": {
+        "biz_id": "tgclub",
+        "act_id": "15488",
+        "flow_id": 131113,
+        "role": "{role_obj}",
+        "data": "{join_team_data}"
+      },
+      "code_fields": [
+        "data.ret",
+        "ret"
+      ],
+      "login_invalid_ranges": [
+        [
+          7000,
+          7999
+        ]
+      ],
+      "error_message_fields": [
+        "data.msg",
+        "msg"
+      ],
+      "ok_checks": [
+        {
+          "field": "__always__",
+          "values": [
+            0
+          ],
+          "optional": true
+        }
+      ],
+      "done_tokens": [
+        "已领取",
+        "已发放",
+        "已结算",
+        "已达上限",
+        "上限",
+        "已经取过",
+        "取过一次",
+        "已经领过",
+        "已完成",
+        "今日已",
+        "暂无可领取",
+        "没有可领取",
+        "每日只能完成一个任务",
+        "今日已完成",
+        "已加入",
+        "已在队伍"
+      ]
+    },
+    "create_team": {
+      "url": "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex",
+      "method": "POST_JSON",
+      "auth": "xinyue",
+      "readonly": false,
+      "body": {
+        "biz_id": "tgclub",
+        "act_id": "15488",
+        "flow_id": 131103,
+        "role": "{role_obj}",
+        "data": "{create_team_data}"
+      },
+      "code_fields": [
+        "data.ret",
+        "ret"
+      ],
+      "login_invalid_ranges": [
+        [
+          7000,
+          7999
+        ]
+      ],
+      "error_message_fields": [
+        "data.msg",
+        "msg"
+      ],
+      "ok_checks": [
+        {
+          "field": "__always__",
+          "values": [
+            0
+          ],
+          "optional": true
+        }
+      ]
+    },
+    "escort_high": {
+      "url": "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex",
+      "method": "POST_JSON",
+      "auth": "xinyue",
+      "readonly": false,
+      "body": {
+        "biz_id": "tgclub",
+        "act_id": "15488",
+        "flow_id": 131323,
+        "role": "{role_obj}",
+        "data": "{wpe_data_text}"
+      },
+      "code_fields": [
+        "data.ret",
+        "ret"
+      ],
+      "login_invalid_ranges": [
+        [
+          7000,
+          7999
+        ]
+      ],
+      "error_message_fields": [
+        "data.msg",
+        "msg"
+      ],
+      "ok_checks": [
+        {
+          "field": "ret",
+          "values": [
+            0
+          ]
+        },
+        {
+          "field": "data.ret",
+          "values": [
+            0
+          ]
+        }
+      ],
+      "done_tokens": [
+        "已领取",
+        "已发放",
+        "已结算",
+        "已达上限",
+        "上限",
+        "已经取过",
+        "取过一次",
+        "已经领过",
+        "已完成",
+        "今日已",
+        "暂无可领取",
+        "没有可领取",
+        "每日只能完成一个任务",
+        "今日已完成",
+        "每日只能完成一个任务",
+        "今日已完成",
+        "运镖任务没有完成",
+        "运镖次数不足",
+        "请先组队",
+        "请先完成组队",
+        "没有队伍",
+        "未加入队伍",
+        "队伍不存在",
+        "仅限特邀或者心悦会员参与",
+        "心悦等级不足"
+      ],
+      "not_eligible_words": [
+        "仅限特邀或者心悦会员参与",
+        "心悦等级不足",
+        "正在维护"
+      ],
+      "risk_control_words": [
+        "操作过于频繁",
+        "请求过快"
+      ],
+      "retry_on_words": [
+        "操作过于频繁",
+        "请求过快"
+      ],
+      "retry_max": 2,
+      "retry_base_delay": 2.0
+    },
+    "escort_mid": {
+      "url": "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex",
+      "method": "POST_JSON",
+      "auth": "xinyue",
+      "readonly": false,
+      "body": {
+        "biz_id": "tgclub",
+        "act_id": "15488",
+        "flow_id": 131322,
+        "role": "{role_obj}",
+        "data": "{wpe_data_text}"
+      },
+      "code_fields": [
+        "data.ret",
+        "ret"
+      ],
+      "login_invalid_ranges": [
+        [
+          7000,
+          7999
+        ]
+      ],
+      "error_message_fields": [
+        "data.msg",
+        "msg"
+      ],
+      "ok_checks": [
+        {
+          "field": "ret",
+          "values": [
+            0
+          ]
+        },
+        {
+          "field": "data.ret",
+          "values": [
+            0
+          ]
+        }
+      ],
+      "done_tokens": [
+        "已领取",
+        "已发放",
+        "已结算",
+        "已达上限",
+        "上限",
+        "已经取过",
+        "取过一次",
+        "已经领过",
+        "已完成",
+        "今日已",
+        "暂无可领取",
+        "没有可领取",
+        "每日只能完成一个任务",
+        "今日已完成",
+        "每日只能完成一个任务",
+        "今日已完成",
+        "运镖任务没有完成",
+        "运镖次数不足",
+        "请先组队",
+        "请先完成组队",
+        "没有队伍",
+        "未加入队伍",
+        "队伍不存在",
+        "仅限特邀或者心悦会员参与",
+        "心悦等级不足"
+      ],
+      "not_eligible_words": [
+        "仅限特邀或者心悦会员参与",
+        "心悦等级不足",
+        "正在维护"
+      ],
+      "risk_control_words": [
+        "操作过于频繁",
+        "请求过快"
+      ],
+      "retry_on_words": [
+        "操作过于频繁",
+        "请求过快"
+      ],
+      "retry_max": 2,
+      "retry_base_delay": 2.0
+    },
+    "escort_low": {
+      "url": "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex",
+      "method": "POST_JSON",
+      "auth": "xinyue",
+      "readonly": false,
+      "body": {
+        "biz_id": "tgclub",
+        "act_id": "15488",
+        "flow_id": 131305,
+        "role": "{role_obj}",
+        "data": "{wpe_data_text}"
+      },
+      "code_fields": [
+        "data.ret",
+        "ret"
+      ],
+      "login_invalid_ranges": [
+        [
+          7000,
+          7999
+        ]
+      ],
+      "error_message_fields": [
+        "data.msg",
+        "msg"
+      ],
+      "ok_checks": [
+        {
+          "field": "ret",
+          "values": [
+            0
+          ]
+        },
+        {
+          "field": "data.ret",
+          "values": [
+            0
+          ]
+        }
+      ],
+      "done_tokens": [
+        "已领取",
+        "已发放",
+        "已结算",
+        "已达上限",
+        "上限",
+        "已经取过",
+        "取过一次",
+        "已经领过",
+        "已完成",
+        "今日已",
+        "暂无可领取",
+        "没有可领取",
+        "每日只能完成一个任务",
+        "今日已完成",
+        "每日只能完成一个任务",
+        "今日已完成",
+        "运镖任务没有完成",
+        "运镖次数不足",
+        "请先组队",
+        "请先完成组队",
+        "没有队伍",
+        "未加入队伍",
+        "队伍不存在",
+        "仅限特邀或者心悦会员参与",
+        "心悦等级不足"
+      ],
+      "not_eligible_words": [
+        "仅限特邀或者心悦会员参与",
+        "心悦等级不足",
+        "正在维护"
+      ],
+      "risk_control_words": [
+        "操作过于频繁",
+        "请求过快"
+      ],
+      "retry_on_words": [
+        "操作过于频繁",
+        "请求过快"
+      ],
+      "retry_max": 2,
+      "retry_base_delay": 2.0
+    },
+    "team_bonus": {
+      "url": "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex",
+      "method": "POST_JSON",
+      "auth": "xinyue",
+      "readonly": false,
+      "body": {
+        "biz_id": "tgclub",
+        "act_id": "15488",
+        "flow_id": 131432,
+        "role": "{role_obj}",
+        "data": "{wpe_data_text}"
+      },
+      "code_fields": [
+        "data.ret",
+        "ret"
+      ],
+      "login_invalid_ranges": [
+        [
+          7000,
+          7999
+        ]
+      ],
+      "error_message_fields": [
+        "data.msg",
+        "msg"
+      ],
+      "ok_checks": [
+        {
+          "field": "ret",
+          "values": [
+            0
+          ]
+        },
+        {
+          "field": "data.ret",
+          "values": [
+            0
+          ]
+        }
+      ],
+      "done_tokens": [
+        "已领取",
+        "已发放",
+        "已结算",
+        "已达上限",
+        "上限",
+        "已经取过",
+        "取过一次",
+        "已经领过",
+        "已完成",
+        "今日已",
+        "暂无可领取",
+        "没有可领取",
+        "每日只能完成一个任务",
+        "今日已完成",
+        "每日只能完成一个任务",
+        "今日已完成",
+        "运镖任务没有完成",
+        "运镖次数不足",
+        "请先组队",
+        "请先完成组队",
+        "没有队伍",
+        "未加入队伍",
+        "队伍不存在",
+        "仅限特邀或者心悦会员参与",
+        "心悦等级不足"
+      ],
+      "not_eligible_words": [
+        "正在维护",
+        "仅限特邀或者心悦会员参与",
+        "心悦等级不足"
+      ],
+      "risk_control_words": [
+        "操作过于频繁",
+        "请求过快"
+      ]
+    },
+    "ticket": {
+      "url": "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex",
+      "method": "POST_JSON",
+      "auth": "xinyue",
+      "readonly": true,
+      "body": {
+        "biz_id": "tgclub",
+        "act_id": "15488",
+        "flow_id": 131051,
+        "role": "{role_obj}",
+        "data": "{wpe_data_text}"
+      },
+      "code_fields": [
+        "data.ret",
+        "ret"
+      ],
+      "login_invalid_ranges": [
+        [
+          7000,
+          7999
+        ]
+      ],
+      "error_message_fields": [
+        "data.msg",
+        "msg"
+      ],
+      "ok_checks": [
+        {
+          "field": "__always__",
+          "values": [
+            0
+          ],
+          "optional": true
+        }
+      ]
+    },
+    "lottery": {
+      "url": "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex",
+      "method": "POST_JSON",
+      "auth": "xinyue",
+      "readonly": false,
+      "body": {
+        "biz_id": "tgclub",
+        "act_id": "15488",
+        "flow_id": 131324,
+        "role": "{role_obj}",
+        "data": "{wpe_data_text}"
+      },
+      "code_fields": [
+        "data.ret",
+        "ret"
+      ],
+      "login_invalid_ranges": [
+        [
+          7000,
+          7999
+        ]
+      ],
+      "error_message_fields": [
+        "data.msg",
+        "msg"
+      ],
+      "ok_checks": [
+        {
+          "field": "ret",
+          "values": [
+            0
+          ]
+        },
+        {
+          "field": "data.ret",
+          "values": [
+            0
+          ]
+        }
+      ],
+      "done_tokens": [
+        "已领取",
+        "已发放",
+        "已结算",
+        "已达上限",
+        "上限",
+        "已经取过",
+        "取过一次",
+        "已经领过",
+        "已完成",
+        "今日已",
+        "暂无可领取",
+        "没有可领取",
+        "每日只能完成一个任务",
+        "今日已完成"
+      ],
+      "risk_control_words": [
+        "操作过于频繁",
+        "请求过快"
+      ],
+      "retry_on_words": [
+        "操作过于频繁",
+        "请求过快"
+      ],
+      "retry_max": 1,
+      "retry_base_delay": 2.0
+    },
+    "task_0": {
+      "url": "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex",
+      "method": "POST_JSON",
+      "auth": "xinyue",
+      "readonly": true,
+      "body": {
+        "biz_id": "tgclub",
+        "act_id": "15488",
+        "flow_id": 131664,
+        "role": "{role_obj}",
+        "data": "{wpe_data_text}"
+      },
+      "code_fields": [
+        "data.ret",
+        "ret"
+      ],
+      "login_invalid_ranges": [
+        [
+          7000,
+          7999
+        ]
+      ],
+      "error_message_fields": [
+        "data.msg",
+        "msg"
+      ],
+      "ok_checks": [
+        {
+          "field": "__always__",
+          "values": [
+            0
+          ],
+          "optional": true
+        }
+      ]
+    },
+    "task_1": {
+      "url": "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex",
+      "method": "POST_JSON",
+      "auth": "xinyue",
+      "readonly": true,
+      "body": {
+        "biz_id": "tgclub",
+        "act_id": "15488",
+        "flow_id": 131665,
+        "role": "{role_obj}",
+        "data": "{wpe_data_text}"
+      },
+      "code_fields": [
+        "data.ret",
+        "ret"
+      ],
+      "login_invalid_ranges": [
+        [
+          7000,
+          7999
+        ]
+      ],
+      "error_message_fields": [
+        "data.msg",
+        "msg"
+      ],
+      "ok_checks": [
+        {
+          "field": "__always__",
+          "values": [
+            0
+          ],
+          "optional": true
+        }
+      ]
+    },
+    "task_2": {
+      "url": "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex",
+      "method": "POST_JSON",
+      "auth": "xinyue",
+      "readonly": true,
+      "body": {
+        "biz_id": "tgclub",
+        "act_id": "15488",
+        "flow_id": 131666,
+        "role": "{role_obj}",
+        "data": "{wpe_data_text}"
+      },
+      "code_fields": [
+        "data.ret",
+        "ret"
+      ],
+      "login_invalid_ranges": [
+        [
+          7000,
+          7999
+        ]
+      ],
+      "error_message_fields": [
+        "data.msg",
+        "msg"
+      ],
+      "ok_checks": [
+        {
+          "field": "__always__",
+          "values": [
+            0
+          ],
+          "optional": true
+        }
+      ]
+    },
+    "task_3": {
+      "url": "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex",
+      "method": "POST_JSON",
+      "auth": "xinyue",
+      "readonly": true,
+      "body": {
+        "biz_id": "tgclub",
+        "act_id": "15488",
+        "flow_id": 131667,
+        "role": "{role_obj}",
+        "data": "{wpe_data_text}"
+      },
+      "code_fields": [
+        "data.ret",
+        "ret"
+      ],
+      "login_invalid_ranges": [
+        [
+          7000,
+          7999
+        ]
+      ],
+      "error_message_fields": [
+        "data.msg",
+        "msg"
+      ],
+      "ok_checks": [
+        {
+          "field": "__always__",
+          "values": [
+            0
+          ],
+          "optional": true
+        }
+      ]
+    },
+    "task_4": {
+      "url": "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex",
+      "method": "POST_JSON",
+      "auth": "xinyue",
+      "readonly": true,
+      "body": {
+        "biz_id": "tgclub",
+        "act_id": "15488",
+        "flow_id": 131669,
+        "role": "{role_obj}",
+        "data": "{wpe_data_text}"
+      },
+      "code_fields": [
+        "data.ret",
+        "ret"
+      ],
+      "login_invalid_ranges": [
+        [
+          7000,
+          7999
+        ]
+      ],
+      "error_message_fields": [
+        "data.msg",
+        "msg"
+      ],
+      "ok_checks": [
+        {
+          "field": "__always__",
+          "values": [
+            0
+          ],
+          "optional": true
+        }
+      ]
+    },
+    "task_5": {
+      "url": "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex",
+      "method": "POST_JSON",
+      "auth": "xinyue",
+      "readonly": true,
+      "body": {
+        "biz_id": "tgclub",
+        "act_id": "15488",
+        "flow_id": 131670,
+        "role": "{role_obj}",
+        "data": "{wpe_data_text}"
+      },
+      "code_fields": [
+        "data.ret",
+        "ret"
+      ],
+      "login_invalid_ranges": [
+        [
+          7000,
+          7999
+        ]
+      ],
+      "error_message_fields": [
+        "data.msg",
+        "msg"
+      ],
+      "ok_checks": [
+        {
+          "field": "__always__",
+          "values": [
+            0
+          ],
+          "optional": true
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "kind": "set",
+      "label": "准备角色信息",
+      "set": {
+        "role_obj": {
+          "game_open_id": "{qq_plain}",
+          "game_app_id": "",
+          "area_id": {
+            "func": "int",
+            "args": [
+              "{service_id}"
+            ]
+          },
+          "plat_id": 2,
+          "partition_id": {
+            "func": "int",
+            "args": [
+              "{service_id}"
+            ]
+          },
+          "partition_name": {
+            "func": "base64",
+            "args": [
+              "{service_name}"
+            ]
+          },
+          "role_id": "{role_id}",
+          "role_name": {
+            "func": "base64",
+            "args": [
+              "{role_name}"
+            ]
+          },
+          "device": "pc",
+          "flag": 0
+        },
+        "wpe_data": {
+          "pNum": 1,
+          "ceiba_plat_id": "ios",
+          "user_attach": {
+            "func": "json_encode",
+            "args": [
+              {
+                "nickName": {
+                  "func": "urlencode",
+                  "args": [
+                    "{role_name}"
+                  ]
+                }
+              }
+            ]
+          },
+          "cExtData": {}
+        },
+        "wpe_data_text": {
+          "func": "json_encode",
+          "args": [
+            "{wpe_data}"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "set",
+      "label": "准备组队请求数据",
+      "set": {
+        "team_mode": {
+          "func": "coalesce",
+          "args": [
+            "{xy_team_mode}",
+            "off"
+          ]
+        },
+        "team_partner": {
+          "func": "coalesce",
+          "args": [
+            "{xy_team_partner}",
+            ""
+          ]
+        },
+        "team_code_input": {
+          "func": "if_else",
+          "args": [
+            {
+              "func": "equals",
+              "args": [
+                "{team_mode}",
+                "local_leader"
+              ]
+            },
+            "",
+            {
+              "func": "if_else",
+              "args": [
+                {
+                  "func": "equals",
+                  "args": [
+                    "{team_mode}",
+                    "local_member"
+                  ]
+                },
+                {
+                  "func": "coalesce",
+                  "args": [
+                    "{xy_team_code}",
+                    {
+                      "func": "escort_cached_team",
+                      "args": [
+                        "{team_partner}"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "func": "coalesce",
+                  "args": [
+                    "{xy_team_code}",
+                    ""
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "team_query_data": {
+          "func": "json_encode",
+          "args": [
+            {
+              "pNum": 1,
+              "ceiba_plat_id": "ios",
+              "user_attach": {
+                "func": "json_encode",
+                "args": [
+                  {
+                    "nickName": {
+                      "func": "urlencode",
+                      "args": [
+                        "{role_name}"
+                      ]
+                    }
+                  }
+                ]
+              },
+              "cExtData": {}
+            }
+          ]
+        },
+        "team_by_id_data": {
+          "func": "json_encode",
+          "args": [
+            {
+              "pNum": 1,
+              "ceiba_plat_id": "ios",
+              "user_attach": {
+                "func": "json_encode",
+                "args": [
+                  {
+                    "nickName": {
+                      "func": "urlencode",
+                      "args": [
+                        "{role_name}"
+                      ]
+                    }
+                  }
+                ]
+              },
+              "cExtData": {},
+              "teamCode": "{team_code_input}"
+            }
+          ]
+        },
+        "join_team_data": {
+          "func": "json_encode",
+          "args": [
+            {
+              "pNum": 1,
+              "ceiba_plat_id": "ios",
+              "user_attach": {
+                "func": "json_encode",
+                "args": [
+                  {
+                    "nickName": {
+                      "func": "urlencode",
+                      "args": [
+                        "{role_name}"
+                      ]
+                    }
+                  }
+                ]
+              },
+              "cExtData": {},
+              "invitationCode": "{team_code_input}"
+            }
+          ]
+        },
+        "create_team_data": {
+          "func": "json_encode",
+          "args": [
+            {
+              "pNum": 1,
+              "ceiba_plat_id": "ios",
+              "user_attach": {
+                "func": "json_encode",
+                "args": [
+                  {
+                    "nickName": {
+                      "func": "urlencode",
+                      "args": [
+                        "{role_name}"
+                      ]
+                    }
+                  }
+                ]
+              },
+              "cExtData": {},
+              "team_name": "DNF"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "kind": "query",
+      "flow_id": "my_team",
+      "label": "查询我的队伍",
+      "delay": 2.0,
+      "extract": {
+        "my_team_raw": {
+          "path": "data",
+          "type": "any",
+          "default": ""
+        }
+      },
+      "success_set": {
+        "my_team_id": {
+          "func": "coalesce",
+          "args": [
+            {
+              "func": "json_get_default",
+              "args": [
+                "{my_team_raw}",
+                "code",
+                ""
+              ]
+            },
+            ""
+          ]
+        }
+      },
+      "detail": "当前队伍：{my_team_id}"
+    },
+    {
+      "kind": "set",
+      "label": "同步队长队伍缓存",
+      "hidden": true,
+      "when": [
+        {
+          "var": "team_mode",
+          "op": "eq",
+          "value": "local_leader"
+        },
+        {
+          "var": "my_team_id",
+          "op": "exists"
+        }
+      ],
+      "set": {
+        "team_cached": {
+          "func": "escort_remember_team",
+          "args": [
+            "{account_id}",
+            "{my_team_id}",
+            "{team_partner}"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "branch",
+      "label": "组队",
+      "when": [
+        {
+          "var": "team_mode",
+          "op": "ne",
+          "value": "off"
+        },
+        {
+          "var": "my_team_id",
+          "op": "eq",
+          "value": ""
+        }
+      ],
+      "else_detail": "已有队伍或未开启组队，跳过组队",
+      "then": [
+        {
+          "kind": "branch",
+          "label": "按队伍 ID 加入队伍",
+          "when": [
+            {
+              "var": "team_code_input",
+              "op": "ne",
+              "value": ""
+            }
+          ],
+          "then": [
+            {
+              "kind": "query",
+              "flow_id": "team_by_id",
+              "label": "校验队伍 ID",
+              "delay": 2.0,
+              "extract": {
+                "team_info_raw": {
+                  "path": "data",
+                  "type": "any",
+                  "default": ""
+                }
+              },
+              "success_set": {
+                "team_valid": {
+                  "func": "json_get_default",
+                  "args": [
+                    {
+                      "func": "json_get_default",
+                      "args": [
+                        "{team_info_raw}",
+                        "teamInfo",
+                        {}
+                      ]
+                    },
+                    "teamCode",
+                    ""
+                  ]
+                }
+              },
+              "detail": "队伍校验结果：{team_valid}"
+            },
+            {
+              "kind": "branch",
+              "label": "加入指定队伍",
+              "when": [
+                {
+                  "var": "team_valid",
+                  "op": "exists"
+                }
+              ],
+              "else_detail": "队伍 ID 无效，改为尝试建队",
+              "then": [
+                {
+                  "kind": "op",
+                  "flow_id": "join_team",
+                  "label": "加入队伍 {team_code_input}",
+                  "expect_done": true,
+                  "delay": 2.0,
+                  "done_detail": "已加入队伍 {team_code_input}",
+                  "already_detail": "已加入队伍或重复加入，跳过"
+                },
+                {
+                  "kind": "query",
+                  "flow_id": "my_team",
+                  "label": "复查我的队伍",
+                  "delay": 2.0,
+                  "extract": {
+                    "my_team_raw": {
+                      "path": "data",
+                      "type": "any",
+                      "default": ""
+                    }
+                  },
+                  "success_set": {
+                    "my_team_id": {
+                      "func": "coalesce",
+                      "args": [
+                        {
+                          "func": "json_get_default",
+                          "args": [
+                            "{my_team_raw}",
+                            "code",
+                            ""
+                          ]
+                        },
+                        ""
+                      ]
+                    }
+                  },
+                  "detail": "加入后队伍：{my_team_id}"
+                }
+              ],
+              "else": []
+            }
+          ],
+          "else": []
+        },
+        {
+          "kind": "branch",
+          "label": "自动创建队伍",
+          "when": [
+            {
+              "var": "my_team_id",
+              "op": "eq",
+              "value": ""
+            },
+            {
+              "var": "team_mode",
+              "op": "ne",
+              "value": "local_member"
+            }
+          ],
+          "else_detail": "已加入队伍或等待队长建队，跳过建队",
+          "then": [
+            {
+              "kind": "op",
+              "flow_id": "create_team",
+              "label": "创建队伍",
+              "delay": 2.0,
+              "done_detail": "已发起创建队伍"
+            },
+            {
+              "kind": "query",
+              "flow_id": "my_team",
+              "label": "查询新建队伍 ID",
+              "delay": 2.0,
+              "extract": {
+                "my_team_raw": {
+                  "path": "data",
+                  "type": "any",
+                  "default": ""
+                }
+              },
+              "success_set": {
+                "my_team_id": {
+                  "func": "coalesce",
+                  "args": [
+                    {
+                      "func": "json_get_default",
+                      "args": [
+                        "{my_team_raw}",
+                        "code",
+                        ""
+                      ]
+                    },
+                    ""
+                  ]
+                }
+              },
+              "detail": "当前队伍 ID：{my_team_id}"
+            },
+            {
+              "kind": "set",
+              "label": "同步队长队伍缓存",
+              "hidden": true,
+              "when": [
+                {
+                  "var": "team_mode",
+                  "op": "eq",
+                  "value": "local_leader"
+                },
+                {
+                  "var": "my_team_id",
+                  "op": "exists"
+                }
+              ],
+              "set": {
+                "team_cached": {
+                  "func": "escort_remember_team",
+                  "args": [
+                    "{account_id}",
+                    "{my_team_id}",
+                    "{team_partner}"
+                  ]
+                }
+              }
+            }
+          ],
+          "else": []
+        }
+      ]
+    },
+    {
+      "kind": "op",
+      "flow_id": "escort_high",
+      "label": "高级运镖（消耗疲劳 100 点）",
+      "expect_done": true,
+      "delay": 3.0,
+      "done_detail": "高级运镖已发起",
+      "already_detail": "高级运镖今日已完成/次数已用完，跳过",
+      "soft_error": true,
+      "soft_error_kinds": [
+        "not_eligible",
+        "already_done"
+      ],
+      "soft_error_detail": "高级运镖跳过：{error}"
+    },
+    {
+      "kind": "op",
+      "flow_id": "escort_mid",
+      "label": "中级运镖（消耗疲劳 50 点）",
+      "expect_done": true,
+      "delay": 3.0,
+      "done_detail": "中级运镖已发起",
+      "already_detail": "中级运镖今日已完成/次数已用完，跳过",
+      "soft_error": true,
+      "soft_error_kinds": [
+        "not_eligible",
+        "already_done"
+      ],
+      "soft_error_detail": "中级运镖跳过：{error}"
+    },
+    {
+      "kind": "op",
+      "flow_id": "escort_low",
+      "label": "初级运镖（在线 30 分钟）",
+      "expect_done": true,
+      "delay": 3.0,
+      "done_detail": "初级运镖已发起",
+      "already_detail": "初级运镖今日已完成/次数已用完，跳过",
+      "soft_error": true,
+      "soft_error_kinds": [
+        "not_eligible",
+        "already_done"
+      ],
+      "soft_error_detail": "初级运镖跳过：{error}"
+    },
+    {
+      "kind": "op",
+      "flow_id": "team_bonus",
+      "label": "队伍幸运加成",
+      "expect_done": true,
+      "delay": 3.0,
+      "done_detail": "队伍幸运加成已领取",
+      "already_detail": "队伍幸运加成已领取或条件未满足，跳过",
+      "soft_error": true,
+      "soft_error_kinds": [
+        "not_eligible",
+        "already_done"
+      ],
+      "soft_error_detail": "队伍幸运加成跳过：{error}"
+    },
+    {
+      "kind": "query",
+      "flow_id": "ticket",
+      "label": "查询抽奖次数",
+      "readonly": true,
+      "delay": 1.0,
+      "extract": {
+        "ticket_raw": {
+          "path": "data",
+          "type": "any",
+          "default": ""
+        }
+      },
+      "success_set": {
+        "ticket_count": {
+          "func": "safe_int",
+          "args": [
+            {
+              "func": "json_get_default",
+              "args": [
+                "{ticket_raw}",
+                "remain",
+                0
+              ]
+            },
+            0
+          ]
+        }
+      },
+      "detail": "剩余抽奖次数：{ticket_count}"
+    },
+    {
+      "kind": "repeat",
+      "label": "抽奖券抽奖",
+      "count_var": "ticket_count",
+      "index_var": "lottery_index",
+      "delay": 3.0,
+      "break_detail": "抽奖中止（第 {lottery_index} 次）：需先组队",
+      "steps": [
+        {
+          "flow_id": "lottery",
+          "label": "第 {lottery_index} 次抽奖",
+          "expect_done": true,
+          "delay": 3.0,
+          "done_detail": "第 {lottery_index} 次抽奖已执行",
+          "already_detail": "第 {lottery_index} 次抽奖已完成，跳过",
+          "break_codes": [
+            "请先组队",
+            "请先完成组队",
+            "没有队伍",
+            "未加入队伍",
+            "队伍不存在"
+          ],
+          "soft_error": true,
+          "soft_error_kinds": [
+            "already_done",
+            "not_eligible"
+          ],
+          "soft_error_detail": "第 {lottery_index} 次抽奖跳过：{error}"
+        }
+      ]
+    },
+    {
+      "kind": "set",
+      "label": "准备任务列表",
+      "set": {
+        "task_list": [
+          {
+            "flow": "task_0",
+            "label": "我的-初"
+          },
+          {
+            "flow": "task_1",
+            "label": "我的-中"
+          },
+          {
+            "flow": "task_2",
+            "label": "我的-高"
+          },
+          {
+            "flow": "task_3",
+            "label": "队友-初"
+          },
+          {
+            "flow": "task_4",
+            "label": "队友-中"
+          },
+          {
+            "flow": "task_5",
+            "label": "队友-高"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "foreach",
+      "label": "任务状态查询",
+      "list_var": "task_list",
+      "item_var": "task_item",
+      "steps": [
+        {
+          "kind": "query",
+          "flow_id": "{task_item.flow}",
+          "label": "查询任务 {task_item.label}",
+          "extract": {
+            "task_raw": {
+              "path": "data",
+              "type": "any",
+              "default": ""
+            }
+          },
+          "detail": "任务 {task_item.label}：{task_raw}"
+        }
+      ]
+    }
+  ]
+}

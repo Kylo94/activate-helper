@@ -44,8 +44,8 @@ src/
     │   ├── config_loader.py       # JSON 配置加载与校验（ide / http）
     │   ├── configured_ide.py      # IDE 配置驱动执行引擎
     │   ├── configured_http.py     # HTTP 配置驱动执行引擎
-    │   ├── builtin/               # 免费内置 Python 适配器（白名单内）
-    │   └── definitions/*.json     # 免费内置活动定义（白名单内）
+    │   ├── builtin/               # 内置免费活动注册入口（寄存器，配置驱动活动由 definitions 生成）
+    │   └── definitions/*.json     # 免费内置活动定义（白名单内，全部由 JSON 声明）
     ├── ui/                        # Web UI（NiceGUI）
     │   ├── app.py                 # 页面注册与启动入口
     │   ├── services.py            # UI 服务层（复用业务逻辑 + 二维码会话）
@@ -82,8 +82,8 @@ cli.run / UI 后台线程
        ├─ preflight_session：按活动 required_sessions 检查对应渠道，仅拦失效渠道
        ├─ 解密登录态 + 扩展凭证、构造 ActivityContext
        ├─ get_activity(code)
-       │    ├─ 内置/配置活动 → definitions/*.json 或 builtin/（免费白名单内）
-       │    └─ get_paid_activity(code) → activities/remote.py 从本地付费插件缓存动态导入
+       │    ├─ 内置免费活动 → definitions/*.json（全部配置驱动）
+       │    └─ 服务端付费活动 → activities/remote.py 从本地活动包缓存（JSON 定义或 .py 插件）动态导入
        ├─ [可选] RoleBindingService 读取道聚城角色
        ├─ Activity.run()
        │    ├─ JSON 活动 → _execute_steps() 逐条执行（两套引擎共用）
