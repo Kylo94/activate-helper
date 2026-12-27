@@ -33,6 +33,9 @@ class Connector:
     path_hints: tuple[str, ...] = ()
     # 活动/请求需要的账号凭证：主态 skey、道聚城 openid/access_token、扩展凭证键名等
     credentials: tuple[str, ...] = ()
+    # 录制参数里敏感/账号相关字段 -> 定义中的占位符（如 token -> {helper_token}）；
+    # 生成草稿时按这里的映射替换，未登记的敏感参数直接丢弃，避免把真实凭证写进定义
+    param_placeholders: dict[str, str] = field(default_factory=dict)
     default_auth: str = "none"
     request_defaults: dict[str, Any] = field(default_factory=dict)
     # 该平台无法用纯 HTTP 稳定探测/调用（需要浏览器原语或人工前置）
@@ -195,10 +198,20 @@ register(
         domains=("dzhu.qq.com",),
         path_hints=("/zangyi/",),
         credentials=("helper_userId", "helper_token", "helper_roleId"),
-        default_auth="none",
+        default_auth="helper_hmac",
+        param_placeholders={
+            "token": "{helper_token}",
+            "userId": "{helper_userId}",
+            "uin": "{uin}",
+            "areaId": "{service_id}",
+            "serverId": "{service_id}",
+            "originalRoleId": "{role_id}",
+            "serverName": "{service_name}",
+            "roleName": "{role_name}",
+        },
         request_defaults={"headers": {"User-Agent": _BROWSER_UA}},
-        notes="dzhu.qq.com 藏易/分享活动接口；需助手三件套凭证，"
-        "verify 头与角色参数需按助手活动逻辑计算，纯配置暂不能自动签名。",
+        notes="dzhu.qq.com 藏易/分享活动接口；助手三件套凭证 + Clsq-Verify 头"
+        "（auth=helper_hmac），写请求需角色参数（模板 require_role 解析）。",
     )
 )
 

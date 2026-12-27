@@ -17,6 +17,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import parse_qs, parse_qsl, urlencode, urlparse, urlsplit, urlunsplit
 
 from app.activities.platform.connectors import Connector, detect
 
@@ -62,7 +63,51 @@ _SENSITIVE_HEADER_HINTS = (
     "secret",
     "sign",
 )
-_SENSITIVE_FIELD_HINTS = ("token", "skey", "cookie", "secret", "password", "ticket")
+_SENSITIVE_FIELD_HINTS = (
+    "token",
+    "skey",
+    "cookie",
+    "secret",
+    "password",
+    "ticket",
+    "session",
+    "openid",
+    "authorization",
+)
+# 未在连接器 param_placeholders 里登记映射时，这些参数直接从草稿里丢弃
+_DROP_IF_UNMAPPED_FIELDS = frozenset(
+    {"uin", "userid", "user_id", "openid", "token", "ticket", "getnavuastr"}
+)
+# 这些查询参数只用于页面登录/角色定位，不能留在 page_url 或 Referer 里
+_SENSITIVE_QUERY_KEYS = _DROP_IF_UNMAPPED_FIELDS | {
+    "areaid",
+    "serverid",
+    "originalroleid",
+    "servername",
+    "rolename",
+    "access_token",
+    "skey",
+    "ticket",
+    "roleid",
+    "role_id",
+    "uniqueroleid",
+}
+_ACTION_LABELS = {
+    "getinfo": "查询活动状态",
+    "taskcomplete": "完成任务",
+    "pickuptaskreward": "领取任务奖励",
+    "pickupcumreward": "领取累计奖励",
+    "lottery": "抽奖",
+    "exchange": "兑换奖励",
+    "start": "开始挑战",
+    "pick": "选择鉴宝",
+    "giftlist": "查询礼包",
+    "reissue": "补发奖励",
+    "signin": "每日签到",
+    "claim": "领取奖励",
+    "receive": "领取奖励",
+    "draw": "抽奖",
+}
 _CONNECTOR_TEMPLATES = {
     "forum": "forum_cookie",
     "start": "start_activity",
@@ -286,8 +331,23 @@ _DROP_HEADERS = frozenset(
         "upgrade-insecure-requests",
         # 录制里是 HeadlessChrome 的 UA，不能带进活动定义；由模板/连接器补正确 UA
         "user-agent",
+        # 助手活动的会话校验头，由 auth=helper_hmac 插件按账号凭证现算
+        "clsq-verify",
     }
 )
+
+
+def sanitize_page_url(url: str) -> str:
+    """去掉页面 URL 里只用于登录/角色定位的查询参数（token/userId/角色等）。"""
+    parts = urlsplit(url or "")
+    if not parts.query:
+        return url
+    kept = [
+        (key, value)
+        for key, value in parse_qsl(parts.query, keep_blank_values=True)
+        if key.lower() not in _SENSITIVE_QUERY_KEYS
+    ]
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(kept), parts.fragment))
 
 
 def _clean_headers(headers: dict[str, str]) -> dict[str, str]:
@@ -298,8 +358,50 @@ def _clean_headers(headers: dict[str, str]) -> dict[str, str]:
             continue
         if lower in _DROP_HEADERS or lower.startswith(("sec-", ":")):
             continue
+        if lower == "referer":
+            value = sanitize_page_url(str(value))
         cleaned[key] = value
     return cleaned
+
+
+def action_name(url: str) -> str:
+    """从 URL 里提取业务动作名（?r=treasure/getInfo -> getInfo）。"""
+    query = parse_qs(urlparse(url).query)
+    raw = str((query.get("r") or [""])[0])
+    return raw.rsplit("/", 1)[-1] if raw else ""
+
+
+def clean_params(
+    params: dict[str, Any], connector: Connector
+) -> dict[str, Any]:
+    """把录制参数里的凭证替换成占位符，避免真实 token/角色信息写进定义。"""
+    mapping = connector.param_placeholders
+    cleaned: dict[str, Any] = {}
+    for key, value in params.items():
+        text_key = str(key)
+        if text_key in mapping:
+            cleaned[text_key] = mapping[text_key]
+            continue
+        lower = text_key.lower()
+        if lower in _DROP_IF_UNMAPPED_FIELDS or any(
+            hint in lower for hint in _SENSITIVE_FIELD_HINTS
+        ):
+            continue
+        cleaned[text_key] = value
+    return cleaned
+
+
+def label_for(call: ObservedCall, role: str) -> str:
+    """生成可读的步骤名：优先录制标签，其次按动作名映射，最后按角色兜底。"""
+    if call.label:
+        return call.label
+    action = action_name(call.url)
+    mapped = _ACTION_LABELS.get(action.lower())
+    if mapped:
+        if role == "query" and mapped.startswith(("领取", "完成", "抽奖", "兑换")):
+            return f"查询{mapped}"
+        return mapped
+    return "查询活动状态" if role == "query" else "领取奖励"
 
 
 def template_for(connector: Connector) -> str:
@@ -341,7 +443,7 @@ def build_draft(
         spec: dict[str, Any] = {
             "url": call.url,
             "method": method if method in _METHODS else "POST_FORM",
-            "params": dict(call.params),
+            "params": clean_params(call.params, connector),
             "headers": {**_clean_headers(call.headers), **(extra_headers or {})},
             "readonly": role == "query",
         }
@@ -349,7 +451,7 @@ def build_draft(
             spec["body"] = call.body
         spec.update(infer_success(call.response))
         requests[request_name] = spec
-        label = call.label or ("查询活动状态" if role == "query" else "领取奖励")
+        label = label_for(call, role)
         if role == "query":
             extract = (
                 extract_for_paths(call.response, call.extract_paths)
@@ -393,7 +495,7 @@ def build_draft(
         "description": description or f"由录制样本自动生成（平台：{connector.label}）",
         "engine": "http",
         "extends": template_name,
-        "url": page_url or calls[0].url,
+        "url": sanitize_page_url(page_url or calls[0].url),
         "requests": requests,
         "steps": steps,
     }

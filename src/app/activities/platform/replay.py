@@ -41,6 +41,36 @@ def _normalize_params(params: Any) -> dict[str, str]:
     return {str(key): str(value) for key, value in params.items()}
 
 
+# 这些参数在定义里由占位符/认证插件按账号现填，回放时只要求键存在，不比较值
+_VOLATILE_PARAM_KEYS = frozenset(
+    {
+        "token",
+        "userid",
+        "user_id",
+        "uin",
+        "areaid",
+        "serverid",
+        "originalroleid",
+        "servername",
+        "rolename",
+        "openid",
+        "access_token",
+        "skey",
+        "ticket",
+    }
+)
+
+
+def _params_match(recorded: dict[str, str], wanted: dict[str, str]) -> bool:
+    """定义渲染出的参数必须与录制样本一致；录制里的页面噪音参数可多出来。"""
+    for key, value in wanted.items():
+        if key.lower() in _VOLATILE_PARAM_KEYS:
+            continue
+        if key not in recorded or recorded[key] != value:
+            return False
+    return True
+
+
 class ReplayHttp:
     """按录制样本回放响应；找不到匹配样本时抛 ``ActivityError``。"""
 
@@ -53,24 +83,27 @@ class ReplayHttp:
         self, method: str, url: str, params: Any = None
     ) -> dict[str, Any]:
         wanted = _normalize_params(params)
+        candidates: list[int] = []
         for index, call in enumerate(self._calls):
-            if self._used[index]:
-                continue
             if str(call.get("url") or "") != url:
                 continue
             recorded_method = str(call.get("method") or "").upper()
             if recorded_method and recorded_method != method:
                 continue
             recorded_params = _normalize_params(call.get("params"))
-            if recorded_params and wanted and not all(
-                wanted.get(key) == value for key, value in recorded_params.items()
-            ):
+            if recorded_params and wanted and not _params_match(recorded_params, wanted):
                 continue
-            self._used[index] = True
+            candidates.append(index)
+        # 优先消费未用过的样本；同一请求被重复调用（如多次查询状态）时复用已用样本
+        chosen = next((index for index in candidates if not self._used[index]), None)
+        if chosen is None and candidates:
+            chosen = candidates[0]
+        if chosen is not None:
+            self._used[chosen] = True
             self.calls.append(
                 {"method": method, "url": url, "params": _normalize_params(params)}
             )
-            return call
+            return self._calls[chosen]
         raise ActivityError(f"回放样本缺少匹配响应: {method} {url}")
 
     def _response_json(self, call: dict[str, Any]) -> dict[str, Any]:

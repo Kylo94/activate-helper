@@ -881,3 +881,221 @@ def test_readonly_replay_reports_when_nothing_readonly_executed() -> None:
     assert result.kind == "readonly_skipped"
     assert result.trace == []
     assert "没有可执行的只读请求" in result.message
+
+
+def _zangyi_login_har() -> str:
+    """合成一份「带登录态」的藏易活动录制：token/角色参数在表单、URL 与 Referer 里。"""
+    page = (
+        "https://dzhu.qq.com/fe/dnf/sword-campaign/dz_share/dz_fmbbu0ilmg1c/"
+        "?share=1&gameId=10014&token=SECRET_TOKEN&userId=SECRET_UID&uin=SECRET_UIN"
+        "&areaId=13&serverId=13&originalRoleId=64523510&roleName=SECRET_ROLE"
+    )
+    headers = [
+        {"name": "Referer", "value": page},
+        {"name": "Clsq-Verify", "value": "SECRET_VERIFY"},
+        {"name": "User-Agent", "value": "Mozilla/5.0 HeadlessChrome/159.0.0.0"},
+        {"name": "Content-Type", "value": "application/x-www-form-urlencoded"},
+    ]
+    common = (
+        "gameId=10014&cCurrentGameId=10014&activityId=1064&source=dz&areaId=13"
+        "&serverId=13&originalRoleId=64523510&userId=SECRET_UID&token=SECRET_TOKEN"
+        "&uin=SECRET_UIN"
+    )
+    get_info = {
+        "result": 0,
+        "returnCode": 0,
+        "data": {
+            "remainTimes": 4,
+            "stone": 5290,
+            "taskList": [
+                {"id": "treasure_times_login", "title": "登录游戏", "status": 0},
+                {"id": "treasure_times_visit", "title": "进入活动页面", "status": 2},
+                {"id": "treasure_times_share", "title": "分享活动", "status": 1},
+            ],
+        },
+    }
+    entries = [
+        _har_entry(page, resource_type="document", mime="text/html", text="<html></html>"),
+        _har_entry(
+            "https://dzhu.qq.com/zangyi/activity/act?r=treasure/getInfo",
+            method="POST",
+            headers=headers,
+            post={
+                "mimeType": "application/x-www-form-urlencoded",
+                "text": common,
+            },
+            text=json.dumps(get_info, ensure_ascii=False),
+        ),
+        _har_entry(
+            "https://dzhu.qq.com/zangyi/activity/act?r=treasure/taskComplete",
+            method="POST",
+            headers=headers,
+            post={
+                "mimeType": "application/x-www-form-urlencoded",
+                "text": common + "&taskId=treasure_times_share",
+            },
+            text=json.dumps({"result": 0, "returnCode": 0, "data": {}}),
+        ),
+    ]
+    return json.dumps({"log": {"entries": entries}}, ensure_ascii=False)
+
+
+def test_zangyi_login_har_scrubs_credentials_and_resolves_auth() -> None:
+    from app.activities.platform.coverage import check_coverage
+    from app.activities.platform.flow import describe_flow
+    from app.activities.platform.har import parse_har
+
+    raw = _zangyi_login_har()
+    draft = wizard.draft_from_har(raw, "zangyi_login", "藏易登录态实测")
+    text = json.dumps(draft, ensure_ascii=False)
+    for secret in ("SECRET_TOKEN", "SECRET_UID", "SECRET_UIN", "SECRET_VERIFY", "SECRET_ROLE"):
+        assert secret not in text
+    assert "token=" not in draft["url"]
+    query = draft["requests"]["query"]
+    assert query["params"]["token"] == "{helper_token}"
+    assert query["params"]["userId"] == "{helper_userId}"
+    assert query["params"]["areaId"] == "{service_id}"
+    assert query["params"]["originalRoleId"] == "{role_id}"
+    assert "getNavUaStr" not in query["params"]
+    assert "clsq-verify" not in {key.lower() for key in query["headers"]}
+    assert "token=" not in query["headers"]["Referer"]
+    assert draft["requests"]["claim"]["params"]["taskId"] == "treasure_times_share"
+    assert [step["label"] for step in draft["steps"]] == [
+        "查询活动状态",
+        "校验查询活动状态关键字段",
+        "完成任务",
+    ]
+
+    resolved = validate_config_data(json.loads(json.dumps(draft)))
+    assert resolved["require_role"] is True
+    assert resolved["required_credentials"] == [
+        "helper_userId",
+        "helper_token",
+        "helper_roleId",
+    ]
+    for spec in resolved["requests"].values():
+        assert spec["auth"] == "helper_hmac"
+        assert spec["method"] == "POST_FORM"
+
+    imported = parse_har(raw)
+    readonly = replay_activity(draft, imported.to_fixture(), readonly_only=True)
+    assert readonly.ok is True, readonly.message
+    assert [item["flow_id"] for item in readonly.trace] == ["query"]
+    full = replay_activity(draft, imported.to_fixture())
+    assert full.ok is True, full.message
+    assert [item["flow_id"] for item in full.trace] == ["query", "claim"]
+
+    flow = describe_flow(draft)
+    assert [node["order"] for node in flow] == ["1", "2", "3"]
+    assert flow[0]["readonly"] is True
+    assert flow[2]["readonly"] is False
+
+    coverage = check_coverage(draft, imported.to_fixture())
+    assert coverage["ok"] is False
+    assert [item["id"] for item in coverage["actionable_missing"]] == [
+        "treasure_times_login"
+    ]
+    share = next(
+        item for item in coverage["covered_entities"] if item["id"] == "treasure_times_share"
+    )
+    assert share["coverage"] == "explicit"
+
+
+def test_replay_reuses_recorded_response_for_repeated_queries() -> None:
+    call = wizard.ObservedCall.from_dict(FIXTURE["calls"][0])
+    draft = wizard.build_draft("repeat_query", "重复查询", [call])
+    draft["steps"].append(json.loads(json.dumps(draft["steps"][0])))
+    result = replay_activity(draft, FIXTURE, readonly_only=True)
+    assert result.ok is True, result.message
+    assert [item["flow_id"] for item in result.trace] == ["query", "query"]
+
+
+def test_eval_when_supports_dotted_and_indexed_paths() -> None:
+    from app.activities import configured_ide as engine
+
+    variables = {"item": {"status": 1}, "task_list": [{"status": 2}]}
+    assert engine._eval_when({"var": "item.status", "op": "eq", "value": 1}, variables)
+    assert engine._eval_when(
+        [{"var": "task_list[0].status", "op": "eq", "value": 2}], variables
+    )
+    assert not engine._eval_when(
+        {"var": "item.status", "op": "eq", "value": 0}, variables
+    )
+    assert not engine._eval_when({"var": "missing.path", "op": "exists"}, variables)
+
+
+def test_sword_share_flow_example_validates_and_replays() -> None:
+    import copy
+
+    from app.activities.platform.flow import describe_flow
+
+    path = (
+        Path(__file__).resolve().parents[1]
+        / "experiments"
+        / "activity_platform"
+        / "sword_share_flow.json"
+    )
+    config = json.loads(path.read_text(encoding="utf-8"))
+    resolved = validate_config_data(copy.deepcopy(config))
+    assert resolved["require_role"] is True
+    labels = [node["label"] for node in describe_flow(config)]
+    assert labels == [
+        "查询活动状态与鉴宝帖余额",
+        "校验活动状态字段",
+        "完成任务：分享活动",
+        "复查任务状态",
+        "领取任务奖励：分享活动",
+        "确认最终鉴宝帖余额",
+    ]
+    base_params = {
+        "gameId": "10014",
+        "cCurrentGameId": "10014",
+        "activityId": "1064",
+        "source": "dz",
+        "areaId": "13",
+        "serverId": "13",
+        "originalRoleId": "64523510",
+        "userId": "SECRET_UID",
+        "token": "SECRET_TOKEN",
+        "uin": "SECRET_UIN",
+    }
+    fixture = {
+        "calls": [
+            {
+                "url": "https://dzhu.qq.com/zangyi/activity/act?r=treasure/getInfo",
+                "method": "POST_FORM",
+                "params": base_params,
+                "response": {
+                    "result": 0,
+                    "returnCode": 0,
+                    "data": {
+                        "remainTimes": 4,
+                        "stone": 5290,
+                        "taskList": [
+                            {"id": "treasure_times_login", "status": 0},
+                            {"id": "treasure_times_visit", "status": 2},
+                            {"id": "treasure_times_like", "status": 0},
+                            {"id": "treasure_times_share", "status": 0},
+                        ],
+                    },
+                },
+            },
+            {
+                "url": "https://dzhu.qq.com/zangyi/activity/act?r=treasure/taskComplete",
+                "method": "POST_FORM",
+                "params": {**base_params, "taskId": "treasure_times_share"},
+                "response": {"result": 0, "returnCode": 0, "data": {}},
+            },
+            {
+                "url": "https://dzhu.qq.com/zangyi/activity/act?r=treasure/pickUpTaskReward",
+                "method": "POST_FORM",
+                "params": {**base_params, "taskId": "treasure_times_share"},
+                "response": {"result": 0, "returnCode": 0, "data": {"pickUpCount": 1}},
+            },
+        ]
+    }
+    readonly = replay_activity(config, fixture, readonly_only=True)
+    assert readonly.ok is True, readonly.message
+    full = replay_activity(config, fixture)
+    assert full.ok is True, full.message
+    assert len(full.trace) == 5

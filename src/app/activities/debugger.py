@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -95,6 +96,9 @@ class ActivityDebugger:
         self._stack: list[_Frame] = []
         self._prepared = False
         self._count = 0
+        # 可选回调：界面据此实时刷新「完整流程」的进行中/完成状态
+        self.on_start: Callable[[str, str], None] | None = None
+        self.on_trace: Callable[[StepTrace], None] | None = None
 
     def prepare(self) -> None:
         """初始化变量与客户端；时间窗只取当前命中的第一个（调试用）。"""
@@ -198,6 +202,14 @@ class ActivityDebugger:
                 self.variables[frame.index_var] = frame.iteration
 
             kind = str(step.get("kind", "op"))
+            if self.on_start is not None:
+                try:
+                    self.on_start(
+                        engine._render(str(step.get("label", "")), self.variables),
+                        kind,
+                    )
+                except Exception:  # noqa: BLE001  回调异常不能打断调试
+                    pass
             if kind == "repeat":
                 count = engine._repeat_count(step, self.variables)
                 index_var = str(step.get("index_var", "index"))
@@ -286,4 +298,9 @@ class ActivityDebugger:
             if step is None:
                 break
             results.append(step)
+            if self.on_trace is not None:
+                try:
+                    self.on_trace(step)
+                except Exception:  # noqa: BLE001  回调异常不能打断调试
+                    pass
         return results

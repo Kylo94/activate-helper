@@ -174,11 +174,15 @@ def _eval_when(
 
     for cond in conditions:
         name = cond["var"]
-        if name not in variables:
-            return False
-        if not _match_condition(
-            variables[name], cond.get("value"), cond.get("op", "eq")
-        ):
+        if name in variables:
+            value = variables[name]
+        else:
+            # 支持点号/下标路径（如 foreach 里的 item.status、tasks[0].status）
+            try:
+                value = templating.get_path(variables, str(name))
+            except (KeyError, ValueError, TypeError):
+                return False
+        if not _match_condition(value, cond.get("value"), cond.get("op", "eq")):
             return False
     return True
 
