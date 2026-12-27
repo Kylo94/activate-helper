@@ -231,6 +231,14 @@ def _build_parser() -> argparse.ArgumentParser:
         required=True,
         help="存放位置的文件夹路径（实际数据目录为 <target>/.dnf-helper）",
     )
+    data_set_dir = sub.add_parser(
+        "data-set-dir", help="只重新指定数据目录（不复制旧数据，适用于迁移选错位置后修正）"
+    )
+    data_set_dir.add_argument(
+        "--target",
+        required=True,
+        help="存放位置的文件夹路径（实际数据目录为 <target>/.dnf-helper）",
+    )
 
     sched = sub.add_parser(
         "schedule", help="定时领取：设置/取消/查看每日自动执行（与启动器同一套系统计划任务）"
@@ -407,6 +415,14 @@ def _cmd_data_migrate(args: argparse.Namespace) -> int:
     from app.desktop import data_manager
 
     ok, message = data_manager.migrate_data_dir(Path(args.target), on_progress=print)
+    print(message)
+    return 0 if ok else 1
+
+
+def _cmd_data_set_dir(args: argparse.Namespace) -> int:
+    from app.desktop import data_manager
+
+    ok, message = data_manager.set_data_dir(Path(args.target))
     print(message)
     return 0 if ok else 1
 
@@ -790,6 +806,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _cmd_data_clean(args)
         elif args.command == "data-migrate":
             return _cmd_data_migrate(args)
+        elif args.command == "data-set-dir":
+            return _cmd_data_set_dir(args)
         elif args.command == "schedule":
             return _cmd_schedule(args)
         elif args.command == "doctor":

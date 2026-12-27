@@ -838,16 +838,20 @@ class Launcher:
         data_buttons.pack(fill=tk.X)
         _RoundButton(
             data_buttons, text="更改目录并迁移", command=self._migrate_data_async,
-            variant="primary", width=120,
+            variant="primary", width=112,
         ).pack(side=tk.LEFT)
         _RoundButton(
+            data_buttons, text="修改目录", command=self._set_data_dir_async,
+            variant="secondary", width=80,
+        ).pack(side=tk.LEFT, padx=(6, 0))
+        _RoundButton(
             data_buttons, text="清理选中项", command=self._cleanup_data_async,
-            variant="secondary", width=100,
-        ).pack(side=tk.LEFT, padx=(8, 0))
+            variant="secondary", width=92,
+        ).pack(side=tk.LEFT, padx=(6, 0))
         _RoundButton(
             data_buttons, text="重新扫描", command=self._refresh_data_async,
-            variant="ghost", width=90,
-        ).pack(side=tk.LEFT, padx=(8, 0))
+            variant="ghost", width=80,
+        ).pack(side=tk.LEFT, padx=(6, 0))
         _RoundButton(
             data_page, text="重新扫描", command=self._refresh_data_async,
             variant="secondary", width=120,
@@ -1210,6 +1214,42 @@ class Launcher:
                 Path(target), on_progress=stages.append
             )
             return ok, msg
+
+        self._run_in_thread(job, "data_result")
+
+    def _set_data_dir_async(self) -> None:
+        """只重新指定数据目录（不复制旧数据），用于迁移选错位置后重新指定。"""
+        from tkinter import filedialog
+
+        target = filedialog.askdirectory(
+            title="选择存放位置（将在其中新建 .dnf-helper 数据目录，不复制现有数据）"
+        )
+        if not target:
+            return
+        answer = messagebox.askyesno(
+            "修改数据目录",
+            "只重新指定数据目录，不复制现有数据：\n"
+            "· 新目录为空时会以全新数据启动，账号与登录态需重新配置；\n"
+            "· 若该目录下已有 .dnf-helper 数据则会直接沿用；\n"
+            "· 当前目录里的数据不会被删除。\n"
+            "需要重启服务后生效。是否继续？",
+            icon=messagebox.QUESTION,
+        )
+        if not answer:
+            return
+        if self._service.is_running():
+            answer = messagebox.askyesno(
+                "修改数据目录",
+                "主服务正在运行，修改前需要先停止它。是否继续？",
+                icon=messagebox.QUESTION,
+            )
+            if not answer:
+                return
+            self._service.stop()
+        self._status.set("正在修改数据目录…")
+
+        def job() -> tuple[bool, str]:
+            return data_manager.set_data_dir(Path(target))
 
         self._run_in_thread(job, "data_result")
 

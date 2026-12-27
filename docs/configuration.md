@@ -11,7 +11,7 @@
 | `DNF_SECRET_KEY` | 空（留空自动生成） | 登录态加密密钥；留空时首次启动自动生成并保存到数据库同目录的 `secret.key`，后续复用。显式填写需至少 16 位、非占位值 |
 | `DNF_TIMEZONE` | `Asia/Shanghai` | 业务时区，用于「今天/本月」判定与时间窗口 |
 | `DNF_DATABASE_URL` | 源码：项目根 `data/dnf_helper_local.db`；打包版：`~/.dnf-helper/dnf_helper_local.db` | SQLite 路径 |
-| `DNF_USER_DATA_DIR` | 空（源码用项目 `data/`，打包版用 `~/.dnf-helper/`） | 数据根目录（数据库、密钥、登录态、活动定义、热更新与浏览器 profile）；打包版也可在启动器「诊断 → 数据目录」点「更改目录并迁移」，偏好写入 `launcher-prefs.json` 的 `data_dir` 并自动设置该变量；选中的文件夹仅作存放位置，数据会放进其下新建的 `.dnf-helper` 子目录，不与原有文件混合 |
+| `DNF_USER_DATA_DIR` | 空（源码用项目 `data/`，打包版用 `~/.dnf-helper/`） | 数据根目录（数据库、密钥、登录态、活动定义、热更新与浏览器 profile）；打包版也可在启动器「诊断 → 数据目录」点「更改目录并迁移」，偏好写入 `launcher-prefs.json` 的 `data_dir` 并自动设置该变量；选中的文件夹仅作存放位置，数据会放进其下新建的 `.dnf-helper` 子目录，不与原有文件混合；另有「修改目录」/ `data-set-dir` 只重新指定目录而不复制旧数据，用于选错位置后修正 |
 | `DNF_DEFINITIONS_DIR` | 空（用内置定义） | 自定义活动定义目录；容器/打包版建议指向持久卷 |
 | `DNF_SHARE_RELAY_HOST` | 空（自动探测本机网卡 IP） | 扫码回填的中间页访问地址，如 `192.168.1.9:8080` |
 | `DNF_HELPER_APP_SCHEME` | 空（用官方三国活动页 scheme） | 扫码回填页唤起助手 App 的自定义链接 |

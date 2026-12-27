@@ -102,3 +102,80 @@ def test_migrate_rejects_nested_target(tmp_path: Path, monkeypatch) -> None:
     ok, message = data_manager.migrate_data_dir(source / "inside")
     assert ok is False
     assert "内部" in message
+
+
+def test_set_data_dir_only_switches_pref_without_copying(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """「修改目录」只改偏好并新建空数据子目录，不复制旧数据，旧目录原样保留。"""
+    source = tmp_path / "wrong"  # 例如误选到「文档」下的旧数据目录
+    source.mkdir()
+    (source / "dnf_helper_local.db").write_bytes(b"old-db")
+    (source / "unrelated.txt").write_text("keep", encoding="utf-8")
+    monkeypatch.setattr(data_manager, "user_data_dir", lambda: source)
+    monkeypatch.delenv("DNF_USER_DATA_DIR", raising=False)
+    monkeypatch.setattr(
+        data_manager, "pref_path", lambda root=None: (root or source) / "launcher-prefs.json"
+    )
+
+    folder = tmp_path / "target"
+    folder.mkdir()
+    (folder / "my-notes.txt").write_text("keep me", encoding="utf-8")
+    ok, message = data_manager.set_data_dir(folder)
+    assert ok is True, message
+    dest = folder / ".dnf-helper"
+    assert dest.is_dir()
+    assert not (dest / "dnf_helper_local.db").exists()  # 不复制旧数据
+    assert (dest / "launcher-prefs.json").is_file()
+    assert (folder / "my-notes.txt").read_text(encoding="utf-8") == "keep me"
+    prefs = json.loads((source / "launcher-prefs.json").read_text(encoding="utf-8"))
+    assert prefs["data_dir"] == str(dest.resolve())
+    assert (source / "dnf_helper_local.db").read_bytes() == b"old-db"  # 旧数据不动
+    assert "未复制旧数据" in message
+    os.environ.pop("DNF_USER_DATA_DIR", None)
+
+
+def test_set_data_dir_reuses_existing_data_dir(tmp_path: Path, monkeypatch) -> None:
+    source = tmp_path / "wrong"
+    source.mkdir()
+    monkeypatch.setattr(data_manager, "user_data_dir", lambda: source)
+    monkeypatch.delenv("DNF_USER_DATA_DIR", raising=False)
+    monkeypatch.setattr(data_manager, "pref_path", lambda root=None: source / "launcher-prefs.json")
+
+    folder = tmp_path / "target"
+    existing = folder / ".dnf-helper"
+    existing.mkdir(parents=True)
+    (existing / "dnf_helper_local.db").write_bytes(b"existing-db")
+    ok, message = data_manager.set_data_dir(folder)
+    assert ok is True, message
+    assert "沿用" in message
+    assert (existing / "dnf_helper_local.db").read_bytes() == b"existing-db"
+    os.environ.pop("DNF_USER_DATA_DIR", None)
+
+
+def test_set_data_dir_accepts_dot_folder_selected_directly(
+    tmp_path: Path, monkeypatch
+) -> None:
+    source = tmp_path / "wrong"
+    source.mkdir()
+    monkeypatch.setattr(data_manager, "user_data_dir", lambda: source)
+    monkeypatch.delenv("DNF_USER_DATA_DIR", raising=False)
+    monkeypatch.setattr(data_manager, "pref_path", lambda root=None: source / "launcher-prefs.json")
+
+    picked = tmp_path / "custom" / ".dnf-helper"
+    ok, message = data_manager.set_data_dir(picked)
+    assert ok is True, message
+    assert picked.is_dir()
+    assert not (picked / ".dnf-helper").exists()  # 不再嵌套一层
+    os.environ.pop("DNF_USER_DATA_DIR", None)
+
+
+def test_set_data_dir_rejects_location_inside_current_dir(
+    tmp_path: Path, monkeypatch
+) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    monkeypatch.setattr(data_manager, "user_data_dir", lambda: source)
+    ok, message = data_manager.set_data_dir(source / "inside")
+    assert ok is False
+    assert "内部" in message

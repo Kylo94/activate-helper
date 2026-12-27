@@ -301,8 +301,12 @@ def migration_dest(target: Path) -> Path:
 
     选中的文件夹只作为父目录，数据统一放进其下的 ``.dnf-helper`` 子目录，
     避免复制过去的数据库、密钥、配置与目标文件夹里原有文件混在一起。
+    若用户直接选中了名为 ``.dnf-helper`` 的目录，则直接把它当作数据目录。
     """
-    return target.expanduser().resolve() / APP_DIR_NAME
+    resolved = target.expanduser().resolve()
+    if resolved.name == APP_DIR_NAME:
+        return resolved
+    return resolved / APP_DIR_NAME
 
 
 def migrate_data_dir(
@@ -381,4 +385,51 @@ def migrate_data_dir(
     return True, (
         f"已迁移 {copied} 个文件到新建的数据目录 {dest}"
         "（旧目录已保留，确认无误后可在数据清理中删除）"
+    )
+
+
+def set_data_dir(target: Path) -> tuple[bool, str]:
+    """只切换数据目录偏好，不复制旧数据（「修改目录」/ 重新指定数据目录）。
+
+    与迁移一样，``target`` 是存放位置：实际数据目录为其下的 ``.dnf-helper``
+    子目录（选中同名目录则直接使用）。新目录为空时会以全新数据启动（账号、
+    登录态需重新配置）；若该子目录里已有数据则直接沿用。旧目录原样保留不动。
+    调用方须先停止后台主服务，重启后生效。
+    """
+    source = user_data_dir().expanduser().resolve()
+    parent = target.expanduser().resolve()
+    dest = migration_dest(parent)
+    if parent == Path(parent.anchor):
+        return False, "不能把系统根目录设为数据目录的存放位置"
+    if source == dest:
+        return False, "新目录与当前目录相同"
+    if source in dest.parents:
+        return False, "存放位置不能在当前数据目录内部（请换一个文件夹）"
+    if dest in source.parents:
+        return False, "不能把父目录设为数据目录（会包含当前目录）"
+    if dest.exists() and not dest.is_dir():
+        return False, f"目标位置已存在同名文件：{dest}"
+    try:
+        os.makedirs(parent, exist_ok=True)
+        probe = parent / ".write-test"
+        probe.write_bytes(b"ok")
+        probe.unlink()
+        dest.mkdir(exist_ok=True)
+    except OSError as exc:
+        return False, f"目标文件夹不可写：{exc}"
+
+    has_data = any(dest.iterdir())
+    prefs = _read_prefs(pref_path(source))
+    prefs[DATA_DIR_PREF_KEY] = str(dest)
+    _write_prefs(pref_path(source), prefs)
+    _write_prefs(pref_path(dest), prefs)
+    os.environ["DNF_USER_DATA_DIR"] = str(dest)
+    if has_data:
+        return True, (
+            f"已将数据目录修改为 {dest}（未复制旧数据，将沿用该目录里已有的数据；"
+            "重启后生效）"
+        )
+    return True, (
+        f"已将数据目录修改为新建的 {dest}（未复制旧数据：新目录为空，账号与登录态需重新配置；"
+        "重启后生效）"
     )
