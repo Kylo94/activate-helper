@@ -9,7 +9,7 @@
 | 标签 | 用途 |
 | --- | --- |
 | `kylo94c/activate_helper:latest` | Compose 默认拉取，始终指向最近一次成功构建 |
-| `kylo94c/activate_helper:X.Y.Z` | 固定版本，回滚或复现时改用此标签（如 `3.0.0`） |
+| `kylo94c/activate_helper:X.Y.Z` | 固定版本，回滚或复现时改用此标签（如 `6.0.0`） |
 
 前置条件：仓库 Settings → Secrets and variables → Actions 配置 `DOCKERHUB_USERNAME`（用户名）与 `DOCKERHUB_TOKEN`（Access Token，勿用账号密码）。tag 版本必须与 `pyproject.toml` 的 `version` 一致，否则 workflow 主动失败；手动触发（workflow_dispatch）按当前 pyproject 版本构建推送。
 
@@ -191,7 +191,7 @@ uv run pyinstaller --noconfirm --clean \
 
 通用步骤（小版本和大版本都要做）：
 
-1. 完成改动并按项目规则推算版本，同步 `README.md` / `pyproject.toml` / `uv.lock` / `CHANGELOG.md`；
+1. 完成改动并按项目规则推算版本：先改 `pyproject.toml` 的 `[project].version` 并运行 `uv lock` 同步 `uv.lock`，再执行 `make version-sync` 自动同步 `README.md` 与文档/配置中的版本声明，最后补写 `CHANGELOG.md` 最新条目；
 2. 提交并推送 `master`；按惯例打 tag 并推送（小版本 tag 只作版本存档，不触发打包）：
 
    ```bash
@@ -201,4 +201,18 @@ uv run pyinstaller --noconfirm --clean \
 
 3. 小版本：在 `.dnf-license-server/` 执行 `./client_publish.sh` 发布客户端热更新；大版本：打开仓库 Actions 页面确认「发布打包版本」与「构建并推送 Docker 镜像」运行状态，构建完成后 Release 自动发布、镜像推送到 Docker Hub。
 
-发布 workflow 在 `.github/workflows/release.yml`，Docker workflow 在 `.github/workflows/docker.yml`，两者都只由大版本 tag（`v[0-9]+.0.0`，如 `v3.0.0`）触发，小版本 tag 不会触发整包打包或镜像构建；也都支持在 Actions 页面手动触发（`workflow_dispatch`，按 `pyproject.toml` 当前版本构建并发布，用于需要临时重打整包的场景）；日常 push 不会发 Release 或推镜像。
+发布 workflow 在 `.github/workflows/release.yml`，Docker workflow 在 `.github/workflows/docker.yml`，两者都只由大版本 tag（`v[0-9]+.0.0`，如 `v6.0.0`）触发，小版本 tag 不会触发整包打包或镜像构建；也都支持在 Actions 页面手动触发（`workflow_dispatch`，按 `pyproject.toml` 当前版本构建并发布，用于需要临时重打整包的场景）；日常 push 不会发 Release 或推镜像。
+
+## 版本号同步
+
+版本号**唯一真源**是 `pyproject.toml` 的 `[project].version`，运行时 `APP_VERSION` 也由它自动读取。所有需要随版本变化的声明都登记在 `packaging/sync_version.py` 的 `RULES` 中，分两类：
+
+- `full`（当前完整版本，如 `6.0.16`）：`README.md` 的「当前版本」、`CHANGELOG.md` 最新条目、`uv.lock` 项目版本。
+- `major`（当前大版本 `X.0.0`，如 `6.0.0`）：整包文件名与 Docker 镜像标签示例——因为只有 `vX.0.0` 会触发 Release 与镜像推送，小版本没有对应产物标签。
+
+```bash
+make version-check   # 校验所有声明，不一致时返回非零（pytest 也会自动执行）
+make version-sync    # 自动同步所有可修复位置，CHANGELOG/uv.lock 需人工或 uv lock 维护
+```
+
+新增「当前版本」或「版本示例」类声明时，必须同步在 `RULES` 中登记规则，否则不会被自动校验；历史归档（如 `docs/change-summary.md`）、发布历史（`CHANGELOG.md` 旧条目、Git tag）与测试 mock 版本不属于同步范围，不得纳入规则。

@@ -9,7 +9,7 @@ name: 构建并推送 Docker 镜像
 on:
   push:
     tags:
-      # 只匹配 v<主版本>.0.0，如 v3.0.0；小版本 tag 不触发镜像构建。
+      # 只匹配 v<主版本>.0.0，如 v6.0.0；小版本 tag 不触发镜像构建。
       - "v[0-9]+.0.0"
   workflow_dispatch:
 

@@ -119,6 +119,7 @@ class StartDnfCloudWelfareActivity(Activity):
         claimable: list[str] = []
         received: list[str] = []
         counts: dict[int, int] = {}
+        skip_reasons: dict[str, int] = {}
         for task_id in ids:
             task = tasks[task_id]
             name = str(task.get("name") or task_id)
@@ -128,8 +129,12 @@ class StartDnfCloudWelfareActivity(Activity):
             counts[code] = counts.get(code, 0) + 1
             if code == sc.TASK_STATUS_YES:
                 claimable.append(task_id)
-            elif code == sc.TASK_STATUS_RECEIVED:
-                received.append(task_id)
+                emit(name, "success", label)
+            else:
+                if code == sc.TASK_STATUS_RECEIVED:
+                    received.append(task_id)
+                skip_reasons[label] = skip_reasons.get(label, 0) + 1
+                emit(name, "skipped", label)
         summary_parts = [
             f"{label} {counts[code]} 项"
             for code, label in _STATUS_LABELS.items()
@@ -157,8 +162,10 @@ class StartDnfCloudWelfareActivity(Activity):
                     raise
                 if exc.kind in (ErrorKind.ALREADY_DONE, ErrorKind.NOT_ELIGIBLE):
                     skipped += 1
-                    details.append(f"{name} 跳过：{_reason(exc)}")
-                    emit(f"领取-{name}", "skipped", _reason(exc))
+                    reason = _reason(exc)
+                    skip_reasons[reason] = skip_reasons.get(reason, 0) + 1
+                    details.append(f"{name} 跳过：{reason}")
+                    emit(f"领取-{name}", "skipped", reason)
                     continue
                 failed.append(f"{name}: {exc}")
                 emit(f"领取-{name}", "failed", str(exc))
@@ -222,7 +229,11 @@ class StartDnfCloudWelfareActivity(Activity):
                 details=details + failed,
             )
 
-        message = f"START 云游戏福利处理完成：领取 {claimed} 项，跳过 {skipped} 项"
+        skip_parts = [
+            f"{reason} {count} 项" for reason, count in skip_reasons.items() if count
+        ]
+        skip_detail = f"（{'，'.join(skip_parts)}）" if skip_parts else ""
+        message = f"START 云游戏福利处理完成：领取 {claimed} 项，跳过 {skipped} 项{skip_detail}"
         details.append(message)
-        emit("任务领奖", "success", f"领取 {claimed} 项，跳过 {skipped} 项")
+        emit("任务领奖", "success", f"领取 {claimed} 项，跳过 {skipped} 项{skip_detail}")
         return ActivityResult(True, message, details=details)

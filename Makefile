@@ -1,4 +1,4 @@
-.PHONY: install lint type test run qr
+.PHONY: install lint type test run qr version-check version-sync
 
 install:
 	uv sync
@@ -17,3 +17,9 @@ run:
 
 qr:
 	uv sync --group qr
+
+version-check:
+	uv run python packaging/sync_version.py --check
+
+version-sync:
+	uv run python packaging/sync_version.py --fix
