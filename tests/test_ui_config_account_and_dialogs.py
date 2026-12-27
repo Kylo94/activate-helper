@@ -25,7 +25,8 @@ def test_accounts_page_marks_current_config_account() -> None:
     src = _src("pages/accounts_page.py")
     assert "当前配置账号：#{aid} {name}" in src
     assert 'ui.label("配置账号").classes("ah-section-title")' in src
-    assert "点下方账号卡片可切换" in src
+    assert "点账号卡片切换" in src
+    assert "拖拽卡片左边的手柄可调整顺序" in src
     assert 'holder["account_meta"]' in src
 
 

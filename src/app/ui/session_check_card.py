@@ -6,8 +6,8 @@
 
 设计要点：
 
-- 工作台只给结论：每个账号一行，账号名用颜色代表整体登录态，不再展开
-  skey/道聚城/助手三路明细；「具体哪路失效」只在账号页显示。
+- 工作台只给结论：每个账号一张紧凑卡片，卡内只保留「QQ 登录态 / 道具城 /
+  助手」三个状态小框；点击查看或去账号页处理具体哪路失效。
 - 手动触发，头部只保留一个「一键检测」按钮（检测全部账号），每行另有单账号
   「检测」按钮；进页面显示上次结果。
 - 全部账号平铺展示（问题账号前置），不再折叠；明细区 220px 封顶滚动。
@@ -29,6 +29,7 @@ from app.accounts import (
     list_accounts,
     load_credentials_for_run,
     load_session_cookies,
+    order_accounts,
 )
 from app.config import Settings, get_settings
 from app.core.timeutil import now_in_tz
@@ -393,6 +394,38 @@ def status_cell(health: services.AccountHealth, key: str) -> tuple[str, str, str
     )
 
 
+_BOX_CHANNELS = (
+    ("QQ 登录态", "skey"),
+    ("道具城", "qc"),
+    ("助手", "helper"),
+)
+
+
+def channel_boxes(
+    health: services.AccountHealth,
+) -> list[tuple[str, str, str, str]]:
+    """工作台卡片内的三个状态小框：(标题, 状态文案, 颜色类, 悬停详情)。"""
+    if health.stale:
+        detail = "凭证已变更，点「检测」重新探测"
+        return [("QQ 登录态", "待复检", _STATUS_CLASS[STATUS_UNKNOWN], detail),
+                ("道具城", "待复检", _STATUS_CLASS[STATUS_UNKNOWN], detail),
+                ("助手", "待复检", _STATUS_CLASS[STATUS_UNKNOWN], detail)]
+    if health.error:
+        return [("QQ 登录态", "失败", _STATUS_CLASS[STATUS_UNKNOWN], health.error),
+                ("道具城", "失败", _STATUS_CLASS[STATUS_UNKNOWN], health.error),
+                ("助手", "失败", _STATUS_CLASS[STATUS_UNKNOWN], health.error)]
+    boxes: list[tuple[str, str, str, str]] = []
+    for label, key in _BOX_CHANNELS:
+        text, css, detail = status_cell(health, key)
+        boxes.append((label, text, css, detail))
+    return boxes
+
+
+def status_box_class(css_class: str) -> str:
+    """状态颜色类 → 小框样式（正常绿、失效红、未知灰）。"""
+    return {"text-positive": "is-ok", "text-negative": "is-bad"}.get(css_class, "")
+
+
 def role_cell(health: services.AccountHealth) -> tuple[str, str, str]:
     """返回绑定角色格的 (文案, 颜色类, 悬停详情)。"""
     if health.role is None:
@@ -452,39 +485,39 @@ def render(settings: Settings) -> None:
         )
 
     def one_row(health: services.AccountHealth) -> None:
-        # 工作台只给整体结论：状态点 + 徽标代表整体登录态，具体哪路失效只在账号页显示。
-        badge_text, badge_css = overall_badge(health)
+        # 紧凑卡片：名称 + 操作，下面只放 QQ 登录态 / 道具城 / 助手三个小框
+        hint = ""
         if health.stale:
             hint = "凭证已变更，旧结论已作废，点「检测」重新探测"
         elif health.session and not health.session.overall_ok:
             hint = relogin_hint(health.session)
-        else:
-            hint = ""
-        tile_cls = "ah-session-tile" + (" is-bad" if badge_css == "text-negative" else "")
+        tile_cls = "ah-session-tile" + (" is-bad" if health.needs_attention else "")
         with ui.element("div").classes(tile_cls):
-            with ui.element("div").classes("ah-session-tile-top"):
-                ui.element("span").classes(f"ah-dot {status_dot_class(badge_css)}".strip())
-                with ui.column().classes("gap-0 min-w-0 flex-1"):
-                    ui.label(health.name).classes("ah-session-name").tooltip(
-                        hint or "点击「检测」重新探测该账号登录态"
-                    )
-                    ui.label(f"#{health.account_id}").classes("ah-session-id")
-                ui.label(badge_text).classes(
-                    f"ah-badge ah-session-badge {badge_pill_class(badge_css)}".strip()
+            with ui.element("div").classes("ah-session-tile-head"):
+                ui.label(health.name).classes("ah-session-name").tooltip(
+                    hint or "点击「检测」重新探测该账号登录态"
                 )
-            if hint:
-                ui.label(hint).classes("ah-session-hint")
-            with ui.element("div").classes("ah-session-tile-actions"):
-                ui.button(
-                    "检测", icon="verified_user",
-                    on_click=lambda h=health: do_one(h),
-                ).classes("ah-btn").props("flat dense size=sm").tooltip(
-                    "只检测这个账号的登录态（只读）"
-                )
-                if health.needs_attention:
+                ui.label(f"#{health.account_id}").classes("ah-session-id")
+                with ui.element("div").classes("ah-session-tile-actions"):
                     ui.button(
-                        "去处理", icon="login", on_click=lambda h=health: go_fix(h),
-                    ).classes("ah-btn").props("flat dense size=sm color=negative")
+                        icon="refresh",
+                        on_click=lambda h=health: do_one(h),
+                    ).classes("ah-btn").props("flat dense round size=sm").tooltip(
+                        "只检测这个账号的登录态（只读）"
+                    )
+                    if health.needs_attention:
+                        ui.button(
+                            "去处理", icon="login", on_click=lambda h=health: go_fix(h),
+                        ).classes("ah-btn").props("flat dense size=sm color=primary no-caps")
+            with ui.element("div").classes("ah-session-boxes"):
+                for label, text, css, detail in channel_boxes(health):
+                    with ui.element(
+                        "div"
+                    ).classes(f"ah-mini {status_box_class(css)}".strip()):
+                        ui.label(label).classes("ah-mini-label")
+                        val = ui.label(text).classes("ah-mini-val")
+                        if detail:
+                            val.tooltip(detail)
 
     def go_fix(health: services.AccountHealth) -> None:
         # 先把目标账号设为选中，否则跳到账号页操作的还是原账号
@@ -494,9 +527,8 @@ def render(settings: Settings) -> None:
     def render_rows(healths: list[services.AccountHealth], checked_at: str) -> None:
         current_ids = {a.id for a in list_accounts()}
         visible = [h for h in healths if h.account_id in current_ids]
-        # 问题账号前置，但全部平铺展示，不再折叠正常账号。
-        attention, normal = split_healths(visible)
-        ordered = attention + normal
+        # 严格按账号页拖拽保存的顺序展示同一批账号（不再按问题前置打乱）
+        ordered = order_accounts(visible, key=lambda h: h.account_id)
         detail = holder.get("detail")
         # detail 是常用的 div 容器（ui.element），不能用 ui.column 判定，否则
         # 检测完成后不刷新行与汇总，界面会一直停在「正在检测…」。

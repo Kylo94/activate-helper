@@ -135,10 +135,16 @@ def test_card_flat_rows_no_fold_and_keeps_check_buttons() -> None:
     # 全部平铺，不再有「其余 N 个正常账号」折叠区
     assert "其余 {len(normal)} 个正常账号" not in source
     assert "ui.expansion" not in source
-    # 行内单账号检测 + 整体徽标
+    # 行内单账号检测 + 三路状态小框（卡片只保留 QQ 登录态 / 道具城 / 助手）
     assert "def do_one" in source
     assert "on_click=lambda h=health: do_one(h)" in source
-    assert "overall_badge(health)" in source
+    assert "channel_boxes(health)" in source
+    assert "ah-session-boxes" in source
+    assert '"QQ 登录态"' in source and '"道具城"' in source and '"助手"' in source
+    # 账号顺序跟随账号页拖拽保存的顺序
+    assert "order_accounts(visible, key=lambda h: h.account_id)" in source
+    # 旧的点状+徽标布局已移除
+    assert "ah-session-hint" not in source
     # 检测完成后的刷新不能因容器类型判定（div vs ui.column）被跳过而卡在「正在检测…」
     assert "isinstance(detail, ui.column)" not in source
     assert 'if detail is None or not hasattr(detail, "clear"):' in source
@@ -296,3 +302,20 @@ def test_workbench_accounts_and_header_share_health_channel() -> None:
     assert "notify_session_health_changed" in accounts_src
     assert "verify_state" not in accounts_src
     assert "def subscribe_session_health" in state_src
+
+
+def test_channel_boxes_show_three_compact_statuses() -> None:
+    """工作台卡片只保留 QQ 登录态 / 道具城 / 助手三个小框。"""
+    boxes = session_check_card.channel_boxes(_health(1, qc=STATUS_INVALID))
+    assert [b[0] for b in boxes] == ["QQ 登录态", "道具城", "助手"]
+    assert [b[1] for b in boxes] == ["有效", "失效", "有效"]
+    assert [b[2] for b in boxes] == ["text-positive", "text-negative", "text-positive"]
+    stale = _health(2)
+    stale.stale = True
+    stale.session = None
+    assert [b[1] for b in session_check_card.channel_boxes(stale)] == ["待复检"] * 3
+    failed = services.AccountHealth(account_id=3, name="账号3", error="超时")
+    assert [b[1] for b in session_check_card.channel_boxes(failed)] == ["失败"] * 3
+    assert session_check_card.status_box_class("text-negative") == "is-bad"
+    assert session_check_card.status_box_class("text-positive") == "is-ok"
+    assert session_check_card.status_box_class("ah-muted") == ""

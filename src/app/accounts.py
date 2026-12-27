@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from sqlalchemy import delete, select
@@ -43,6 +43,79 @@ def parse_cookie_string(raw: str) -> dict[str, str]:
 def list_accounts() -> list[GameAccount]:
     with create_session() as db:
         return list(db.execute(select(GameAccount).order_by(GameAccount.id)).scalars())
+
+
+ACCOUNT_ORDER_FILENAME = "account_order.json"
+
+
+def load_account_order() -> list[int]:
+    """读取用户拖拽保存的账号展示顺序（账号 id 列表）；缺失/损坏返回空列表。"""
+    from app.paths import user_data_dir
+
+    try:
+        raw = (user_data_dir() / ACCOUNT_ORDER_FILENAME).read_text(encoding="utf-8")
+        data = json.loads(raw)
+    except (OSError, ValueError, TypeError):
+        return []
+    if not isinstance(data, list):
+        return []
+    order: list[int] = []
+    for item in data:
+        try:
+            value = int(item)
+        except (TypeError, ValueError):
+            continue
+        if value > 0 and value not in order:
+            order.append(value)
+    return order
+
+
+def save_account_order(account_ids: Iterable[int]) -> list[int]:
+    """保存账号展示顺序（忽略重复与非法值）；写入失败不抛错。"""
+    from app.paths import user_data_dir
+
+    order: list[int] = []
+    for item in account_ids:
+        try:
+            value = int(item)
+        except (TypeError, ValueError):
+            continue
+        if value > 0 and value not in order:
+            order.append(value)
+    try:
+        path = user_data_dir() / ACCOUNT_ORDER_FILENAME
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(order), encoding="utf-8")
+    except OSError:
+        pass
+    return order
+
+
+def order_accounts[T](
+    records: Iterable[T], key: Callable[[T], int] | None = None
+) -> list[T]:
+    """按用户保存的顺序排列（账号页拖拽/工作台总览共用）。
+
+    未记录顺序的新账号按原相对顺序排在已记录账号之后；记录里已删除的
+    账号 id 会被忽略。
+    """
+    items = list(records)
+    get_id = key or (lambda item: int(item.id))  # type: ignore[attr-defined]
+    order = load_account_order()
+    if not order:
+        return items
+    rank = {aid: index for index, aid in enumerate(order)}
+    fallback = len(order)
+    return [
+        item
+        for _idx, item in sorted(
+            enumerate(items),
+            key=lambda pair: (
+                rank.get(get_id(pair[1]), fallback + pair[0]),
+                pair[0],
+            ),
+        )
+    ]
 
 
 _MAIN_ACCOUNT_WORDS = ("大号", "主号", "主力", "主账号")

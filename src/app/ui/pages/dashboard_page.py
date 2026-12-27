@@ -17,6 +17,7 @@ from typing import Any
 
 from nicegui import run, ui
 
+from app.accounts import order_accounts
 from app.config import Settings
 from app.ui import navigation, services, session_check_card, state
 from app.ui.async_utils import spawn
@@ -826,6 +827,7 @@ def render(settings: Settings) -> None:
         synced = state.run_account_ids()
         if synced != run_ids:
             run_ids[:] = synced
+        account_rows[:] = order_accounts(services_list_accounts())
         sync_run_account_menu()
         render_grid()
 
@@ -843,7 +845,8 @@ def render(settings: Settings) -> None:
     session_check_card.render(settings)
 
     # 操作栏置顶：运行账号（点开带复选框的菜单）/ 全选 / 全不选 / 中止 / 开始执行
-    account_rows = services_list_accounts()
+    # 与账号页拖拽保存的顺序一致
+    account_rows = order_accounts(services_list_accounts())
     syncing_run_accounts = {"active": False}
 
     def apply_run_accounts(value: list[int]) -> None:

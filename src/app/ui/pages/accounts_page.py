@@ -18,7 +18,12 @@ from typing import Any
 
 from nicegui import context, run, ui
 
-from app.accounts import default_config_account_id, list_accounts
+from app.accounts import (
+    default_config_account_id,
+    list_accounts,
+    order_accounts,
+    save_account_order,
+)
 from app.config import Settings
 from app.session_verify import (
     STATUS_INVALID,
@@ -1066,7 +1071,7 @@ def render(settings: Settings) -> None:
         if not isinstance(area, ui.element):
             return
         area.clear()
-        rows = list_accounts()
+        rows = order_accounts(list_accounts())
         if not rows:
             with area:
                 ui.label("暂无账号，点上方「添加账号」创建").classes(
@@ -1078,11 +1083,59 @@ def render(settings: Settings) -> None:
             # 走全局 state：其他页面与顶部状态灯同步；本页由 sync_selected 刷新
             state.set_selected_account_id(aid)
 
+        def dragged_id(evt: Any) -> int:
+            args = getattr(evt, "args", None)
+            if isinstance(args, dict):
+                try:
+                    return int(args.get("dragged") or 0)
+                except (TypeError, ValueError):
+                    return 0
+            return 0
+
+        def on_drop(target_id: int, evt: Any) -> None:
+            """拖拽结束：把被拖账号移动到目标账号的位置并持久化顺序。"""
+            dragged = dragged_id(evt)
+            if not dragged or dragged == target_id:
+                return
+            current = [a.id for a in order_accounts(list_accounts())]
+            if dragged not in current or target_id not in current:
+                return
+            current.remove(dragged)
+            current.insert(current.index(target_id), dragged)
+            save_account_order(current)
+            refresh_accounts()
+            # 工作台登录态总览与账号页共用同一顺序
+            state.notify_session_health_changed()
+
         with area:
             for a in rows:
                 is_sel = a.id == selected["id"]
                 item_cls = "ah-account-item" + (" is-selected" if is_sel else "")
-                with ui.element("div").classes(item_cls):
+                drag_js = (
+                    "(e) => { if (!(e.target && e.target.closest && "
+                    "e.target.closest('.ah-account-drag'))) { e.preventDefault(); return; } "
+                    f"e.dataTransfer.setData('text/plain', '{a.id}'); "
+                    "e.dataTransfer.effectAllowed = 'move'; }"
+                )
+                drop_js = (
+                    "(e) => { e.preventDefault(); "
+                    "const id = parseInt(e.dataTransfer.getData('text/plain'), 10); "
+                    "emit({ dragged: id || 0 }); }"
+                )
+                card = ui.element("div").classes(item_cls).props('draggable="true"')
+                card.on("dragstart", js_handler=drag_js)
+                card.on(
+                    "dragover",
+                    js_handler="(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }",
+                )
+                card.on(
+                    "drop",
+                    lambda evt, tid=a.id: on_drop(tid, evt),
+                    js_handler=drop_js,
+                )
+                with card:
+                    with ui.element("div").classes("ah-account-drag").tooltip("按住拖拽调整顺序"):
+                        ui.icon("drag_indicator", size="18px")
                     with ui.element("div").classes("ah-account-pick").on(
                         "click", lambda _, aid=a.id: on_pick(aid)
                     ):
@@ -1092,6 +1145,8 @@ def render(settings: Settings) -> None:
                                 "当前配置账号" if is_sel else "点此切换到该账号"
                             )
                             ui.label(f"#{a.id}").classes("ah-account-item-id")
+                    if is_sel:
+                        ui.label("当前").classes("ah-account-current")
                     ui.button(
                         icon="delete", on_click=lambda aid=a.id: confirm_delete(aid)
                     ).classes("ah-account-item-del ah-btn").props(
@@ -1991,7 +2046,10 @@ def render(settings: Settings) -> None:
                 ui.label("")
                 .classes("text-caption ah-muted q-ml-xs")
                 .style("white-space:normal")
-                .tooltip("下方凭证、登录与登录态检测都作用于这个账号；点下方账号卡片可切换")
+                .tooltip(
+                    "下方凭证、登录与登录态检测都作用于这个账号；点账号卡片切换，"
+                    "拖拽卡片左边的手柄可调整顺序（工作台登录态总览同步按此排序）"
+                )
             )
             ui.space()
             ui.button("添加账号", icon="add", on_click=open_add_dialog).classes("ah-btn").props(
