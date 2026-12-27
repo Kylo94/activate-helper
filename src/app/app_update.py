@@ -16,7 +16,7 @@ import json
 import shutil
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -33,9 +33,11 @@ __all__ = [
     "FULL_UPGRADE_NOTICE",
     "SyncResult",
     "UpdateCheck",
+    "UpdateHistory",
     "apply_payload",
     "boot_supported",
     "check_update",
+    "fetch_history",
     "full_upgrade_required",
     "local_info",
     "local_version",
@@ -116,6 +118,15 @@ class UpdateCheck:
     full_upgrade: bool = False
 
 
+@dataclass(frozen=True)
+class UpdateHistory:
+    """服务端热更新历史列表（新→旧）；失败时 reason 给出原因，不抛错。"""
+
+    ok: bool
+    entries: list[dict[str, Any]] = field(default_factory=list)
+    reason: str = ""
+
+
 def _read_active(base_dir: Path) -> dict[str, Any] | None:
     try:
         data = json.loads((base_dir / _ACTIVE_FILE).read_text(encoding="utf-8"))
@@ -138,11 +149,21 @@ def boot_supported() -> bool:
     return bool(sys.argv) and Path(sys.argv[0]).stem == "boot_main"
 
 
+_EMPTY_LOCAL_INFO: dict[str, Any] = {
+    "version": 0,
+    "client_version": "",
+    "files": 0,
+    "synced_at": "",
+    "notes": "",
+    "notes_full": "",
+}
+
+
 def local_info() -> dict[str, Any]:
-    """当前已安装的热更新信息；未安装返回 version=0。"""
+    """当前已安装的热更新信息；未安装返回 version=0（附带更新说明供历史弹窗展示）。"""
     data = _read_active(overlay_base_dir())
     if not data:
-        return {"version": 0, "client_version": "", "files": 0}
+        return dict(_EMPTY_LOCAL_INFO)
     raw_manifest = data.get("manifest")
     manifest: dict[str, Any] = raw_manifest if isinstance(raw_manifest, dict) else {}
     try:
@@ -152,12 +173,14 @@ def local_info() -> dict[str, Any]:
     client_version = str(data.get("client_version") or manifest.get("client_version") or "")
     if _bundle_older_than_client(client_version):
         # 旧客户端留下的降级覆盖包：既不再展示，也不作为本地版本参与比较。
-        return {"version": 0, "client_version": "", "files": 0, "synced_at": ""}
+        return dict(_EMPTY_LOCAL_INFO)
     return {
         "version": version if version > 0 else 0,
         "client_version": client_version,
         "files": len(manifest.get("files", {})) if isinstance(manifest.get("files"), dict) else 0,
         "synced_at": str(data.get("synced_at") or ""),
+        "notes": str(manifest.get("notes") or ""),
+        "notes_full": str(manifest.get("notes_full") or ""),
     }
 
 
@@ -365,7 +388,7 @@ def check_update(
         if needs_full:
             reason = f"客户端 {APP_VERSION} 需整包升级；{FULL_UPGRADE_NOTICE}"
         return UpdateCheck(reason=reason, local_version=local, full_upgrade=needs_full)
-    raw_notes = data.get("notes") or manifest.get("notes")
+    raw_notes = manifest.get("notes_full") or data.get("notes") or manifest.get("notes")
     return UpdateCheck(
         available=True,
         version=int(manifest.get("version", 0)),
@@ -375,6 +398,59 @@ def check_update(
         notes_full=clean_notes(raw_notes),
         full_upgrade=needs_full,
     )
+
+
+def fetch_history(
+    settings: Settings, *, timeout: float | None = None, limit: int = 100
+) -> UpdateHistory:
+    """只读拉取服务端热更新历史（新→旧）；免费接口，失败返回原因不抛错。"""
+    try:
+        url = _server_url(settings)
+    except ValueError as exc:
+        return UpdateHistory(ok=False, reason=str(exc))
+    try:
+        resp = requests.get(
+            f"{url}/api/v1/client-bundle/history",
+            params={"limit": limit},
+            timeout=timeout or settings.http_timeout,
+        )
+    except requests.RequestException as exc:
+        return UpdateHistory(ok=False, reason=f"连接授权服务器失败：{exc}")
+    if resp.status_code == 404:
+        return UpdateHistory(ok=False, reason="服务端暂不支持查询历史更新")
+    if resp.status_code != 200:
+        return UpdateHistory(ok=False, reason=f"服务端返回 {resp.status_code}")
+    try:
+        data = resp.json()
+    except ValueError:
+        return UpdateHistory(ok=False, reason="服务端响应不是合法 JSON")
+    raw_items = data.get("items") if isinstance(data, dict) else None
+    entries: list[dict[str, Any]] = []
+    for raw in raw_items if isinstance(raw_items, list) else []:
+        if not isinstance(raw, dict):
+            continue
+        try:
+            version = int(raw.get("version") or 0)
+        except (TypeError, ValueError):
+            continue
+        if version <= 0:
+            continue
+        try:
+            files = int(raw.get("files") or 0)
+        except (TypeError, ValueError):
+            files = 0
+        entries.append(
+            {
+                "version": version,
+                "client_version": str(raw.get("client_version") or ""),
+                "notes": str(raw.get("notes") or ""),
+                "notes_full": str(raw.get("notes_full") or ""),
+                "files": files,
+                "published_at": str(raw.get("published_at") or ""),
+            }
+        )
+    entries.sort(key=lambda item: int(item["version"]), reverse=True)
+    return UpdateHistory(ok=True, entries=entries)
 
 
 def sync(

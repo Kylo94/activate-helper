@@ -45,8 +45,8 @@ def read_version() -> str:
     return match.group(1)
 
 
-def release_notes(version: str) -> str:
-    """从 CHANGELOG 对应版本提取一行简短更新内容（与服务端 client_publish.sh 一致）。"""
+def _changelog_lines(version: str) -> list[str]:
+    """提取 CHANGELOG 对应版本的条目行（保留条目顺序，去掉标题行）。"""
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8", errors="replace")
     match = re.search(
         rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## |\Z)", text, re.S | re.M
@@ -59,10 +59,29 @@ def release_notes(version: str) -> str:
                 lines.append(stripped[2:].strip())
             elif stripped and not stripped.startswith("#"):
                 lines.append(stripped)
+    return lines
+
+
+def _clean_markdown(raw: str) -> str:
+    cleaned = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", raw)
+    return cleaned.replace("`", "").replace("**", "")
+
+
+def release_notes(version: str) -> str:
+    """从 CHANGELOG 对应版本提取一行简短更新内容（与服务端 client_publish.sh 一致）。"""
+    lines = [_clean_markdown(line) for line in _changelog_lines(version)]
     body = "；".join(lines[:1]).strip()
-    body = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", body)
-    body = body.replace("`", "").replace("**", "")
     return body[:80] + ("…" if len(body) > 80 else "")
+
+
+def release_notes_full(version: str) -> str:
+    """完整更新说明（多行条目），写入 release_notes.txt 供更新历史与弹窗展示。"""
+    lines = [
+        cleaned
+        for cleaned in (_clean_markdown(line).strip() for line in _changelog_lines(version))
+        if cleaned
+    ]
+    return "\n".join(f"- {line}" for line in lines)[:4000]
 
 
 def git_dirty_files() -> list[str]:
@@ -221,6 +240,7 @@ def main(argv: list[str] | None = None) -> int:
 
     version = read_version()
     notes = release_notes(version)
+    full_notes = release_notes_full(version) or notes
 
     if version.endswith(".0") and not args.force:
         print(
@@ -243,7 +263,7 @@ def main(argv: list[str] | None = None) -> int:
         tmp_path = Path(tmp)
         stage = tmp_path / "stage"
         stage.mkdir()
-        staged = stage_bundle(stage, notes)
+        staged = stage_bundle(stage, full_notes)
         hashes = local_hashes(stage, staged)
         tar_path = tmp_path / "bundle.tar"
         with tarfile.open(tar_path, "w") as tar:

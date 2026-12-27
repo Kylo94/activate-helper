@@ -400,6 +400,96 @@ def test_check_update_returns_full_multiline_notes(
     assert "\n" not in check.notes
 
 
+def test_fetch_history_normalizes_and_sorts_entries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """更新历史接口：按版本倒序、字段规范化，非法条目过滤。"""
+    settings = SimpleNamespace(http_timeout=5.0)
+    monkeypatch.setattr(license_mod, "_server_url", lambda _s: "https://example.test")
+    seen: dict[str, Any] = {}
+
+    def fake_get(url: str, **kwargs: Any) -> Any:
+        seen["url"] = url
+        seen["params"] = kwargs.get("params")
+        return SimpleNamespace(
+            status_code=200,
+            json=lambda: {
+                "items": [
+                    {"version": 50, "client_version": "6.1.4", "notes": "旧", "files": 130},
+                    {"version": 52, "client_version": "6.1.6", "notes": "新",
+                     "notes_full": "- 完整说明", "files": 132,
+                     "published_at": "2026-12-27T22:00:00"},
+                    {"version": 0, "notes": "坏"},
+                    "not-a-dict",
+                ]
+            },
+        )
+
+    monkeypatch.setattr(app_update.requests, "get", fake_get)
+    result = app_update.fetch_history(settings, timeout=3.0, limit=20)
+    assert result.ok is True
+    assert [item["version"] for item in result.entries] == [52, 50]
+    assert result.entries[0]["client_version"] == "6.1.6"
+    assert result.entries[0]["notes_full"] == "- 完整说明"
+    assert result.entries[0]["files"] == 132
+    assert result.entries[0]["published_at"] == "2026-12-27T22:00:00"
+    assert seen["url"] == "https://example.test/api/v1/client-bundle/history"
+    assert seen["params"] == {"limit": 20}
+
+
+def test_fetch_history_reports_errors_without_raising(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = SimpleNamespace(http_timeout=5.0)
+    monkeypatch.setattr(license_mod, "_server_url", lambda _s: "https://example.test")
+    monkeypatch.setattr(
+        app_update.requests,
+        "get",
+        lambda *_a, **_kw: SimpleNamespace(status_code=404, json=lambda: {}),
+    )
+    missing = app_update.fetch_history(settings)
+    assert missing.ok is False
+    assert "不支持" in missing.reason and missing.entries == []
+
+    def boom(*_a: Any, **_kw: Any) -> Any:
+        raise app_update.requests.RequestException("timeout")
+
+    monkeypatch.setattr(app_update.requests, "get", boom)
+    failed = app_update.fetch_history(settings)
+    assert failed.ok is False
+    assert "连接授权服务器失败" in failed.reason
+
+    def unauthorized(*_a: Any, **_kw: Any) -> Any:
+        return SimpleNamespace(status_code=500, json=lambda: {})
+
+    monkeypatch.setattr(app_update.requests, "get", unauthorized)
+    assert "500" in app_update.fetch_history(settings).reason
+
+
+def test_local_info_includes_notes_for_history_dialog(
+    tmp_path: Path,
+    keypair: tuple[str, Ed25519PrivateKey],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """本机已安装热更新的说明随 local_info 返回，供更新历史补齐当前版本。"""
+    pub, private = keypair
+    base = tmp_path / "app_update"
+    files = {"app/__init__.py": "VALUE = 1\n"}
+    _write_overlay(base, files, private, version=3, client_version=_CLIENT_VERSION)
+    active = json.loads((base / "active.json").read_text(encoding="utf-8"))
+    active["manifest"]["notes"] = "短摘要"
+    active["manifest"]["notes_full"] = "- 完整说明"
+    active["synced_at"] = "2026-12-27T22:00:00"
+    (base / "active.json").write_text(json.dumps(active), encoding="utf-8")
+    monkeypatch.setattr(app_update, "overlay_base_dir", lambda: base)
+    monkeypatch.setattr(app_update, "APP_VERSION", _CLIENT_VERSION)
+    info = app_update.local_info()
+    assert info["version"] == 3
+    assert info["notes"] == "短摘要"
+    assert info["notes_full"] == "- 完整说明"
+    assert info["synced_at"] == "2026-12-27T22:00:00"
+
+
 def test_apply_payload_prunes_old_versions_numerically(
     tmp_path: Path, keypair: tuple[str, Ed25519PrivateKey]
 ) -> None:

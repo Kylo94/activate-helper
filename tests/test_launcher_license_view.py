@@ -133,8 +133,10 @@ def test_launcher_usage_notice_is_readonly() -> None:
     """启动器「使用须知」按钮只读展示共享正文，不重走倒计时门槛。"""
     src = inspect.getsource(launcher.Launcher._show_usage_notice)
     assert "USAGE_NOTICE_PARAGRAPHS" in src
-    assert 'state="disabled"' in src
+    assert "_show_text_modal" in src
     assert "mark_agreed" not in src
+    modal_src = inspect.getsource(launcher.Launcher._show_text_modal)
+    assert 'state="disabled"' in modal_src
 
 
 def test_launcher_activation_no_longer_requires_local_qq() -> None:

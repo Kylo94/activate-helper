@@ -32,6 +32,15 @@ def test_release_notes_strips_markdown_markup() -> None:
     assert len(notes) <= 81
 
 
+def test_release_notes_full_keeps_multiline_entries() -> None:
+    mod = _load()
+    full = mod.release_notes_full(mod.read_version())
+    assert full
+    assert "\n- " in full  # 完整说明保留多条更新条目
+    assert "**" not in full and "`" not in full
+    assert len(full) <= 4000
+
+
 def test_sources_cover_src_app_and_pyproject() -> None:
     mod = _load()
     rels = mod.collect_files()

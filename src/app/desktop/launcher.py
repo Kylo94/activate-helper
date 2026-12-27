@@ -27,7 +27,7 @@ from pathlib import Path
 from tkinter import messagebox, ttk
 from typing import Any
 
-from app.core.constants import SUPPORT_QQ_GROUP, USAGE_NOTICE_PARAGRAPHS
+from app.core.constants import APP_VERSION, SUPPORT_QQ_GROUP, USAGE_NOTICE_PARAGRAPHS
 from app.desktop import (
     browser_manager,
     data_manager,
@@ -270,17 +270,30 @@ class _RoundButton(tk.Canvas):
 
 
 class _Pill(tk.Canvas):
-    """圆角状态胶囊：用于版本号与服务状态，支持动态改文案与配色。"""
+    """圆角状态胶囊：用于版本号与服务状态；传入 command 时可点击（如版本徽章）。"""
 
-    def __init__(self, parent: Any, text: str = "", fg: str = _COLOR_MUTED,
-                 bg: str = _COLOR_IDLE_BG) -> None:
+    def __init__(
+        self,
+        parent: Any,
+        text: str = "",
+        fg: str = _COLOR_MUTED,
+        bg: str = _COLOR_IDLE_BG,
+        command: Callable[[], None] | None = None,
+    ) -> None:
         self._canvas_bg = _parent_bg(parent)
         super().__init__(
             parent, width=80, height=24, bd=0, highlightthickness=0,
             background=self._canvas_bg,
         )
         self._text, self._fg, self._bg = text, fg, bg
+        self._command = command
+        self._hover = False
         self.bind("<Configure>", lambda _e: self._draw())
+        if command is not None:
+            self.configure(cursor="hand2")
+            self.bind("<Button-1>", self._on_click)
+            self.bind("<Enter>", self._on_enter)
+            self.bind("<Leave>", self._on_leave)
         self.set(text=text, fg=fg, bg=bg)
 
     def set(self, *, text: str, fg: str = _COLOR_MUTED, bg: str = _COLOR_IDLE_BG) -> None:
@@ -290,11 +303,26 @@ class _Pill(tk.Canvas):
         self.configure(width=max(60, width))
         self._draw()
 
+    def _on_click(self, _event: Any) -> None:
+        if self._command is not None:
+            self._command()
+
+    def _on_enter(self, _event: Any) -> None:
+        if self._command is not None:
+            self._hover = True
+            self._draw()
+
+    def _on_leave(self, _event: Any) -> None:
+        if self._command is not None:
+            self._hover = False
+            self._draw()
+
     def _draw(self) -> None:
         self.delete("all")
         w, h = max(self.winfo_width(), 1), max(self.winfo_height(), 1)
+        outline = self._fg if (self._hover and self._command is not None) else ""
         _round_rect(self, 0.5, 0.5, w - 0.5, h - 0.5, h / 2,
-                    fill=self._bg, outline="")
+                    fill=self._bg, outline=outline)
         self.create_text(w / 2, h / 2, text=self._text, fill=self._fg,
                          font=_font(9, "bold"))
 
@@ -336,6 +364,100 @@ def configure_window(root: Any, geometry: str = WINDOW_SIZE) -> None:
     y = max(0, (screen_h - height) // 2)
     root.geometry(f"{width}x{height}+{x}+{y}")
     root.resizable(False, False)
+
+
+def center_window(window: Any, width: int, height: int) -> None:
+    """把弹窗摆到屏幕正中心；未指定位置时 Tk 默认会从左上角弹出。"""
+    try:
+        screen_w, screen_h = window.winfo_screenwidth(), window.winfo_screenheight()
+    except Exception:  # noqa: BLE001 - 测试替身可能没有屏幕信息
+        window.geometry(f"{width}x{height}")
+        return
+    x = max(0, (screen_w - width) // 2)
+    y = max(0, (screen_h - height) // 2)
+    window.geometry(f"{width}x{height}+{x}+{y}")
+
+
+def _bind_mousewheel(window: Any, target: Any) -> None:
+    """把滚轮事件绑定到整个弹窗，鼠标停在卡片/文字上也能滚动。"""
+
+    def on_wheel(event: Any) -> None:
+        delta = getattr(event, "delta", 0)
+        if delta:
+            steps = int(-delta / 120) or (-1 if delta > 0 else 1)
+            target.yview_scroll(steps, "units")
+        elif getattr(event, "num", None) == 4:
+            target.yview_scroll(-3, "units")
+        elif getattr(event, "num", None) == 5:
+            target.yview_scroll(3, "units")
+
+    window.bind("<MouseWheel>", on_wheel)
+    window.bind("<Button-4>", on_wheel)
+    window.bind("<Button-5>", on_wheel)
+
+
+def _format_history_time(text: str) -> str:
+    """把 ISO 发布时间格式化为「YYYY-MM-DD HH:MM」，解析不了时原样截断。"""
+    raw = str(text or "").strip().replace("T", " ")
+    if not raw:
+        return ""
+    match = re.match(r"(\d{4}-\d{2}-\d{2})(?:\s+(\d{2}:\d{2}))?", raw)
+    if not match:
+        return raw[:16]
+    date, clock = match.group(1), match.group(2)
+    return f"{date} {clock}" if clock else date
+
+
+def _format_history_notes(entry: dict[str, Any]) -> str:
+    """把一条历史记录的更新说明（优先完整说明）整理成可阅读文本。"""
+    from app.update_notes import clean_notes
+
+    raw = str(entry.get("notes_full") or entry.get("notes") or "").strip()
+    if not raw:
+        return ""
+    cleaned = clean_notes(raw, limit=1200)
+    if "\n" not in cleaned and cleaned.startswith("• "):
+        return cleaned[2:]
+    return cleaned
+
+
+def merge_history_entries(
+    entries: list[dict[str, Any]], local: dict[str, Any] | None = None
+) -> tuple[list[dict[str, Any]], int]:
+    """合并服务端历史与本地已安装版本（版本号倒序；本地版本缺失时补进列表）。"""
+    merged: dict[int, dict[str, Any]] = {}
+    for item in entries:
+        try:
+            version = int(item.get("version") or 0)
+        except (TypeError, ValueError):
+            continue
+        if version > 0:
+            merged[version] = dict(item)
+    local_version = 0
+    if local:
+        try:
+            local_version = int(local.get("version") or 0)
+        except (TypeError, ValueError):
+            local_version = 0
+        if local_version > 0 and local_version not in merged:
+            merged[local_version] = dict(local)
+    ordered = [merged[version] for version in sorted(merged, reverse=True)]
+    return ordered, local_version
+
+
+def local_history_entry() -> dict[str, Any]:
+    """本机已安装热更新的条目（服务端历史未包含时用于补齐）。"""
+    from app import app_update
+
+    info = app_update.local_info()
+    return {
+        "version": int(info.get("version") or 0),
+        "client_version": str(info.get("client_version") or ""),
+        "notes": str(info.get("notes") or ""),
+        "notes_full": str(info.get("notes_full") or ""),
+        "files": int(info.get("files") or 0),
+        "published_at": str(info.get("synced_at") or ""),
+    }
 
 
 def _checkbutton(
@@ -452,6 +574,11 @@ class Launcher:
         self._license_code_entry: ttk.Entry | None = None
         # 常驻状态带：当前版本徽章与服务状态胶囊，无需切换页面即可查看。
         self._version_badge_label: _Pill | None = None
+        self._app_version = ""
+        self._hot_version = 0
+        # 更新历史弹窗状态（后台拉取结果回来后在 _render_update_history 填充）
+        self._history_view: dict[str, Any] | None = None
+        self._history_seq = 0
         self._sidebar_summary = tk.StringVar(value="客户端：—\n活动包：—\n授权：—")
         self._service_hint = tk.StringVar(value="启动后可打开 Web 界面领取活动")
         self._pages: dict[str, tk.Frame] = {}
@@ -479,6 +606,15 @@ class Launcher:
             lightcolor=_COLOR_PRIMARY,
             darkcolor=_COLOR_PRIMARY,
         )
+        style.configure(
+            "Ah.Vertical.TScrollbar",
+            troughcolor=_COLOR_CARD,
+            background=_COLOR_BORDER,
+            bordercolor=_COLOR_CARD,
+            arrowcolor=_COLOR_MUTED,
+            lightcolor=_COLOR_BORDER,
+            darkcolor=_COLOR_BORDER,
+        )
 
         self.root.configure(background=_COLOR_BG)
         main = tk.Frame(self.root, background=_COLOR_BG)
@@ -503,7 +639,8 @@ class Launcher:
         self._service_label = _Pill(head_top, text="○ 主服务未启动")
         self._service_label.pack(side=tk.RIGHT)
         self._version_badge_label = _Pill(
-            head_top, text="", fg=_COLOR_PRIMARY, bg=_COLOR_PRIMARY_SOFT
+            head_top, text="", fg=_COLOR_PRIMARY, bg=_COLOR_PRIMARY_SOFT,
+            command=self._show_update_history,
         )
         # 环境检测完成后才 pack，避免空胶囊占位；与右侧状态胶囊留出间距
         tk.Label(
@@ -898,13 +1035,15 @@ class Launcher:
                 if kind == "env":
                     self._info.set("\n".join(payload.lines()))
                     self._status.set("环境检测完成")
-                    badge = payload.app_version or ""
-                    if payload.client_hot_update_version > 0:
-                        badge += f" · 热更新 v{payload.client_hot_update_version}"
+                    self._app_version = payload.app_version or ""
+                    self._hot_version = int(payload.client_hot_update_version or 0)
+                    badge = self._app_version
+                    if self._hot_version > 0:
+                        badge += f" · 热更新 v{self._hot_version}"
                     badge_label = self._version_badge_label
                     if badge and badge_label is not None:
                         badge_label.set(
-                            text=f"v{badge}", fg=_COLOR_PRIMARY, bg=_COLOR_PRIMARY_SOFT
+                            text=f"v{badge} ›", fg=_COLOR_PRIMARY, bg=_COLOR_PRIMARY_SOFT
                         )
                         badge_label.pack(side=tk.RIGHT, padx=(0, 8))
                     client_at = (
@@ -976,6 +1115,8 @@ class Launcher:
                     self._finish_update(dict(payload), checking=kind == "update_check")
                 elif kind == "license_state":
                     self._render_license_state(payload)
+                elif kind == "update_history":
+                    self._render_update_history(dict(payload))
                 elif kind == "license_result":
                     ok, message = payload
                     self._status.set(message)
@@ -1264,35 +1405,337 @@ class Launcher:
     def _remove_schedule(self) -> None:
         self._run_in_thread(system_tasks.remove_schedule, "task")
 
+    # ---- 统一弹窗与更新历史 ----
+
+    def _modal_size(self, width: int, height: int) -> tuple[int, int]:
+        """按屏幕大小限制弹窗尺寸，避免小屏溢出。"""
+        try:
+            screen_w = int(self.root.winfo_screenwidth())
+            screen_h = int(self.root.winfo_screenheight())
+        except Exception:  # noqa: BLE001 - 测试替身可能没有屏幕信息
+            return width, height
+        return min(width, max(420, screen_w - 80)), min(height, max(360, screen_h - 120))
+
+    def _create_modal(
+        self, title: str, subtitle: str = "", *, width: int = 600, height: int = 520
+    ) -> tuple[tk.Toplevel, tk.Frame, tk.Frame]:
+        """创建与启动器同风格的居中弹窗：标题区 + 内容区 + 底部按钮区。"""
+        width, height = self._modal_size(width, height)
+        window = tk.Toplevel(self.root)
+        window.withdraw()
+        window.title(title)
+        window.configure(background=_COLOR_BG)
+        window.resizable(False, False)
+        center_window(window, width, height)
+        try:
+            window.transient(self.root)
+        except tk.TclError:
+            pass
+
+        shell = tk.Frame(
+            window, background=_COLOR_CARD,
+            highlightbackground=_COLOR_BORDER, highlightthickness=1, bd=0,
+        )
+        shell.pack(fill=tk.BOTH, expand=True)
+        head = tk.Frame(shell, background=_COLOR_CARD)
+        head.pack(fill=tk.X, padx=18, pady=(16, 0))
+        titles = tk.Frame(head, background=_COLOR_CARD)
+        titles.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        tk.Label(
+            titles, text=title, background=_COLOR_CARD,
+            foreground=_COLOR_TEXT, font=_font(14, "bold"), anchor=tk.W,
+        ).pack(fill=tk.X)
+        if subtitle:
+            tk.Label(
+                titles, text=subtitle, background=_COLOR_CARD,
+                foreground=_COLOR_MUTED, font=_font(9), anchor=tk.W,
+                justify=tk.LEFT, wraplength=width - 110,
+            ).pack(fill=tk.X, pady=(3, 0))
+        _RoundButton(
+            head, text="✕", command=lambda: self._close_modal(window),
+            variant="ghost", width=32, height=30,
+        ).pack(side=tk.RIGHT, padx=(8, 0))
+        tk.Frame(shell, background=_COLOR_BORDER, height=1).pack(
+            fill=tk.X, padx=18, pady=(12, 0)
+        )
+        body = tk.Frame(shell, background=_COLOR_BG)
+        body.pack(fill=tk.BOTH, expand=True, padx=18, pady=12)
+        footer = tk.Frame(shell, background=_COLOR_CARD)
+        footer.pack(fill=tk.X, padx=18, pady=(0, 14))
+        window.protocol("WM_DELETE_WINDOW", lambda: self._close_modal(window))
+        window.bind("<Escape>", lambda _event: self._close_modal(window))
+        window.deiconify()
+        window.lift()
+        try:
+            window.grab_set()
+            window.focus_force()
+        except tk.TclError:
+            pass
+        return window, body, footer
+
+    @staticmethod
+    def _close_modal(window: Any) -> None:
+        try:
+            window.grab_release()
+        except tk.TclError:
+            pass
+        try:
+            window.destroy()
+        except tk.TclError:
+            pass
+
+    def _show_text_modal(
+        self, title: str, text: str, *, subtitle: str = "", width: int = 600, height: int = 520
+    ) -> tk.Toplevel:
+        """只读文本弹窗：与启动器同风格的卡片 + 滚动条 + 关闭按钮，屏幕居中。"""
+        window, body, footer = self._create_modal(title, subtitle, width=width, height=height)
+        frame = tk.Frame(
+            body, background=_COLOR_CARD,
+            highlightbackground=_COLOR_BORDER, highlightthickness=1, bd=0,
+        )
+        frame.pack(fill=tk.BOTH, expand=True)
+        widget = tk.Text(
+            frame, wrap=tk.WORD, relief=tk.FLAT, bd=0, highlightthickness=0,
+            background=_COLOR_CARD, foreground=_COLOR_TEXT, font=_font(10),
+            padx=14, pady=12, spacing1=2, spacing3=5, cursor="arrow",
+            selectbackground=_COLOR_PRIMARY_SOFT, selectforeground=_COLOR_TEXT,
+        )
+        widget.insert("1.0", text)
+        widget.configure(state="disabled")
+        scroll = ttk.Scrollbar(
+            frame, orient=tk.VERTICAL, command=widget.yview,
+            style="Ah.Vertical.TScrollbar",
+        )
+        widget.configure(yscrollcommand=scroll.set)
+        scroll.pack(side=tk.RIGHT, fill=tk.Y, padx=(0, 2), pady=2)
+        widget.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        _bind_mousewheel(window, widget)
+        tk.Label(
+            footer, text="按 Esc 可关闭", background=_COLOR_CARD,
+            foreground=_COLOR_MUTED, font=_font(8),
+        ).pack(side=tk.LEFT)
+        _RoundButton(
+            footer, text="关闭", command=lambda: self._close_modal(window),
+            variant="secondary", width=88,
+        ).pack(side=tk.RIGHT)
+        return window
+
     def _show_schedule_help(self) -> None:
         """弹窗解释定时任务的调度方式、限制与验证方法。"""
-        window = tk.Toplevel(self.root)
-        window.title("定时领取说明")
-        window.geometry("580x420")
-        window.transient(self.root)
-        text = tk.Text(window, wrap=tk.WORD, height=20)
-        text.insert("1.0", system_tasks.SCHEDULE_HELP)
-        text.configure(state="disabled")
-        scroll = ttk.Scrollbar(window, orient=tk.VERTICAL, command=text.yview)
-        text.configure(yscrollcommand=scroll.set)
-        scroll.pack(side=tk.RIGHT, fill=tk.Y)
-        text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(12, 0), pady=12)
-        ttk.Button(window, text="关闭", command=window.destroy).pack(pady=(0, 12))
+        self._show_text_modal(
+            "定时领取说明", system_tasks.SCHEDULE_HELP,
+            subtitle="由系统计划任务执行，不依赖启动器常驻",
+        )
 
     def _show_browser_help(self) -> None:
         """弹窗解释浏览器内核是否必需、何时才需要下载。"""
-        window = tk.Toplevel(self.root)
-        window.title("浏览器内核说明")
-        window.geometry("560x420")
-        window.transient(self.root)
-        text = tk.Text(window, wrap=tk.WORD, height=20)
-        text.insert("1.0", browser_manager.BROWSER_HELP)
-        text.configure(state="disabled")
-        scroll = ttk.Scrollbar(window, orient=tk.VERTICAL, command=text.yview)
-        text.configure(yscrollcommand=scroll.set)
-        scroll.pack(side=tk.RIGHT, fill=tk.Y)
-        text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(12, 0), pady=12)
-        ttk.Button(window, text="关闭", command=window.destroy).pack(pady=(0, 12))
+        self._show_text_modal(
+            "浏览器内核说明", browser_manager.BROWSER_HELP,
+            subtitle="是否必须安装、何时才需要下载内核或驱动",
+        )
+
+    def _close_history(self, window: Any) -> None:
+        view = getattr(self, "_history_view", None)
+        if view is not None and view.get("window") is window:
+            self._history_view = None
+        self._close_modal(window)
+
+    def _show_update_history(self) -> None:
+        """点击顶部版本徽章：弹出居中的更新历史（服务端全部热更新版本 + 本机当前）。"""
+        local = local_history_entry()
+        local_version = int(local.get("version") or 0)
+        app_version = self._app_version or APP_VERSION
+        hot_text = f"热更新 v{local_version}" if local_version > 0 else "尚未安装热更新"
+        subtitle = f"当前客户端 v{app_version} · {hot_text} · 历史记录来自授权服务器"
+        window, body, footer = self._create_modal(
+            "更新历史", subtitle, width=640, height=620
+        )
+        self._history_seq = int(getattr(self, "_history_seq", 0)) + 1
+        seq = self._history_seq
+        host = tk.Frame(body, background=_COLOR_BG)
+        host.pack(fill=tk.BOTH, expand=True)
+        loading = tk.Frame(host, background=_COLOR_BG)
+        loading.pack(fill=tk.BOTH, expand=True)
+        tk.Label(
+            loading, text="正在读取更新历史…", background=_COLOR_BG,
+            foreground=_COLOR_MUTED, font=_font(9),
+        ).pack(pady=(70, 12))
+        progress = ttk.Progressbar(
+            loading, style="Horizontal.TProgressbar", mode="indeterminate", maximum=100
+        )
+        progress.pack(fill=tk.X, padx=48)
+        progress.start(12)
+        self._history_view = {
+            "window": window,
+            "host": host,
+            "progress": progress,
+            "local": local,
+            "seq": seq,
+        }
+        window.protocol("WM_DELETE_WINDOW", lambda: self._close_history(window))
+        window.bind("<Escape>", lambda _event: self._close_history(window))
+        tk.Label(
+            footer, text="按 Esc 可关闭", background=_COLOR_CARD,
+            foreground=_COLOR_MUTED, font=_font(8),
+        ).pack(side=tk.LEFT)
+        _RoundButton(
+            footer, text="关闭", command=lambda: self._close_history(window),
+            variant="secondary", width=88,
+        ).pack(side=tk.RIGHT)
+
+        def job() -> dict[str, Any]:
+            try:
+                from app import app_update
+
+                settings = self._update_settings()
+                result = app_update.fetch_history(settings, timeout=5.0)
+                return {
+                    "seq": seq,
+                    "ok": result.ok,
+                    "entries": result.entries,
+                    "reason": result.reason,
+                }
+            except Exception as exc:  # noqa: BLE001 - 失败在弹窗内友好提示
+                return {
+                    "seq": seq,
+                    "ok": False,
+                    "entries": [],
+                    "reason": f"读取更新历史失败：{exc}",
+                }
+
+        self._run_in_thread(job, "update_history")
+
+    def _render_update_history(self, payload: dict[str, Any]) -> None:
+        """后台拉取历史完成后填充弹窗内容。"""
+        view = getattr(self, "_history_view", None)
+        if view is None or payload.get("seq") != view.get("seq"):
+            return
+        window = view.get("window")
+        try:
+            if not window.winfo_exists():
+                return
+        except Exception:  # noqa: BLE001 - 弹窗可能已被关闭
+            return
+        progress = view.get("progress")
+        if progress is not None:
+            progress.stop()
+        host = view.get("host")
+        if host is None:
+            return
+        for child in list(host.winfo_children()):
+            child.destroy()
+        entries, local_version = merge_history_entries(
+            list(payload.get("entries") or []), view.get("local")
+        )
+        ok = bool(payload.get("ok"))
+        reason = str(payload.get("reason") or "")
+        if not entries:
+            self._render_history_empty(host, "" if ok else reason)
+            return
+        canvas_host = tk.Frame(host, background=_COLOR_BG)
+        canvas_host.pack(fill=tk.BOTH, expand=True)
+        canvas = tk.Canvas(
+            canvas_host, background=_COLOR_BG, highlightthickness=0, bd=0,
+            yscrollincrement=24,
+        )
+        scroll = ttk.Scrollbar(
+            canvas_host, orient=tk.VERTICAL, command=canvas.yview,
+            style="Ah.Vertical.TScrollbar",
+        )
+        inner = tk.Frame(canvas, background=_COLOR_BG)
+        window_id = canvas.create_window((0, 0), window=inner, anchor="nw")
+        canvas.configure(yscrollcommand=scroll.set)
+        scroll.pack(side=tk.RIGHT, fill=tk.Y, padx=(8, 0))
+        canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        inner.bind(
+            "<Configure>", lambda _event: canvas.configure(scrollregion=canvas.bbox("all"))
+        )
+        canvas.bind(
+            "<Configure>", lambda event: canvas.itemconfigure(window_id, width=event.width)
+        )
+        _bind_mousewheel(window, canvas)
+        if not ok and reason:
+            tk.Label(
+                inner, text=f"未能读取服务端历史：{reason}（仅显示本机已知版本）",
+                background=_COLOR_BG, foreground=_COLOR_MUTED, font=_font(8),
+                anchor=tk.W, justify=tk.LEFT, wraplength=520,
+            ).pack(fill=tk.X, padx=12, pady=(8, 0))
+        latest = max((int(item.get("version") or 0) for item in entries), default=0)
+        for entry in entries:
+            self._render_history_card(inner, entry, local_version, latest)
+        tk.Frame(inner, background=_COLOR_BG, height=8).pack(fill=tk.X)
+        canvas.update_idletasks()
+        canvas.configure(scrollregion=canvas.bbox("all"))
+        canvas.yview_moveto(0)
+
+    def _render_history_card(
+        self, parent: tk.Frame, entry: dict[str, Any], local_version: int, latest: int
+    ) -> None:
+        """渲染单条历史版本卡片：版本胶囊 + 客户端版本/日期 + 当前/最新标记 + 说明。"""
+        version = int(entry.get("version") or 0)
+        card = _card(parent, "", fill=tk.X, padx=12, pady=(10, 0))
+        row = tk.Frame(card, background=_COLOR_CARD)
+        row.pack(fill=tk.X)
+        _Pill(
+            row, text=f"v{version}", fg=_COLOR_PRIMARY, bg=_COLOR_PRIMARY_SOFT
+        ).pack(side=tk.LEFT)
+        meta_parts: list[str] = []
+        client_version = str(entry.get("client_version") or "").strip()
+        if client_version:
+            meta_parts.append(f"客户端 v{client_version}")
+        files = int(entry.get("files") or 0)
+        if files:
+            meta_parts.append(f"{files} 个文件")
+        if meta_parts:
+            tk.Label(
+                row, text=" · ".join(meta_parts), background=_COLOR_CARD,
+                foreground=_COLOR_TEXT, font=_font(9, "bold"), anchor=tk.W,
+            ).pack(side=tk.LEFT, padx=(10, 0))
+        is_current = version > 0 and version == local_version
+        is_latest = version > 0 and version == latest
+        badge = ""
+        fg, bg = _COLOR_PRIMARY, _COLOR_PRIMARY_SOFT
+        if is_current and is_latest:
+            badge, fg, bg = "当前 · 最新", _COLOR_SUCCESS, _COLOR_SUCCESS_SOFT
+        elif is_current:
+            badge, fg, bg = "当前版本", _COLOR_SUCCESS, _COLOR_SUCCESS_SOFT
+        elif is_latest:
+            badge = "最新"
+        if badge:
+            _Pill(row, text=badge, fg=fg, bg=bg).pack(side=tk.LEFT, padx=(8, 0))
+        when = _format_history_time(str(entry.get("published_at") or ""))
+        if when:
+            tk.Label(
+                row, text=when, background=_COLOR_CARD, foreground=_COLOR_MUTED,
+                font=_font(8), anchor=tk.E,
+            ).pack(side=tk.RIGHT)
+        notes = _format_history_notes(entry)
+        if notes:
+            tk.Label(
+                card, text=notes, background=_COLOR_CARD, foreground=_COLOR_TEXT,
+                font=_font(9), anchor=tk.W, justify=tk.LEFT, wraplength=500,
+            ).pack(fill=tk.X, pady=(8, 0))
+        else:
+            tk.Label(
+                card, text="（该版本没有更新说明）", background=_COLOR_CARD,
+                foreground=_COLOR_MUTED, font=_font(9), anchor=tk.W,
+            ).pack(fill=tk.X, pady=(8, 0))
+
+    def _render_history_empty(self, host: tk.Frame, message: str) -> None:
+        box = tk.Frame(host, background=_COLOR_BG)
+        box.pack(fill=tk.BOTH, expand=True)
+        _Pill(
+            box, text="更新历史", fg=_COLOR_PRIMARY, bg=_COLOR_PRIMARY_SOFT
+        ).pack(pady=(70, 10))
+        tk.Label(
+            box, text="暂时无法读取更新历史" if message else "暂无更新历史",
+            background=_COLOR_BG, foreground=_COLOR_TEXT, font=_font(11, "bold"),
+        ).pack()
+        detail = message or "客户端发布热更新后，历史版本与更新说明会显示在这里。"
+        tk.Label(
+            box, text=detail, background=_COLOR_BG, foreground=_COLOR_MUTED,
+            font=_font(9), justify=tk.CENTER, wraplength=420,
+        ).pack(padx=30, pady=(8, 0))
 
     def _toggle_autostart(self) -> None:
         enabled = self._autostart.get()
@@ -1504,18 +1947,10 @@ class Launcher:
 
     def _show_usage_notice(self) -> None:
         """只读查看使用须知，复用 Web 门槛的同一份正文。"""
-        window = tk.Toplevel(self.root)
-        window.title("使用须知")
-        window.geometry("580x420")
-        window.transient(self.root)
-        text = tk.Text(window, wrap=tk.WORD, height=20)
-        text.insert("1.0", "\n\n".join(USAGE_NOTICE_PARAGRAPHS))
-        text.configure(state="disabled")
-        scroll = ttk.Scrollbar(window, orient=tk.VERTICAL, command=text.yview)
-        text.configure(yscrollcommand=scroll.set)
-        scroll.pack(side=tk.RIGHT, fill=tk.Y)
-        text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(12, 0), pady=12)
-        ttk.Button(window, text="关闭", command=window.destroy).pack(pady=(0, 12))
+        self._show_text_modal(
+            "使用须知", "\n\n".join(USAGE_NOTICE_PARAGRAPHS),
+            subtitle="使用本工具前请阅读；与 Web 端共用同一份正文",
+        )
 
     def _restart_service_async(self) -> None:
         """只重启后台 Web 主服务，让新活动注册表生效（不重启启动器）。"""
