@@ -127,7 +127,8 @@ def test_overall_badge_reflects_health_without_channel_details() -> None:
 def test_card_flat_rows_no_fold_and_keeps_check_buttons() -> None:
     """工作台不再折叠正常账号，也不展示三路明细；检测入口保留。"""
     source = Path(session_check_card.__file__).read_text(encoding="utf-8")
-    assert "检测运行账号" in source and "一键检测全部" in source
+    assert "一键检测" in source
+    assert "检测运行账号" not in source and "check_one_btn" not in source
     assert "_DETAIL_MAX_HEIGHT = \"220px\"" in source
     assert "overflow-y:auto" in source
     assert "state.set_selected_account_id(health.account_id)" in source
@@ -138,6 +139,14 @@ def test_card_flat_rows_no_fold_and_keeps_check_buttons() -> None:
     assert "def do_one" in source
     assert "on_click=lambda h=health: do_one(h)" in source
     assert "overall_badge(health)" in source
+    # 检测完成后的刷新不能因容器类型判定（div vs ui.column）被跳过而卡在「正在检测…」
+    assert "isinstance(detail, ui.column)" not in source
+    assert 'if detail is None or not hasattr(detail, "clear"):' in source
+    assert 'holder["detail"] = ui.element("div")' in source
+    # 检测完成后的刷新不能因容器类型判定（div vs ui.column）被跳过而卡在「正在检测…」
+    assert "isinstance(detail, ui.column)" not in source
+    assert 'if detail is None or not hasattr(detail, "clear"):' in source
+    assert 'holder["detail"] = ui.element("div")' in source
 
 
 # ---- 工作台 / 账号页 / 顶部灯协同回归 ----

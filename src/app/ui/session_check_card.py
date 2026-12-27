@@ -8,8 +8,8 @@
 
 - 工作台只给结论：每个账号一行，账号名用颜色代表整体登录态，不再展开
   skey/道聚城/助手三路明细；「具体哪路失效」只在账号页显示。
-- 手动触发，保留「检测运行账号 / 一键检测全部」双按钮，每行另有单账号
-  「登录态检测」按钮；进页面显示上次结果。
+- 手动触发，头部只保留一个「一键检测」按钮（检测全部账号），每行另有单账号
+  「检测」按钮；进页面显示上次结果。
 - 全部账号平铺展示（问题账号前置），不再折叠；明细区 220px 封顶滚动。
 - 缓存按账号合并，单账号复检不会冲掉其他账号的结论；凭证指纹变化时旧结论
   自动作废为「待复检」（不计异常），避免账号页重登后工作台还显示过时异常。
@@ -57,7 +57,7 @@ _FINGERPRINT_KEYS = (
     "helper_roleId",
 )
 _DETAIL_MAX_HEIGHT = "220px"
-_IDLE_HINT = "点「检测运行账号」或「一键检测全部」查看登录态（只读，不改会话）"
+_IDLE_HINT = "点「一键检测」查看登录态（只读，不改会话）"
 _CHANNELS = (
     ("skey", "QQ skey", "skey_status", "skey_detail"),
     ("qc", "道聚城", "qc_status", "qc_detail"),
@@ -498,7 +498,9 @@ def render(settings: Settings) -> None:
         attention, normal = split_healths(visible)
         ordered = attention + normal
         detail = holder.get("detail")
-        if not isinstance(detail, ui.column):
+        # detail 是常用的 div 容器（ui.element），不能用 ui.column 判定，否则
+        # 检测完成后不刷新行与汇总，界面会一直停在「正在检测…」。
+        if detail is None or not hasattr(detail, "clear"):
             return
         detail.clear()
         with detail:
@@ -545,15 +547,9 @@ def render(settings: Settings) -> None:
         if checking["active"]:
             ui.notify("正在检测中，请稍候", type="warning")
             return
-        if account_ids is None and not all_accounts:
-            # 「检测运行账号」跟随工作台运行账号范围（默认全部）
-            account_ids = state.run_account_ids()
-            if not account_ids:
-                ui.notify("请先添加账号", type="warning")
-                return
         checking["active"] = True
         current_generation = generation["value"]
-        btn = holder.get("check_all_btn" if all_accounts else "check_one_btn")
+        btn = holder.get("check_all_btn")
         if isinstance(btn, ui.button):
             btn.props("loading")
         label = holder.get("summary")
@@ -602,19 +598,12 @@ def render(settings: Settings) -> None:
                     "ah-session-summary text-caption ah-muted"
                 )
             with ui.element("div").classes("ah-session-actions"):
-                holder["check_one_btn"] = ui.button(
-                    "检测运行账号",
-                    icon="verified_user",
-                    on_click=lambda: do_check(all_accounts=False),
-                ).classes("ah-btn").props("outline size=sm").tooltip(
-                    "只检测工作台「运行账号」里选中的账号；与账号页共用检测结果"
-                )
                 holder["check_all_btn"] = ui.button(
-                    "一键检测全部",
+                    "一键检测",
                     icon="fact_check",
                     on_click=lambda: do_check(all_accounts=True),
                 ).classes("ah-btn").props("color=primary size=sm").tooltip(
-                    "检测全部账号；结果同步到账号页与顶部状态灯"
+                    "检测全部账号登录态；结果同步到账号页与顶部状态灯"
                 )
         holder["detail"] = ui.element("div").classes("w-full")
         holder["footer"] = ui.label("").classes("ah-session-foot")
