@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+import threading
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
@@ -75,6 +77,36 @@ def _resolve_role(ctx: ActivityContext) -> DnfRole | None:
     return RoleBindingService(ctx, probe).resolve_role()
 
 
+class _ProbeCache:
+    """一次弹窗快照内共享登录态与队伍状态探测结果，避免重复网络请求。
+
+    官方 131104/131114 接口有 2 秒节流（见 ``escort_team.SLOW_FLOWS``），
+    ``check_account_session`` 也会逐渠道发只读探测；同一账号若重复探测，
+    打开设置弹窗的等待时间会成倍放大。
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._readiness: dict[int, tuple[bool, str]] = {}
+        self._status: dict[int, EscortTeamStatus] = {}
+
+    def get_readiness(self, account_id: int) -> tuple[bool, str] | None:
+        with self._lock:
+            return self._readiness.get(account_id)
+
+    def set_readiness(self, account_id: int, value: tuple[bool, str]) -> None:
+        with self._lock:
+            self._readiness[account_id] = value
+
+    def get_status(self, account_id: int) -> EscortTeamStatus | None:
+        with self._lock:
+            return self._status.get(account_id)
+
+    def set_status(self, account_id: int, value: EscortTeamStatus) -> None:
+        with self._lock:
+            self._status[account_id] = value
+
+
 def _readiness(account_id: int, settings: Settings) -> tuple[bool, str]:
     """检查荣耀镖局所需登录态：QQ 主态 + 道聚城 QC + 心悦票据。"""
     creds = list_credentials(account_id, settings)
@@ -93,9 +125,21 @@ def _readiness(account_id: int, settings: Settings) -> tuple[bool, str]:
     return True, ""
 
 
-def query_escort_team_status(account_id: int, settings: Settings) -> EscortTeamStatus:
-    """实时查询一个账号是否已加入荣耀镖局队伍（官方 131104）。"""
-    ok, reason = _readiness(account_id, settings)
+def _readiness_cached(
+    account_id: int, settings: Settings, cache: _ProbeCache
+) -> tuple[bool, str]:
+    hit = cache.get_readiness(account_id)
+    if hit is not None:
+        return hit
+    value = _readiness(account_id, settings)
+    cache.set_readiness(account_id, value)
+    return value
+
+
+def _probe_team_status(
+    account_id: int, settings: Settings, cache: _ProbeCache
+) -> EscortTeamStatus:
+    ok, reason = _readiness_cached(account_id, settings, cache)
     if not ok:
         return EscortTeamStatus(False, "", reason)
     ctx = _escort_context(account_id, settings)
@@ -113,37 +157,65 @@ def query_escort_team_status(account_id: int, settings: Settings) -> EscortTeamS
     return EscortTeamStatus(False, "", "未加入队伍")
 
 
+def _status_cached(
+    account_id: int, settings: Settings, cache: _ProbeCache
+) -> EscortTeamStatus:
+    hit = cache.get_status(account_id)
+    if hit is not None:
+        return hit
+    status = _probe_team_status(account_id, settings, cache)
+    cache.set_status(account_id, status)
+    return status
+
+
+def query_escort_team_status(
+    account_id: int, settings: Settings, *, cache: _ProbeCache | None = None
+) -> EscortTeamStatus:
+    """实时查询一个账号是否已加入荣耀镖局队伍（官方 131104）。"""
+    return _status_cached(account_id, settings, cache or _ProbeCache())
+
+
 def escort_partner_candidates(
-    account_id: int, settings: Settings
+    account_id: int,
+    settings: Settings,
+    *,
+    leader_status: EscortTeamStatus | None = None,
+    cache: _ProbeCache | None = None,
 ) -> list[EscortPartnerCandidate]:
     """列出本地可作为队友的账号：登录态正常 + 心悦票据齐备 + 未组队。
 
     同时对比当前设置队长账号的队伍 ID：候选已在队伍且与队长同队时，
     标记为 ``same_team`` 并用「已加入队伍」话术（而非「已有队伍」）。
+    传入 ``leader_status`` / ``cache`` 可复用同一次弹窗加载已查到的结果。
     """
+    cache = cache or _ProbeCache()
     accounts = [a for a in list_accounts() if a.id != account_id]
-    leader_status = query_escort_team_status(account_id, settings)
-    leader_team_code = leader_status.team_code if leader_status.in_team else ""
+    status = leader_status or _status_cached(account_id, settings, cache)
+    leader_team_code = status.team_code if status.in_team else ""
 
     def check_one(candidate) -> EscortPartnerCandidate:  # type: ignore[no-untyped-def]
-        ok, reason = _readiness(candidate.id, settings)
+        ok, reason = _readiness_cached(candidate.id, settings, cache)
         if not ok:
             return EscortPartnerCandidate(candidate.id, candidate.name, False, reason)
-        status = query_escort_team_status(candidate.id, settings)
-        if status.in_team:
-            same_team = bool(leader_team_code and status.team_code == leader_team_code)
+        cand_status = _status_cached(candidate.id, settings, cache)
+        if cand_status.in_team:
+            same_team = bool(leader_team_code and cand_status.team_code == leader_team_code)
             if same_team:
-                detail = f"已加入队伍 {status.team_code}"
+                detail = f"已加入队伍 {cand_status.team_code}"
             elif leader_team_code:
-                detail = f"已有队伍 {status.team_code}（与当前队长队伍不同）"
+                detail = f"已有队伍 {cand_status.team_code}（与当前队长队伍不同）"
             else:
-                detail = f"已有队伍 {status.team_code}"
+                detail = f"已有队伍 {cand_status.team_code}"
             return EscortPartnerCandidate(
                 candidate.id, candidate.name, False, detail, same_team=same_team
             )
-        if not status.detail or "失败" in status.detail or "未绑定" in status.detail:
+        if (
+            not cand_status.detail
+            or "失败" in cand_status.detail
+            or "未绑定" in cand_status.detail
+        ):
             return EscortPartnerCandidate(
-                candidate.id, candidate.name, False, status.detail or "队伍状态未知"
+                candidate.id, candidate.name, False, cand_status.detail or "队伍状态未知"
             )
         return EscortPartnerCandidate(candidate.id, candidate.name, True, "可组队")
 
@@ -155,12 +227,32 @@ def escort_partner_candidates(
         return list(pool.map(check_one, accounts))
 
 
+def load_escort_dialog_state(
+    account_id: int,
+    settings: Settings,
+    *,
+    on_progress: Callable[[str], None] | None = None,
+) -> tuple[EscortTeamStatus, list[EscortPartnerCandidate]]:
+    """一次性加载设置弹窗所需的状态与候选队友，共享探测缓存。"""
+    cache = _ProbeCache()
+    if on_progress:
+        on_progress("正在查询当前账号队伍状态…")
+    status = _status_cached(account_id, settings, cache)
+    if on_progress:
+        on_progress("正在检测本地其他账号登录态与队伍状态…")
+    candidates = escort_partner_candidates(
+        account_id, settings, leader_status=status, cache=cache
+    )
+    return status, candidates
+
+
 def bind_local_escort_team(
     leader_id: int,
     member_id: int,
     settings: Settings,
     *,
     team_code_override: str = "",
+    on_progress: Callable[[str], None] | None = None,
 ) -> str:
     """绑定本地固定队：检测双方登录态 → 队长建队写缓存 → 队友按缓存加入。
 
@@ -170,6 +262,10 @@ def bind_local_escort_team(
     返回建好的队伍 ID；任一步不满足都抛 :class:`EscortTeamBindError`，
     不会留下半套配置。
     """
+    def report(message: str) -> None:
+        if on_progress:
+            on_progress(message)
+
     if leader_id == member_id:
         raise EscortTeamBindError("队长与队友不能是同一个账号")
     leader = get_account(leader_id)
@@ -177,11 +273,13 @@ def bind_local_escort_team(
     if leader is None or member is None:
         raise EscortTeamBindError("选择的账号不存在，请刷新后重试")
 
+    report("正在检测双方 QQ / 道聚城登录态与心悦票据…")
     for acc in (leader, member):
         ok, reason = _readiness(acc.id, settings)
         if not ok:
             raise EscortTeamBindError(f"{acc.name}：{reason}")
 
+    report("正在解析双方绑定的 DNF 角色…")
     leader_ctx = _escort_context(leader_id, settings)
     member_ctx = _escort_context(member_id, settings)
     try:
@@ -195,6 +293,11 @@ def bind_local_escort_team(
         leader_client = escort_team.EscortTeamClient(leader_ctx, leader_role)
         member_client = escort_team.EscortTeamClient(member_ctx, member_role)
 
+        report(
+            f"正在校验队长已有队伍 ID {team_code_override.strip()}…"
+            if team_code_override.strip()
+            else "正在由队长创建或复用队伍…"
+        )
         # 1) 队长建队（已有队伍则复用；手机端已建队可手填 ID），写入队伍缓存
         override = team_code_override.strip()
         if override:
@@ -228,6 +331,7 @@ def bind_local_escort_team(
         )
 
         # 2) 队友按队伍缓存里的 ID 加入
+        report(f"正在让队友加入队伍 {team_code}…")
         cached_code = escort_team.read_team_cache(leader_id)
         member_team = member_client.my_team_id()
         if member_team and member_team != cached_code:
@@ -245,6 +349,7 @@ def bind_local_escort_team(
         member_ctx.close()
 
     # 3) 双方配置落盘（队伍 ID 由本地缓存交接，不写进 xy_team_code）
+    report("正在保存双方组队配置…")
     for acc_id, mode, partner_id in (
         (leader_id, escort_team.MODE_LOCAL_LEADER, member_id),
         (member_id, escort_team.MODE_LOCAL_MEMBER, leader_id),
