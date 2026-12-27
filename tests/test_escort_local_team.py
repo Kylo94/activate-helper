@@ -229,6 +229,67 @@ def test_bind_local_team_with_manual_code_override(env: dict[str, Any]) -> None:
     assert 131113 in env["http"][2].calls
 
 
+def test_load_dialog_state_deduplicates_probes_and_reports_progress(
+    env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """弹窗加载只对每个账号做一轮登录态与队伍状态探测，并回传阶段文案。"""
+    settings = env["settings"]
+    env["http"][1]._responses[131104] = _no_team()
+    env["http"][2]._responses[131104] = _no_team()
+
+    readiness_calls: list[int] = []
+    context_calls: list[int] = []
+    orig_readiness = svc._readiness
+    orig_context = svc._escort_context
+
+    def counting_readiness(aid: int, st: Settings) -> tuple[bool, str]:
+        readiness_calls.append(aid)
+        return orig_readiness(aid, st)
+
+    def counting_context(aid: int, st: Settings) -> ActivityContext:
+        context_calls.append(aid)
+        return orig_context(aid, st)
+
+    monkeypatch.setattr(svc, "_readiness", counting_readiness)
+    monkeypatch.setattr(svc, "_escort_context", counting_context)
+    progress: list[str] = []
+
+    status, candidates = svc.load_escort_dialog_state(
+        1, settings, on_progress=progress.append
+    )
+
+    assert status.in_team is False
+    assert len(candidates) == 2
+    assert sorted(readiness_calls) == [1, 2, 3]
+    assert sorted(context_calls) == [1, 2]
+    assert any("当前账号" in msg for msg in progress)
+    assert any("本地其他账号" in msg for msg in progress)
+
+
+def test_bind_local_team_reports_progress(env: dict[str, Any]) -> None:
+    settings = env["settings"]
+    env["http"][1]._responses[131104] = [
+        _no_team(),
+        _ok(code="DNFLEADER"),
+    ]
+    env["http"][2]._responses.update(
+        {
+            131104: _no_team(),
+            131114: _ok(teamInfo={"teamCode": "DNFLEADER"}),
+            131113: _ok(teamInfo={"teamCode": "DNFLEADER"}),
+        }
+    )
+    progress: list[str] = []
+
+    team_code = svc.bind_local_escort_team(1, 2, settings, on_progress=progress.append)
+
+    assert team_code == "DNFLEADER"
+    assert any("登录态" in msg for msg in progress)
+    assert any("角色" in msg for msg in progress)
+    assert any("队伍" in msg for msg in progress)
+    assert any("保存" in msg for msg in progress)
+
+
 def test_bind_local_team_rejects_invalid_login_without_writes(
     env: dict[str, Any],
 ) -> None:

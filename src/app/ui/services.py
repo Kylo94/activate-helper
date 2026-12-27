@@ -1970,15 +1970,31 @@ def escort_partner_candidates(
     return escort_team_service.escort_partner_candidates(account_id, settings)
 
 
+def load_escort_dialog_state(
+    account_id: int,
+    settings: Settings,
+    *,
+    on_progress: Callable[[str], None] | None = None,
+) -> tuple[EscortTeamStatus, list[EscortPartnerCandidate]]:
+    return escort_team_service.load_escort_dialog_state(
+        account_id, settings, on_progress=on_progress
+    )
+
+
 def bind_local_escort_team(
     leader_id: int,
     member_id: int,
     settings: Settings,
     *,
     team_code_override: str = "",
+    on_progress: Callable[[str], None] | None = None,
 ) -> str:
     return escort_team_service.bind_local_escort_team(
-        leader_id, member_id, settings, team_code_override=team_code_override
+        leader_id,
+        member_id,
+        settings,
+        team_code_override=team_code_override,
+        on_progress=on_progress,
     )
 
 
