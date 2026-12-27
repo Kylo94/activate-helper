@@ -5,7 +5,11 @@ from collections.abc import Callable
 
 from sqlalchemy.orm import Session
 
-from app.accounts import get_activity_extra, load_credentials_for_run
+from app.accounts import (
+    get_activity_extra,
+    load_credentials_for_run,
+    load_session_cookies,
+)
 from app.activities.base import Activity, ActivityContext, ActivityResult
 from app.activities.errors import ActivityError, ErrorKind
 from app.activities.registry import get_activity
@@ -238,29 +242,46 @@ def check_account_session(
     db = create_session()
     try:
         account, login_session = _load_account_and_session(db, account_id)
+        had_session = login_session is not None
         if login_session is None:
-            raise RunnerError("该账号未导入登录态，请先扫码登录(QQ)或导入 Cookie")
-        try:
-            skey = decrypt_secret(login_session.skey_enc, settings.secret_key)
-        except Exception as exc:  # noqa: BLE001
-            raise RunnerError("登录态解密失败，请重新导入登录态") from exc
+            # 新建账号可能尚未登录任何渠道：用临时对象承载结果，不写库，
+            # 仅检测已配置凭证的渠道（全部未登录时返回 absent 而不是报错）
+            login_session = LoginSession(game_account_id=account_id)
+        if had_session:
+            try:
+                skey = decrypt_secret(login_session.skey_enc, settings.secret_key)
+            except Exception as exc:  # noqa: BLE001
+                raise RunnerError("登录态解密失败，请重新导入登录态") from exc
+        else:
+            skey = ""
         creds = load_credentials_for_run(account_id, settings)
+        # 登录态值也以扩展凭证合并视图兜底（某些历史写法只存在 cookies_enc 里）
+        session_cookies = load_session_cookies(account_id, settings)
         result = verify_login_session(
             login_session=login_session,
             uin=account.uin,
-            skey=skey,
+            skey=skey or session_cookies.get("skey", ""),
             djc_skey=_djc_skey_from_cookies(
                 _decrypt_optional(login_session.cookies_enc, settings.secret_key), skey
-            ),
-            openid=_decrypt_optional(login_session.openid_enc, settings.secret_key),
+            )
+            or session_cookies.get("djc_skey", ""),
+            openid=_decrypt_optional(login_session.openid_enc, settings.secret_key)
+            or session_cookies.get("openid", ""),
             access_token=_decrypt_optional(
                 login_session.access_token_enc, settings.secret_key
-            ),
+            )
+            or session_cookies.get("access_token", ""),
             helper_user_id=creds.get("helper_userId", ""),
             helper_token=creds.get("helper_token", ""),
+            xy_openid=creds.get("xy_openid", ""),
+            xy_token=creds.get("xy_token", ""),
+            bbs_cookie=creds.get("bbs_cookie", ""),
+            colg_cookie=creds.get("colg_cookie", ""),
+            start_token=creds.get("start_token", ""),
             on_progress=on_progress,
         )
-        db.commit()
+        if had_session:
+            db.commit()
         return result
     finally:
         db.close()

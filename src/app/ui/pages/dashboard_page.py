@@ -841,7 +841,7 @@ def render(settings: Settings) -> None:
             "flat dense"
         ).tooltip("刷新")
 
-    # 登录态检测置顶：常用入口，复用账号页同一套三路只读探测
+    # 登录态检测置顶：常用入口，复用账号页同一套只读探测
     session_check_card.render(settings)
 
     # 操作栏置顶：运行账号（点开带复选框的菜单）/ 全选 / 全不选 / 中止 / 开始执行

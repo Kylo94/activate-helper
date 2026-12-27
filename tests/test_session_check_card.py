@@ -39,7 +39,7 @@ def test_channel_rows_are_short_and_independently_colored() -> None:
 
 
 def test_summary_text_does_not_repeat_channel_details() -> None:
-    assert session_check_card.summary_text(_result()) == "✅ 三路均有效"
+    assert session_check_card.summary_text(_result()) == "✅ 已登录登录态均有效"
     failed = session_check_card.summary_text(_result(helper=STATUS_INVALID))
     assert "失效" in failed
     assert "助手详情" not in failed
@@ -135,12 +135,13 @@ def test_card_flat_rows_no_fold_and_keeps_check_buttons() -> None:
     # 全部平铺，不再有「其余 N 个正常账号」折叠区
     assert "其余 {len(normal)} 个正常账号" not in source
     assert "ui.expansion" not in source
-    # 行内单账号检测 + 三路状态小框（卡片只保留 QQ 登录态 / 道具城 / 助手）
+    # 行内单账号检测 + 圆点展示（不再使用方框，数量随账号情况动态变化）
     assert "def do_one" in source
     assert "on_click=lambda h=health: do_one(h)" in source
-    assert "channel_boxes(health)" in source
-    assert "ah-session-boxes" in source
-    assert '"QQ 登录态"' in source and '"道具城"' in source and '"助手"' in source
+    assert "channel_dots(health)" in source
+    assert "ah-session-dots" in source
+    assert "ah-session-boxes" not in source and "ah-mini" not in source
+    assert "channel_boxes" not in source
     # 账号顺序跟随账号页拖拽保存的顺序
     assert "order_accounts(visible, key=lambda h: h.account_id)" in source
     # 旧的点状+徽标布局已移除
@@ -304,18 +305,102 @@ def test_workbench_accounts_and_header_share_health_channel() -> None:
     assert "def subscribe_session_health" in state_src
 
 
-def test_channel_boxes_show_three_compact_statuses() -> None:
-    """工作台卡片只保留 QQ 登录态 / 道具城 / 助手三个小框。"""
-    boxes = session_check_card.channel_boxes(_health(1, qc=STATUS_INVALID))
-    assert [b[0] for b in boxes] == ["QQ 登录态", "道具城", "助手"]
-    assert [b[1] for b in boxes] == ["有效", "失效", "有效"]
-    assert [b[2] for b in boxes] == ["text-positive", "text-negative", "text-positive"]
-    stale = _health(2)
+def test_channel_dots_order_states_and_dynamic_count() -> None:
+    """工作台用圆点展示登录态：顺序固定、灰/绿/红三态、未登录的可选渠道不占位。"""
+    dots = session_check_card.channel_dots(_health(1, qc=STATUS_INVALID))
+    assert [d[0] for d in dots] == ["skey", "qc", "helper"]
+    assert [d[1] for d in dots] == ["主态", "道聚城", "助手"]
+    assert [d[2] for d in dots] == ["is-ok", "is-bad", "is-ok"]
+
+    # 可选渠道只有在登录过（探测结果非 absent）时才出现，数量随账号动态变化
+    session = _result()
+    session.bbs_status = STATUS_OK
+    session.bbs_detail = "论坛已登录"
+    session.start_status = STATUS_INVALID
+    session.start_detail = "Token 失效"
+    session.xinyue_status = STATUS_OK
+    session.xinyue_detail = "心悦有效"
+    health = _health(2)
+    health.session = session
+    dots = session_check_card.channel_dots(health)
+    assert [d[0] for d in dots] == ["skey", "qc", "helper", "xinyue", "bbs", "start"]
+    assert [d[2] for d in dots] == ["is-ok", "is-ok", "is-ok", "is-ok", "is-ok", "is-bad"]
+    assert "检测通过" in session_check_card.dot_tooltip("论坛", "is-ok", "论坛已登录")
+    assert "登录失效" in session_check_card.dot_tooltip("云游戏", "is-bad", "Token 失效")
+
+    stale = _health(3)
     stale.stale = True
     stale.session = None
-    assert [b[1] for b in session_check_card.channel_boxes(stale)] == ["待复检"] * 3
-    failed = services.AccountHealth(account_id=3, name="账号3", error="超时")
-    assert [b[1] for b in session_check_card.channel_boxes(failed)] == ["失败"] * 3
-    assert session_check_card.status_box_class("text-negative") == "is-bad"
-    assert session_check_card.status_box_class("text-positive") == "is-ok"
-    assert session_check_card.status_box_class("ah-muted") == ""
+    stale_dots = session_check_card.channel_dots(stale)
+    assert [d[0] for d in stale_dots] == ["skey", "qc", "helper"]
+    assert {d[2] for d in stale_dots} == {"is-off"}
+    failed = services.AccountHealth(account_id=4, name="账号4", error="超时")
+    assert len(session_check_card.channel_dots(failed)) == 3
+    assert {d[2] for d in session_check_card.channel_dots(failed)} == {"is-off"}
+
+
+def test_dot_states_map_to_gray_green_red() -> None:
+    """未登录/未检测=灰、检测通过=绿、登录失效=红。"""
+    session = _result(qc=STATUS_UNKNOWN)
+    session.bbs_status = "absent"
+    health = _health(5)
+    health.session = session
+    dots = {d[0]: d[2] for d in session_check_card.channel_dots(health)}
+    assert dots["skey"] == "is-ok"
+    assert dots["qc"] == "is-off"
+    assert "bbs" not in dots
+
+
+def test_cache_roundtrip_keeps_optional_channel_states() -> None:
+    """缓存序列化保留七个渠道的状态，刷新后圆点不丢。"""
+    health = _health(1)
+    health.session.bbs_status = STATUS_OK
+    health.session.bbs_detail = "论坛已登录"
+    health.session.colg_status = STATUS_INVALID
+    health.session.colg_detail = "COLG 失效"
+    health.session.start_status = STATUS_UNKNOWN
+    health.session.start_detail = "云游戏无法判定"
+    restored = session_check_card.health_from_dict(
+        session_check_card.health_to_dict(health)
+    )
+    assert restored is not None and restored.session is not None
+    assert restored.session.status_for("bbs") == STATUS_OK
+    assert restored.session.status_for("colg") == STATUS_INVALID
+    assert restored.session.status_for("start") == STATUS_UNKNOWN
+    dots = session_check_card.channel_dots(restored)
+    assert [d[0] for d in dots] == ["skey", "qc", "helper", "colg", "bbs", "start"]
+    assert {d[0]: d[2] for d in dots}["colg"] == "is-bad"
+
+
+def test_old_cache_without_optional_fields_shows_only_core_dots() -> None:
+    """旧版本缓存没有可选渠道字段时按未登录处理，不把未登录渠道画成灰点。"""
+    health = _health(1)
+    raw = session_check_card.health_to_dict(health)
+    session_raw = raw["session"]
+    assert isinstance(session_raw, dict)
+    for key in ("xinyue", "colg", "bbs", "start"):
+        session_raw.pop(f"{key}_status", None)
+        session_raw.pop(f"{key}_detail", None)
+    restored = session_check_card.health_from_dict(raw)
+    assert restored is not None and restored.session is not None
+    dots = session_check_card.channel_dots(restored)
+    assert [d[0] for d in dots] == ["skey", "qc", "helper"]
+
+
+def test_all_absent_account_badge_says_not_logged_in() -> None:
+    health = services.AccountHealth(
+        account_id=9,
+        name="新账号",
+        session=SessionCheckResult(
+            qc_status=STATUS_UNKNOWN,
+            qc_detail="未导入 QC 登录态（openid/access_token）",
+            skey_status=STATUS_UNKNOWN,
+            skey_detail="未导入 uin/skey",
+            helper_status=STATUS_UNKNOWN,
+            helper_detail="未导入助手登录态（userId/token）",
+        ),
+    )
+    assert session_check_card.overall_badge(health) == ("未验证", "ah-muted")
+    dots = session_check_card.channel_dots(health)
+    assert [d[0] for d in dots] == ["skey", "qc", "helper"]
+    assert {d[2] for d in dots} == {"is-off"}

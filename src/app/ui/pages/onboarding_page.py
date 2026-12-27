@@ -126,10 +126,10 @@ def render(settings: Settings) -> None:
                     return
                 error_label.set_visibility(False)
                 ui.notify(
-                    f"账号「{raw}」已创建，接下来按账号页引导扫码即可",
+                    f"账号「{raw}」已创建，接下来在账号页完成登录即可",
                     type="positive",
                 )
-                # 重新加载后进入主页面，一次性标记会让它直接停在「账号」页签并展示扫码引导。
+                # 重新加载后进入主页面，一次性标记会让它直接停在「账号」页签。
                 ui.navigate.reload()
 
             with ui.row().classes("w-full justify-end q-mt-md"):

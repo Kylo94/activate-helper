@@ -128,10 +128,16 @@ def test_app_gates_usage_notice_then_onboarding() -> None:
     assert 'initial_tab == "accounts"' in src
 
 
-def test_accounts_page_consumes_onboarding_and_shows_scan_guide() -> None:
-    """首次建号后账号页顶部展示扫码引导横幅（QQ 主态 → 道聚城 → 助手）。"""
+def test_accounts_page_consumes_onboarding_without_three_code_guide() -> None:
+    """首次建号后账号页只给简短提示；不再有「扫三个码」独立引导条。"""
     src = (
         Path(__file__).parents[1] / "src/app/ui/pages/accounts_page.py"
     ).read_text(encoding="utf-8")
     assert "onboarding_page.consume_welcome_name()" in src
     assert "QQ 主态" in src and "道聚城" in src and "助手" in src
+    assert "refresh_guide" not in src
+    assert "扫三个码" not in src
+    assert "接下来按顺序扫码" not in src
+    # 首次引导页文案也不再承诺固定扫码顺序
+    onboarding_src = Path(onboarding_page.__file__).read_text(encoding="utf-8")
+    assert "按账号页引导扫码" not in onboarding_src

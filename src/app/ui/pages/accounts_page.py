@@ -22,6 +22,7 @@ from app.accounts import (
     default_config_account_id,
     list_accounts,
     order_accounts,
+    reorder_account_ids,
     save_account_order,
 )
 from app.config import Settings
@@ -64,10 +65,80 @@ def _header(text: str, icon: str = "") -> None:
     ui.label(f"{icon} {text}" if icon else text).classes("ah-section-title q-mb-sm")
 
 
+# ---- 账号卡片拖拽排序（HTML5 DnD） ----
+# 拖拽源是卡片左侧手柄本身：HTML5 dragstart 的事件目标是可拖拽元素，
+# 若把 draggable 放在整张卡片上，事件目标永远是卡片本身，无法用 target
+# 判断是否按在手柄上（旧实现因此恒为「非手柄」而被 preventDefault，拖不动）。
+def drag_start_js(account_id: int) -> str:
+    return (
+        "(e) => {"
+        " const card = e.target && e.target.closest"
+        " ? e.target.closest('.ah-account-item') : null;"
+        " if (e.dataTransfer) {"
+        " e.dataTransfer.effectAllowed = 'move';"
+        f" e.dataTransfer.setData('text/plain', '{int(account_id)}');"
+        " if (card) { try { e.dataTransfer.setDragImage(card, 24, 24); } catch (err) {} }"
+        " }"
+        " if (card) card.classList.add('is-dragging');"
+        " }"
+    )
+
+
+def drag_end_js() -> str:
+    return (
+        "(e) => {"
+        " const card = e.target && e.target.closest"
+        " ? e.target.closest('.ah-account-item') : null;"
+        " if (card) card.classList.remove('is-dragging');"
+        " document.querySelectorAll('.ah-account-item.is-drop-target')"
+        " .forEach(function (el) { el.classList.remove('is-drop-target'); });"
+        " }"
+    )
+
+
+def drag_over_js() -> str:
+    return (
+        "(e) => {"
+        " e.preventDefault();"
+        " if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';"
+        " const card = e.target && e.target.closest"
+        " ? e.target.closest('.ah-account-item') : null;"
+        " if (card) card.classList.add('is-drop-target');"
+        " }"
+    )
+
+
+def drag_leave_js() -> str:
+    return (
+        "(e) => {"
+        " const card = e.target && e.target.closest"
+        " ? e.target.closest('.ah-account-item') : null;"
+        " if (card && !(e.relatedTarget && card.contains(e.relatedTarget)))"
+        " card.classList.remove('is-drop-target');"
+        " }"
+    )
+
+
+def drop_js() -> str:
+    return (
+        "(e) => {"
+        " e.preventDefault();"
+        " const card = e.target && e.target.closest"
+        " ? e.target.closest('.ah-account-item') : null;"
+        " if (card) card.classList.remove('is-drop-target');"
+        " document.querySelectorAll('.ah-account-item.is-dragging')"
+        " .forEach(function (el) { el.classList.remove('is-dragging'); });"
+        " const raw = e.dataTransfer ? e.dataTransfer.getData('text/plain') : '';"
+        " const id = parseInt(raw, 10);"
+        " emit({ dragged: Number.isFinite(id) ? id : 0 });"
+        " }"
+    )
+
+
 def verification_marks(
     result: SessionCheckResult | None,
 ) -> dict[str, tuple[str, str, str, str, str]]:
-    """把三路探测结果映射到渠道行：图标、颜色、短文案、文字类、悬停详情。
+    """把各渠道探测结果映射到渠道行：图标、颜色、短文案、文字类、悬停详情。
 
     「已就绪」只表示凭证填全；有效性必须看这里的结果，不能混为一谈。
     """
@@ -77,6 +148,10 @@ def verification_marks(
         "qq": (result.skey_status, result.skey_detail),
         "djc": (result.qc_status, result.qc_detail),
         "helper": (result.helper_status, result.helper_detail),
+        "xinyue": (result.xinyue_status, result.xinyue_detail),
+        "colg": (result.colg_status, result.colg_detail),
+        "bbs": (result.bbs_status, result.bbs_detail),
+        "start": (result.start_status, result.start_detail),
     }
     marks: dict[str, tuple[str, str, str, str, str]] = {}
     for key, (status, detail) in probes.items():
@@ -100,16 +175,20 @@ def verification_summary(result: SessionCheckResult | None, ready: int, total: i
     base = f"配置 {ready}/{total} 就绪"
     if result is None:
         return f"{base} · 登录态未验证"
-    statuses = (result.skey_status, result.qc_status, result.helper_status)
+    statuses = result.statuses()
     if STATUS_INVALID in statuses:
         invalid = [
             label
-            for label, status in (
-                ("QQ", result.skey_status),
-                ("道聚城", result.qc_status),
-                ("助手", result.helper_status),
+            for key, label in (
+                ("skey", "QQ"),
+                ("qc", "道聚城"),
+                ("helper", "助手"),
+                ("xinyue", "心悦"),
+                ("colg", "COLG"),
+                ("bbs", "DNF 论坛"),
+                ("start", "云游戏"),
             )
-            if status == STATUS_INVALID
+            if result.status_for(key) == STATUS_INVALID
         ]
         return f"{base} · 登录态失效：{'、'.join(invalid) if invalid else '未知渠道'}"
     if STATUS_OK in statuses:
@@ -334,7 +413,6 @@ def render(settings: Settings) -> None:
         """共享缓存更新后只刷新显示，不触发新的探测（避免循环）。"""
         refresh_accounts_meta()
         refresh_credentials()
-        refresh_guide()
 
     def sync_credentials_changed() -> None:
         """凭证变更后自动作废旧结论并复检，结果回写共享缓存。"""
@@ -406,7 +484,6 @@ def render(settings: Settings) -> None:
             with area:
                 ui.label("请先在顶部选择账号").classes("ah-muted text-caption")
             refresh_extra_credentials()
-            refresh_guide()
             return
         statuses = services.channel_statuses(aid, settings)
         marks = verification_marks(current_verify_result())
@@ -491,7 +568,6 @@ def render(settings: Settings) -> None:
                     ],
                 )
         refresh_extra_credentials()
-        refresh_guide()
         sync_credentials_changed()
 
     def refresh_extra_credentials() -> None:
@@ -1098,11 +1174,10 @@ def render(settings: Settings) -> None:
             if not dragged or dragged == target_id:
                 return
             current = [a.id for a in order_accounts(list_accounts())]
-            if dragged not in current or target_id not in current:
+            reordered = reorder_account_ids(current, dragged, target_id)
+            if reordered == current:
                 return
-            current.remove(dragged)
-            current.insert(current.index(target_id), dragged)
-            save_account_order(current)
+            save_account_order(reordered)
             refresh_accounts()
             # 工作台登录态总览与账号页共用同一顺序
             state.notify_session_health_changed()
@@ -1111,30 +1186,21 @@ def render(settings: Settings) -> None:
             for a in rows:
                 is_sel = a.id == selected["id"]
                 item_cls = "ah-account-item" + (" is-selected" if is_sel else "")
-                drag_js = (
-                    "(e) => { if (!(e.target && e.target.closest && "
-                    "e.target.closest('.ah-account-drag'))) { e.preventDefault(); return; } "
-                    f"e.dataTransfer.setData('text/plain', '{a.id}'); "
-                    "e.dataTransfer.effectAllowed = 'move'; }"
-                )
-                drop_js = (
-                    "(e) => { e.preventDefault(); "
-                    "const id = parseInt(e.dataTransfer.getData('text/plain'), 10); "
-                    "emit({ dragged: id || 0 }); }"
-                )
-                card = ui.element("div").classes(item_cls).props('draggable="true"')
-                card.on("dragstart", js_handler=drag_js)
-                card.on(
-                    "dragover",
-                    js_handler="(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }",
-                )
+                card = ui.element("div").classes(item_cls)
+                card.on("dragover", js_handler=drag_over_js())
+                card.on("dragleave", js_handler=drag_leave_js())
                 card.on(
                     "drop",
                     lambda evt, tid=a.id: on_drop(tid, evt),
-                    js_handler=drop_js,
+                    js_handler=drop_js(),
                 )
                 with card:
-                    with ui.element("div").classes("ah-account-drag").tooltip("按住拖拽调整顺序"):
+                    handle = ui.element("div").classes("ah-account-drag").props(
+                        'draggable="true"'
+                    ).tooltip("按住拖拽调整顺序")
+                    handle.on("dragstart", js_handler=drag_start_js(a.id))
+                    handle.on("dragend", js_handler=drag_end_js())
+                    with handle:
                         ui.icon("drag_indicator", size="18px")
                     with ui.element("div").classes("ah-account-pick").on(
                         "click", lambda _, aid=a.id: on_pick(aid)
@@ -1863,7 +1929,7 @@ def render(settings: Settings) -> None:
         apply_verify_result(aid, result)
 
     async def manual_verify() -> None:
-        """「登录渠道」卡片的手动检测：三路只读探测 + 明确反馈。
+        """「登录渠道」卡片的手动检测：全部已登录渠道只读探测 + 明确反馈。
 
         与进页自动探测、工作台检测共用同一套 verify_session 和同一份缓存；
         具体哪个渠道失效由下方渠道行的图标与颜色呈现（本页才显示明细）。
@@ -1899,16 +1965,20 @@ def render(settings: Settings) -> None:
         if result.qc_status == STATUS_OK:
             # 登录态检测通过时同步显示道聚城绑定角色
             await query_role_silent(aid)
-        statuses = (result.skey_status, result.qc_status, result.helper_status)
+        statuses = result.statuses()
         if STATUS_INVALID in statuses:
             invalid = [
                 label
-                for label, status in (
-                    ("QQ", result.skey_status),
-                    ("道聚城", result.qc_status),
-                    ("助手", result.helper_status),
+                for key, label in (
+                    ("skey", "QQ"),
+                    ("qc", "道聚城"),
+                    ("helper", "助手"),
+                    ("xinyue", "心悦"),
+                    ("colg", "COLG"),
+                    ("bbs", "DNF 论坛"),
+                    ("start", "云游戏"),
                 )
-                if status == STATUS_INVALID
+                if result.status_for(key) == STATUS_INVALID
             ]
             ui.notify(
                 f"登录态失效：{'、'.join(invalid) or '未知渠道'}，请在下方渠道重新登录",
@@ -1917,7 +1987,7 @@ def render(settings: Settings) -> None:
         elif STATUS_OK in statuses:
             ui.notify("登录态已验证，结果已同步到工作台与顶部状态灯", type="positive")
         else:
-            ui.notify("三路均未检测到有效登录态，请按下方渠道扫码", type="warning")
+            ui.notify("未检测到有效登录态，请按下方渠道登录", type="warning")
 
     # ---------- 道聚城绑定角色 ----------
     def refresh_role_area(view: services.BoundRoleView | None = None) -> None:
@@ -1974,54 +2044,11 @@ def render(settings: Settings) -> None:
             if isinstance(query_btn, ui.button):
                 query_btn.props(remove="loading")
 
-    def refresh_guide() -> None:
-        """按当前账号实时重绘顶部三步引导条的完成状态。"""
-        area = holder.get("guide")
-        if not isinstance(area, ui.row):
-            return
-        area.clear()
-        aid = selected["id"]
-        has_account = aid is not None
-        ready_keys = (
-            {s.key: s.ready for s in services.channel_statuses(aid, settings)} if aid else {}
-        )
-        qr_ready = sum(1 for k in services.PRIMARY_QR_CHANNELS if ready_keys.get(k))
-        qr_done = qr_ready == len(services.PRIMARY_QR_CHANNELS)
-        health = current_health()
-        verified = (
-            health is not None
-            and session_check_card.health_status(health) == STATUS_OK
-        )
-        steps = [
-            (1, "添加账号", has_account, "已有账号" if has_account else "先建一个账号"),
-            (2, "扫三个码", qr_done, f"已就绪 {qr_ready}/3：QQ 主态 / 道聚城 / 助手"),
-            (
-                3,
-                "验证登录态",
-                verified,
-                "已验证 · 工作台与账号页共用结果"
-                if verified
-                else "点本页「登录态检测」或工作台「检测」，结果两处共享",
-            ),
-        ]
-        with area:
-            for idx, (no, label, done, detail) in enumerate(steps):
-                if idx:
-                    ui.icon("chevron_right", color="grey", size="16px")
-                cls = "ah-guide-step is-done" if done else "ah-guide-step"
-                with ui.row().classes(cls).tooltip(detail):
-                    if done:
-                        ui.icon("check_circle", color="positive", size="18px")
-                    else:
-                        with ui.element("div").classes("ah-guide-num"):
-                            ui.label(str(no)).classes("text-caption")
-                    ui.label(f"{no} {label}").classes("text-caption")
-
     # ================= 页面结构 =================
     with ui.row().classes("w-full items-center gap-2 q-mb-md flex-wrap"):
         ui.label("👤 账号与登录态").classes("ah-title")
 
-    # 首次引导创建账号后跳到这里：给出一条明确的扫码引导横幅
+    # 首次引导创建账号后跳到这里：给出一条简短的下一步提示（不再固定扫码步骤）
     from app.ui.pages import onboarding_page
 
     welcome_name = onboarding_page.consume_welcome_name()
@@ -2030,12 +2057,13 @@ def render(settings: Settings) -> None:
             with ui.row().classes("w-full items-center gap-2"):
                 ui.icon("celebration", color="primary", size="22px")
                 with ui.column().classes("gap-0 flex-1"):
-                    ui.label(f"账号「{welcome_name}」已创建，接下来按顺序扫码即可").classes(
+                    ui.label(f"账号「{welcome_name}」已创建").classes(
                         "text-sm font-bold"
                     )
                     ui.label(
-                        "请依次点击下方 ① QQ 主态、② 道聚城、③ 助手凭证的「QQ 官方登录」按钮，"
-                        "用手机 QQ 扫码；论坛与心悦会自动补齐，扫码后自动验证登录态。"
+                        "在下方「登录渠道」按需完成登录即可：只登录会用到的渠道"
+                        "（如 QQ 主态 / 道聚城 / 助手），已登录的渠道可到工作台"
+                        "点「一键检测」查看登录态。"
                     ).classes("text-caption ah-muted")
 
     # 账号切换：整卡可点，当前账号用底色与左侧强调条标出，删除按钮独立在行尾
@@ -2062,10 +2090,6 @@ def render(settings: Settings) -> None:
             "ah-muted text-caption q-mb-sm"
         )
 
-    # 新手引导条：三步走，按当前账号实时打勾
-    with ui.card().classes("ah-card q-pa-sm w-full q-mb-sm ah-guide-card"):
-        holder["guide"] = ui.row().classes("w-full items-center justify-center gap-1")
-
     # 卡片 1：登录渠道（主码在前；其他方式收进同一卡片内的折叠区）
     with ui.card().classes("ah-card q-pa-md w-full q-mb-md"):
         with ui.row().classes("w-full items-center gap-3 flex-wrap"):
@@ -2082,7 +2106,7 @@ def render(settings: Settings) -> None:
                 holder["verify_btn"] = ui.button(
                     "登录态检测", icon="verified_user", on_click=manual_verify
                 ).classes("ah-btn").props("outline size=sm").tooltip(
-                    "只读检测当前账号三路登录态；具体哪路失效在下方渠道行显示，结果同步到工作台与顶部状态灯"
+                    "只读检测当前账号已登录渠道的登录态；具体哪项失效在下方渠道行与工作台圆点显示，结果同步"
                 )
                 ui.button(
                     "登录说明", icon="help_outline", on_click=open_login_guide_dialog

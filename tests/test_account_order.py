@@ -55,3 +55,33 @@ def test_navigation_go_uses_tab_name_not_tab_object(monkeypatch) -> None:
     assert calls == ["账号"]
     navigation.go("unknown")
     assert calls == ["账号"]
+
+
+def test_reorder_account_ids_moves_dragged_before_target() -> None:
+    assert accounts.reorder_account_ids([1, 2, 3], 3, 1) == [3, 1, 2]
+    assert accounts.reorder_account_ids([1, 2, 3], 1, 3) == [2, 1, 3]
+    assert accounts.reorder_account_ids([1, 2, 3], 2, 2) == [1, 2, 3]
+    assert accounts.reorder_account_ids([1, 2], 99, 1) == [1, 2]
+    assert accounts.reorder_account_ids([1, 2], 1, 99) == [1, 2]
+
+
+def test_account_card_drag_uses_handle_as_drag_source() -> None:
+    """拖拽源必须是手柄本身：整卡 draggable 会让 dragstart target 变成卡片导致拖不动。"""
+    from app.ui.pages import accounts_page
+
+    src = Path(accounts_page.__file__).read_text(encoding="utf-8")
+    assert 'handle = ui.element("div").classes("ah-account-drag").props(' in src
+    assert 'handle.on("dragstart", js_handler=drag_start_js(a.id))' in src
+    assert 'handle.on("dragend", js_handler=drag_end_js())' in src
+    assert 'draggable="true"' in src
+    # 整张卡片不再带 draggable，避免 dragstart 目标不是手柄
+    assert 'card = ui.element("div").classes(item_cls)' in src
+    assert 'card.on("dragover", js_handler=drag_over_js())' in src
+    assert "setDragImage" in src
+    assert "Number.isFinite" in src
+    assert "reorder_account_ids(current, dragged, target_id)" in src
+    # 拖拽事件挂在手柄/卡片上，不再用 target 判断是否手柄来阻止默认行为
+    start_js = accounts_page.drag_start_js(7)
+    assert "'7'" in start_js and "preventDefault" not in start_js
+    assert "emit({ dragged:" in accounts_page.drop_js()
+    assert "is-dragging" in start_js and "is-drop-target" in accounts_page.drag_over_js()

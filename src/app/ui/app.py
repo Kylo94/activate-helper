@@ -50,6 +50,8 @@ def _build_page(settings: Settings) -> None:
     # 同一 client 重建页面时先清掉上一轮订阅，避免旧控件回调残留
     state.reset_client_subscriptions()
     theme.inject()
+    # 颜色主题从本地偏好恢复（跨启动/刷新记忆），并覆盖须知/首次引导等所有页面
+    dark = ui.dark_mode(theme.theme_is_dark())
 
     from app.ui import usage_notice
 
@@ -60,12 +62,19 @@ def _build_page(settings: Settings) -> None:
     if onboarding_page.needs_onboarding():
         onboarding_page.render(settings)
         return
-    _build_main_page(settings)
+    _build_main_page(settings, dark)
 
 
-def _build_main_page(settings: Settings) -> None:
+def _toggle_theme(dark: ui.dark_mode) -> None:
+    """切换亮/暗主题并立即写入本地偏好，下次启动仍保持该主题。"""
+    dark.toggle()
+    theme.save_dark(bool(dark.value))
+
+
+def _build_main_page(settings: Settings, dark: ui.dark_mode | None = None) -> None:
     """正常业务主页面：四个页签（工作台 / 账号 / 运行记录 / 活动脚本）。"""
-    dark = ui.dark_mode()
+    if dark is None:
+        dark = ui.dark_mode(theme.theme_is_dark())
     health_chip: ui.button | None = None
     health_tip: ui.tooltip | None = None
     initial_tab = onboarding_page.consume_pending_tab()
@@ -96,8 +105,8 @@ def _build_main_page(settings: Settings) -> None:
                         "flat dense no-caps"
                     ).tooltip("版本、授权、更新与数据目录")
                     ui.button(
-                        icon="dark_mode", on_click=lambda: dark.toggle()
-                    ).props("flat dense round").tooltip("切换亮/暗主题")
+                        icon="dark_mode", on_click=lambda: _toggle_theme(dark)
+                    ).props("flat dense round").tooltip("切换亮/暗主题（会记住选择）")
             # 页签放进固定 header：页面上下滚动时导航始终可见
             with ui.tabs().classes("ah-tabs w-full bg-transparent") as tabs:
                 workbench = ui.tab("工作台", icon="space_dashboard")

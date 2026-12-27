@@ -1837,7 +1837,7 @@ class AccountHealth:
 
     @property
     def overall_ok(self) -> bool:
-        """三路登录态无明确失效即视为正常；未检测/已作废的账号不算健康。"""
+        """已登录渠道无明确失效即视为正常；未检测/已作废的账号不算健康。"""
         return not self.stale and self.session is not None and self.session.overall_ok
 
     @property
@@ -1849,7 +1849,7 @@ class AccountHealth:
 
 
 def _check_one_health(account_id: int, name: str, settings: Settings) -> AccountHealth:
-    """单账号体检：三路登录态 + 道聚城绑定角色，账号内串行。"""
+    """单账号体检：全部已登录渠道的登录态 + 道聚城绑定角色，账号内串行。"""
     health = AccountHealth(account_id=account_id, name=name)
     try:
         health.session = check_account_session(account_id=account_id, settings=settings)

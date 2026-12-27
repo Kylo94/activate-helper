@@ -11,6 +11,9 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 from nicegui import ui
 
 # 主色板（NiceGUI/Quasar 语义色）—— 与桌面启动器统一为同一套蓝
@@ -430,18 +433,6 @@ body {
 .ah-role-inline {
   border-left: 1px solid var(--ah-border); padding-left: 12px;
 }
-.ah-guide-card { background: var(--ah-surface-2); }
-.ah-guide-step { gap: 5px !important; color: var(--ah-text-dim); }
-.ah-guide-step.is-done { color: var(--ah-positive); }
-.ah-guide-num {
-  width: 20px; height: 20px; border-radius: 50%;
-  border: 1px solid var(--ah-text-dim);
-  display: flex; align-items: center; justify-content: center;
-  font-size: .72rem; font-weight: 700; line-height: 1;
-}
-.ah-guide-step.is-done .ah-guide-num {
-  border-color: var(--ah-positive); background: var(--ah-primary-soft);
-}
 
 /* 执行日志：清爽的任务结果列表（保留 .ah-terminal 供滚动跟随 JS 使用） */
 .ah-terminal {
@@ -632,25 +623,22 @@ body {
 .ah-session-tile-actions { display: flex; align-items: center; gap: 2px; margin-left: auto; flex: none; }
 .ah-session-name { font-size: .82rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ah-session-id { font-size: .64rem; color: var(--ah-text-dim); font-variant-numeric: tabular-nums; flex: none; }
-.ah-session-boxes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
-.ah-mini {
-  display: flex; flex-direction: column; gap: 1px; min-width: 0;
-  padding: 4px 6px; border-radius: 8px;
-  background: var(--ah-surface); border: 1px solid var(--ah-border);
+.ah-session-dots {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 3px 9px;
+  padding-top: 1px;
 }
-.ah-mini-label {
-  font-size: .6rem; line-height: 1.25; color: var(--ah-text-dim);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+.ah-dot-item {
+  display: inline-flex; align-items: center; gap: 4px; min-width: 0;
+  font-size: .64rem; line-height: 1.3; color: var(--ah-text-dim);
+  white-space: nowrap; cursor: default;
 }
-.ah-mini-val {
-  font-size: .74rem; line-height: 1.25; font-weight: 700; color: var(--ah-text-dim);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+.ah-dot {
+  width: 7px; height: 7px; border-radius: 50%; flex: none;
+  background: color-mix(in srgb, var(--ah-text-dim) 45%, transparent);
 }
-.ah-mini.is-ok { border-color: color-mix(in srgb, var(--ah-positive) 40%, var(--ah-border)); }
-.ah-mini.is-ok .ah-mini-val { color: var(--ah-positive); }
-.ah-mini.is-bad { border-color: color-mix(in srgb, var(--ah-negative) 45%, var(--ah-border));
-  background: color-mix(in srgb, var(--ah-negative) 7%, var(--ah-surface)); }
-.ah-mini.is-bad .ah-mini-val { color: var(--ah-negative); }
+.ah-dot-item.is-ok .ah-dot { background: var(--ah-positive); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ah-positive) 22%, transparent); }
+.ah-dot-item.is-bad .ah-dot { background: var(--ah-negative); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ah-negative) 22%, transparent); }
+.ah-dot-item.is-bad .ah-dot-label { color: var(--ah-negative); }
 .ah-session-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 10px; }
 .ah-session-foot { display: block; font-size: .7rem; color: var(--ah-text-dim); padding-top: 8px; }
 
@@ -687,7 +675,12 @@ body {
 }
 .ah-account-item:hover .ah-account-drag { opacity: .9; }
 .ah-account-drag:hover { background: var(--ah-surface-2); }
-.ah-account-item:active .ah-account-drag { cursor: grabbing; }
+.ah-account-drag:active { cursor: grabbing; }
+.ah-account-item.is-dragging { opacity: .5; border-style: dashed; }
+.ah-account-item.is-drop-target {
+  border-color: var(--ah-primary);
+  box-shadow: 0 0 0 2px var(--ah-primary-soft), 0 6px 16px rgba(37,99,235,.14);
+}
 .ah-account-pick {
   display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0;
   padding: 2px 2px 2px 0; cursor: pointer;
@@ -847,6 +840,55 @@ _SCROLL_KEEP_JS = """
 })();
 </script>
 """
+
+
+# ===== 界面偏好持久化（颜色主题等）：存用户数据目录，跨启动/刷新记忆 =====
+UI_PREF_FILENAME = "ui-prefs.json"
+_THEME_PREF_KEY = "theme"
+
+
+def pref_path() -> Path:
+    """界面偏好文件路径（放在用户数据目录，跟随数据目录迁移）。"""
+    from app.paths import user_data_dir
+
+    return user_data_dir() / UI_PREF_FILENAME
+
+
+def _read_prefs() -> dict[str, object]:
+    try:
+        data = json.loads(pref_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write_prefs(data: dict[str, object]) -> None:
+    path = pref_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(
+        json.dumps(data, ensure_ascii=False, sort_keys=True, indent=2), encoding="utf-8"
+    )
+    tmp.replace(path)
+
+
+def load_theme() -> str:
+    """读取上次保存的主题：默认 light，只有明确保存 dark 时才用深色。"""
+    return "dark" if _read_prefs().get(_THEME_PREF_KEY) == "dark" else "light"
+
+
+def theme_is_dark() -> bool:
+    return load_theme() == "dark"
+
+
+def save_dark(dark: bool) -> None:
+    """保存亮/暗主题选择；写入失败不影响当前页面使用。"""
+    try:
+        prefs = _read_prefs()
+        prefs[_THEME_PREF_KEY] = "dark" if dark else "light"
+        _write_prefs(prefs)
+    except OSError:
+        pass
 
 
 def inject() -> None:

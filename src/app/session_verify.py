@@ -32,6 +32,7 @@ openid/access_token、同一设备指纹）：
 因此返回 ``ok`` 只说明「凭证格式与基础鉴权没问题」，不能保证活动可执行。
 """
 
+import json
 import random
 import time
 from collections.abc import Callable
@@ -58,6 +59,50 @@ _CHECK_RETRIES = 2
 STATUS_OK = "ok"
 STATUS_INVALID = "invalid"
 STATUS_UNKNOWN = "unknown"
+# 未登录（该渠道没有凭证）：不做网络探测，UI 显示灰色圆点
+STATUS_ABSENT = "absent"
+
+# 登录态项目与展示顺序：主态、道聚城、助手、心悦、COLG、DNF 论坛、云游戏
+LOGIN_STATE_ORDER = ("skey", "qc", "helper", "xinyue", "colg", "bbs", "start")
+LOGIN_STATE_LABELS = {
+    "skey": "主态",
+    "qc": "道聚城",
+    "helper": "助手",
+    "xinyue": "心悦",
+    "colg": "COLG",
+    "bbs": "DNF 论坛",
+    "start": "云游戏",
+}
+# 三个核心登录态始终展示（未登录显示灰点）；其余为可选登录态，按账号情况动态展示
+CORE_LOGIN_STATES = ("skey", "qc", "helper")
+OPTIONAL_LOGIN_STATES = ("xinyue", "colg", "bbs", "start")
+LOGIN_STATE_ATTRS = {
+    "skey": ("skey_status", "skey_detail"),
+    "qc": ("qc_status", "qc_detail"),
+    "helper": ("helper_status", "helper_detail"),
+    "xinyue": ("xinyue_status", "xinyue_detail"),
+    "colg": ("colg_status", "colg_detail"),
+    "bbs": ("bbs_status", "bbs_detail"),
+    "start": ("start_status", "start_detail"),
+}
+
+_DESKTOP_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+)
+_BBS_URL = "https://dnf.gamebbs.qq.com/"
+_COLG_URL = "https://bbs.colg.cn/"
+_START_LOGIN_INVALID_CODES = frozenset({"22001"})
+_START_LOGIN_INVALID_WORDS = (
+    "登录失效",
+    "登录态失效",
+    "请先登录",
+    "登录已失效",
+    "token失效",
+    "token 失效",
+    "token已过期",
+    "token 已过期",
+)
 
 # 表示「道聚城鉴权已过期」的服务端错误码（旧仓 is_login_info_valid 判定的两个码）
 _QC_INVALID_CODES = frozenset({"-990301", "-9908"})
@@ -69,25 +114,43 @@ _HELPER_INVALID_WORDS = ("登录态失效", "登录已失效", "请重新登录"
 
 @dataclass
 class SessionCheckResult:
-    """一次登录态验证的结果。"""
+    """一次登录态验证的结果（按渠道分别记录，未登录渠道记为 absent）。"""
 
-    qc_status: str  # ok / invalid / unknown（未提供 QC 登录态时）
+    qc_status: str  # ok / invalid / unknown / absent（未登录）
     qc_detail: str
-    skey_status: str  # ok / invalid / unknown
+    skey_status: str  # ok / invalid / unknown / absent
     skey_detail: str
     device_id: str = ""
     cookie_names: list[str] | None = None
     helper_status: str = STATUS_UNKNOWN
     helper_detail: str = "未检测"
+    xinyue_status: str = STATUS_ABSENT
+    xinyue_detail: str = "未登录（未配置心悦票据）"
+    colg_status: str = STATUS_ABSENT
+    colg_detail: str = "未登录（未配置COLG Cookie）"
+    bbs_status: str = STATUS_ABSENT
+    bbs_detail: str = "未登录（未配置DNF 论坛 Cookie）"
+    start_status: str = STATUS_ABSENT
+    start_detail: str = "未登录（未配置云游戏 Token）"
+
+    def status_for(self, key: str) -> str:
+        """按 ``LOGIN_STATE_ORDER`` 的 key 取状态。"""
+        status_attr, _ = LOGIN_STATE_ATTRS[key]
+        return str(getattr(self, status_attr, STATUS_UNKNOWN))
+
+    def detail_for(self, key: str) -> str:
+        """按 key 取该渠道的结论说明。"""
+        _, detail_attr = LOGIN_STATE_ATTRS[key]
+        return str(getattr(self, detail_attr, "") or "")
+
+    def statuses(self) -> tuple[str, ...]:
+        """全部登录态渠道的状态（用于整体结论与失效提示）。"""
+        return tuple(self.status_for(key) for key in LOGIN_STATE_ORDER)
 
     @property
     def overall_ok(self) -> bool:
-        """只要没有一侧明确失效，就不算失败（未提供的按 unknown 处理）。"""
-        return STATUS_INVALID not in (
-            self.qc_status,
-            self.skey_status,
-            self.helper_status,
-        )
+        """只要没有已登录渠道明确失效，就不算失败（未登录/未提供的按 unknown/absent 处理）。"""
+        return STATUS_INVALID not in self.statuses()
 
     def summary(self) -> str:
         """给用户看的一句话结论。"""
@@ -126,6 +189,14 @@ def relogin_hint(result: SessionCheckResult) -> str:
             "助手登录态（helper_userId/helper_token）已失效，"
             "请在账号页「助手凭证 → 扫码登录」重新扫码导入"
         )
+    if result.status_for("xinyue") == STATUS_INVALID:
+        parts.append("心悦登录态已失效，请在账号页重新完成心悦登录")
+    if result.status_for("colg") == STATUS_INVALID:
+        parts.append("COLG 论坛 Cookie 已失效，请在账号页重新网页扫码登录")
+    if result.status_for("bbs") == STATUS_INVALID:
+        parts.append("DNF 论坛 Cookie 已失效，请在账号页重新登录论坛")
+    if result.status_for("start") == STATUS_INVALID:
+        parts.append("START 云游戏 Token 已失效，请在账号页重新扫码或导入 Token")
     if parts:
         return "；".join(parts)
     return "登录态存在未知异常，请执行 verify 后用 qr-login / qc-login 重新导入"
@@ -141,6 +212,11 @@ def verify_login_session(
     access_token: str,
     helper_user_id: str = "",
     helper_token: str = "",
+    xy_openid: str = "",
+    xy_token: str = "",
+    bbs_cookie: str = "",
+    colg_cookie: str = "",
+    start_token: str = "",
     timeout: float = _CHECK_TIMEOUT,
     retries: int = _CHECK_RETRIES,
     http_client: HttpClient | None = None,
@@ -149,6 +225,8 @@ def verify_login_session(
     """验证登录态，并把结果写回 ``login_session``（调用方负责 commit）。
 
     传入的是已解密的明文凭证；本函数只做只读探测，不修改任何服务端状态。
+    只探测**已登录过（配置了凭证）**的渠道；未登录的渠道返回 ``absent``，
+    不会发网络请求（如从未登录过论坛/云游戏就无需检测）。
     ``http_client`` 仅用于测试注入；不传时自行创建短超时客户端。
     ``on_progress`` 在每一步探测前后收到简短阶段说明，供 UI 展示进度；
     回调在调用方线程执行（可能在后台线程），UI 需自行切回事件循环更新控件。
@@ -178,6 +256,22 @@ def verify_login_session(
             helper_status, helper_detail = _check_helper(
                 helper_user_id, helper_token, uin, http
             )
+        has_optional = any(
+            (
+                xy_openid and xy_token,
+                (bbs_cookie or "").strip(),
+                (colg_cookie or "").strip(),
+                (start_token or "").strip(),
+            )
+        )
+        if has_optional and on_progress:
+            on_progress("正在检查其他已登录渠道（心悦 / 论坛 / 云游戏）…")
+        xinyue_status, xinyue_detail = _check_xinyue(
+            xy_openid, xy_token, openid, access_token, qc_status, qc_detail
+        )
+        bbs_status, bbs_detail = _check_forum_cookie("DNF 论坛", _BBS_URL, bbs_cookie, http)
+        colg_status, colg_detail = _check_forum_cookie("COLG", _COLG_URL, colg_cookie, http)
+        start_status, start_detail = _check_start_token(start_token, http)
         if on_progress:
             on_progress("正在汇总检查结果…")
     finally:
@@ -185,7 +279,15 @@ def verify_login_session(
             http.close()
 
     # 整体状态取更严重的一侧：invalid > ok > unknown
-    statuses = (qc_status, skey_status, helper_status)
+    statuses = (
+        qc_status,
+        skey_status,
+        helper_status,
+        xinyue_status,
+        colg_status,
+        bbs_status,
+        start_status,
+    )
     if STATUS_INVALID in statuses:
         overall = STATUS_INVALID
     elif STATUS_OK in statuses:
@@ -202,6 +304,14 @@ def verify_login_session(
         cookie_names=cookie_names,
         helper_status=helper_status,
         helper_detail=helper_detail,
+        xinyue_status=xinyue_status,
+        xinyue_detail=xinyue_detail,
+        colg_status=colg_status,
+        colg_detail=colg_detail,
+        bbs_status=bbs_status,
+        bbs_detail=bbs_detail,
+        start_status=start_status,
+        start_detail=start_detail,
     )
     login_session.device_id = device_id
     login_session.status = overall
@@ -313,3 +423,110 @@ def _check_helper(
     return STATUS_UNKNOWN, f"无法判定（returnCode={code} {msg}）".strip()
 
 
+
+
+def _check_xinyue(
+    xy_openid: str,
+    xy_token: str,
+    openid: str,
+    access_token: str,
+    qc_status: str,
+    qc_detail: str,
+) -> tuple[str, str]:
+    """心悦票据只读结论：未登录不探测；与道聚城共用票据时直接复用 QC 结论。"""
+    if not (xy_openid and xy_token):
+        return STATUS_ABSENT, "未登录（未配置心悦票据）"
+    if openid and access_token and xy_openid == openid and xy_token == access_token:
+        if qc_status == STATUS_OK:
+            return STATUS_OK, "登录态有效（与道聚城共用票据）"
+        if qc_status == STATUS_INVALID:
+            return STATUS_INVALID, f"登录态已失效（与道聚城共用票据）：{qc_detail}"
+        return STATUS_UNKNOWN, "与道聚城共用票据，但道聚城登录态尚未确认"
+    return STATUS_UNKNOWN, "已配置独立心悦票据，暂无法只读校验"
+
+
+def _check_forum_cookie(
+    label: str,
+    url: str,
+    cookie: str,
+    http: HttpClient,
+) -> tuple[str, str]:
+    """论坛 Cookie 只读探测：未登录不探测；访问首页看登录/退出标记。"""
+    raw = (cookie or "").strip()
+    if not raw:
+        return STATUS_ABSENT, f"未登录（未配置{label} Cookie）"
+    try:
+        html = http.get_text(url, cookies=raw, headers={"User-Agent": _DESKTOP_UA})
+    except HttpError as exc:
+        return STATUS_UNKNOWN, f"无法判定（网络异常：{exc}）"
+    text = (html or "").lower()
+    if "action=logout" in text:
+        return STATUS_OK, f"登录态有效（{label}已登录）"
+    if "action=login" in text:
+        return STATUS_INVALID, f"登录态已失效（{label}要求重新登录）"
+    return STATUS_UNKNOWN, f"无法判定（{label}页面未包含登录标记）"
+
+
+def _start_response_code_message(response: dict[str, object]) -> tuple[str, str]:
+    """从 START/AMS 响应里取出业务 code 与文案（兼容 data / jData 嵌套 JSON）。"""
+    code: object = None
+    message = ""
+
+    def unwrap(value: object) -> dict[str, object]:
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except (TypeError, ValueError):
+                return {}
+        return value if isinstance(value, dict) else {}
+
+    data = unwrap(response.get("data"))
+    jdata = unwrap(data.get("jData"))
+    for source in (jdata, data, response):
+        if code is None and source.get("code") is not None:
+            code = source.get("code")
+        if not message:
+            message = str(
+                source.get("sMsg") or source.get("message") or source.get("msg") or ""
+            ).strip()
+    return ("" if code is None else str(code)), message
+
+
+def _check_start_token(start_token: str, http: HttpClient) -> tuple[str, str]:
+    """START 云游戏 Token 只读探测：未登录不探测；调用只读状态查询 flow 判鉴权。"""
+    raw = (start_token or "").strip()
+    if not raw:
+        return STATUS_ABSENT, "未登录（未配置云游戏 Token）"
+    from app.activities.start_common import (
+        ACT_CLIENT_TYPE,
+        MY_BASE_URL,
+        PAAS_FLOW_PATH,
+        QUERY_STATUS_ACTIVITY_ID,
+        QUERY_STATUS_FLOW_ID,
+        parse_start_token,
+    )
+
+    token = parse_start_token(raw) or raw
+    try:
+        response = http.post_json(
+            f"{MY_BASE_URL}{PAAS_FLOW_PATH}",
+            json={
+                "activity_id": QUERY_STATUS_ACTIVITY_ID,
+                "flow_id": QUERY_STATUS_FLOW_ID,
+                "start_token": token,
+                "ext_data": {},
+            },
+            params={"act_client_type": ACT_CLIENT_TYPE, "act_adtag": ""},
+            headers={"Content-Type": "application/json", "start_token": token},
+        )
+    except HttpError as exc:
+        return STATUS_UNKNOWN, f"无法判定（网络异常：{exc}）"
+    code, message = _start_response_code_message(response if isinstance(response, dict) else {})
+    if code == "0":
+        return STATUS_OK, "登录态有效（START 网关已接受 Token）"
+    combined = f"{code} {message}".strip()
+    if code in _START_LOGIN_INVALID_CODES or any(
+        word in message for word in _START_LOGIN_INVALID_WORDS
+    ):
+        return STATUS_INVALID, f"登录态已失效（{combined}），请重新扫码或导入 Token"
+    return STATUS_UNKNOWN, f"无法判定（{combined or '无返回'}）".strip()

@@ -742,30 +742,35 @@ def test_login_guide_covers_scope_and_scan_purposes() -> None:
     assert all(boundary for _, _, boundary in sections)
 
 
-def test_accounts_page_has_guide_and_login_guide_button() -> None:
-    """账号页有顶部三步引导条 + 登录说明按钮；验证入口统一到工作台，不在本页。"""
+def test_accounts_page_has_login_guide_button_without_three_step_bar() -> None:
+    """账号页保留登录说明按钮；旧「添加账号→扫三个码」三步引导条已删除。"""
     from app.ui.pages import accounts_page
 
     source = Path(accounts_page.__file__).read_text(encoding="utf-8")
-    assert 'holder["guide"]' in source, "顶部引导条缺失"
     assert "登录说明" in source and "open_login_guide_dialog" in source, "登录说明按钮缺失"
     assert "查询绑定角色" in source and 'holder["role_query_btn"]' in source, "角色卡片查询入口缺失"
     # 验证登录态统一到工作台：本页不再有手动验证按钮/回调
     assert "do_check_all" not in source, "旧的合并检查回调应移除"
     assert "async def do_verify" not in source, "手动验证应移出账号页"
-    assert "refresh_guide()" in source, "引导状态刷新缺失"
     assert "ah-channel-grid" in source, "双列渠道网格缺失"
+    # 首次无账号强制添加已取代旧引导：三步引导条/扫三个码提示不再存在
+    assert "refresh_guide" not in source
+    assert 'holder["guide"]' not in source
+    assert "ah-guide-card" not in source
+    assert "扫三个码" not in source
     # 高级凭证/原始 key 展示已移除，普通用户不再被技术细节打扰
     assert "高级凭证（原始 key）" not in source
 
 
-def test_theme_supports_wrapped_badges_and_channel_grid() -> None:
-    """主题样式必须支持徽章换行、双列渠道与引导条，否则元素会被裁切。"""
+def test_theme_supports_wrapped_badges_channel_grid_and_dots() -> None:
+    """主题样式支持徽章换行、双列渠道与登录态圆点；旧三步引导条样式已移除。"""
     from app.ui import theme
 
     source = Path(theme.__file__).read_text(encoding="utf-8")
     assert ".ah-channel-grid" in source
-    assert ".ah-guide-step" in source
+    assert ".ah-session-dots" in source and ".ah-dot-item" in source and ".ah-dot" in source
+    assert ".ah-session-boxes" not in source and ".ah-mini" not in source
+    assert ".ah-guide-step" not in source
     assert "grid-auto-rows: minmax(150px, auto)" in source
     assert ".ah-activity-tags" in source and "flex-wrap: wrap" in source
 

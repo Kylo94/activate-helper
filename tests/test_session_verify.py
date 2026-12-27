@@ -5,6 +5,8 @@ from typing import Any
 from app.http.client import HttpError
 from app.models import LoginSession
 from app.session_verify import (
+    LOGIN_STATE_ORDER,
+    STATUS_ABSENT,
     STATUS_INVALID,
     STATUS_OK,
     STATUS_UNKNOWN,
@@ -36,7 +38,7 @@ class FakeHttp:
         self.cookies: list[str] = []
         self.post_data: list[dict[str, str]] = []
 
-    def _reply(self, url: str, method: str) -> Response:
+    def _reply(self, url: str, method: str) -> Any:
         self.urls.append(f"{method} {url}")
         for keyword, response in self.by_keyword.items():
             if keyword in url:
@@ -47,6 +49,12 @@ class FakeHttp:
 
     def get_json(self, url: str, **_: Any) -> Response:
         return self._reply(url, "GET")
+
+    def get_text(self, url: str, **_: Any) -> str:
+        return str(self._reply(url, "GET"))
+
+    def post_json(self, url: str, **_: Any) -> Response:
+        return self._reply(url, "POST")
 
     def post_form(self, url: str, data: dict[str, str], **_: Any) -> Response:
         self.post_data.append(data)
@@ -327,3 +335,65 @@ def test_helper_probe_sends_token_and_game_id() -> None:
     assert any("game/chatroles" in url for url in http.urls)
     sent = next(d for d in http.post_data if d.get("gameId") == "10014")
     assert sent["userId"] == "u-1" and sent["token"] == "tk-1"
+
+
+def test_unlogged_optional_channels_are_absent_and_not_probed() -> None:
+    """未登录过的渠道（论坛/心悦/COLG/云游戏）不探测，直接记未登录。"""
+    http = FakeHttp(_responses())
+    result = _verify(http_client=http)
+    assert result.skey_status == STATUS_OK and result.qc_status == STATUS_OK
+    for key in ("xinyue", "colg", "bbs", "start"):
+        assert result.status_for(key) == STATUS_ABSENT
+    # 只发了道聚城余额查询与 skey 探测桩，未请求论坛/心悦/START
+    assert len(http.urls) == 2
+    assert all(
+        "gamebbs" not in url and "colg" not in url and "start" not in url
+        for url in http.urls
+    )
+
+
+def test_logged_in_optional_channels_are_probed() -> None:
+    """已登录过的心悦/论坛/COLG/云游戏参与整体检测，分别给出绿/红结论。"""
+    http = FakeHttp(
+        _responses(
+            **{
+                "dnf.gamebbs.qq.com": "<a href='member.php?mod=logging&action=logout'>退出</a>",
+                "bbs.colg.cn": "<a href='member.php?mod=logging&action=login'>请登录</a>",
+                "my.start.qq.com": {"code": 0, "data": {"iRet": 0}},
+            }
+        )
+    )
+    result = _verify(
+        http_client=http,
+        xy_openid="openid-1",
+        xy_token="token-1",
+        bbs_cookie="bbs_auth=ok",
+        colg_cookie="colg_auth=old",
+        start_token="start-token-1",
+    )
+    assert result.status_for("xinyue") == STATUS_OK  # 与道聚城共用票据
+    assert result.status_for("bbs") == STATUS_OK
+    assert result.status_for("colg") == STATUS_INVALID
+    assert result.status_for("start") == STATUS_OK
+    assert result.overall_ok is False
+    assert "COLG" in relogin_hint(result)
+    assert all(key in LOGIN_STATE_ORDER for key in ("xinyue", "colg", "bbs", "start"))
+
+
+def test_optional_channel_network_error_is_unknown_not_invalid() -> None:
+    http = FakeHttp(
+        _responses(
+            **{
+                "dnf.gamebbs.qq.com": HttpError("连接超时"),
+                "my.start.qq.com": {"code": 22001, "message": "登录态已失效"},
+            }
+        )
+    )
+    result = _verify(
+        http_client=http,
+        bbs_cookie="bbs_auth=1",
+        start_token="bad-token",
+    )
+    assert result.status_for("bbs") == STATUS_UNKNOWN
+    assert result.status_for("start") == STATUS_INVALID
+    assert result.status_for("colg") == STATUS_ABSENT

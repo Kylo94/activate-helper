@@ -118,6 +118,25 @@ def order_accounts[T](
     ]
 
 
+def reorder_account_ids(
+    current: Iterable[int], dragged: int, target: int
+) -> list[int]:
+    """把 ``dragged`` 移动到 ``target`` 之前并返回新顺序（非法/无变化原样返回）。"""
+    order: list[int] = []
+    for item in current:
+        try:
+            value = int(item)
+        except (TypeError, ValueError):
+            continue
+        if value not in order:
+            order.append(value)
+    if dragged == target or dragged not in order or target not in order:
+        return order
+    order.remove(dragged)
+    order.insert(order.index(target), dragged)
+    return order
+
+
 _MAIN_ACCOUNT_WORDS = ("大号", "主号", "主力", "主账号")
 _SUB_ACCOUNT_WORDS = ("小号", "副号", "副账号", "马甲")
 

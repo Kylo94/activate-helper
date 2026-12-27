@@ -6,8 +6,11 @@
 
 设计要点：
 
-- 工作台只给结论：每个账号一张紧凑卡片，卡内只保留「QQ 登录态 / 道具城 /
-  助手」三个状态小框；点击查看或去账号页处理具体哪路失效。
+- 工作台只给结论：每个账号一张紧凑卡片，卡片下方用**圆点**展示登录态：
+  未登录/未检测为灰色，检测通过为绿色，登录失效为红色；圆点顺序固定为
+  主态、道聚城、助手、心悦、COLG、DNF 论坛、云游戏。核心三项始终展示，
+  其余渠道仅在账号登录过（配置了凭证）时出现，数量随账号情况动态变化。
+- 只检测已登录过的渠道（未配置凭证的渠道直接记为「未登录」，不发探测请求）。
 - 手动触发，头部只保留一个「一键检测」按钮（检测全部账号），每行另有单账号
   「检测」按钮；进页面显示上次结果。
 - 全部账号平铺展示（问题账号前置），不再折叠；明细区 220px 封顶滚动。
@@ -34,6 +37,12 @@ from app.accounts import (
 from app.config import Settings, get_settings
 from app.core.timeutil import now_in_tz
 from app.session_verify import (
+    CORE_LOGIN_STATES,
+    LOGIN_STATE_ATTRS,
+    LOGIN_STATE_LABELS,
+    LOGIN_STATE_ORDER,
+    OPTIONAL_LOGIN_STATES,
+    STATUS_ABSENT,
     STATUS_INVALID,
     STATUS_OK,
     STATUS_UNKNOWN,
@@ -56,9 +65,14 @@ _FINGERPRINT_KEYS = (
     "helper_userId",
     "helper_token",
     "helper_roleId",
+    "xy_openid",
+    "xy_token",
+    "bbs_cookie",
+    "colg_cookie",
+    "start_token",
 )
 _DETAIL_MAX_HEIGHT = "220px"
-_IDLE_HINT = "点「一键检测」查看登录态（只读，不改会话）"
+_IDLE_HINT = "点「一键检测」查看已登录渠道的登录态（只读，不改会话）"
 _CHANNELS = (
     ("skey", "QQ skey", "skey_status", "skey_detail"),
     ("qc", "道聚城", "qc_status", "qc_detail"),
@@ -68,12 +82,14 @@ _STATUS_TEXT = {
     STATUS_OK: "✅ 有效",
     STATUS_INVALID: "❌ 失效",
     STATUS_UNKNOWN: "⚪ 未检测",
+    STATUS_ABSENT: "⚪ 未登录",
 }
 # 矩阵单元格里去掉 emoji，避免六列挤在一起
 _CELL_TEXT = {
     STATUS_OK: "有效",
     STATUS_INVALID: "失效",
     STATUS_UNKNOWN: "未检测",
+    STATUS_ABSENT: "未登录",
 }
 _STATUS_CLASS = {
     STATUS_OK: "text-positive",
@@ -116,7 +132,7 @@ def channel_rows(result: SessionCheckResult) -> list[tuple[str, str, str, str]]:
 def summary_text(result: SessionCheckResult) -> str:
     """单账号一句话总结，失效时不重复各路详情。保留供复用与测试。"""
     if result.overall_ok:
-        return "✅ 三路均有效"
+        return "✅ 已登录登录态均有效"
     return "⚠ 有渠道失效，去账号页处理"
 
 
@@ -137,11 +153,7 @@ def health_status(health: services.AccountHealth) -> str:
     """
     if health.stale or health.error or health.session is None:
         return STATUS_UNKNOWN
-    statuses = (
-        health.session.qc_status,
-        health.session.skey_status,
-        health.session.helper_status,
-    )
+    statuses = health.session.statuses()
     if STATUS_INVALID in statuses:
         return STATUS_INVALID
     if STATUS_OK in statuses:
@@ -198,14 +210,11 @@ def health_to_dict(health: services.AccountHealth) -> dict[str, Any]:
         "stale": health.stale,
     }
     if health.session is not None:
-        data["session"] = {
-            "qc_status": health.session.qc_status,
-            "qc_detail": health.session.qc_detail,
-            "skey_status": health.session.skey_status,
-            "skey_detail": health.session.skey_detail,
-            "helper_status": health.session.helper_status,
-            "helper_detail": health.session.helper_detail,
-        }
+        session_data: dict[str, Any] = {}
+        for key, (status_attr, detail_attr) in LOGIN_STATE_ATTRS.items():
+            session_data[status_attr] = health.session.status_for(key)
+            session_data[detail_attr] = health.session.detail_for(key)
+        data["session"] = session_data
     if health.role is not None:
         data["role"] = {
             "found": health.role.found,
@@ -231,7 +240,7 @@ def health_from_dict(data: dict[str, Any]) -> services.AccountHealth | None:
     raw_session = data.get("session")
     if isinstance(raw_session, dict):
         try:
-            health.session = SessionCheckResult(
+            session = SessionCheckResult(
                 qc_status=str(raw_session["qc_status"]),
                 qc_detail=str(raw_session.get("qc_detail") or ""),
                 skey_status=str(raw_session["skey_status"]),
@@ -239,6 +248,16 @@ def health_from_dict(data: dict[str, Any]) -> services.AccountHealth | None:
                 helper_status=str(raw_session.get("helper_status", STATUS_UNKNOWN)),
                 helper_detail=str(raw_session.get("helper_detail") or "未检测"),
             )
+            # 旧缓存没有其他渠道字段：按「未登录」处理，避免把未登录渠道画成灰点
+            for key in OPTIONAL_LOGIN_STATES:
+                status_attr, detail_attr = LOGIN_STATE_ATTRS[key]
+                if f"{status_attr}" in raw_session:
+                    setattr(session, status_attr, str(raw_session[status_attr]))
+                    setattr(session, detail_attr, str(raw_session.get(detail_attr) or ""))
+                else:
+                    setattr(session, status_attr, STATUS_ABSENT)
+                    setattr(session, detail_attr, "未登录")
+            health.session = session
         except (KeyError, TypeError, ValueError):
             health.session = None
     raw_role = data.get("role")
@@ -385,8 +404,8 @@ def status_cell(health: services.AccountHealth, key: str) -> tuple[str, str, str
         return "失败", _STATUS_CLASS[STATUS_UNKNOWN], health.error
     if health.session is None:
         return _CELL_TEXT[STATUS_UNKNOWN], _STATUS_CLASS[STATUS_UNKNOWN], ""
-    status = str(getattr(health.session, f"{key}_status"))
-    detail = str(getattr(health.session, f"{key}_detail") or "")
+    status = health.session.status_for(key)
+    detail = health.session.detail_for(key)
     return (
         _CELL_TEXT.get(status, _CELL_TEXT[STATUS_UNKNOWN]),
         _STATUS_CLASS.get(status, _STATUS_CLASS[STATUS_UNKNOWN]),
@@ -394,36 +413,67 @@ def status_cell(health: services.AccountHealth, key: str) -> tuple[str, str, str
     )
 
 
-_BOX_CHANNELS = (
-    ("QQ 登录态", "skey"),
-    ("道具城", "qc"),
-    ("助手", "helper"),
-)
+_DOT_STATE = {
+    STATUS_OK: "is-ok",
+    STATUS_INVALID: "is-bad",
+    STATUS_ABSENT: "is-off",
+    STATUS_UNKNOWN: "is-off",
+}
+_DOT_STATUS_TEXT = {
+    "is-ok": "检测通过",
+    "is-bad": "登录失效",
+    "is-off": "未登录/未检测",
+}
 
 
-def channel_boxes(
+def channel_dots(
     health: services.AccountHealth,
 ) -> list[tuple[str, str, str, str]]:
-    """工作台卡片内的三个状态小框：(标题, 状态文案, 颜色类, 悬停详情)。"""
+    """工作台账号卡片下方的圆点：(key, 标签, 状态样式类, 悬停详情)。
+
+    顺序固定：主态、道聚城、助手、心悦、COLG、DNF 论坛、云游戏。
+    核心三项始终显示（未登录是灰点）；其余渠道仅在账号登录过（有凭证）时
+    才出现，数量随账号情况动态变化，未登录过的渠道不检测也不占位。
+    """
     if health.stale:
-        detail = "凭证已变更，点「检测」重新探测"
-        return [("QQ 登录态", "待复检", _STATUS_CLASS[STATUS_UNKNOWN], detail),
-                ("道具城", "待复检", _STATUS_CLASS[STATUS_UNKNOWN], detail),
-                ("助手", "待复检", _STATUS_CLASS[STATUS_UNKNOWN], detail)]
+        detail = "凭证已变更，旧结论已作废，点「检测」重新探测"
+        return [
+            (key, LOGIN_STATE_LABELS[key], "is-off", detail) for key in CORE_LOGIN_STATES
+        ]
     if health.error:
-        return [("QQ 登录态", "失败", _STATUS_CLASS[STATUS_UNKNOWN], health.error),
-                ("道具城", "失败", _STATUS_CLASS[STATUS_UNKNOWN], health.error),
-                ("助手", "失败", _STATUS_CLASS[STATUS_UNKNOWN], health.error)]
-    boxes: list[tuple[str, str, str, str]] = []
-    for label, key in _BOX_CHANNELS:
-        text, css, detail = status_cell(health, key)
-        boxes.append((label, text, css, detail))
-    return boxes
+        return [
+            (key, LOGIN_STATE_LABELS[key], "is-off", health.error) for key in CORE_LOGIN_STATES
+        ]
+    if health.session is None:
+        return [
+            (key, LOGIN_STATE_LABELS[key], "is-off", "尚未检测")
+            for key in CORE_LOGIN_STATES
+        ]
+    dots: list[tuple[str, str, str, str]] = []
+    for key in LOGIN_STATE_ORDER:
+        status = health.session.status_for(key)
+        if status == STATUS_ABSENT:
+            if key not in CORE_LOGIN_STATES:
+                continue
+            dots.append((key, LOGIN_STATE_LABELS[key], "is-off", "未登录（未配置凭证）"))
+            continue
+        detail = health.session.detail_for(key)
+        if status == STATUS_UNKNOWN and not detail:
+            detail = "已配置凭证但暂无法判定"
+        dots.append(
+            (
+                key,
+                LOGIN_STATE_LABELS[key],
+                _DOT_STATE.get(status, "is-off"),
+                detail or "未检测",
+            )
+        )
+    return dots
 
 
-def status_box_class(css_class: str) -> str:
-    """状态颜色类 → 小框样式（正常绿、失效红、未知灰）。"""
-    return {"text-positive": "is-ok", "text-negative": "is-bad"}.get(css_class, "")
+def dot_tooltip(label: str, state: str, detail: str) -> str:
+    """圆点悬停说明：渠道名 + 状态 + 具体结论。"""
+    return f"{label} · {_DOT_STATUS_TEXT.get(state, '未检测')}｜{detail}"
 
 
 def role_cell(health: services.AccountHealth) -> tuple[str, str, str]:
@@ -485,7 +535,7 @@ def render(settings: Settings) -> None:
         )
 
     def one_row(health: services.AccountHealth) -> None:
-        # 紧凑卡片：名称 + 操作，下面只放 QQ 登录态 / 道具城 / 助手三个小框
+        # 紧凑卡片：名称 + 操作，下方按账号情况用圆点展示登录态
         hint = ""
         if health.stale:
             hint = "凭证已变更，旧结论已作废，点「检测」重新探测"
@@ -509,15 +559,15 @@ def render(settings: Settings) -> None:
                         ui.button(
                             "去处理", icon="login", on_click=lambda h=health: go_fix(h),
                         ).classes("ah-btn").props("flat dense size=sm color=primary no-caps")
-            with ui.element("div").classes("ah-session-boxes"):
-                for label, text, css, detail in channel_boxes(health):
-                    with ui.element(
-                        "div"
-                    ).classes(f"ah-mini {status_box_class(css)}".strip()):
-                        ui.label(label).classes("ah-mini-label")
-                        val = ui.label(text).classes("ah-mini-val")
-                        if detail:
-                            val.tooltip(detail)
+            with ui.element("div").classes("ah-session-dots"):
+                for _key, label, state, detail in channel_dots(health):
+                    with (
+                        ui.element("div")
+                        .classes(f"ah-dot-item {state}".strip())
+                        .tooltip(dot_tooltip(label, state, detail))
+                    ):
+                        ui.element("span").classes("ah-dot")
+                        ui.label(label).classes("ah-dot-label")
 
     def go_fix(health: services.AccountHealth) -> None:
         # 先把目标账号设为选中，否则跳到账号页操作的还是原账号
@@ -635,7 +685,7 @@ def render(settings: Settings) -> None:
                     icon="fact_check",
                     on_click=lambda: do_check(all_accounts=True),
                 ).classes("ah-btn").props("color=primary size=sm").tooltip(
-                    "检测全部账号登录态；结果同步到账号页与顶部状态灯"
+                    "检测全部账号已登录渠道的登录态（未登录的不探测）；结果同步到账号页与顶部状态灯"
                 )
         holder["detail"] = ui.element("div").classes("w-full")
         holder["footer"] = ui.label("").classes("ah-session-foot")
