@@ -2,8 +2,9 @@
 
 唯一真源：pyproject.toml 的 [project].version。
 - scope="full"：同步为当前完整版本（如 6.0.16），用于「当前版本」声明。
-- scope="major"：同步为当前大版本（如 6.0.0），用于整包 / Docker 镜像示例；
-  因为只有 vX.0.0 才触发 Release 打包与镜像推送，小版本没有对应产物标签。
+- scope="release"：同步为当前整包基线版本（X.Y.0，补丁位为 0，如 6.1.0），
+  用于整包 / Docker 镜像示例；因为只有 vX.Y.0 才触发 Release 打包与镜像推送，
+  补丁版本（X.Y.Z，Z 非 0）只走客户端热更新，没有对应产物标签。
 
 用法：
     uv run python packaging/sync_version.py --check   # 校验，不一致返回 1
@@ -30,7 +31,7 @@ VER = r"\d+\.\d+\.\d+"
 class VersionRule:
     path: str
     pattern: str
-    scope: str  # "full" | "major"
+    scope: str  # "full" | "release"
     description: str
     fixable: bool = True
     first_only: bool = False  # 只校验第一处匹配（如 CHANGELOG 最新条目）
@@ -47,49 +48,49 @@ RULES: tuple[VersionRule, ...] = (
     VersionRule(
         "docker-compose.yml",
         rf"# 需要固定版本时把 latest 改成对应版本号，例如 (?P<version>{VER})",
-        "major",
+        "release",
         "Compose 固定版本示例",
     ),
     VersionRule(
         "docs/packaging.md",
         rf"固定版本，回滚或复现时改用此标签（如 `(?P<version>{VER})`）",
-        "major",
+        "release",
         "Docker 镜像固定版本示例",
     ),
     VersionRule(
         "docs/packaging.md",
         rf"dnf-helper-(?P<version>{VER})-(?:linux-x64|windows-x64\.exe)",
-        "major",
+        "release",
         "Release 产物与命令示例文件名",
     ),
     VersionRule(
         "docs/packaging.md",
         rf"# 以下以 (?P<version>{VER}) 为例",
-        "major",
+        "release",
         "打包版命令示例版本注释",
     ),
     VersionRule(
         "docs/web-ui.md",
         rf"需要固定版本时把 `latest` 改为对应版本标签（如 `(?P<version>{VER})`）",
-        "major",
+        "release",
         "Web UI 文档镜像标签示例",
     ),
     VersionRule(
         "docs/packaging.md",
         rf"如 `v(?P<version>{VER})`）触发",
-        "major",
-        "打包文档大版本 tag 示例",
+        "release",
+        "打包文档整包 tag 示例",
     ),
     VersionRule(
         ".github/workflows/docker.yml",
-        rf"# 只匹配 v<主版本>\.0\.0，如 v(?P<version>{VER})",
-        "major",
+        rf"# 只匹配 v<主版本>\.<次版本>\.0，如 v(?P<version>{VER})",
+        "release",
         "Docker workflow 注释示例",
     ),
     VersionRule(
         ".github/workflows/release.yml",
-        rf"# 只匹配 v<主版本>\.0\.0，如 v(?P<version>{VER})",
-        "major",
+        rf"# 只匹配 v<主版本>\.<次版本>\.0，如 v(?P<version>{VER})",
+        "release",
         "Release workflow 注释示例",
     ),
     VersionRule(
@@ -128,11 +129,12 @@ class Mismatch:
 
 
 def current_versions(root: Path = ROOT) -> tuple[str, str]:
-    """返回 (当前完整版本, 当前大版本.X.0.0)。"""
+    """返回 (当前完整版本, 当前整包基线版本 X.Y.0)。"""
     data = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
     full: str = data["project"]["version"]
-    major = f"{full.split('.')[0]}.0.0"
-    return full, major
+    parts = full.split(".")
+    baseline = f"{parts[0]}.{parts[1]}.0"
+    return full, baseline
 
 
 def _expected(scope: str, versions: tuple[str, str]) -> str:
@@ -148,7 +150,14 @@ def check(root: Path = ROOT) -> list[Mismatch]:
         path = root / rule.path
         if not path.exists():
             mismatches.append(
-                Mismatch(rule.path, 0, "<文件缺失>", _expected(rule.scope, versions), rule.description, rule.fixable)
+                Mismatch(
+                    rule.path,
+                    0,
+                    "<文件缺失>",
+                    _expected(rule.scope, versions),
+                    rule.description,
+                    rule.fixable,
+                )
             )
             continue
         text = path.read_bytes().decode("utf-8")  # 保留原始行尾，避免整文件换行符被改写
@@ -165,7 +174,9 @@ def check(root: Path = ROOT) -> list[Mismatch]:
             if key in seen:
                 continue
             seen.add(key)
-            mismatches.append(Mismatch(rule.path, line, actual, expected, rule.description, rule.fixable))
+            mismatches.append(
+                Mismatch(rule.path, line, actual, expected, rule.description, rule.fixable)
+            )
     return mismatches
 
 
@@ -187,9 +198,11 @@ def sync(root: Path = ROOT) -> list[str]:
         for rule in rules:
             expected = _expected(rule.scope, versions)
 
-            def replace(match: re.Match[str]) -> str:
+            def replace(match: re.Match[str], expected: str = expected) -> str:
                 actual = match.group("version")
-                return match.group(0) if actual == expected else match.group(0).replace(actual, expected, 1)
+                if actual == expected:
+                    return match.group(0)
+                return match.group(0).replace(actual, expected, 1)
 
             text = re.sub(rule.pattern, replace, text, flags=re.MULTILINE)
         if text != original:
@@ -205,7 +218,7 @@ def main(argv: list[str] | None = None) -> int:
     group.add_argument("--fix", action="store_true", help="自动同步所有可修复位置")
     args = parser.parse_args(argv)
 
-    full, major = current_versions()
+    full, baseline = current_versions()
     if args.check:
         mismatches = check()
         if mismatches:
@@ -213,7 +226,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(item, file=sys.stderr)
             print(f"版本号校验失败：{len(mismatches)} 处不一致（真源 {full}）", file=sys.stderr)
             return 1
-        print(f"版本号一致：{full}（大版本示例 {major}），共校验 {len(RULES)} 条规则")
+        print(f"版本号一致：{full}（整包基线 {baseline}），共校验 {len(RULES)} 条规则")
         return 0
 
     changed = sync()
@@ -225,7 +238,7 @@ def main(argv: list[str] | None = None) -> int:
     if mismatches:
         print(f"仍有 {len(mismatches)} 处需人工处理", file=sys.stderr)
         return 1
-    print(f"同步完成，全部一致：{full}（大版本示例 {major}）")
+    print(f"同步完成，全部一致：{full}（整包基线 {baseline}）")
     return 0
 
 

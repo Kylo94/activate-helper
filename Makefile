@@ -1,4 +1,4 @@
-.PHONY: install lint type test run qr version-check version-sync
+.PHONY: install lint type test run qr version-check version-sync mcp-serve mcp-test
 
 install:
 	uv sync
@@ -23,3 +23,9 @@ version-check:
 
 version-sync:
 	uv run python packaging/sync_version.py --fix
+
+mcp-serve:
+	uv run --group mcp python mcp_server.py
+
+mcp-test:
+	uv run --group mcp pytest tests/test_mcp_server.py

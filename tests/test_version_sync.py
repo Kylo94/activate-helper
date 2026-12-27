@@ -26,10 +26,12 @@ def test_all_version_declarations_match_pyproject() -> None:
     assert mod.check(ROOT) == [], "\n".join(str(item) for item in mod.check(ROOT))
 
 
-def test_current_versions_derives_major_baseline() -> None:
+def test_current_versions_derives_release_baseline() -> None:
     mod = _load_sync_version()
-    full = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
-    assert mod.current_versions(ROOT) == (full, f"{full.split('.')[0]}.0.0")
+    data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    full = data["project"]["version"]
+    major, minor = full.split(".")[:2]
+    assert mod.current_versions(ROOT) == (full, f"{major}.{minor}.0")
 
 
 def test_rules_cover_every_version_bearing_doc() -> None:
@@ -64,21 +66,28 @@ def test_sync_fixes_stale_declarations_without_touching_history(tmp_path: Path) 
         "产物文件名会带上版本号（如 `dnf-helper-3.0.0-windows-x64.exe`）\n"
         "# 以下以 3.0.0 为例\n"
         "chmod +x dnf-helper-3.0.0-linux-x64\n"
-        "两者都只由大版本 tag（`v[0-9]+.0.0`，如 `v3.0.0`）触发\n",
+        "两者都只由整包 tag（`v[0-9]+.[0-9]+.0`，如 `v3.0.0`）触发\n",
         encoding="utf-8",
     )
     (root / "docs" / "web-ui.md").write_text(
         "需要固定版本时把 `latest` 改为对应版本标签（如 `3.0.0`）\n", encoding="utf-8"
     )
     (root / ".github" / "workflows" / "docker.yml").write_text(
-        "# 只匹配 v<主版本>.0.0，如 v3.0.0；小版本 tag 不触发镜像构建。\n", encoding="utf-8"
+        "# 只匹配 v<主版本>.<次版本>.0，如 v3.0.0；"
+        "补丁版本 tag 不触发镜像构建。\n",
+        encoding="utf-8",
     )
     (root / ".github" / "workflows" / "release.yml").write_text(
-        "# 只匹配 v<主版本>.0.0，如 v4.0.0；v2.17.2 这类小版本不会触发打包。\n", encoding="utf-8"
+        "# 只匹配 v<主版本>.<次版本>.0，如 v4.0.0；"
+        "v2.17.2 这类补丁版本不会触发打包。\n",
+        encoding="utf-8",
     )
-    (root / "CHANGELOG.md").write_text("## [7.2.3] - 2026-12-27\n\n## [1.4.0] - 2026-01-01\n", encoding="utf-8")
+    (root / "CHANGELOG.md").write_text(
+        "## [7.2.3] - 2026-12-27\n\n## [1.4.0] - 2026-01-01\n", encoding="utf-8"
+    )
     (root / "uv.lock").write_text('name = "dnf-helper"\nversion = "7.2.3"\n', encoding="utf-8")
 
+    assert mod.current_versions(root) == ("7.2.3", "7.2.0")
     assert len(mod.check(root)) == 10
     changed = mod.sync(root)
     assert set(changed) == {
@@ -90,5 +99,6 @@ def test_sync_fixes_stale_declarations_without_touching_history(tmp_path: Path) 
         ".github/workflows/release.yml",
     }
     assert mod.check(root) == []
-    assert "历史归档：v1.4.0 首次推送 Docker 镜像。" in (root / "README.md").read_text(encoding="utf-8")
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    assert "历史归档：v1.4.0 首次推送 Docker 镜像。" in readme
     assert "## [1.4.0] - 2026-01-01" in (root / "CHANGELOG.md").read_text(encoding="utf-8")

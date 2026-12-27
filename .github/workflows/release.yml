@@ -1,14 +1,14 @@
-# 发布打包版本：仅大版本（内核级改动，vX.0.0）tag 触发，自动为 Windows / Linux / macOS 构建精简版可执行文件。
+# 发布打包版本：仅整包版本（vX.Y.0，补丁位为 0）tag 触发，自动为 Windows / Linux / macOS 构建精简版可执行文件。
 # 所有平台只打精简版，不含浏览器驱动/内核；用户需要时在客户端启动器「浏览器内核」页手动点击下载。
-# 小版本（vX.Y.Z，Y/Z 非 0）只走服务端客户端热更新（client_publish.sh），不再触发整包打包。
+# 补丁版本（vX.Y.Z，Z 非 0）只走服务端客户端热更新（client_publish.sh），不再触发整包打包。
 # 日常 push master 不触发本 workflow；版本号由 pyproject.toml 与 tag 双重确认。
 name: 发布打包版本
 
 on:
   push:
     tags:
-      # 只匹配 v<主版本>.0.0，如 v6.0.0；v2.17.2 这类小版本不会触发打包。
-      - "v[0-9]+.0.0"
+      # 只匹配 v<主版本>.<次版本>.0，如 v6.1.0；v6.1.1 这类补丁版本不会触发打包。
+      - "v[0-9]+.[0-9]+.0"
   workflow_dispatch:
 
 permissions:

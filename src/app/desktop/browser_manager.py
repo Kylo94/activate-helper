@@ -58,8 +58,8 @@ BROWSER_HELP = """浏览器内核（Chromium）说明
   约 300–380MB）。不再额外下载约 90MB 的 Headless Shell——无头扫码改用
   Chromium 自带的新无头模式，功能不变、体积更小。
 - 所有发布包都不附带内核，需要时在「浏览器内核」页手动点击「下载浏览器」。
-- 下载的浏览器统一放在启动器（exe）旁的 browsers/；若目录不可写则退回
-  用户数据目录下的 browsers/。下载页显示下载源、实时速度与精确进度。
+- 下载的浏览器统一放在用户数据目录下的 browsers/（例如
+  ~/.dnf-helper/browsers/），不再写到启动器（exe）同级目录。下载页显示下载源、实时速度与精确进度。
 
 【建议】
 只用扫码登录 + 自动领取的话，不必下载；需要浏览器能力时优先使用系统
@@ -424,6 +424,8 @@ def _stream_install(
         raise ValueError("无法解析 Chromium 下载信息")
     host = MIRROR_HOST if mirror else OFFICIAL_HOST
     root = roots[0]
+    # 内核目录只在真正开始下载时创建；避免启动/检测阶段生成空的 browsers/。
+    root.mkdir(parents=True, exist_ok=True)
     deadline = time.monotonic() + timeout
     for index, (title, rel, dir_name) in enumerate(specs, 1):
         stage = title if len(specs) == 1 else f"{title}（{index}/{len(specs)}）"

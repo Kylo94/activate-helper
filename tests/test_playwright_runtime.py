@@ -85,20 +85,21 @@ def test_driver_ok_requires_greenlet(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert playwright_runtime._runtime_greenlet_present(root) is False
 
 
-def test_ensure_browsers_path_aligns_cli_and_frozen_python(
+def test_ensure_browsers_path_points_to_data_dir_without_creating(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """冻结版统一指向启动器旁 browsers/，CLI 与 Python 驱动使用同一目录。"""
+    """冻结版指向用户数据目录 browsers/，启动时不得创建该目录。"""
     monkeypatch.delenv("PLAYWRIGHT_BROWSERS_PATH", raising=False)
     monkeypatch.setattr(playwright_runtime.sys, "frozen", True, raising=False)
     monkeypatch.setattr(playwright_runtime, "runtime_dir", lambda _v="": tmp_path / "rt")
-    monkeypatch.setattr(
-        playwright_runtime, "launcher_browsers_dir", lambda: tmp_path / "browsers"
-    )
+    target_dir = tmp_path / "data" / "browsers"
+    monkeypatch.setattr(playwright_runtime, "browsers_cache_dir", lambda: target_dir)
     monkeypatch.setattr(playwright_runtime, "browsers_dir", lambda _v="": tmp_path / "legacy")
+    monkeypatch.setattr(playwright_runtime, "_legacy_exe_browsers_dir", lambda: None)
     target = playwright_runtime.ensure_browsers_path()
-    assert target == tmp_path / "browsers"
+    assert target == target_dir
     assert os.environ["PLAYWRIGHT_BROWSERS_PATH"] == str(target)
+    assert not target_dir.exists()
     # 再次调用应沿用它，而不是重复改写
     assert playwright_runtime.ensure_browsers_path() == target
 
@@ -113,33 +114,107 @@ def test_ensure_browsers_path_aligns_cli_and_frozen_python(
 def test_ensure_browsers_path_migrates_legacy_local_browsers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """旧版 .local-browsers 已有内核时自动迁到浏览器同级 browsers/，免重复下载。"""
+    """旧版 .local-browsers 已有内核时自动迁到数据目录 browsers/，免重复下载。"""
     legacy_root = tmp_path / "legacy"
+    target_dir = tmp_path / "data" / "browsers"
     monkeypatch.setattr(playwright_runtime, "browsers_dir", lambda _v="": legacy_root)
-    monkeypatch.setattr(
-        playwright_runtime, "launcher_browsers_dir", lambda: tmp_path / "browsers"
-    )
+    monkeypatch.setattr(playwright_runtime, "browsers_cache_dir", lambda: target_dir)
+    monkeypatch.setattr(playwright_runtime, "_legacy_exe_browsers_dir", lambda: None)
     monkeypatch.setattr(playwright_runtime.sys, "frozen", True, raising=False)
     monkeypatch.delenv("PLAYWRIGHT_BROWSERS_PATH", raising=False)
     (legacy_root / "chromium-1255").mkdir(parents=True)
     (legacy_root / "chromium-1255" / "chrome").write_text("bin")
 
     target = playwright_runtime.ensure_browsers_path()
-    assert target == tmp_path / "browsers"
-    assert (tmp_path / "browsers" / "chromium-1255" / "chrome").is_file()
+    assert target == target_dir
+    assert (target_dir / "chromium-1255" / "chrome").is_file()
     assert not (legacy_root / "chromium-1255").exists()
 
 
-def test_launcher_browsers_dir_frozen_uses_executable_parent(
+def test_browsers_cache_dir_uses_user_data_dir(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """打包版内核目录 = 启动器（exe）同级的 browsers/（手动下载内核的固定位置）。"""
+    """打包版内核目录也落在用户数据目录，不再使用 exe 同级 browsers/。"""
+    import app.paths as paths
+
+    monkeypatch.setattr(paths, "user_data_dir", lambda: tmp_path / "data")
     monkeypatch.setattr(playwright_runtime.sys, "frozen", True, raising=False)
     exe = tmp_path / "app" / "dnf-helper.exe"
     exe.parent.mkdir(parents=True)
     exe.write_text("")
     monkeypatch.setattr(playwright_runtime.sys, "executable", str(exe))
-    assert playwright_runtime.launcher_browsers_dir() == tmp_path / "app" / "browsers"
+    assert playwright_runtime.browsers_cache_dir() == tmp_path / "data" / "browsers"
+
+
+def test_frozen_startup_does_not_create_browsers_next_to_exe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """回归：打包版启动缺少内核时，exe 旁与数据目录都不得自动生成 browsers/。"""
+    exe = tmp_path / "app" / "dnf-helper.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_text("")
+    monkeypatch.setattr(playwright_runtime.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(playwright_runtime.sys, "executable", str(exe))
+    monkeypatch.setattr(playwright_runtime, "runtime_dir", lambda _v="": tmp_path / "rt")
+    monkeypatch.setattr(
+        playwright_runtime, "browsers_cache_dir", lambda: tmp_path / "data" / "browsers"
+    )
+    monkeypatch.setattr(playwright_runtime, "browsers_dir", lambda _v="": tmp_path / "legacy")
+    monkeypatch.delenv("PLAYWRIGHT_BROWSERS_PATH", raising=False)
+
+    target = playwright_runtime.ensure_browsers_path()
+    assert target == tmp_path / "data" / "browsers"
+    assert not (exe.parent / "browsers").exists()
+    assert not target.exists()
+
+
+def test_ensure_browsers_path_migrates_and_removes_legacy_exe_browsers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """旧版 exe 旁已有内核时迁到数据目录，迁移后清掉空的旧目录。"""
+    exe = tmp_path / "app" / "dnf-helper.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_text("")
+    legacy_exe = exe.parent / "browsers"
+    (legacy_exe / "chromium-1255").mkdir(parents=True)
+    (legacy_exe / "chromium-1255" / "chrome").write_text("bin")
+
+    target_dir = tmp_path / "data" / "browsers"
+    monkeypatch.setattr(playwright_runtime.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(playwright_runtime.sys, "executable", str(exe))
+    monkeypatch.setattr(playwright_runtime, "runtime_dir", lambda _v="": tmp_path / "rt")
+    monkeypatch.setattr(playwright_runtime, "browsers_cache_dir", lambda: target_dir)
+    monkeypatch.setattr(playwright_runtime, "browsers_dir", lambda _v="": tmp_path / "legacy")
+    monkeypatch.delenv("PLAYWRIGHT_BROWSERS_PATH", raising=False)
+
+    target = playwright_runtime.ensure_browsers_path()
+    assert target == target_dir
+    assert (target_dir / "chromium-1255" / "chrome").is_file()
+    assert not legacy_exe.exists()
+
+
+def test_ensure_browsers_path_ignores_env_pointing_to_legacy_exe_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """旧入口脚本可能把 exe 同级 browsers/ 写入环境变量，新逻辑应改走数据目录。"""
+    exe = tmp_path / "app" / "dnf-helper.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_text("")
+    legacy_exe = exe.parent / "browsers"
+    legacy_exe.mkdir()
+
+    target_dir = tmp_path / "data" / "browsers"
+    monkeypatch.setattr(playwright_runtime.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(playwright_runtime.sys, "executable", str(exe))
+    monkeypatch.setattr(playwright_runtime, "runtime_dir", lambda _v="": tmp_path / "rt")
+    monkeypatch.setattr(playwright_runtime, "browsers_cache_dir", lambda: target_dir)
+    monkeypatch.setattr(playwright_runtime, "browsers_dir", lambda _v="": tmp_path / "legacy")
+    monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(legacy_exe))
+
+    target = playwright_runtime.ensure_browsers_path()
+    assert target == target_dir
+    assert os.environ["PLAYWRIGHT_BROWSERS_PATH"] == str(target_dir)
+    assert not legacy_exe.exists()
 
 
 def test_download_runtime_extracts_and_rejects_traversal(

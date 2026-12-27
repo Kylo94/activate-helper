@@ -4,12 +4,12 @@
 
 ## Docker 镜像（GitHub 构建）
 
-仅推送大版本 tag（`vX.0.0`，内核级改动）时，`.github/workflows/docker.yml` 与 Release workflow 同时触发：前者用根目录 `Dockerfile` 构建 `linux/amd64` 镜像并推送到 Docker Hub；小版本 `vX.Y.Z`（Y/Z 非 0）只走客户端热更新，不触发镜像构建。
+仅推送整包 tag（`vX.Y.0`，补丁位为 0）时，`.github/workflows/docker.yml` 与 Release workflow 同时触发：前者用根目录 `Dockerfile` 构建 `linux/amd64` 镜像并推送到 Docker Hub；补丁版本 `vX.Y.Z`（Z 非 0）只走客户端热更新，不触发镜像构建。
 
 | 标签 | 用途 |
 | --- | --- |
 | `kylo94c/activate_helper:latest` | Compose 默认拉取，始终指向最近一次成功构建 |
-| `kylo94c/activate_helper:X.Y.Z` | 固定版本，回滚或复现时改用此标签（如 `6.0.0`） |
+| `kylo94c/activate_helper:X.Y.Z` | 固定版本，回滚或复现时改用此标签（如 `6.1.0`） |
 
 前置条件：仓库 Settings → Secrets and variables → Actions 配置 `DOCKERHUB_USERNAME`（用户名）与 `DOCKERHUB_TOKEN`（Access Token，勿用账号密码）。tag 版本必须与 `pyproject.toml` 的 `version` 一致，否则 workflow 主动失败；手动触发（workflow_dispatch）按当前 pyproject 版本构建推送。
 
@@ -24,7 +24,7 @@ docker compose up -d
 
 ## 打包版：仅精简版
 
-推送大版本 tag（`vX.0.0`，内核级改动）后，GitHub Actions 自动为三个平台构建**精简版**并发布 Release；**不再构建内置浏览器的完整版**：
+推送整包 tag（`vX.Y.0`，补丁位为 0）后，GitHub Actions 自动为三个平台构建**精简版**并发布 Release；**不再构建内置浏览器的完整版**：
 
 | 平台 | Runner | 产物 |
 | --- | --- | --- |
@@ -32,10 +32,10 @@ docker compose up -d
 | Linux x64 | `ubuntu-22.04` | `dnf-helper-<版本>-linux-x64` |
 | macOS arm64 | `macos-15` | `dnf-helper-<版本>-macos-arm64.zip`（内含 `.app`） |
 
-产物文件名会带上版本号（如 `dnf-helper-6.0.0-windows-x64.exe`），下载后能直接分辨版本；包内可执行文件仍叫 `dnf-helper` / `dnf-helper.exe` / `dnf-helper.app`，不随版本变化。构建前会由 `packaging/render_icon.py` 重新生成图标资源。
+产物文件名会带上版本号（如 `dnf-helper-6.1.0-windows-x64.exe`），下载后能直接分辨版本；包内可执行文件仍叫 `dnf-helper` / `dnf-helper.exe` / `dnf-helper.app`，不随版本变化。构建前会由 `packaging/render_icon.py` 重新生成图标资源。
 
 - **全部精简打包**：Windows / Linux 是 PyInstaller 单文件，macOS 是 `.app` 应用包（均为 `packaging/dnf-helper.spec` 产出，macOS 再由 `packaging/build_app.py` 压成 zip）。所有包都**不含 Playwright 驱动与浏览器内核**；需要浏览器能力时，在客户端启动器的「诊断 → 浏览器内核」页**手动点击「下载浏览器」**：从授权服务器免费拉取对应平台的 Playwright 驱动（Python 包 + 同步 API 所需的 greenlet 扩展 + node + cli.js，约 40–52MB）到 `~/.dnf-helper/playwright-runtime/`，随后优先复用系统已装的 Google Chrome / Microsoft Edge（Playwright 通过 `channel` 驱动，无需再下内核）；没有系统浏览器才下载 Chromium（约 136–184MB，不再附带 Headless Shell，无头扫码使用 Chromium 新无头模式）。
-- 下载的内核统一放在启动器（exe）旁 `browsers/`（macOS 为 `.app/Contents/MacOS/browsers`）；旧版 `.local-browsers` 会自动迁移复用，目录不可写时退回 `~/.dnf-helper/browsers/`。日常扫码领取完全不需要内核。
+- 下载的内核统一放在用户数据目录 `~/.dnf-helper/browsers/`；旧版 `.local-browsers` 或 exe 同级旧 `browsers/` 中已有的内核会自动迁移复用，启动时只在真正下载内核时才按需创建目录，不再在 exe 同级自动生成 `browsers/`。日常扫码领取完全不需要内核。
 
 **内置浏览器（Playwright Chromium）的作用**——只用于登录态获取，活动领取本身不依赖它：
 
@@ -56,16 +56,16 @@ Release 还附带 `SHA256SUMS.txt`，下载后可核对完整性。tag 版本必
 打包版无需 Python 或 uv，下载后直接运行：
 
 ```bash
-# 以下以 6.0.0 为例，实际文件名中的版本号与下载的 Release 版本一致。
+# 以下以 6.1.0 为例，实际文件名中的版本号与下载的 Release 版本一致。
 
 # Linux（裸可执行文件）
-chmod +x dnf-helper-6.0.0-linux-x64
-./dnf-helper-6.0.0-linux-x64 --help
-./dnf-helper-6.0.0-linux-x64 ui
+chmod +x dnf-helper-6.1.0-linux-x64
+./dnf-helper-6.1.0-linux-x64 --help
+./dnf-helper-6.1.0-linux-x64 ui
 
 # Windows（PowerShell）
-.\dnf-helper-6.0.0-windows-x64.exe --help
-.\dnf-helper-6.0.0-windows-x64.exe ui
+.\dnf-helper-6.1.0-windows-x64.exe --help
+.\dnf-helper-6.1.0-windows-x64.exe ui
 
 # macOS（zip 解压得到 dnf-helper.app，双击即可；命令行走包内可执行文件）
 ./dnf-helper.app/Contents/MacOS/dnf-helper --help
@@ -114,7 +114,7 @@ Windows 直接双击 `dnf-helper-<版本>-windows-x64.exe`（无命令行参数�
 
 **能热更新什么**：`src/app` 下的纯 Python 源码（含 `ui/`、`activities/builtin/`、`sessions/` 等）、内置活动定义 JSON、`pyproject.toml` 版本号——绝大多数功能修复与界面调整都覆盖。**哪些仍须整包发版**：`packaging/entrypoint.py` 引导逻辑、`pyproject.toml` 依赖 / Python 版本、原生扩展与打包资源形态变更；热更新包协议不兼容时客户端会拒绝安装并提示更新整包。**注意**：可从免费热更新自愈的最低整包基线是 **v4.0.0**。v3.0.0 及更早客户端的 `app_update.check_update()` / `sync()` 在请求 `/api/v1/client-bundle` 前会先做 license 前置校验，未激活时直接返回「无已激活账号」、根本不发请求，所以即使服务端早已把客户端热更新免费开放，未激活的旧客户端也无法拉到包并自愈；v4.0.0 还包含 PyInstaller 重启隔离、spec 收集 `_rust` 与引导器纯标准库验签兜底等内核级修复。这类问题**热更新解决不了，必须重新触发 GitHub Actions 打包并下载新客户端整包**。客户端检查更新失败/需整包升级时会在启动器「更新」页给出明确原因，不再静默显示「已是最新版本」。
 
-**发布节奏约定**：小版本（minor / patch）只发布客户端热更新包，不再触发 GitHub Actions 打包；只有内核级改动才升级大版本号（`vX.0.0`）并打 tag 整包发版。大版本整包会把此前小版本热更新的全部客户端代码固化进安装包，同时触发 Docker 镜像构建；`v4.0.0` 是首个整合全部热更新成果、修复 Windows 重启与内核下载路径并重建三平台整包与镜像的大版本。推送 tag 后由 GitHub Actions 构建三平台安装包；若遇到热更新解决不了的问题，须明确告知用户「重新触发 GitHub 打包并下载新客户端整包」，不要反复发小热更新包让旧内核用户空等。
+**发布节奏约定**：补丁版本（patch，`vX.Y.Z` 且 Z 非 0）只把最后一位数字加一并发布客户端热更新包，不触发 GitHub Actions 打包；需要重新整包发版时把次版本号加一并保持补丁位为 0（`vX.Y.0`），打对应 tag 触发三平台整包、Release 与 Docker 镜像。整包会把此前补丁版本热更新的全部客户端代码固化进安装包；`v4.0.0` 是首个整合全部热更新成果、修复 Windows 重启与内核下载路径并重建三平台整包与镜像的版本。推送 tag 后由 GitHub Actions 构建三平台安装包；若遇到热更新解决不了的问题，须明确告知用户「重新触发 GitHub 打包并下载新客户端整包」，不要反复发小热更新包让旧内核用户空等。
 
 ### 数据落在哪里
 
@@ -132,7 +132,7 @@ Windows 对应 `%USERPROFILE%\.dnf-helper\`。可用 `DNF_USER_DATA_DIR` 改数�
 
 ### 首次扫码登录
 
-QQ 主态、道聚城与助手凭证的扫码不需要浏览器内核，打包版开箱即用；论坛由主态 skey 静默登录、心悦复用道聚城票据，也随二者自动补齐、无需浏览器内核。所有打包版都不含 Playwright 浏览器内核（避免安装包过大）；只有论坛/心悦**自动补齐失败后的浏览器兜底**、COLG 论坛 QQ 扫码或各扫码弹窗里的「备用：浏览器扫码」才需要，届时在启动器「诊断 → 浏览器内核」页**手动点击「下载浏览器」**：先补齐 Playwright 驱动并优先复用系统 Chrome/Edge，没有系统浏览器才从**国内镜像**（npmmirror，实测约 16~30 秒）下载 Chromium，失败回退官方源；`PLAYWRIGHT_BROWSERS_PATH` 统一指向启动器旁 `browsers/`（旧 `.local-browsers` 自动迁移，不可写时退回 `~/.dnf-helper/browsers`），避免冻结版 Python 驱动与 Node CLI 下载目录不一致导致「内核下载完成但未检测到 Chromium」；下载期间显示源、百分比与速度，安装前自动清理中断留下的半成品目录，完成后复核可执行文件确实存在并在失败时给出具体路径。命令行提前准备可用：
+QQ 主态、道聚城与助手凭证的扫码不需要浏览器内核，打包版开箱即用；论坛由主态 skey 静默登录、心悦复用道聚城票据，也随二者自动补齐、无需浏览器内核。所有打包版都不含 Playwright 浏览器内核（避免安装包过大）；只有论坛/心悦**自动补齐失败后的浏览器兜底**、COLG 论坛 QQ 扫码或各扫码弹窗里的「备用：浏览器扫码」才需要，届时在启动器「诊断 → 浏览器内核」页**手动点击「下载浏览器」**：先补齐 Playwright 驱动并优先复用系统 Chrome/Edge，没有系统浏览器才从**国内镜像**（npmmirror，实测约 16~30 秒）下载 Chromium，失败回退官方源；`PLAYWRIGHT_BROWSERS_PATH` 统一指向用户数据目录 `~/.dnf-helper/browsers/`（旧 `.local-browsers` 或 exe 同级旧 `browsers/` 自动迁移；启动时不创建目录，不再在 exe 同级生成 `browsers/`），避免冻结版 Python 驱动与 Node CLI 下载目录不一致导致「内核下载完成但未检测到 Chromium」；下载期间显示源、百分比与速度，安装前自动清理中断留下的半成品目录，完成后复核可执行文件确实存在并在失败时给出具体路径。命令行提前准备可用：
 
 ```bash
 ./dnf-helper-* qr-login --name 大号 --http   # QQ 主态：纯 HTTP，无需浏览器
@@ -186,29 +186,29 @@ uv run pyinstaller --noconfirm --clean \
 
 | 类型 | 判断标准 | 发布方式 |
 | --- | --- | --- |
-| **小版本**（`vX.Y.0` / `vX.Y.Z`） | 只改 `src/app` 下纯 Python / 内置定义 / 版本号；或仅活动、文档、服务端改动 | 不触发整包打包。客户端改动在服务端仓库执行 `./client_publish.sh` 发布客户端热更新包（见上文「客户端热更新」）；活动改动执行 `./publish.sh`；可按惯例打 tag 存档（不会触发 Actions） |
-| **大版本**（`vX.0.0`，内核级改动） | `packaging/entrypoint.py` 引导器、`pyproject.toml` 依赖 / Python 版本、原生扩展、打包资源形态变更，或热更新协议升级 | 打 `vX.0.0` tag 并推送，触发 CI 构建三平台整包、Release 与 Docker 镜像 |
+| **补丁版本**（`vX.Y.Z`，Z 非 0） | 只改 `src/app` 下纯 Python / 内置定义 / 版本号；或仅活动、文档、服务端改动 | 不触发整包打包，仅将最后一位数字加一。客户端改动在服务端仓库执行 `./client_publish.sh` 发布客户端热更新包（见上文「客户端热更新」）；活动改动执行 `./publish.sh`；可按惯例打 tag 存档（不会触发 Actions） |
+| **整包版本**（`vX.Y.0`，补丁位为 0） | `packaging/entrypoint.py` 引导器、`pyproject.toml` 依赖 / Python 版本、原生扩展、打包资源形态变更、热更新协议升级，或其他需要重新整包分发的改动 | 将次版本号加一并保持补丁位为 0（如 `6.0.17` → `6.1.0`），打 `vX.Y.0` tag 并推送，触发 CI 构建三平台整包、Release 与 Docker 镜像 |
 
-通用步骤（小版本和大版本都要做）：
+通用步骤（两种版本都要做）：
 
 1. 完成改动并按项目规则推算版本：先改 `pyproject.toml` 的 `[project].version` 并运行 `uv lock` 同步 `uv.lock`，再执行 `make version-sync` 自动同步 `README.md` 与文档/配置中的版本声明，最后补写 `CHANGELOG.md` 最新条目；
-2. 提交并推送 `master`；按惯例打 tag 并推送（小版本 tag 只作版本存档，不触发打包）：
+2. 提交并推送 `master`；按惯例打 tag 并推送（补丁版本 tag 只作版本存档，不触发打包）：
 
    ```bash
    git tag vX.Y.Z   # 换成实际版本号，须与 pyproject.toml 一致
    git push origin vX.Y.Z
    ```
 
-3. 小版本：在 `.dnf-license-server/` 执行 `./client_publish.sh` 发布客户端热更新；大版本：打开仓库 Actions 页面确认「发布打包版本」与「构建并推送 Docker 镜像」运行状态，构建完成后 Release 自动发布、镜像推送到 Docker Hub。
+3. 补丁版本：在 `.dnf-license-server/` 执行 `./client_publish.sh` 发布客户端热更新；整包版本：打开仓库 Actions 页面确认「发布打包版本」与「构建并推送 Docker 镜像」运行状态，构建完成后 Release 自动发布、镜像推送到 Docker Hub。
 
-发布 workflow 在 `.github/workflows/release.yml`，Docker workflow 在 `.github/workflows/docker.yml`，两者都只由大版本 tag（`v[0-9]+.0.0`，如 `v6.0.0`）触发，小版本 tag 不会触发整包打包或镜像构建；也都支持在 Actions 页面手动触发（`workflow_dispatch`，按 `pyproject.toml` 当前版本构建并发布，用于需要临时重打整包的场景）；日常 push 不会发 Release 或推镜像。
+发布 workflow 在 `.github/workflows/release.yml`，Docker workflow 在 `.github/workflows/docker.yml`，两者都只由整包 tag（`v[0-9]+.[0-9]+.0`，如 `v6.1.0`）触发，补丁版本 tag 不会触发整包打包或镜像构建；也都支持在 Actions 页面手动触发（`workflow_dispatch`，按 `pyproject.toml` 当前版本构建并发布，用于需要临时重打整包的场景）；日常 push 不会发 Release 或推镜像。
 
 ## 版本号同步
 
 版本号**唯一真源**是 `pyproject.toml` 的 `[project].version`，运行时 `APP_VERSION` 也由它自动读取。所有需要随版本变化的声明都登记在 `packaging/sync_version.py` 的 `RULES` 中，分两类：
 
-- `full`（当前完整版本，如 `6.0.16`）：`README.md` 的「当前版本」、`CHANGELOG.md` 最新条目、`uv.lock` 项目版本。
-- `major`（当前大版本 `X.0.0`，如 `6.0.0`）：整包文件名与 Docker 镜像标签示例——因为只有 `vX.0.0` 会触发 Release 与镜像推送，小版本没有对应产物标签。
+- `full`（当前完整版本，如 `6.1.0`）：`README.md` 的「当前版本」、`CHANGELOG.md` 最新条目、`uv.lock` 项目版本。
+- `release`（当前整包基线 `X.Y.0`，补丁位为 0，如 `6.1.0`）：整包文件名与 Docker 镜像标签示例——因为只有 `vX.Y.0` 会触发 Release 与镜像推送，补丁版本没有对应产物标签。
 
 ```bash
 make version-check   # 校验所有声明，不一致时返回非零（pytest 也会自动执行）

@@ -356,11 +356,12 @@ def test_install_once_uses_same_browsers_path_as_frozen_python(
         playwright_runtime, "runtime_dir", lambda _v="": tmp_path / "runtime"
     )
     monkeypatch.setattr(
-        playwright_runtime, "launcher_browsers_dir", lambda: tmp_path / "runtime" / "browsers"
+        playwright_runtime, "browsers_cache_dir", lambda: tmp_path / "runtime" / "browsers"
     )
     monkeypatch.setattr(
         playwright_runtime, "browsers_dir", lambda _v="": tmp_path / "runtime" / "legacy"
     )
+    monkeypatch.setattr(playwright_runtime, "_legacy_exe_browsers_dir", lambda: None)
     monkeypatch.delenv("PLAYWRIGHT_BROWSERS_PATH", raising=False)
     monkeypatch.setattr(
         subprocess,

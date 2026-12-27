@@ -144,7 +144,7 @@ def detect_system_browser() -> BrowserTarget | None:
 
 
 def _bundled_browser_ready(playwright: Any) -> bool:
-    """Playwright Chromium（下载到 browsers/ 或复用系统浏览器）是否可用。"""
+    """Playwright Chromium（下载到数据目录 browsers/ 或复用系统浏览器）是否可用。"""
     try:
         return Path(playwright.chromium.executable_path).is_file()
     except Exception:  # noqa: BLE001

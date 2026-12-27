@@ -73,23 +73,29 @@ def browsers_dir(version: str = RUNTIME_VERSION) -> Path:
 
     冻结版 Python 启动 playwright 驱动时会注入 ``PLAYWRIGHT_BROWSERS_PATH=0``，
     旧版把内核下载到这里，容易出现「内核下载完成但未检测到 Chromium」。
-    现在统一改到 :func:`launcher_browsers_dir`（启动器旁 ``browsers/``），
+    现在统一改到 :func:`browsers_cache_dir`（用户数据目录 ``browsers/``），
     该目录仅用于迁移已有内核。
     """
     return runtime_dir(version) / "playwright" / "driver" / "package" / ".local-browsers"
 
 
-def launcher_browsers_dir() -> Path:
-    """启动器可执行文件同目录下的 ``browsers/``（手动下载内核的固定位置）。
+def browsers_cache_dir() -> Path:
+    """浏览器内核统一缓存目录：用户数据目录下的 ``browsers/``。
 
-    - 打包版：``<exe 所在目录>/browsers``（macOS 为 ``.app/Contents/MacOS/browsers``）。
-    - 源码版：用户数据目录 ``~/.dnf-helper/browsers``，不污染源码目录。
+    不再放在启动器（exe）同级目录，避免在安装目录生成无用的 ``browsers/``
+    （打包版允许只读安装，且内置浏览器现在优先复用系统 Edge / Chrome）。
+    目录只在真正下载内核时才按需创建。
     """
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent / "browsers"
     from app.paths import user_data_dir
 
     return user_data_dir() / "browsers"
+
+
+def _legacy_exe_browsers_dir() -> Path | None:
+    """旧版放在启动器（exe）同级的 ``browsers/``，仅用于兼容迁移，绝不创建。"""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent / "browsers"
+    return None
 
 
 def _has_browser_dirs(root: Path) -> bool:
@@ -103,19 +109,11 @@ def _has_browser_dirs(root: Path) -> bool:
         return False
 
 
-def _writable_dir(path: Path) -> bool:
-    try:
-        path.mkdir(parents=True, exist_ok=True)
-        probe = path / ".write-test"
-        probe.write_text("", encoding="utf-8")
-        probe.unlink(missing_ok=True)
-        return True
-    except OSError:
-        return False
-
-
 def _migrate_browsers(legacy: Path, target: Path) -> None:
-    """把旧 ``.local-browsers`` 里的内核迁到 ``browsers/``，失败则忽略（继续用旧目录）。"""
+    """把旧目录里的内核迁到 ``browsers/``，失败则忽略（继续用旧目录）。
+
+    仅在旧目录确实已有内核时调用；不存在的目标目录此时才会被创建。
+    """
     try:
         target.mkdir(parents=True, exist_ok=True)
         for entry in legacy.iterdir():
@@ -130,33 +128,48 @@ def _migrate_browsers(legacy: Path, target: Path) -> None:
         pass
 
 
-def ensure_browsers_path(version: str = RUNTIME_VERSION) -> Path | None:
-    """统一 Playwright CLI 与 Python 驱动使用的浏览器缓存目录。
+def _cleanup_legacy_exe_browsers(primary: Path) -> None:
+    """迁移旧版 exe 同级 ``browsers/`` 中已有内核；空目录顺手移除，绝不创建。"""
+    legacy = _legacy_exe_browsers_dir()
+    if legacy is None or not legacy.is_dir():
+        return
+    if _has_browser_dirs(legacy):
+        _migrate_browsers(legacy, primary)
+    try:
+        legacy.rmdir()  # 仅空目录会成功；残留内容保持不动
+    except OSError:
+        pass
 
-    统一规则：优先使用 ``browsers/``，冻结版默认放在启动器（exe）同目录，使
-    「下载的内核」与「手动放置的内核」共用同一布局；
-    若该目录不可写（如安装到只读目录），退回用户数据目录下的 ``browsers/``。
-    源码版仍使用 Playwright 默认缓存，避免影响开发环境。
-    旧版 ``.local-browsers`` 中已有内核时自动迁移到新目录，免去重复下载。
+
+def ensure_browsers_path(version: str = RUNTIME_VERSION) -> Path | None:
+    """统一 Playwright CLI 与 Python 驱动使用的浏览器缓存目录（不创建目录）。
+
+    规则：
+    - 已显式设置 ``PLAYWRIGHT_BROWSERS_PATH``（非 "0"）时沿用该目录；
+    - 冻结版或 ``PLAYWRIGHT_BROWSERS_PATH=0``（旧版注入值）统一指向用户数据
+      目录下的 ``browsers/``；
+    - 源码版未设置时返回 ``None``，沿用 Playwright 默认缓存。
+
+    启动时只解析路径、不创建目录：没有系统浏览器且用户点击下载内核时，
+    才由 ``browser_manager`` 按需创建。旧版 ``.local-browsers`` 或 exe 同级
+    ``browsers/`` 已有内核时自动迁移到新目录，免去重复下载。
     """
     existing = os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "").strip()
     if existing and existing != "0":
-        return Path(existing)
-    if existing == "0" or getattr(sys, "frozen", False):
-        primary = launcher_browsers_dir()
-        legacy = browsers_dir(version)
-        if (
-            not _has_browser_dirs(primary)
-            and _has_browser_dirs(legacy)
-            and _writable_dir(primary)
+        legacy = _legacy_exe_browsers_dir()
+        # 旧版入口脚本会把 exe 同级 browsers/ 写入环境变量；识别后改走数据目录，
+        # 避免旧目录继续被沿用。其余显式设置仍以用户指定为准。
+        if legacy is None or os.path.normcase(str(Path(existing).resolve())) != os.path.normcase(
+            str(legacy.resolve())
         ):
+            return Path(existing)
+        existing = "0"
+    if existing == "0" or getattr(sys, "frozen", False):
+        primary = browsers_cache_dir()
+        legacy = browsers_dir(version)
+        if not _has_browser_dirs(primary) and _has_browser_dirs(legacy):
             _migrate_browsers(legacy, primary)
-        if not _writable_dir(primary):
-            from app.paths import user_data_dir
-
-            fallback = user_data_dir() / "browsers"
-            if _writable_dir(fallback):
-                primary = fallback
+        _cleanup_legacy_exe_browsers(primary)
         os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(primary)
         return primary
     return None

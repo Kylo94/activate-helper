@@ -1,6 +1,6 @@
 [project]
 name = "dnf-helper"
-version = "6.0.17"
+version = "6.1.0"
 description = "DNF 活动领取本地 CLI 工具"
 requires-python = ">=3.12"
 dependencies = [
@@ -26,6 +26,9 @@ dev = [
     "ruff>=0.6",
     "mypy>=1.11",
     "types-requests>=2.33.0.20260906",
+]
+mcp = [
+    "mcp>=2.4",
 ]
 qr = [
     "playwright>=1.49",

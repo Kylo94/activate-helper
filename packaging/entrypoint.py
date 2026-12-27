@@ -12,7 +12,6 @@ NiceGUI/uvicorn 在部分平台会派生子进程（reload / resource_tracker）
 from __future__ import annotations
 
 import multiprocessing
-import os
 import sys
 import traceback
 from collections.abc import Sequence
@@ -22,17 +21,6 @@ from pathlib import Path
 _SRC = Path(__file__).resolve().parents[1] / "src"
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
-
-
-def configure_bundled_browser() -> None:
-    """若启动器（exe）旁存在 browsers/（用户手动下载或放置的内核），指向它。"""
-    if not getattr(sys, "frozen", False):
-        return
-    if os.environ.get("PLAYWRIGHT_BROWSERS_PATH"):
-        return
-    bundled = Path(sys.executable).resolve().parent / "browsers"
-    if bundled.is_dir():
-        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(bundled)
 
 
 def _pause_on_error() -> None:
@@ -84,7 +72,6 @@ def run(argv: Sequence[str] | None = None) -> int:
 
 if __name__ == "__main__":
     multiprocessing.freeze_support()
-    configure_bundled_browser()
     try:
         code = run()
     except SystemExit as exc:

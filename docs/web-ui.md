@@ -66,7 +66,7 @@ uv run python -m app.cli ui --host 0.0.0.0 --port 9000 --show
 
 ## Docker 部署
 
-镜像由 GitHub Actions 在推送大版本 `vX.0.0` tag（内核级改动）时构建并推送到 Docker Hub（`kylo94c/activate_helper:latest`，同时打版本号标签）；小版本只走容器内客户端热更新。Compose 只负责拉取，部署端不需要源码，也不用 `docker build`。
+镜像由 GitHub Actions 在推送整包 `vX.Y.0` tag（补丁位为 0）时构建并推送到 Docker Hub（`kylo94c/activate_helper:latest`，同时打版本号标签）；补丁版本只走容器内客户端热更新。Compose 只负责拉取，部署端不需要源码，也不用 `docker build`。
 
 ```bash
 # 1. 准备 .env（可选；密钥留空会自动生成）与 ./data 目录
@@ -79,7 +79,7 @@ docker compose up -d
 
 `docker-compose.yml` 已配置：
 
-- `image: kylo94c/activate_helper:latest` + `pull_policy: always`；需要固定版本时把 `latest` 改为对应版本标签（如 `6.0.0`）
+- `image: kylo94c/activate_helper:latest` + `pull_policy: always`；需要固定版本时把 `latest` 改为对应版本标签（如 `6.1.0`）
 - 端口映射 `8080:8080`，数据卷 `./data:/data` 持久化登录态与运行记录
 - 活动定义默认随镜像打包；如需在 UI 里改配置且容器重建后仍保留，设置 `DNF_DEFINITIONS_DIR=/data/definitions` 并把 `./definitions:/data/definitions` 挂进容器（首次启动会自动复制内置定义作为基线，删掉的活动不会被重建）
 - 内置 Playwright Chromium 支持二维码投屏

@@ -2,6 +2,17 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [6.1.0] - 2026-12-27
+
+### 修复
+
+- **Windows 启动器在程序目录残留无用 `browsers/` 文件夹**：浏览器内核已统一放在用户数据目录 `~/.dnf-helper/browsers/`，启动时不再在 exe 同级创建 `browsers/`，仅在真正下载内核时才按需创建目录；旧版 `.local-browsers` 与 exe 同级旧 `browsers/` 中已有的内核会自动迁移复用并清理空的旧目录；本机已装 Edge / Chrome 时直接复用，无需下载内核。
+
+### 变更
+
+- **整包发布规则调整**：由「仅大版本 `vX.0.0` 触发整包打包与 Docker 镜像」改为「整包版本 `vX.Y.0`（补丁位为 0）触发」；平时小更新只递增最后一位（`vX.Y.Z`，Z 非 0）并走客户端热更新，不触发整包。
+- **版本号同步脚本同步调整**：`packaging/sync_version.py` 的整包基线示例改为 `X.Y.0`，文档、MCP 只读工具与 CI workflow 触发条件一并更新。
+
 ## [6.0.17] - 2026-12-26
 
 ### 改进
