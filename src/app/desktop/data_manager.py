@@ -296,35 +296,58 @@ def cleanup(keys: list[str] | set[str], root: Path | None = None) -> tuple[int, 
     return removed, freed
 
 
+def migration_dest(target: Path) -> Path:
+    """把用户选择的「存放位置」映射为专属数据子目录。
+
+    选中的文件夹只作为父目录，数据统一放进其下的 ``.dnf-helper`` 子目录，
+    避免复制过去的数据库、密钥、配置与目标文件夹里原有文件混在一起。
+    """
+    return target.expanduser().resolve() / APP_DIR_NAME
+
+
 def migrate_data_dir(
     target: Path, *, on_progress: Callable[[str], None] | None = None
 ) -> tuple[bool, str]:
-    """把当前数据目录复制到新目录并切换偏好；旧目录保留以便回退/核查。
+    """把当前数据目录复制到目标文件夹下新建的 ``.dnf-helper`` 子目录并切换偏好。
 
-    调用方须先停止后台主服务，避免数据库/密钥在复制过程中被改写。
+    ``target`` 是用户选择的存放位置（父目录），实际数据目录为
+    ``target/.dnf-helper``；该子目录已存在且非空时拒绝迁移，避免覆盖/混合。
+    旧目录保留以便回退/核查。调用方须先停止后台主服务，避免复制过程中数据被改写。
     """
     source = user_data_dir().expanduser().resolve()
-    target = target.expanduser().resolve()
-    if source == target:
+    parent = target.expanduser().resolve()
+    dest = migration_dest(parent)
+    if parent == Path(parent.anchor):
+        return False, "不能把系统根目录设为数据目录的存放位置"
+    if source == dest:
         return False, "新目录与当前目录相同"
-    if target == Path(target.anchor) or target == Path.home():
-        return False, "不能把数据目录设为系统根目录或用户主目录"
-    if source in target.parents:
-        return False, "新目录不能在当前数据目录内部（会导致递归复制）"
-    if target in source.parents:
+    if source in dest.parents:
+        return False, "存放位置不能在当前数据目录内部（会导致递归复制）"
+    if dest in source.parents:
         return False, "不能把父目录设为数据目录（会包含当前目录）"
+    if dest.exists():
+        if not dest.is_dir():
+            return False, f"目标位置已存在同名文件：{dest}"
+        if any(dest.iterdir()):
+            return False, f"目标子目录已存在且非空：{dest}（请更换存放位置或先清理该目录）"
 
     def progress(text: str) -> None:
         if on_progress is not None:
             on_progress(text)
 
     try:
-        target.mkdir(parents=True, exist_ok=True)
-        probe = target / ".write-test"
+        os.makedirs(parent, exist_ok=True)
+        probe = parent / ".write-test"
         probe.write_bytes(b"ok")
         probe.unlink()
     except OSError as exc:
-        return False, f"目标目录不可写：{exc}"
+        return False, f"目标文件夹不可写：{exc}"
+
+    try:
+        progress(f"正在创建数据子目录 {dest.name}…")
+        dest.mkdir(exist_ok=True)
+    except OSError as exc:
+        return False, f"无法创建数据子目录 {dest}：{exc}"
 
     progress("正在复制数据文件…")
     try:
@@ -332,27 +355,30 @@ def migrate_data_dir(
         for child in sorted(source.iterdir()):
             if child.name.startswith(".playwright-runtime-") or child.name.endswith(".tmp"):
                 continue
-            dest = target / child.name
+            dst = dest / child.name
             if child.is_dir():
-                shutil.copytree(child, dest, dirs_exist_ok=True)
-                copied += sum(1 for _ in dest.rglob("*") if _.is_file())
+                shutil.copytree(child, dst, dirs_exist_ok=True)
+                copied += sum(1 for _ in dst.rglob("*") if _.is_file())
             elif child.is_file():
-                shutil.copy2(child, dest)
+                shutil.copy2(child, dst)
                 copied += 1
     except OSError as exc:
         return False, f"复制失败（旧目录未改动）：{exc}"
 
     # 校验关键文件完整性：数据库、密钥、热更新 active.json
     for name in ("dnf_helper_local.db", "secret.key", "app_update/active.json"):
-        src_file, dst_file = source / name, target / name
+        src_file, dst_file = source / name, dest / name
         if src_file.is_file():
             if not dst_file.is_file() or _sha256(src_file) != _sha256(dst_file):
                 return False, f"校验失败：{name} 与新目录不一致（已保留旧目录）"
 
     progress("正在切换数据目录…")
     prefs = _read_prefs(pref_path(source))
-    prefs[DATA_DIR_PREF_KEY] = str(target)
+    prefs[DATA_DIR_PREF_KEY] = str(dest)
     _write_prefs(pref_path(source), prefs)
-    _write_prefs(pref_path(target), prefs)
-    os.environ["DNF_USER_DATA_DIR"] = str(target)
-    return True, f"已迁移 {copied} 个文件到 {target}（旧目录已保留，确认无误后可在数据清理中删除）"
+    _write_prefs(pref_path(dest), prefs)
+    os.environ["DNF_USER_DATA_DIR"] = str(dest)
+    return True, (
+        f"已迁移 {copied} 个文件到新建的数据目录 {dest}"
+        "（旧目录已保留，确认无误后可在数据清理中删除）"
+    )

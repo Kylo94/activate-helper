@@ -1188,7 +1188,9 @@ class Launcher:
     def _migrate_data_async(self) -> None:
         from tkinter import filedialog
 
-        target = filedialog.askdirectory(title="选择新的数据目录（将复制现有数据并切换）")
+        target = filedialog.askdirectory(
+            title="选择存放位置（将在其中新建 .dnf-helper 数据目录并复制现有数据）"
+        )
         if not target:
             return
         if self._service.is_running():

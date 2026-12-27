@@ -40,7 +40,7 @@
 | `browser-kernel` | 检测浏览器内核；缺失返回码 2，仅 `--install` 才显式下载安装（与启动器同源显示下载源、速度、进度） | `--install` 可选 |
 | `data-status` | 只读查看数据目录占用、顶层条目与可清理的冗余项 | — |
 | `data-clean` | 清理数据目录冗余项；默认只预览 | `--key` 可重复指定清理项；`--apply` 才真正删除 |
-| `data-migrate` | 迁移数据目录（复制校验后切换，旧目录保留可回退；执行前先停后台服务） | `--target` 必填，新目录路径 |
+| `data-migrate` | 迁移数据目录：在 `--target` 文件夹下新建 `.dnf-helper` 子目录再复制校验并切换，不与目标文件夹原有文件混合；旧目录保留可回退；执行前先停后台服务 | `--target` 必填，存放位置的文件夹（实际数据目录为 `<target>/.dnf-helper`） |
 | `schedule` | 定时领取：设置/取消/查看每日自动执行（与桌面启动器同一套系统任务：Windows 计划任务 / macOS launchd / Linux crontab，到点执行 `run --all`） | `schedule set --time HH:MM`（默认 `08:00`）、`schedule status`、`schedule remove` |
 | `doctor` | 运行诊断（只读）：版本与运行形态、数据目录及其来源、数据库、浏览器内核、本机授权、客户端热更新、定时领取、开机自启、活动数量与服务端口 | — |
 
@@ -78,7 +78,7 @@ uv run python -m app.cli browser-kernel --install  # 显式下载安装（显示
 uv run python -m app.cli data-status             # 查看数据目录占用与冗余
 uv run python -m app.cli data-clean              # 预览将清理的冗余项
 uv run python -m app.cli data-clean --apply      # 真正清理
-uv run python -m app.cli data-migrate --target /path/to/new-data  # 迁移目录
+uv run python -m app.cli data-migrate --target /path/to/parent  # 迁移到 /path/to/parent/.dnf-helper
 ```
 
 ## 账号与活动开关

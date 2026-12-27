@@ -48,7 +48,7 @@ def test_scan_detects_old_versions_by_number_and_nested_duplicate(tmp_path: Path
     assert (root / "secret.key").is_file()
 
 
-def test_migrate_data_dir_copies_and_sets_pref(
+def test_migrate_data_dir_creates_subfolder_under_selected_folder(
     tmp_path: Path, monkeypatch
 ) -> None:
     source = tmp_path / "source"
@@ -59,16 +59,40 @@ def test_migrate_data_dir_copies_and_sets_pref(
     monkeypatch.delenv("DNF_USER_DATA_DIR", raising=False)
     monkeypatch.setattr(data_manager, "pref_path", lambda root=None: source / "launcher-prefs.json")
 
-    target = tmp_path / "target"
-    ok, message = data_manager.migrate_data_dir(target)
+    folder = tmp_path / "target"  # 用户选中的文件夹，里面已有其他文件
+    folder.mkdir()
+    (folder / "my-notes.txt").write_text("keep me", encoding="utf-8")
+    ok, message = data_manager.migrate_data_dir(folder)
     assert ok is True, message
-    assert (target / "dnf_helper_local.db").read_bytes() == b"db-content"
-    assert (target / "secret.key").read_bytes() == b"secret"
-    assert (target / "app_update" / "active.json").is_file()
+    dest = folder / ".dnf-helper"
+    assert dest.is_dir()
+    assert (dest / "dnf_helper_local.db").read_bytes() == b"db-content"
+    assert (dest / "secret.key").read_bytes() == b"secret"
+    assert (dest / "app_update" / "active.json").is_file()
+    # 不再直接写到所选文件夹根下，原有文件不受影响
+    assert not (folder / "dnf_helper_local.db").exists()
+    assert (folder / "my-notes.txt").read_text(encoding="utf-8") == "keep me"
     prefs = json.loads((source / "launcher-prefs.json").read_text(encoding="utf-8"))
-    assert prefs["data_dir"] == str(target)
+    assert prefs["data_dir"] == str(dest.resolve())
     assert (source / "dnf_helper_local.db").is_file()  # 旧目录保留可回退
     os.environ.pop("DNF_USER_DATA_DIR", None)  # 生产代码会设置该环境变量，测试后手动复原
+
+
+def test_migrate_rejects_existing_non_empty_target_subfolder(
+    tmp_path: Path, monkeypatch
+) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "dnf_helper_local.db").write_bytes(b"db")
+    monkeypatch.setattr(data_manager, "user_data_dir", lambda: source)
+    folder = tmp_path / "target"
+    existing = folder / ".dnf-helper"
+    existing.mkdir(parents=True)
+    (existing / "old.txt").write_text("old", encoding="utf-8")
+    ok, message = data_manager.migrate_data_dir(folder)
+    assert ok is False
+    assert "非空" in message
+    assert not (existing / "dnf_helper_local.db").exists()
 
 
 def test_migrate_rejects_nested_target(tmp_path: Path, monkeypatch) -> None:

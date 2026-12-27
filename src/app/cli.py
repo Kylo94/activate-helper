@@ -223,8 +223,14 @@ def _build_parser() -> argparse.ArgumentParser:
         "--key", action="append", help="要清理的项 key（可重复；默认清理全部默认勾选项）"
     )
     data_clean.add_argument("--apply", action="store_true", help="真正删除；不加只预览")
-    data_migrate = sub.add_parser("data-migrate", help="迁移数据目录到新位置（复制校验后切换）")
-    data_migrate.add_argument("--target", required=True, help="新数据目录路径")
+    data_migrate = sub.add_parser(
+        "data-migrate", help="迁移数据目录到新位置（在其下新建 .dnf-helper 子目录，复制校验后切换）"
+    )
+    data_migrate.add_argument(
+        "--target",
+        required=True,
+        help="存放位置的文件夹路径（实际数据目录为 <target>/.dnf-helper）",
+    )
 
     sched = sub.add_parser(
         "schedule", help="定时领取：设置/取消/查看每日自动执行（与启动器同一套系统计划任务）"
