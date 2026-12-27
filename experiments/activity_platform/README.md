@@ -15,6 +15,18 @@ P0/P1 的可运行原型，**只存在于实验分支**，不修改 `master` 上
 | 离线回放 | `src/app/activities/platform/replay.py` | 用录制响应驱动定义执行，支持只读试跑；不发出真实网络请求 |
 | 配置校验兼容 | `src/app/activities/config_loader.py` | 仅在出现 `extends` / 新步骤类型时启用新逻辑，既有定义行为不变 |
 
+## 第二批实验（HAR 导入 + 界面向导）
+
+| 能力 | 位置 | 说明 |
+| --- | --- | --- |
+| HAR 导入 | `src/app/activities/platform/har.py` | 解析浏览器「另存为 HAR」：记录活动页面地址，过滤静态资源/失败响应/重复请求，还原表单、JSON 请求体与文本/JSON/base64 响应 |
+| 人工复核接口 | `platform/wizard.py` | `ObservedCall.role` 可覆盖自动分类，`extract_paths` 显式点选抽取字段（空列表表示不抽取）；`list_response_paths` / `extract_for_paths` 供界面勾选字段 |
+| 界面向导 | `src/app/ui/activity_wizard_dialog.py` | 在「活动脚本」页点「从录制生成」：导入/粘贴 HAR → 勾选接口与抽取字段 → 生成并编辑定义草稿 → 只读试跑 → 保存为本地脚本 |
+| 示例录制 | `experiments/activity_platform/sample_har.json` | 含文档/样式/脚本/图片/重复请求/失败响应，可用来验证过滤与生成 |
+
+界面向导只做离线回放验证，不访问真实接口；生成并保存的定义仍是普通本地脚本，
+`extends` 在加载/校验时展开，生产路径的既有定义不受影响。
+
 ## 本机演示
 
 ```bash

@@ -512,3 +512,220 @@ def test_experiment_forum_example_uses_template_instead_of_repeating_headers() -
     assert "Cookie" not in example["requests"]["home"].get("headers", {})
     assert example["requests"]["signin"]["params"]["formhash"] == "{formhash}"
 
+
+
+def _har_entry(
+    url: str,
+    *,
+    method: str = "GET",
+    resource_type: str = "xhr",
+    query: list[dict[str, str]] | None = None,
+    headers: list[dict[str, str]] | None = None,
+    post: dict[str, Any] | None = None,
+    status: int = 200,
+    mime: str = "application/json",
+    text: str = "{}",
+) -> dict[str, Any]:
+    request: dict[str, Any] = {
+        "method": method,
+        "url": url,
+        "headers": headers or [],
+        "queryString": query or [],
+    }
+    if post is not None:
+        request["postData"] = post
+    return {
+        "_resourceType": resource_type,
+        "request": request,
+        "response": {
+            "status": status,
+            "content": {"mimeType": mime, "text": text},
+        },
+    }
+
+
+def test_har_import_filters_static_failed_and_duplicate_requests() -> None:
+    from app.activities.platform import har as har_mod
+
+    fixture_path = (
+        Path(__file__).resolve().parents[1]
+        / "experiments"
+        / "activity_platform"
+        / "sample_har.json"
+    )
+    imported = har_mod.parse_har(fixture_path.read_text(encoding="utf-8"))
+    assert imported.page_url == "https://example.qq.com/activity/demo/index.html"
+    assert imported.total == 8
+    assert len(imported.calls) == 2
+    assert imported.skipped == 6
+    query, claim = imported.calls
+    assert query.method == "GET"
+    assert query.url == "https://example.qq.com/activity/api/status"
+    assert query.params == {"activity_id": "demo"}
+    assert query.response["data"]["has_claim"] == 1
+    assert "Cookie" in query.headers  # 敏感头在生成定义时才剔除
+    assert ":authority" not in query.headers
+    assert claim.method == "POST_FORM"
+    assert claim.params == {"activity_id": "demo", "source": "web"}
+    assert claim.body is None
+
+
+def test_har_import_parses_json_body_text_and_base64_responses() -> None:
+    import base64
+
+    from app.activities.platform import har as har_mod
+
+    encoded = base64.b64encode(
+        json.dumps({"ret": 0, "data": {"ok": 1}}, ensure_ascii=False).encode("utf-8")
+    ).decode("ascii")
+    data = {
+        "log": {
+            "entries": [
+                {
+                    "request": {
+                        "method": "POST",
+                        "url": "https://api.example.com/open/action",
+                        "headers": [],
+                        "queryString": [{"name": "ver", "value": "2"}],
+                        "postData": {
+                            "mimeType": "application/json",
+                            "text": '{"roleId": 7}',
+                        },
+                    },
+                    "response": {
+                        "status": 200,
+                        "content": {
+                            "mimeType": "application/json",
+                            "text": encoded,
+                            "encoding": "base64",
+                        },
+                    },
+                },
+                _har_entry(
+                    "https://api.example.com/html/page",
+                    mime="text/html",
+                    text="<div>请先登录</div>",
+                ),
+                _har_entry(
+                    "https://api.example.com/form/text",
+                    method="POST",
+                    mime="text/plain",
+                    text="ok",
+                    post={
+                        "mimeType": "application/x-www-form-urlencoded",
+                        "text": "a=1&b=2",
+                        "params": [],
+                    },
+                ),
+            ]
+        }
+    }
+    imported = har_mod.parse_har(json.dumps(data))
+    json_call, html_call, form_call = imported.calls
+    assert json_call.method == "POST_JSON"
+    assert json_call.params == {"ver": "2"}
+    assert json_call.body == {"roleId": 7}
+    assert json_call.response == {"ret": 0, "data": {"ok": 1}}
+    assert html_call.method == "GET_TEXT"
+    assert html_call.response == "<div>请先登录</div>"
+    assert form_call.method == "POST_FORM_TEXT"
+    assert form_call.params == {"a": "1", "b": "2"}
+
+
+def test_har_import_reports_invalid_input() -> None:
+    from app.activities.platform import har as har_mod
+
+    with pytest.raises(har_mod.HarError, match="不是有效 JSON"):
+        har_mod.parse_har("{oops")
+    with pytest.raises(har_mod.HarError, match="缺少 log"):
+        har_mod.parse_har("{}")
+    with pytest.raises(har_mod.HarError, match="log.entries"):
+        har_mod.parse_har({"log": {}})
+
+
+def test_har_role_and_extract_paths_override_auto_inference() -> None:
+    from app.activities.platform import har as har_mod
+
+    fixture_path = (
+        Path(__file__).resolve().parents[1]
+        / "experiments"
+        / "activity_platform"
+        / "sample_har.json"
+    )
+    imported = har_mod.parse_har(fixture_path.read_text(encoding="utf-8"))
+    query, claim = imported.calls
+    draft = wizard.build_draft(
+        "demo_override",
+        "人工改写",
+        [
+            replace_call(
+                query,
+                role="claim",
+                label="手动领取",
+                extract_paths=None,
+            ),
+            replace_call(
+                claim,
+                role="query",
+                label="手动查询",
+                extract_paths=["activity_id"],
+            ),
+        ],
+    )
+    steps = draft["steps"]
+    assert [step["kind"] for step in steps] == ["op", "query"]
+    assert steps[0]["flow_id"] == "claim"
+    assert steps[0]["expect_done"] is True
+    assert steps[1]["extract"] == {}  # 人工清空字段即不抽取、也不生成 assert
+    assert draft["requests"]["query"]["readonly"] is True
+
+
+def replace_call(call: wizard.ObservedCall, **changes: Any) -> wizard.ObservedCall:
+    from dataclasses import replace
+
+    return replace(call, **changes)
+
+
+def test_har_sample_generates_and_replays_offline() -> None:
+    from app.activities.platform import har as har_mod
+
+    fixture_path = (
+        Path(__file__).resolve().parents[1]
+        / "experiments"
+        / "activity_platform"
+        / "sample_har.json"
+    )
+    raw = fixture_path.read_text(encoding="utf-8")
+    imported = har_mod.parse_har(raw)
+    draft = wizard.draft_from_har(raw, "demo_har", "HAR 演示活动")
+    assert draft["extends"] == "generic_http"
+    assert draft["url"] == imported.page_url
+    assert set(draft["requests"]) == {"query", "claim"}
+    assert "Cookie" not in draft["requests"]["query"]["headers"]
+    assert "Authorization" not in draft["requests"]["claim"]["headers"]
+    resolved = validate_config_data(draft)
+    assert resolved["requests"]["query"]["headers"]["User-Agent"]
+
+    readonly = replay_activity(draft, imported.to_fixture(), readonly_only=True)
+    assert readonly.ok is True, readonly.message
+    assert [item["flow_id"] for item in readonly.trace] == ["query"]
+    full = replay_activity(draft, imported.to_fixture())
+    assert full.ok is True, full.message
+    assert [item["flow_id"] for item in full.trace] == ["query", "claim"]
+
+
+def test_wizard_dialog_and_activity_page_are_wired() -> None:
+    root = Path(__file__).resolve().parents[1]
+    dialog_src = (
+        root / "src" / "app" / "ui" / "activity_wizard_dialog.py"
+    ).read_text(encoding="utf-8")
+    page_src = (
+        root / "src" / "app" / "ui" / "pages" / "activities_page.py"
+    ).read_text(encoding="utf-8")
+    assert "活动生成向导" in dialog_src
+    assert "har_mod.parse_har" in dialog_src
+    assert "replay_activity(config, fixture, readonly_only=True)" in dialog_src
+    assert "store.save_definition(filename, text, create=True)" in dialog_src
+    assert "root_dialog" in dialog_src
+    assert "activity_wizard_dialog.open_activity_wizard_dialog" in page_src
+    assert "从录制生成" in page_src

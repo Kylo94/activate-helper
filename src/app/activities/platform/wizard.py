@@ -73,7 +73,12 @@ _CONNECTOR_TEMPLATES = {
 
 @dataclass
 class ObservedCall:
-    """一条录制下来的请求与响应样本。"""
+    """一条录制下来的请求与响应样本。
+
+    ``role`` 与 ``extract_paths`` 可由人工复核结果覆盖：自动分类不准时改
+    ``role``（query/claim），想抽取哪些字段则写 ``extract_paths``（响应里的
+    点分路径列表）；留空时沿用自动推断。
+    """
 
     url: str
     method: str = "GET"
@@ -82,9 +87,16 @@ class ObservedCall:
     body: Any = None
     response: Any = None
     label: str = ""
+    role: str = ""
+    # None 表示按响应自动推断字段；列表（即使为空）表示人工点选的显式结果
+    extract_paths: list[str] | None = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ObservedCall:
+        raw_paths = data.get("extract_paths")
+        extract_paths: list[str] | None = None
+        if isinstance(raw_paths, (list, tuple)):
+            extract_paths = [str(item) for item in raw_paths]
         return cls(
             url=str(data.get("url") or ""),
             method=str(data.get("method") or "GET").upper(),
@@ -93,6 +105,8 @@ class ObservedCall:
             body=data.get("body"),
             response=data.get("response"),
             label=str(data.get("label") or ""),
+            role=str(data.get("role") or ""),
+            extract_paths=extract_paths,
         )
 
 
@@ -103,6 +117,9 @@ def _haystack(call: ObservedCall) -> str:
 
 def classify_role(call: ObservedCall) -> str:
     """把一条请求分成 query（只读查询）或 claim（写操作）。"""
+    forced = (call.role or "").strip().lower()
+    if forced in ("query", "claim"):
+        return forced
     text = _haystack(call)
     claim_score = sum(1 for word in _CLAIM_WORDS if word in text)
     query_score = sum(1 for word in _QUERY_WORDS if word in text)
@@ -201,6 +218,53 @@ def infer_extract(response: Any, max_fields: int = 8) -> dict[str, dict[str, Any
     return {_extract_name(path): {"path": path, "type": kind} for path, kind in flat}
 
 
+def list_response_paths(
+    response: Any, limit: int = 40
+) -> list[tuple[str, str]]:
+    """列出一份响应里可点选的字段路径 [(点分路径, 类型)]，供生成向导勾选。"""
+    if not isinstance(response, dict):
+        return []
+    flat: list[tuple[str, str]] = []
+    _flatten_scalars(response, "", flat, limit, 0)
+    return flat
+
+
+def extract_for_paths(
+    response: Any, paths: list[str]
+) -> dict[str, dict[str, Any]]:
+    """按人工勾选的字段路径生成 ``extract`` 映射（去重，保留勾选顺序）。"""
+    if not isinstance(response, dict) or not paths:
+        return {}
+    types: dict[str, str] = dict(list_response_paths(response, limit=400))
+    result: dict[str, dict[str, Any]] = {}
+    for raw in paths:
+        path = str(raw or "").strip()
+        if not path:
+            continue
+        name = _extract_name(path)
+        if name in result:
+            continue
+        if path in types:
+            result[name] = {"path": path, "type": types[path]}
+            continue
+        value, found = _lookup_path(response, path)
+        if not found or isinstance(value, dict):
+            continue
+        if isinstance(value, str) and len(value) > 240:
+            continue
+        result[name] = {"path": path, "type": _type_name(value)}
+    return result
+
+
+def _lookup_path(data: Any, path: str) -> tuple[Any, bool]:
+    current = data
+    for part in path.split("."):
+        if not isinstance(current, dict) or part not in current:
+            return None, False
+        current = current[part]
+    return current, True
+
+
 def _extract_name(path: str) -> str:
     name = re.sub(r"[^0-9A-Za-z_]+", "_", path).strip("_").lower()
     return name or "value"
@@ -267,7 +331,11 @@ def build_draft(
         requests[request_name] = spec
         label = call.label or ("查询活动状态" if role == "query" else "领取奖励")
         if role == "query":
-            extract = infer_extract(call.response)
+            extract = (
+                extract_for_paths(call.response, call.extract_paths)
+                if call.extract_paths is not None
+                else infer_extract(call.response)
+            )
             steps.append(
                 {
                     "kind": "query",
@@ -322,3 +390,21 @@ def draft_from_fixture(
     ]
     page_url = kwargs.pop("page_url", "") or str(fixture.get("page_url") or "")
     return build_draft(code, name, calls, page_url=page_url, **kwargs)
+
+
+def draft_from_har(
+    source: str | dict[str, Any], code: str, name: str, **kwargs: Any
+) -> dict[str, Any]:
+    """直接由 HAR（文本或字典）生成草稿；尚未选择接口时默认包含全部候选。"""
+    from app.activities.platform.har import parse_har
+
+    imported = parse_har(source)
+    if not imported.calls:
+        raise ValueError("HAR 中没有可用的接口请求（静态资源、失败响应与重复请求已过滤）")
+    return build_draft(
+        code,
+        name,
+        imported.calls,
+        page_url=str(kwargs.pop("page_url", "") or imported.page_url),
+        **kwargs,
+    )

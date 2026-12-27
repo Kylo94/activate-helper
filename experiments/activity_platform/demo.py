@@ -19,6 +19,7 @@ if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
 from app.activities.config_loader import validate_config_data  # noqa: E402
+from app.activities.platform import har as har_mod  # noqa: E402
 from app.activities.platform import wizard  # noqa: E402
 from app.activities.platform.connectors import detect  # noqa: E402
 from app.activities.platform.replay import replay_activity  # noqa: E402
@@ -51,6 +52,22 @@ def main() -> None:
     for line in full.details:
         print(f"  - {line}")
     print(f"  实际执行请求: {[item['flow_id'] for item in full.trace]}")
+
+    har_text = Path(__file__).with_name("sample_har.json").read_text(encoding="utf-8")
+    imported = har_mod.parse_har(har_text)
+    print("\nHAR 导入（浏览器「另存为 HAR」）:")
+    print(
+        f"  页面: {imported.page_url}；候选接口 {len(imported.calls)} 条，"
+        f"过滤 {imported.skipped} 条静态/失败/重复请求"
+    )
+    for call in imported.calls:
+        print(f"  - {call.method} {call.url}  角色={wizard.classify_role(call)}")
+    har_draft = wizard.draft_from_har(har_text, "demo_har", "HAR 演示活动")
+    har_readonly = replay_activity(har_draft, imported.to_fixture(), readonly_only=True)
+    print(
+        f"  生成草稿请求: {list(har_draft['requests'])}；"
+        f"只读试跑 ok={har_readonly.ok}（{har_readonly.message}）"
+    )
 
 
 if __name__ == "__main__":

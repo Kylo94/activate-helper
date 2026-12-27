@@ -264,4 +264,5 @@ A 识别入口  →  B 判定平台  →  C 选定接口  →  D 生成 & 只读
 - **步骤原语**：`assert`、`while`、`readonly_only` 只读试跑已加入步骤机，既有定义行为不变；
 - **生成向导**：`platform/wizard.py` 从录制样本生成带 `extends` 的定义草稿（分类查询/领取、推断成功判定与提取字段、自动生成断言）；
 - **离线回放**：`platform/replay.py` 用录制样本驱动生成的定义，不发出真实请求；
+- **第二批（HAR 导入 + 界面向导）**：`platform/har.py` 解析浏览器「另存为 HAR」并过滤静态资源/失败/重复请求；`app/ui/activity_wizard_dialog.py` 在「活动脚本」页「从录制生成」按钮打开向导，支持导入/粘贴 HAR、人工复核 query/claim 与抽取字段、生成并编辑草稿、只读试跑、保存为本地脚本；
 - 演示：`uv run python experiments/activity_platform/demo.py`。该分支不改 `master`、不改版本号、不发布热更新。

@@ -22,6 +22,7 @@ from app.db import create_session
 from app.runner import RunnerError, build_activity_context
 from app.ui import (
     activity_settings_dialog,
+    activity_wizard_dialog,
     bind_phone_settings,
     chronicle_settings,
     escort_settings,
@@ -551,6 +552,11 @@ def render(settings: Settings) -> None:
             editor.set_value("")
         reload_activities()
 
+    def on_wizard_saved(filename: str) -> None:
+        """实验向导保存了本地脚本：重载定义并选中新脚本。"""
+        reload_activities()
+        select_definition(filename)
+
     def show_create_dialog() -> None:
         dialog = root_dialog()
         with dialog, ui.card().classes("ah-card q-pa-lg").style("min-width:min(440px, 92vw)"):
@@ -809,6 +815,15 @@ def render(settings: Settings) -> None:
             ui.button("新建脚本", icon="add", on_click=show_create_dialog).classes(
                 "ah-btn"
             ).props("color=primary size=sm")
+            ui.button(
+                "从录制生成",
+                icon="auto_fix_high",
+                on_click=lambda: activity_wizard_dialog.open_activity_wizard_dialog(
+                    on_saved=on_wizard_saved
+                ),
+            ).classes("ah-btn").props("outline size=sm").tooltip(
+                "实验：导入浏览器 HAR 录制生成活动定义草稿（只读试跑，不发出真实请求）"
+            )
 
         with ui.row().classes("w-full gap-4 items-start flex-wrap"):
             with ui.column().classes("ah-def-list"):
