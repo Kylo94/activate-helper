@@ -11,6 +11,10 @@
 - **无图形界面环境隐藏有头浏览器入口**：容器内与无 `DISPLAY` 的 Linux 不显示有头浏览器备用入口，仅保留纯 HTTP 扫码、无头二维码投屏与手工导入；无启动器环境的内核缺失弹窗新增「复制安装命令」按钮。
 - **无桌面 Linux 部署模板与文档**：新增 `packaging/dnf-helper.service`（systemd 用户单元模板）与 `@reboot` cron 示例；`docker-compose.cron.yml` 补全 `DNF_USER_DATA_DIR` / `DNF_APP_UPDATE_DIR` 与调度器 `restart: unless-stopped`；同步更新 CLI / Web UI / 定时执行 / FAQ 文档。
 
+### 工程
+
+- **新增跨平台热更新发布工具 `packaging/publish_hotfix.py`**（`make hotfix-publish`）：Windows / macOS / Linux 通用的 Python 实现，完成打包 `src/app` 源码 + `pyproject.toml`、上传服务器 `data/client_app`、调用服务端 `client-bundle-publish` 递增版本并回读清单逐文件校验 sha256；整包版本（`X.Y.0`）会被拒绝并提示改走 tag 打包，避免把整包版本误发热更新。
+
 ## [6.1.1] - 2026-12-27
 
 ### 修复

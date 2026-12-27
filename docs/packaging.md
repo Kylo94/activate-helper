@@ -107,7 +107,7 @@ Windows 直接双击 `dnf-helper-<版本>-windows-x64.exe`（无命令行参数�
 
 打包版内置启动引导器，可在不重新下载整包的情况下更新客户端自身的 `app` 代码：
 
-1. 服务端上传并发布热更新包：在服务端仓库执行 `./client_publish.sh`（脚本会把客户端 `src/app` 下的 `.py` / 内置活动定义 `.json` 与 `pyproject.toml` 上传到服务器 `data/client_app`，再生成签名清单并递增版本；也可在管理后台「活动包 → 客户端热更新包」看到版本并手动发布）。
+1. 上传并发布热更新包：在客户端仓库执行 `uv run python packaging/publish_hotfix.py`（或 `make hotfix-publish`），跨平台把 `src/app` 下的 `.py` / 内置活动定义 `.json` 与 `pyproject.toml` 上传到服务器 `data/client_app`，调用服务端 `client-bundle-publish` 生成签名清单并递增版本，再回读清单逐文件校验 sha256；也可在服务端仓库执行 `./client_publish.sh`（同样动作，面向 macOS / Linux），或在管理后台「活动包 → 客户端热更新包」查看版本并手动发布。整包版本（`X.Y.0`）会被脚本拒绝并提示改走 tag 打包。
 2. 启动器启动时只读检查客户端热更新与活动包更新，发现新版会弹窗列出各更新版本号与完整更新内容，确认（或稍后在「更新」页点「立即更新」）即可下载；也可执行 `client-update` / `activities-sync`。**客户端热更新对所有用户免费、无需 license**；只有付费活动包（`activities-sync`）需要授权，激活码与授权状态也在启动器「授权」页查看与提交。下载包经 Ed25519 验签与逐文件 sha256 校验后原子写入用户目录 `~/.dnf-helper/app_update/`，并显示服务端签名的一行简短更新内容与「重启客户端」按钮；`vN` 版本目录按数字只保留当前生效版 + 1 个回退版，旧版可在启动器「诊断 → 数据目录」清理。仅通过引导器启动的进程（打包版 / `boot_main` / Docker）会加载覆盖层，直接 `python -m app.cli` 源码开发运行不加载覆盖层、不提示。
 3. 启动时 `src/app_update_boot.py` 会在任何 `app` 模块导入前校验并挂载覆盖层（`sys.meta_path` 优先加载）；覆盖层缺失/损坏/不兼容自动回退内置代码，不影响启动。原生 `cryptography` 扩展缺失时（如旧 Windows exe 报 `No module named cryptography.hazmat.bindings._rust`）自动回退纯标准库 Ed25519 验签，不阻塞引导。**防降级校验**：启动器安装与引导器加载都会比较热更新包的 `client_version` 与当前内置客户端版本，低于当前客户端的旧包（如服务端残留的 3.x 包）一律忽略，避免新版客户端被旧热更新覆盖；已落盘的旧覆盖目录同样跳过并回退到内置代码。
 4. **Windows 重启与进程隔离**：PyInstaller 6.x onefile 的 `_PYI_ARCHIVE_FILE` / `_PYI_APPLICATION_HOME_DIR` 会让子进程复用父进程的 `_MEI` 临时目录；重启客户端与启动后台主服务时均设置 `PYINSTALLER_RESET_ENVIRONMENT=1`，Windows 冻结版以独立分离进程启动，避免新旧进程争抢同一解压目录导致「failed to remove temporary directory _MEI...」或重启后随机缺 `.pyd`。
@@ -186,7 +186,7 @@ uv run pyinstaller --noconfirm --clean \
 
 | 类型 | 判断标准 | 发布方式 |
 | --- | --- | --- |
-| **补丁版本**（`vX.Y.Z`，Z 非 0） | 只改 `src/app` 下纯 Python / 内置定义 / 版本号；或仅活动、文档、服务端改动 | 不触发整包打包，仅将最后一位数字加一。客户端改动在服务端仓库执行 `./client_publish.sh` 发布客户端热更新包（见上文「客户端热更新」）；活动改动执行 `./publish.sh`；可按惯例打 tag 存档（不会触发 Actions） |
+| **补丁版本**（`vX.Y.Z`，Z 非 0） | 只改 `src/app` 下纯 Python / 内置定义 / 版本号；或仅活动、文档、服务端改动 | 不触发整包打包，仅将最后一位数字加一。提交推送 `master` 后**自动完成**：在客户端仓库执行 `uv run python packaging/publish_hotfix.py`（`make hotfix-publish`）发布客户端热更新包（见上文「客户端热更新」）；活动改动在服务端仓库执行 `./publish.sh`；可按惯例打 tag 存档（不会触发 Actions） |
 | **整包版本**（`vX.Y.0`，补丁位为 0） | `packaging/entrypoint.py` 引导器、`pyproject.toml` 依赖 / Python 版本、原生扩展、打包资源形态变更、热更新协议升级，或其他需要重新整包分发的改动 | 将次版本号加一并保持补丁位为 0（如 `6.0.17` → `6.1.0`），打 `vX.Y.0` tag 并推送，触发 CI 构建三平台整包、Release 与 Docker 镜像 |
 
 通用步骤（两种版本都要做）：
@@ -199,7 +199,9 @@ uv run pyinstaller --noconfirm --clean \
    git push origin vX.Y.Z
    ```
 
-3. 补丁版本：在 `.dnf-license-server/` 执行 `./client_publish.sh` 发布客户端热更新；整包版本：打开仓库 Actions 页面确认「发布打包版本」与「构建并推送 Docker 镜像」运行状态，构建完成后 Release 自动发布、镜像推送到 Docker Hub。
+3. 补丁版本：执行 `uv run python packaging/publish_hotfix.py`（或 `make hotfix-publish`）发布客户端热更新（等价于服务端仓库的 `./client_publish.sh`，脚本会拒绝整包版本）；整包版本：只要 tag `vX.Y.0` 推上 GitHub，Actions 自动构建，打开仓库 Actions 页面确认「发布打包版本」与「构建并推送 Docker 镜像」运行状态，构建完成后 Release 自动发布、镜像推送到 Docker Hub。
+
+**每次改动后的固定动作（2026-12-27 约定）**：改代码 → 按规则递增版本并用 `make version-sync` 同步声明与 CHANGELOG → 提交推送 `master` → 补丁版本直接发布热更新包；整包版本打 `vX.Y.0` tag 推送触发打包与镜像。发布动作无需再向用户确认。
 
 发布 workflow 在 `.github/workflows/release.yml`，Docker workflow 在 `.github/workflows/docker.yml`，两者都只由整包 tag（`v[0-9]+.[0-9]+.0`，如 `v6.1.0`）触发，补丁版本 tag 不会触发整包打包或镜像构建；也都支持在 Actions 页面手动触发（`workflow_dispatch`，按 `pyproject.toml` 当前版本构建并发布，用于需要临时重打整包的场景）；日常 push 不会发 Release 或推镜像。
 

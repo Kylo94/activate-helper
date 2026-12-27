@@ -1,4 +1,4 @@
-.PHONY: install lint type test run qr version-check version-sync mcp-serve mcp-test
+.PHONY: install lint type test run qr version-check version-sync mcp-serve mcp-test hotfix-publish
 
 install:
 	uv sync
@@ -29,3 +29,6 @@ mcp-serve:
 
 mcp-test:
 	uv run --group mcp pytest tests/test_mcp_server.py
+
+hotfix-publish:
+	uv run python packaging/publish_hotfix.py
