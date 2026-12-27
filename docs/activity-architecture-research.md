@@ -265,4 +265,5 @@ A 识别入口  →  B 判定平台  →  C 选定接口  →  D 生成 & 只读
 - **生成向导**：`platform/wizard.py` 从录制样本生成带 `extends` 的定义草稿（分类查询/领取、推断成功判定与提取字段、自动生成断言）；
 - **离线回放**：`platform/replay.py` 用录制样本驱动生成的定义，不发出真实请求；
 - **第二批（HAR 导入 + 界面向导）**：`platform/har.py` 解析浏览器「另存为 HAR」并过滤静态资源/失败/重复请求；`app/ui/activity_wizard_dialog.py` 在「活动脚本」页「从录制生成」按钮打开向导，支持导入/粘贴 HAR、人工复核 query/claim 与抽取字段、生成并编辑草稿、只读试跑、保存为本地脚本；
+- **第三批（真实活动 HAR 实测与修复）**：用当前在期活动「登仙录·鉴宝」（`https://dzhu.qq.com/fe/dnf/sword-campaign/dz_share/dz_fmbbu0ilmg1c/`）在无头浏览器真实录制 HAR，走「HAR 导入 → 平台识别 → 生成草稿 → 校验 → 只读回放」：修复了 POST 请求 query 串丢失（`?r=treasure/getInfo` 被塞进/丢掉）、multipart 请求体被误解析成边界垃圾参数、埋点/登录分析等噪音请求被当成候选（`ams.game.qq.com/log`、`/login/analysis`、`wuji_public` 等）、浏览器请求头（`HeadlessChrome` UA、`sec-*`）污染草稿，并新增 `zangyi`（dzhu.qq.com 助手藏易）连接器与 `zangyi_activity` 模板；只读试跑在全部步骤被跳过时会明确提示，而不是假装通过。实测匿名录制只能拿到只读查询 `getInfo`；写操作需要登录态录制，且 `zangyi` 的 `Clsq-Verify` 签名头尚未接入自动认证（模板已声明所需助手三件套凭证）。
 - 演示：`uv run python experiments/activity_platform/demo.py`。该分支不改 `master`、不改版本号、不发布热更新。

@@ -204,6 +204,16 @@ def replay_activity(
             kind=str(exc.kind),
         )
     name = str(resolved.get("name") or "活动")
+    if readonly_only and not trace:
+        return ReplayResult(
+            True,
+            f"{name}（只读试跑）：没有可执行的只读请求，写操作已全部跳过",
+            details=details,
+            variables=variables_map,
+            trace=trace,
+            skipped=True,
+            kind="readonly_skipped",
+        )
     return ReplayResult(
         True,
         f"{name}{label}回放完成",

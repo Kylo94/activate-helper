@@ -190,6 +190,20 @@ register(
 
 register(
     Connector(
+        name="zangyi",
+        label="DNF 助手藏易活动（zangyi）",
+        domains=("dzhu.qq.com",),
+        path_hints=("/zangyi/",),
+        credentials=("helper_userId", "helper_token", "helper_roleId"),
+        default_auth="none",
+        request_defaults={"headers": {"User-Agent": _BROWSER_UA}},
+        notes="dzhu.qq.com 藏易/分享活动接口；需助手三件套凭证，"
+        "verify 头与角色参数需按助手活动逻辑计算，纯配置暂不能自动签名。",
+    )
+)
+
+register(
+    Connector(
         name="wechat_acs",
         label="微信游戏圈 ACS",
         domains=("game.weixin.qq.com",),

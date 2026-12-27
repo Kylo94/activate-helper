@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qsl, urlsplit, urlunsplit
@@ -73,6 +74,29 @@ _STATIC_SUFFIXES = (
     ".webm",
     ".avi",
 )
+
+# 埋点/日志/登录分析/前端配置等非业务请求：真实录制里数量多，直接过滤
+_NOISE_URL_PARTS = (
+    "ams.game.qq.com/log",
+    "v.qq.com/cache/wuji_public",
+    "/login/analysis",
+    "rumt-zh.com",
+    "galileotelemetry.tencent.com",
+    "otheve.beacon.qq.com",
+    "h.trace.qq.com/kv",
+    "localhost.weixin.qq.com",
+    "api.start.qq.com/cfg/get",
+    "ui.ptlogin2.qq.com",
+    "xui.ptlogin2.qq.com",
+    "graph.qq.com/oauth2.0",
+    "open.weixin.qq.com/connect",
+    "cross_proxy.html",
+)
+
+
+def _is_noise_url(url: str) -> bool:
+    lowered = url.lower()
+    return any(part in lowered for part in _NOISE_URL_PARTS)
 
 
 class HarError(ValueError):
@@ -150,10 +174,34 @@ def _request_headers(request: dict[str, Any]) -> dict[str, str]:
 
 
 def _parse_form_text(text: str) -> dict[str, str]:
+    if "=" not in text or text.lstrip().startswith("--"):
+        return {}
     return {
         str(key): str(value)
         for key, value in parse_qsl(text, keep_blank_values=True)
     }
+
+
+def _parse_multipart_fields(text: str) -> dict[str, str]:
+    """从 multipart/form-data 文本里提取普通文本字段；文件字段忽略。"""
+    lines = text.splitlines()
+    if not lines or not lines[0].startswith("--"):
+        return {}
+    boundary = lines[0].strip()
+    fields: dict[str, str] = {}
+    for part in text.split(boundary)[1:]:
+        if "name=" not in part or "\r\n\r\n" not in part and "\n\n" not in part:
+            continue
+        head, sep, body = part.partition("\r\n\r\n")
+        if not sep:
+            head, sep, body = part.partition("\n\n")
+        if not sep or "filename=" in head:
+            continue
+        match = re.search(r'name="([^"]+)"', head)
+        if not match:
+            continue
+        fields[match.group(1)] = body.rstrip("\r\n")
+    return fields
 
 
 def _request_body(
@@ -171,6 +219,11 @@ def _request_body(
     if raw_method == "GET":
         # 极少数 GET 带请求体，不还原，按普通 GET 处理
         return "GET", {}, None
+
+    if "multipart/form-data" in mime:
+        # 纯文本字段可还原；带文件的表单不强行塞进 params，避免出现边界垃圾键
+        fields = _parse_multipart_fields(text)
+        return "POST_FORM", fields, None
 
     if "json" in mime or text.lstrip().startswith(("{", "[")):
         try:
@@ -238,11 +291,15 @@ def _call_from_entry(entry: dict[str, Any], url: str) -> ObservedCall | None:
     raw_method = str(request.get("method") or "GET").upper()
     method, params, body = _request_body(raw_method, request)
     query = _query_params(url, request)
-    # GET/GET_TEXT 的参数来自 queryString；POST_JSON 的 queryString 单独作为 params
+    final_url = _strip_query(url)
+    # GET/GET_TEXT 的参数来自 queryString；POST_JSON 的 queryString 单独作为 params。
+    # POST 表单带 query 时保留原始 query（?r=xxx 这类路由参数不能被塞进 body 或丢掉）。
     if method in ("GET", "POST_JSON"):
         merged = query
     else:
         merged = params
+        if query:
+            final_url = url
 
     if not is_json and method in ("GET", "POST_FORM"):
         method = f"{method}_TEXT"
@@ -252,7 +309,7 @@ def _call_from_entry(entry: dict[str, Any], url: str) -> ObservedCall | None:
         body = None
 
     return ObservedCall(
-        url=_strip_query(url),
+        url=final_url,
         method=method,
         params=merged,
         headers=_request_headers(request),
@@ -307,6 +364,9 @@ def parse_har(source: str | dict[str, Any]) -> HarImport:
         ):
             if not page_url:
                 page_url = url
+            skipped += 1
+            continue
+        if _is_noise_url(url):
             skipped += 1
             continue
         if resource_type in _STATIC_TYPES:

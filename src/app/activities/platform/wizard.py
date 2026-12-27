@@ -68,6 +68,7 @@ _CONNECTOR_TEMPLATES = {
     "start": "start_activity",
     "xinyue_wpe": "xinyue_wpe",
     "milo": "milo_activity",
+    "zangyi": "zangyi_activity",
 }
 
 
@@ -270,13 +271,32 @@ def _extract_name(path: str) -> str:
     return name or "value"
 
 
+_DROP_HEADERS = frozenset(
+    {
+        "content-length",
+        "host",
+        "accept-encoding",
+        "accept-language",
+        "connection",
+        "priority",
+        "cache-control",
+        "pragma",
+        "dnt",
+        "te",
+        "upgrade-insecure-requests",
+        # 录制里是 HeadlessChrome 的 UA，不能带进活动定义；由模板/连接器补正确 UA
+        "user-agent",
+    }
+)
+
+
 def _clean_headers(headers: dict[str, str]) -> dict[str, str]:
     cleaned: dict[str, str] = {}
     for key, value in headers.items():
         lower = key.lower()
         if any(hint in lower for hint in _SENSITIVE_HEADER_HINTS):
             continue
-        if lower in ("content-length", "host"):
+        if lower in _DROP_HEADERS or lower.startswith(("sec-", ":")):
             continue
         cleaned[key] = value
     return cleaned

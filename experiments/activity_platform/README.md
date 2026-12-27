@@ -27,6 +27,26 @@ P0/P1 的可运行原型，**只存在于实验分支**，不修改 `master` 上
 界面向导只做离线回放验证，不访问真实接口；生成并保存的定义仍是普通本地脚本，
 `extends` 在加载/校验时展开，生产路径的既有定义不受影响。
 
+## 第三批实验（真实活动 HAR 实测）
+
+用当前在期的「登仙录·鉴宝」分享页 `https://dzhu.qq.com/fe/dnf/sword-campaign/dz_share/dz_fmbbu0ilmg1c/`
+在无头 Edge 里录了一份真实 HAR，按界面同样流程走完「解析 → 平台识别 → 草稿 → 校验 → 只读回放」，
+过程中修复并补了回归测试：
+
+| 问题 | 修复 |
+| --- | --- |
+| POST 表单的 query 串（`?r=treasure/getInfo`）被丢弃或混入 body | 保留在 URL 上，body 参数单独还原 |
+| `multipart/form-data` 被当成 urlencoded，产生边界垃圾键 | 解析 multipart 文本字段，文件字段忽略 |
+| 埋点/日志/登录分析（`ams.game.qq.com/log`、`/login/analysis`、`wuji_public` 等）混进候选 | 录制解析阶段过滤非业务请求 |
+| 草稿带上 `HeadlessChrome` UA 与 `sec-*` 等浏览器头 | 生成草稿时剔除，由模板补正确 UA |
+| `dzhu.qq.com` 识别为通用平台 | 新增 `zangyi` 连接器与 `zangyi_activity` 模板 |
+| 只读试跑把「所有步骤都跳过」也报成完成 | 明确提示「没有可执行的只读请求」 |
+
+实测限制：匿名录制只拿到只读查询接口（`treasure/getInfo`），领取接口需要登录态录制；
+`zangyi` 平台还需要助手三件套凭证与 `Clsq-Verify` 签名头，目前只声明了凭证要求与 UA，
+自动认证尚未接入。真实 HAR 体积大且含随机标识，不放进仓库；相关模式已固化为
+`tests/test_activity_platform.py` 里的合成回归用例。
+
 ## 本机演示
 
 ```bash

@@ -729,3 +729,155 @@ def test_wizard_dialog_and_activity_page_are_wired() -> None:
     assert "root_dialog" in dialog_src
     assert "activity_wizard_dialog.open_activity_wizard_dialog" in page_src
     assert "从录制生成" in page_src
+
+
+def test_har_real_world_noise_post_query_and_zangyi_pipeline() -> None:
+    """复刻真实录制（dzhu 藏易活动）的关键特征：埋点过滤、POST 查询串保留、平台与模板识别。"""
+    from app.activities.platform import har as har_mod
+
+    get_info_url = "https://dzhu.qq.com/zangyi/share/act?r=treasure/getInfo"
+    claim_url = "https://dzhu.qq.com/zangyi/activity/act?r=treasure/lottery"
+    headers = [
+        {"name": "User-Agent", "value": "Mozilla/5.0 HeadlessChrome/159.0.0.0"},
+        {"name": "sec-ch-ua", "value": '"Microsoft Edge";v="159"'},
+        {"name": "Referer", "value": "https://dzhu.qq.com/fe/dnf/sword-campaign/"},
+    ]
+    data = {
+        "log": {
+            "entries": [
+                _har_entry(
+                    "https://dzhu.qq.com/fe/dnf/sword-campaign/",
+                    resource_type="document",
+                    mime="text/html",
+                    text="<html></html>",
+                ),
+                _har_entry(
+                    "https://ams.game.qq.com/log?sCloudApiName=atm",
+                    method="POST",
+                    mime="text/html",
+                    text="ok",
+                ),
+                _har_entry(
+                    "https://dzhu.qq.com/login/analysis",
+                    method="POST",
+                    post={
+                        "mimeType": "multipart/form-data; boundary=----B",
+                        "text": "------B\r\nContent-Disposition: form-data; "
+                        'name="mid"\r\n\r\n10\r\n------B--\r\n',
+                    },
+                    text=json.dumps({"res": 0, "msg": 1, "data": []}),
+                ),
+                _har_entry(
+                    get_info_url,
+                    method="POST",
+                    headers=headers,
+                    post={
+                        "mimeType": "application/x-www-form-urlencoded",
+                        "text": "gameId=10014&activityId=1064",
+                        "params": [
+                            {"name": "gameId", "value": "10014"},
+                            {"name": "activityId", "value": "1064"},
+                        ],
+                    },
+                    text=json.dumps(
+                        {
+                            "result": 0,
+                            "returnCode": 0,
+                            "returnMsg": "success",
+                            "data": {"remainTimes": 2, "stone": 30},
+                        }
+                    ),
+                ),
+                _har_entry(
+                    claim_url,
+                    method="POST",
+                    headers=headers,
+                    post={
+                        "mimeType": "application/x-www-form-urlencoded",
+                        "text": "gameId=10014",
+                        "params": [{"name": "gameId", "value": "10014"}],
+                    },
+                    text=json.dumps({"result": 0, "returnCode": 0, "data": {"award": 1}}),
+                ),
+            ]
+        }
+    }
+    raw = json.dumps(data, ensure_ascii=False)
+    imported = har_mod.parse_har(raw)
+    assert imported.page_url == "https://dzhu.qq.com/fe/dnf/sword-campaign/"
+    assert [call.url for call in imported.calls] == [get_info_url, claim_url]
+    query, claim = imported.calls
+    assert query.method == "POST_FORM"
+    # ?r=... 这类路由参数必须保留在 URL，不能丢也不能混进表单 body
+    assert query.params == {"gameId": "10014", "activityId": "1064"}
+    assert wizard.classify_role(query) == "query"
+    assert wizard.classify_role(claim) == "claim"
+
+    assert connectors.detect(get_info_url).name == "zangyi"
+    draft = wizard.draft_from_har(raw, "sword_like", "藏易实录")
+    assert draft["extends"] == "zangyi_activity"
+    assert set(draft["requests"]) == {"query", "claim"}
+    assert draft["requests"]["query"]["ok_field"] == "returnCode"
+    assert draft["requests"]["query"]["ok_values"] == [0]
+    assert [step["kind"] for step in draft["steps"]] == ["query", "assert", "op"]
+    assert "user-agent" not in {
+        key.lower() for key in draft["requests"]["query"]["headers"]
+    }
+    assert not any(
+        key.lower().startswith("sec-")
+        for key in draft["requests"]["query"]["headers"]
+    )
+    assert draft["requests"]["query"]["headers"]["Referer"].endswith(
+        "/sword-campaign/"
+    )
+
+    resolved = validate_config_data(draft)
+    assert resolved["required_credentials"] == [
+        "helper_userId",
+        "helper_token",
+        "helper_roleId",
+    ]
+    assert "GameHelper_10014" in resolved["requests"]["query"]["headers"]["User-Agent"]
+
+    readonly = replay_activity(draft, imported.to_fixture(), readonly_only=True)
+    assert readonly.ok is True, readonly.message
+    assert readonly.skipped is False
+    assert [item["flow_id"] for item in readonly.trace] == ["query"]
+    full = replay_activity(draft, imported.to_fixture())
+    assert full.ok is True, full.message
+    assert [item["flow_id"] for item in full.trace] == ["query", "claim"]
+
+
+def test_har_multipart_fields_parse_without_boundary_garbage() -> None:
+    from app.activities.platform import har as har_mod
+
+    entry = _har_entry(
+        "https://api.example.com/form/multipart",
+        method="POST",
+        post={
+            "mimeType": "multipart/form-data; boundary=----B",
+            "text": "------B\r\nContent-Disposition: form-data; "
+            'name="mid"\r\n\r\n10\r\n------B\r\n'
+            'Content-Disposition: form-data; name="qid"\r\n\r\n3\r\n'
+            "------B--\r\n",
+        },
+        text=json.dumps({"ret": 0}),
+    )
+    imported = har_mod.parse_har({"log": {"entries": [entry]}})
+    assert len(imported.calls) == 1
+    assert imported.calls[0].params == {"mid": "10", "qid": "3"}
+
+
+def test_readonly_replay_reports_when_nothing_readonly_executed() -> None:
+    only_claim = {"calls": [FIXTURE["calls"][1]]}
+    draft = wizard.build_draft(
+        "only_claim",
+        "只有写操作",
+        [wizard.ObservedCall.from_dict(only_claim["calls"][0])],
+    )
+    result = replay_activity(draft, only_claim, readonly_only=True)
+    assert result.ok is True
+    assert result.skipped is True
+    assert result.kind == "readonly_skipped"
+    assert result.trace == []
+    assert "没有可执行的只读请求" in result.message

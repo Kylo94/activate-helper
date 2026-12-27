@@ -1,0 +1,12 @@
+{
+  "extends": "generic_http",
+  "template_description": "DNF 助手藏易/分享活动（dzhu.qq.com/zangyi）：声明助手三件套凭证；业务请求与字段由向导生成，签名头需后续接入助手认证。",
+  "engine": "http",
+  "required_credentials": ["helper_userId", "helper_token", "helper_roleId"],
+  "request_defaults": {
+    "method": "POST_FORM",
+    "headers": {
+      "User-Agent": "Mozilla/5.0 (Linux; Android 11; MIX 3 Build/RKQ1.200826.002; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/96.0.4664.104 Mobile Safari/537.36 GameHelper_10014/2103050005"
+    }
+  }
+}
