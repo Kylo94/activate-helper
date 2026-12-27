@@ -2,6 +2,12 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [6.1.16] - 2026-12-28
+
+### 修复
+
+- **服务端下发活动看不到「设置」按钮（登仙录·鉴宝 / 网吧特权）**：`activities/remote.py` 注册付费 JSON 活动时没有把配置里的 `settings_schema` / `settings_meta` 挂到活动类属性上，导致 `has_own_settings` 判定为无设置；补齐这两个属性后，声明了设置项的活动（如登仙录·鉴宝的「鉴宝兑换设置」）会在工作台与设置页正常显示「设置」入口并打开通用设置弹窗。
+
 ## [6.1.15] - 2026-12-28
 
 ### 修复

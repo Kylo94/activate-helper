@@ -153,6 +153,36 @@ def test_register_cached_overrides_builtin_for_fix(settings: Settings) -> None:
         registry.unregister_paid()
 
 
+def test_register_cached_exposes_settings_schema(settings: Settings) -> None:
+    """服务端 JSON 的 settings_schema 必须挂到活动类上，设置入口才看得到。"""
+    cache = _cache(settings)
+    cache.mkdir(parents=True, exist_ok=True)
+    data = json.loads(_activity_json("paid_settings"))
+    data["settings_schema"] = [
+        {
+            "key": "exchange_mode",
+            "type": "select",
+            "label": "兑换模式",
+            "default": "off",
+            "options": [
+                {"value": "off", "label": "不自动兑换"},
+                {"value": "picked", "label": "只兑换勾选的档位"},
+            ],
+        }
+    ]
+    data["settings_meta"] = {"label": "鉴宝兑换设置", "hint": "设置兑换档位"}
+    (cache / "paid_settings.json").write_text(
+        json.dumps(data, ensure_ascii=False), encoding="utf-8"
+    )
+    try:
+        remote.register_cached_activities()
+        cls = type(registry.get_activity("paid_settings"))
+        assert len(cls.settings_schema) == 1
+        assert cls.settings_meta["label"] == "鉴宝兑换设置"
+    finally:
+        registry.unregister_paid()
+
+
 def test_register_cached_loads_python_plugin(settings: Settings) -> None:
     """缓存的 .py 插件动态导入并自行注册；坏插件不影响其他活动。"""
     cache = _cache(settings)

@@ -131,6 +131,7 @@ def register_cached_activities() -> int:
             continue
         # 时间窗边界写到类属性，让 runner 的窗口判定与卡片状态识别"活动结束"。
         start, end = _window_bounds(config)
+        meta = config.get("settings_meta")
         attrs: dict[str, Any] = {
             "code": code,
             "name": str(config.get("name", "")),
@@ -142,6 +143,10 @@ def register_cached_activities() -> int:
             "start_time": start,
             "end_time": end,
             "unavailable_reason": str(config.get("unavailable_reason") or ""),
+            # 服务端 JSON 也可以声明专属设置：设置入口按类属性 settings_schema 判定，
+            # 漏掉这两个属性会导致付费活动（如登仙录·鉴宝）看不到「设置」按钮。
+            "settings_schema": list(config.get("settings_schema") or []),
+            "settings_meta": meta if isinstance(meta, dict) else {},
             "config": config,
         }
         from app.activities.configured_http import ConfiguredHttpActivity
