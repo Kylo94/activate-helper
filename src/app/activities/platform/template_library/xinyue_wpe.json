@@ -1,0 +1,13 @@
+{
+  "extends": "generic_http",
+  "template_description": "心悦 WPE 活动：JSON POST + 心悦票据头（xy_openid/xy_token），appid 不匹配时自动回退。",
+  "engine": "http",
+  "required_credentials": ["xy_openid", "xy_token"],
+  "request_defaults": {
+    "method": "POST_JSON",
+    "auth": "xinyue",
+    "headers": {
+      "Content-Type": "application/json"
+    }
+  }
+}

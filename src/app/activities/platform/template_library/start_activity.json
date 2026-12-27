@@ -1,0 +1,13 @@
+{
+  "extends": "generic_http",
+  "template_description": "START 云游戏活动：JSON POST + start_token 头，任务状态/领取走 /capi/paas/flow。",
+  "engine": "http",
+  "required_credentials": ["start_token"],
+  "request_defaults": {
+    "method": "POST_JSON",
+    "auth": "start",
+    "headers": {
+      "Content-Type": "application/json"
+    }
+  }
+}

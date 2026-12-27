@@ -251,3 +251,19 @@ A 识别入口  →  B 判定平台  →  C 选定接口  →  D 生成 & 只读
 - `src/app/activities/milo_common.py` / `kazan_common.py` / `xinyue_wpe_common.py` / `start_common.py` / `wechat_acs_common.py`：待上收的平台逻辑
 - `src/app/ui/pages/activities_page.py`、`src/app/ui/form_editor.py`、`src/app/ui/script_guide.py`：现有编辑/调试/指南
 - `docs/activity-generation/*.md`：手工生成活动的真实成本样本
+
+---
+
+## 8. 落地进展（6.1.13 起合入 master）
+
+平台能力已从实验分支合入主线，入口见
+[`experiments/activity_platform/README.md`](../experiments/activity_platform/README.md)：
+
+- **连接器注册表**：`app/activities/platform/connectors.py`（10 个平台，按 URL 识别并声明凭证/默认认证/参数占位符/是否需浏览器）；
+- **模板继承**：`platform/templates.py` + `template_library/*.json`，定义写 `extends` 即可继承公共字段，`request_defaults` 自动补给每个请求；`zangyi` 连接器接入 `helper_hmac`（`Clsq-Verify`）认证并声明凭证与角色参数占位符；
+- **步骤原语**：`assert`、`while`、`foreach`、`readonly_only` 只读试跑已加入步骤机，条件支持点号/下标路径（如 `item.status`），既有定义行为不变；
+- **录制与生成**：`platform/recorder.py` 带登录态无头录制页面 HAR（自动注入凭证与角色参数、按按钮文案触发交互）；`platform/har.py` 解析并降噪；`platform/wizard.py` 生成脱敏草稿（凭证替换为占位符、页面 URL/Referer 去参数、噪音头与字段丢弃）；`platform/coverage.py` 列出响应里的任务/奖励实体并标出未覆盖的可执行项；
+- **离线回放**：`platform/replay.py` 用录制样本驱动定义，不发出真实请求；易变参数（token/角色字段等）不逐值比较，重复查询可复用样本；
+- **流程视图**：`platform/flow.py` 把定义展开为带序号/层级的只读、写操作与本地处理步骤；「活动脚本」页调试区实时显示待执行 → 进行中 → 成功/跳过/失败；
+- **真实活动实测**：在期活动「登仙录·鉴宝」（`dzhu.qq.com`）带登录态录制并走通「查询 → 分享任务完成 → 领取奖励 → 复查」，重复执行幂等；示例定义见 `experiments/activity_platform/sword_share_flow.json`。当前示例只覆盖分享任务链路：登录游戏需游戏内完成、点赞动态走助手社区接口、累计奖励/兑换/抽奖尚未纳入，覆盖度检查会列出这些未覆盖项。
+- 演示：`uv run python experiments/activity_platform/demo.py`。

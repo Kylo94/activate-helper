@@ -154,6 +154,7 @@ class ConfiguredHttpActivity(Activity):
                     client,
                     details,
                     on_step=getattr(ctx, "on_step", None),
+                    readonly_only=bool(config.get("readonly_only")),
                 )
             except engine._SkipActivity as exc:
                 return ActivityResult.skip(str(exc), details=details)

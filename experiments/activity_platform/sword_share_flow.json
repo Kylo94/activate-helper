@@ -1,0 +1,207 @@
+{
+  "code": "dnf_sword_share_flow",
+  "name": "登仙录·鉴宝（分享任务流程示例）",
+  "description": "带登录态录制后补齐的分享任务脚本（查询 → 完成分享 → 复查 → 领取奖励 → 复查余额）。",
+  "engine": "http",
+  "extends": "zangyi_activity",
+  "url": "https://dzhu.qq.com/fe/dnf/sword-campaign/dz_share/dz_fmbbu0ilmg1c/?share=1&gameId=10014&fromSource=3",
+  "manual_notes": "本示例只覆盖「分享活动」任务链路；进入活动页面任务由页面自动完成，登录游戏需在游戏内完成，点赞动态走助手社区接口；抽奖/灵石兑换见 dnf_sword_campaign.py（可按账号设置自动抽奖/兑换）。",
+  "requests": {
+    "query": {
+      "url": "https://dzhu.qq.com/zangyi/activity/act?r=treasure/getInfo",
+      "method": "POST_FORM",
+      "params": {
+        "gameId": "10014",
+        "cCurrentGameId": "10014",
+        "activityId": "1064",
+        "source": "dz",
+        "areaId": "{service_id}",
+        "serverId": "{service_id}",
+        "originalRoleId": "{role_id}",
+        "userId": "{helper_userId}",
+        "token": "{helper_token}"
+      },
+      "headers": {
+        "accept": "application/json",
+        "content-type": "application/x-www-form-urlencoded",
+        "origin": "https://dzhu.qq.com",
+        "referer": "https://dzhu.qq.com/fe/dnf/sword-campaign/dz_share/dz_fmbbu0ilmg1c/?share=1&gameId=10014&fromSource=3"
+      },
+      "readonly": true,
+      "ok_field": "returnCode",
+      "ok_values": [
+        0
+      ]
+    },
+    "complete_share": {
+      "url": "https://dzhu.qq.com/zangyi/activity/act?r=treasure/taskComplete",
+      "method": "POST_FORM",
+      "params": {
+        "gameId": "10014",
+        "cCurrentGameId": "10014",
+        "activityId": "1064",
+        "source": "dz",
+        "areaId": "{service_id}",
+        "serverId": "{service_id}",
+        "originalRoleId": "{role_id}",
+        "userId": "{helper_userId}",
+        "token": "{helper_token}",
+        "taskId": "treasure_times_share"
+      },
+      "headers": {
+        "accept": "application/json",
+        "content-type": "application/x-www-form-urlencoded",
+        "origin": "https://dzhu.qq.com",
+        "referer": "https://dzhu.qq.com/fe/dnf/sword-campaign/dz_share/dz_fmbbu0ilmg1c/?share=1&gameId=10014&fromSource=3"
+      },
+      "readonly": false,
+      "ok_field": "returnCode",
+      "ok_values": [
+        0
+      ]
+    },
+    "claim_share": {
+      "url": "https://dzhu.qq.com/zangyi/activity/act?r=treasure/pickUpTaskReward",
+      "method": "POST_FORM",
+      "params": {
+        "gameId": "10014",
+        "cCurrentGameId": "10014",
+        "activityId": "1064",
+        "source": "dz",
+        "areaId": "{service_id}",
+        "serverId": "{service_id}",
+        "originalRoleId": "{role_id}",
+        "userId": "{helper_userId}",
+        "token": "{helper_token}",
+        "taskId": "treasure_times_share"
+      },
+      "headers": {
+        "accept": "application/json",
+        "content-type": "application/x-www-form-urlencoded",
+        "origin": "https://dzhu.qq.com",
+        "referer": "https://dzhu.qq.com/fe/dnf/sword-campaign/dz_share/dz_fmbbu0ilmg1c/?share=1&gameId=10014&fromSource=3"
+      },
+      "readonly": false,
+      "ok_field": "returnCode",
+      "ok_values": [
+        0
+      ]
+    }
+  },
+  "steps": [
+    {
+      "kind": "query",
+      "flow_id": "query",
+      "label": "查询活动状态与鉴宝帖余额",
+      "extract": {
+        "remain_times": {
+          "path": "data.remainTimes",
+          "type": "int"
+        },
+        "stone": {
+          "path": "data.stone",
+          "type": "int"
+        },
+        "share_status": {
+          "path": "data.taskList.3.status",
+          "type": "int"
+        }
+      },
+      "detail": "当前鉴宝帖 {remain_times} 张、灵石 {stone}，分享任务状态 {share_status}"
+    },
+    {
+      "kind": "assert",
+      "label": "校验活动状态字段",
+      "when": [
+        {
+          "var": "remain_times",
+          "op": "exists"
+        },
+        {
+          "var": "stone",
+          "op": "exists"
+        },
+        {
+          "var": "share_status",
+          "op": "exists"
+        }
+      ],
+      "message": "活动状态响应缺少关键字段，接口可能已变更"
+    },
+    {
+      "kind": "op",
+      "flow_id": "complete_share",
+      "label": "完成任务：分享活动",
+      "when": [
+        {
+          "var": "share_status",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "else_detail": "分享任务已完成或已领取，无需再次完成",
+      "expect_done": true,
+      "done_detail": "分享活动任务完成",
+      "already_detail": "分享活动任务此前已完成，跳过",
+      "on_error": {
+        "已完成": "分享活动任务此前已完成，跳过",
+        "已参与": "分享活动任务此前已完成，跳过"
+      }
+    },
+    {
+      "kind": "query",
+      "flow_id": "query",
+      "label": "复查任务状态",
+      "extract": {
+        "share_status": {
+          "path": "data.taskList.3.status",
+          "type": "int"
+        },
+        "remain_times": {
+          "path": "data.remainTimes",
+          "type": "int"
+        }
+      },
+      "detail": "复查：分享任务状态 {share_status}，鉴宝帖 {remain_times} 张"
+    },
+    {
+      "kind": "op",
+      "flow_id": "claim_share",
+      "label": "领取任务奖励：分享活动",
+      "when": [
+        {
+          "var": "share_status",
+          "op": "in",
+          "value": [
+            0,
+            1
+          ]
+        }
+      ],
+      "else_detail": "分享任务奖励已领取或任务未完成，跳过领取",
+      "expect_done": true,
+      "done_detail": "领取分享任务奖励成功",
+      "already_detail": "分享活动奖励已领取过，跳过",
+      "on_error": {
+        "已领取": "分享活动奖励已领取过，跳过",
+        "已领": "分享活动奖励已领取过，跳过"
+      }
+    },
+    {
+      "kind": "query",
+      "flow_id": "query",
+      "label": "确认最终鉴宝帖余额",
+      "extract": {
+        "remain_times": {
+          "path": "data.remainTimes",
+          "type": "int"
+        },
+        "stone": {
+          "path": "data.stone",
+          "type": "int"
+        }
+      },
+      "detail": "最终：鉴宝帖 {remain_times} 张、灵石 {stone}"
+    }
+  ]
+}

@@ -1,0 +1,71 @@
+{
+  "code": "demo_forum_signin",
+  "name": "论坛签到（模板示例）",
+  "description": "用 forum_cookie 模板重写论坛签到的最小定义示例（实验用，不注册到生产）",
+  "extends": "forum_cookie",
+  "url": "https://dnf.gamebbs.qq.com/plugin.php?id=k_misign:sign",
+  "requests": {
+    "home": {
+      "url": "https://dnf.gamebbs.qq.com/home.php",
+      "method": "GET_TEXT",
+      "params": {
+        "mod": "spacecp",
+        "ac": "credit"
+      },
+      "text_mode": "regex",
+      "regex": {
+        "formhash": "formhash=([0-9a-f]+)"
+      },
+      "ok_field": "formhash",
+      "ok_values": ["__nonempty__"]
+    },
+    "signin": {
+      "url": "https://dnf.gamebbs.qq.com/plugin.php",
+      "method": "POST_FORM_TEXT",
+      "params": {
+        "id": "k_misign:sign",
+        "operation": "qiandao",
+        "formhash": "{formhash}",
+        "format": "empty"
+      },
+      "text_mode": "regex",
+      "regex": {
+        "message": "<div[^>]*messagetext[^>]*>\\s*<p>(.*?)</p>"
+      },
+      "ok_field": "message",
+      "ok_values": ["__nonempty__"],
+      "done_tokens": [
+        "已签到",
+        "上限",
+        "领完",
+        "已领取",
+        "已发放",
+        "已结算",
+        "已参与",
+        "重复"
+      ]
+    }
+  },
+  "steps": [
+    {
+      "kind": "query",
+      "flow_id": "home",
+      "label": "读取论坛 formhash",
+      "extract": {
+        "formhash": {
+          "path": "formhash",
+          "type": "str"
+        }
+      },
+      "detail": "已获取论坛 formhash"
+    },
+    {
+      "kind": "op",
+      "flow_id": "signin",
+      "label": "论坛每日签到",
+      "expect_done": true,
+      "done_detail": "论坛签到已完成",
+      "already_detail": "论坛今日已签到，跳过"
+    }
+  ]
+}

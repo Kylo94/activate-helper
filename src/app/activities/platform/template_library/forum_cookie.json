@@ -1,0 +1,12 @@
+{
+  "extends": "generic_http",
+  "template_description": "DNF 官方论坛模板：自动注入 bbs_cookie、Referer 与安全提示，活动只需写接口与步骤。",
+  "engine": "http",
+  "required_credentials": ["bbs_cookie"],
+  "request_defaults": {
+    "headers": {
+      "Cookie": "{bbs_cookie}",
+      "Referer": "https://dnf.gamebbs.qq.com/"
+    }
+  }
+}

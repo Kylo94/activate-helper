@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import queue
 import re
 from collections.abc import Callable
 from typing import Any
@@ -17,11 +18,13 @@ from app.accounts import (
 from app.activities import definition_store as store
 from app.activities.config_loader import parse_config_text
 from app.activities.debugger import ActivityDebugger, StepTrace, public_variables
+from app.activities.platform.flow import describe_flow
 from app.config import Settings
 from app.db import create_session
 from app.runner import RunnerError, build_activity_context
 from app.ui import (
     activity_settings_dialog,
+    activity_wizard_dialog,
     bind_phone_settings,
     chronicle_settings,
     escort_settings,
@@ -33,6 +36,14 @@ from app.ui import state as ui_state
 from app.ui.dialogs import root_dialog
 
 _STATUS_BADGE = {
+    "success": ("✅ 成功", "ah-badge-positive"),
+    "failed": ("❌ 失败", "ah-badge-negative"),
+    "skipped": ("⏭ 跳过", "ah-badge-warning"),
+    "info": ("ℹ 提示", "ah-badge-info"),
+}
+_FLOW_STATUS_BADGE = {
+    "pending": ("待执行", "ah-badge"),
+    "running": ("⏳ 进行中", "ah-badge-info"),
     "success": ("✅ 成功", "ah-badge-positive"),
     "failed": ("❌ 失败", "ah-badge-negative"),
     "skipped": ("⏭ 跳过", "ah-badge-warning"),
@@ -149,6 +160,7 @@ def render(settings: Settings) -> None:
         state["form_text"] = (
             json.dumps(state["config"], ensure_ascii=False, indent=2) + "\n"
         )
+        refresh_flow(state["config"])
 
     def rebuild_form() -> None:
         host = holder.get("form_host")
@@ -192,6 +204,102 @@ def render(settings: Settings) -> None:
         status = holder.get("status")
         if isinstance(status, ui.label):
             status.text = ""
+
+    # ---------- 完整流程预览 / 实时状态 ----------
+
+    def refresh_flow(config: dict[str, Any] | None = None) -> None:
+        """按当前配置重绘「完整流程」列表（步骤序号 + 标签 + 读写属性 + 待执行）。"""
+        area = holder.get("flow")
+        if not isinstance(area, ui.element):
+            return
+        if config is None:
+            try:
+                config = json.loads(current_text())
+            except (ValueError, json.JSONDecodeError):
+                config = {}
+        try:
+            nodes = describe_flow(config if isinstance(config, dict) else {})
+        except Exception:  # noqa: BLE001  配置编辑中的半成品不打断编辑
+            nodes = []
+        rows: list[dict[str, Any]] = []
+        area.clear()
+        with area:
+            if not nodes:
+                ui.label("解析配置后，这里会按顺序列出脚本的完整流程").classes(
+                    "ah-muted text-caption q-pa-xs"
+                )
+            for node in nodes:
+                depth = max(0, min(int(node.get("depth") or 0), 2))
+                with ui.row().classes("ah-flow-row w-full items-center gap-2").props(
+                    f'data-depth="{depth}"'
+                ) as row:
+                    if depth:
+                        ui.element("span").classes("ah-flow-indent")
+                    ui.label(str(node["order"])).classes("ah-step-index")
+                    label_el = ui.label(str(node["label"])).classes("text-sm flex-1")
+                    if node["kind"] not in ("op", "query"):
+                        access_text = "本地处理"
+                    else:
+                        access_text = "只读" if node["readonly"] else "写操作"
+                    ui.label(access_text).classes("ah-badge")
+                    badge = ui.label("待执行").classes("ah-badge")
+                rows.append(
+                    {
+                        "base": str(node["label"]),
+                        "label_el": label_el,
+                        "badge": badge,
+                        "row": row,
+                        "status": "pending",
+                    }
+                )
+        holder["flow_rows"] = rows
+
+    def _apply_flow_status(row: dict[str, Any], status: str) -> None:
+        base = row["base"]
+        label_el = row["label_el"]
+        if status == "running":
+            label_el.text = base if base.startswith("正在") else f"正在{base}"
+        else:
+            label_el.text = base
+        text, badge_cls = _FLOW_STATUS_BADGE.get(status, (status, "ah-badge"))
+        badge = row["badge"]
+        badge.text = text
+        badge.classes(replace=f"ah-badge {badge_cls}")
+        row["status"] = status
+        row["row"].classes(
+            remove="is-running is-success is-failed is-skipped is-info is-pending",
+            add=f"is-{status}",
+        )
+
+    def mark_flow(label: str, status: str) -> None:
+        """把流程里对应步骤标记为进行中/完成/跳过/失败（按标签匹配）。"""
+        rows = holder.get("flow_rows")
+        if not isinstance(rows, list):
+            return
+        target: dict[str, Any] | None = None
+        if status == "running":
+            for row in rows:
+                if row["base"] == label and row["status"] in ("pending", "running"):
+                    target = row
+                    break
+        else:
+            for row in rows:
+                if row["base"] == label and row["status"] == "running":
+                    target = row
+                    break
+            if target is None:
+                for row in rows:
+                    if row["base"] == label and row["status"] == "pending":
+                        target = row
+                        break
+        if target is not None:
+            _apply_flow_status(target, status)
+
+    def reset_flow_status() -> None:
+        rows = holder.get("flow_rows")
+        if isinstance(rows, list):
+            for row in rows:
+                _apply_flow_status(row, "pending")
 
     # ---------- 定义列表 ----------
 
@@ -323,6 +431,7 @@ def render(settings: Settings) -> None:
             state["config"] = parsed if isinstance(parsed, dict) else {}
         except json.JSONDecodeError:
             state["config"] = {}
+        refresh_flow(state["config"])
         editor = holder.get("editor")
         if isinstance(editor, ui.codemirror):
             editor.enable()
@@ -350,6 +459,7 @@ def render(settings: Settings) -> None:
         """
         state["config"] = config
         state["debug_config"] = config
+        refresh_flow(config)
         editor = holder.get("editor")
         if isinstance(editor, ui.codemirror):
             editor.disable()
@@ -483,7 +593,12 @@ def render(settings: Settings) -> None:
         return str(editor.value) if isinstance(editor, ui.codemirror) else ""
 
     def validate(quiet: bool = False) -> str:
-        error = store.validate_text(current_text(), state["filename"] or "新活动")
+        text = current_text()
+        try:
+            refresh_flow(json.loads(text))
+        except (ValueError, json.JSONDecodeError):
+            refresh_flow({})
+        error = store.validate_text(text, state["filename"] or "新活动")
         status = holder.get("status")
         if isinstance(status, ui.label):
             status.text = ("⚠ " + error) if error else "✓ JSON 结构与步骤校验通过"
@@ -550,6 +665,11 @@ def render(settings: Settings) -> None:
         if isinstance(editor, ui.codemirror):
             editor.set_value("")
         reload_activities()
+
+    def on_wizard_saved(filename: str) -> None:
+        """实验向导保存了本地脚本：重载定义并选中新脚本。"""
+        reload_activities()
+        select_definition(filename)
 
     def show_create_dialog() -> None:
         dialog = root_dialog()
@@ -663,6 +783,7 @@ def render(settings: Settings) -> None:
             debugger.ctx.close()
         holder["debugger"] = None
         _show_steps_empty()
+        reset_flow_status()
         if not quiet:
             ui.notify("调试会话已重置", type="info")
 
@@ -695,6 +816,8 @@ def render(settings: Settings) -> None:
             except RunnerError as exc:
                 ui.notify(str(exc), type="negative")
                 return
+            refresh_flow(config)
+            reset_flow_status()
             debugger = ActivityDebugger(config, ctx)
             debugger.prepare()
             holder["debugger"] = debugger
@@ -733,6 +856,7 @@ def render(settings: Settings) -> None:
                 ui.notify("调试已结束", type="info")
                 return
             append_step(step)
+            mark_flow(step.label, step.status)
         except Exception as exc:  # noqa: BLE001
             ui.notify(f"调试异常：{exc}", type="negative")
         finally:
@@ -746,14 +870,37 @@ def render(settings: Settings) -> None:
         if state["busy"]:
             return
         state["busy"] = True
+        events: queue.Queue = queue.Queue()
+        debugger.on_start = lambda label, kind: events.put(("start", label, None))
+        debugger.on_trace = lambda trace: events.put(("trace", trace, None))
+
+        def drain() -> None:
+            while True:
+                try:
+                    kind, payload, _ = events.get_nowait()
+                except queue.Empty:
+                    return
+                if kind == "start":
+                    mark_flow(str(payload), "running")
+                elif kind == "trace":
+                    trace = payload
+                    append_step(trace)
+                    mark_flow(trace.label, trace.status)
+
+        timer = ui.timer(0.08, drain)
         try:
             steps = await run.io_bound(debugger.run_all)
-            for step in steps:
-                append_step(step)
+            drain()
             ui.notify(f"调试完成，共执行 {len(steps)} 步", type="positive")
         except Exception as exc:  # noqa: BLE001
             ui.notify(f"调试异常：{exc}", type="negative")
         finally:
+            try:
+                timer.cancel()
+            except Exception:  # noqa: BLE001
+                timer.active = False
+            debugger.on_start = None
+            debugger.on_trace = None
             state["busy"] = False
 
     # ---------- 活动专属参数（随当前定义 + 页内配置账号联动） ----------
@@ -809,6 +956,15 @@ def render(settings: Settings) -> None:
             ui.button("新建脚本", icon="add", on_click=show_create_dialog).classes(
                 "ah-btn"
             ).props("color=primary size=sm")
+            ui.button(
+                "从录制生成",
+                icon="auto_fix_high",
+                on_click=lambda: activity_wizard_dialog.open_activity_wizard_dialog(
+                    on_saved=on_wizard_saved
+                ),
+            ).classes("ah-btn").props("outline size=sm").tooltip(
+                "实验：导入浏览器 HAR 录制生成活动定义草稿（只读试跑，不发出真实请求）"
+            )
 
         with ui.row().classes("w-full gap-4 items-start flex-wrap"):
             with ui.column().classes("ah-def-list"):
@@ -931,6 +1087,14 @@ def render(settings: Settings) -> None:
                         "调试使用编辑器当前内容（未保存也会生效）；按「下一步」逐条执行或「全部执行」。"
                         "⚠ 会真实调用接口，可能产生领取副作用。"
                     ).classes("text-caption ah-muted q-mt-xs")
+                    with ui.row().classes("w-full items-center gap-2 q-mt-sm"):
+                        ui.label("📋 完整流程").classes("ah-section-title")
+                        ui.space()
+                        ui.label("执行时实时显示：正在… → 成功 / 跳过 / 失败").classes(
+                            "text-caption ah-muted"
+                        )
+                    holder["flow"] = ui.column().classes("ah-flow w-full gap-1 q-mt-xs")
+                    ui.separator().classes("ah-divider q-my-sm")
                     holder["steps"] = ui.column().classes("w-full")
 
     def consume_focus() -> None:

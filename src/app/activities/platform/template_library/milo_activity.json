@@ -1,0 +1,9 @@
+{
+  "extends": "generic_http",
+  "template_description": "Milo / AMS 白模板活动：默认 POST 表单 + auth=milo（自动补 g_tk、Referer、eas_url）。",
+  "engine": "http",
+  "request_defaults": {
+    "method": "POST_FORM",
+    "auth": "milo"
+  }
+}

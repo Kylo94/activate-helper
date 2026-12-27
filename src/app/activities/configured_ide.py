@@ -174,11 +174,15 @@ def _eval_when(
 
     for cond in conditions:
         name = cond["var"]
-        if name not in variables:
-            return False
-        if not _match_condition(
-            variables[name], cond.get("value"), cond.get("op", "eq")
-        ):
+        if name in variables:
+            value = variables[name]
+        else:
+            # 支持点号/下标路径（如 foreach 里的 item.status、tasks[0].status）
+            try:
+                value = templating.get_path(variables, str(name))
+            except (KeyError, ValueError, TypeError):
+                return False
+        if not _match_condition(value, cond.get("value"), cond.get("op", "eq")):
             return False
     return True
 
@@ -226,7 +230,7 @@ def _user_visible(step: dict[str, Any]) -> bool:
         return False
     if kind == "branch":
         return bool(step.get("detail"))
-    if kind in ("foreach", "repeat"):
+    if kind in ("foreach", "repeat", "while"):
         # 容器在子步骤跑完后按聚合结果决定是否发一行，开头不预发 running
         return False
     return True
@@ -293,10 +297,23 @@ def _execute_steps(
     *,
     in_loop: bool = False,
     on_step: Callable[[str, str, str], None] | None = None,
+    readonly_only: bool = False,
 ) -> None:
-    """执行一组步骤；循环内的 op 收到停止码时抛出 _BreakLoop。"""
+    """执行一组步骤；循环内的 op 收到停止码时抛出 _BreakLoop。
+
+    ``readonly_only=True`` 时只执行查询类步骤（query 或声明了 readonly 的 op），
+    写操作记为跳过，用于「只读试跑」。
+    """
     for step in steps:
-        _execute_one_step(step, variables, client, details, in_loop=in_loop, on_step=on_step)
+        _execute_one_step(
+            step,
+            variables,
+            client,
+            details,
+            in_loop=in_loop,
+            on_step=on_step,
+            readonly_only=readonly_only,
+        )
 
 
 def _set_value(spec: Any, variables: dict[str, Any]) -> Any:
@@ -311,6 +328,44 @@ def _execute_set(step: dict[str, Any], variables: dict[str, Any]) -> None:
         variables[str(name)] = _set_value(spec, variables)
 
 
+def _execute_assert(
+    step: dict[str, Any],
+    label: str,
+    variables: dict[str, Any],
+    details: list[str],
+    on_step: Callable[[str, str, str], None] | None,
+) -> None:
+    """断言步骤：条件成立则通过；不成立按 category 分类抛 ActivityError。"""
+    if _eval_when(step.get("when"), variables):
+        detail = _render(step.get("detail") or "", variables)
+        if detail:
+            details.append(detail)
+        _emit_step(on_step, label, "success", detail)
+        return
+    text = _render(step.get("message") or f"{label}：校验未通过", variables)
+    details.append(text)
+    _emit_step(on_step, label, "failed", text)
+    try:
+        category = ErrorKind(str(step.get("category") or ErrorKind.SERVER.value))
+    except ValueError:
+        category = ErrorKind.SERVER
+    raise ActivityError(text, kind=category, details=details)
+
+
+def _step_is_readonly(step: dict[str, Any], client: StepClient) -> bool:
+    """判断一个 op 步骤在只读试跑中是否允许执行。"""
+    if step.get("readonly") is True:
+        return True
+    checker = getattr(client, "is_readonly", None)
+    flow_id = step.get("flow_id")
+    if callable(checker) and flow_id:
+        try:
+            return bool(checker(str(flow_id)))
+        except Exception:  # noqa: BLE001  客户端未实现判定时按写操作处理
+            return False
+    return False
+
+
 def _execute_one_step(
     step: dict[str, Any],
     variables: dict[str, Any],
@@ -319,6 +374,7 @@ def _execute_one_step(
     *,
     in_loop: bool = False,
     on_step: Callable[[str, str, str], None] | None = None,
+    readonly_only: bool = False,
 ) -> None:
     """执行单个步骤（与批量执行共用同一套语义，供单步调试逐条调用）。
 
@@ -334,6 +390,10 @@ def _execute_one_step(
     detail_start = len(details)
     if _user_visible(step):
         _emit_step(on_step, label, "running")
+
+    if kind == "assert":
+        _execute_assert(step, label, variables, details, on_step)
+        return
 
     if kind != "branch" and not _eval_when(step.get("when"), variables):
         else_detail = _render(step.get("else_detail") or "条件不满足，跳过", variables)
@@ -355,7 +415,13 @@ def _execute_one_step(
         details.append(explicit or fallback)
         if branch:
             _execute_steps(
-                branch, variables, client, details, in_loop=in_loop, on_step=on_step
+                branch,
+                variables,
+                client,
+                details,
+                in_loop=in_loop,
+                on_step=on_step,
+                readonly_only=readonly_only,
             )
         # 分支结果用「自己的 detail」而非 details[-1]：后者是子步骤最后一条，
         # 会把子步骤的失败文案错位挂到父分支上（40006 曾挂在「检查登录态」下）。
@@ -368,6 +434,12 @@ def _execute_one_step(
             text = _render(step.get("else_detail") or "已领取或条件不满足，跳过", variables)
             details.append(text)
             _emit_step(on_step, label, "skipped", text)
+        return
+
+    if kind == "op" and readonly_only and not _step_is_readonly(step, client):
+        text = "只读试跑：跳过写操作"
+        details.append(f"{label}：{text}")
+        _emit_step(on_step, label, "skipped", text)
         return
 
     params = {
@@ -480,6 +552,7 @@ def _execute_one_step(
                     details,
                     in_loop=True,
                     on_step=child_on_step,
+                    readonly_only=readonly_only,
                 )
             except _BreakLoop:
                 broke = True
@@ -525,6 +598,7 @@ def _execute_one_step(
                     details,
                     in_loop=True,
                     on_step=child_on_step,
+                    readonly_only=readonly_only,
                 )
             except _BreakLoop:
                 broke = True
@@ -541,6 +615,49 @@ def _execute_one_step(
         if not text and not broke and _has_action(nested):
             text = _render(
                 step.get("empty_detail") or "无可领取项（已领取或条件不满足）", variables
+            )
+            details.append(text)
+            _emit_step(on_step, label, "skipped", text)
+        elif text or broke:
+            _emit_step(on_step, label, "skipped" if broke else "success", text)
+        return
+
+    if kind == "while":
+        limit = max(1, min(int(step.get("max_iterations", 10)), _MAX_REPEAT))
+        index_var = str(step.get("index_var", "index"))
+        nested = step.get("steps") or []
+        broke = False
+        forwarded_while: set[str] = set()
+        child_on_step = _child_step_forwarder(on_step, forwarded_while)
+        for index in range(1, limit + 1):
+            if not _eval_when(step.get("when"), variables):
+                break
+            variables[index_var] = index
+            try:
+                _execute_steps(
+                    nested,
+                    variables,
+                    client,
+                    details,
+                    in_loop=True,
+                    on_step=child_on_step,
+                    readonly_only=readonly_only,
+                )
+            except _BreakLoop:
+                broke = True
+                details.append(
+                    _render(
+                        step.get("break_detail", f"{label} 提前结束（第 {index} 次）"),
+                        variables,
+                    )
+                )
+                break
+            _apply_delay(step)
+        variables.pop(index_var, None)
+        text = _condense_ui_detail(details[detail_start:], forwarded_while)
+        if not text and not broke and _has_action(nested):
+            text = _render(
+                step.get("empty_detail") or "循环条件不满足或无可执行项", variables
             )
             details.append(text)
             _emit_step(on_step, label, "skipped", text)

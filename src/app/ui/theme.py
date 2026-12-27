@@ -536,6 +536,15 @@ body {
 .ah-step.is-failed  { border-left-color: var(--ah-negative) !important; }
 .ah-step.is-skipped { border-left-color: var(--ah-warning) !important; }
 .ah-step.is-info    { border-left-color: var(--ah-info) !important; }
+.ah-flow { border: 1px solid var(--ah-border); border-radius: var(--ah-radius); padding: 6px 10px; }
+.ah-flow-row { border-left: 4px solid var(--ah-border); border-radius: 8px; padding: 5px 8px; }
+.ah-flow-row.is-running { border-left-color: var(--ah-info); background: rgba(59,130,246,.08); }
+.ah-flow-row.is-success { border-left-color: var(--ah-positive); }
+.ah-flow-row.is-failed  { border-left-color: var(--ah-negative); }
+.ah-flow-row.is-skipped { border-left-color: var(--ah-warning); }
+.ah-flow-indent { flex: none; }
+.ah-flow-row[data-depth="1"] { margin-left: 16px; }
+.ah-flow-row[data-depth="2"] { margin-left: 32px; }
 .ah-step-index {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   color: var(--ah-text-dim); font-weight: 700;

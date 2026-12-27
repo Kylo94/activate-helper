@@ -1,0 +1,153 @@
+{
+  "log": {
+    "version": "1.2",
+    "creator": {
+      "name": "WebInspector",
+      "version": "537.36"
+    },
+    "entries": [
+      {
+        "_resourceType": "document",
+        "request": {
+          "method": "GET",
+          "url": "https://example.qq.com/activity/demo/index.html",
+          "headers": [
+            {"name": "User-Agent", "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36"},
+            {"name": "Accept", "value": "text/html,application/xhtml+xml"}
+          ],
+          "queryString": []
+        },
+        "response": {
+          "status": 200,
+          "content": {
+            "mimeType": "text/html",
+            "text": "<!doctype html><html><head><title>演示活动</title></head><body></body></html>"
+          }
+        }
+      },
+      {
+        "_resourceType": "stylesheet",
+        "request": {
+          "method": "GET",
+          "url": "https://example.qq.com/activity/demo/app.css",
+          "headers": [],
+          "queryString": []
+        },
+        "response": {
+          "status": 200,
+          "content": {"mimeType": "text/css", "text": "body{margin:0}"}
+        }
+      },
+      {
+        "_resourceType": "script",
+        "request": {
+          "method": "GET",
+          "url": "https://example.qq.com/activity/demo/app.js",
+          "headers": [],
+          "queryString": []
+        },
+        "response": {
+          "status": 200,
+          "content": {"mimeType": "application/javascript", "text": "console.log(1)"}
+        }
+      },
+      {
+        "_resourceType": "image",
+        "request": {
+          "method": "GET",
+          "url": "https://example.qq.com/activity/demo/banner.png",
+          "headers": [],
+          "queryString": []
+        },
+        "response": {
+          "status": 200,
+          "content": {"mimeType": "image/png", "text": "iVBORw0KGgo=", "encoding": "base64"}
+        }
+      },
+      {
+        "_resourceType": "xhr",
+        "request": {
+          "method": "GET",
+          "url": "https://example.qq.com/activity/api/status?activity_id=demo",
+          "headers": [
+            {"name": ":authority", "value": "example.qq.com"},
+            {"name": "Referer", "value": "https://example.qq.com/activity/demo/index.html"},
+            {"name": "Cookie", "value": "session=recorded-secret-should-not-be-copied"},
+            {"name": "User-Agent", "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36"}
+          ],
+          "queryString": [
+            {"name": "activity_id", "value": "demo"}
+          ]
+        },
+        "response": {
+          "status": 200,
+          "content": {
+            "mimeType": "application/json; charset=utf-8",
+            "text": "{\"ret\":0,\"msg\":\"ok\",\"data\":{\"has_claim\":1,\"points\":120,\"nickname\":\"演示\"}}"
+          }
+        }
+      },
+      {
+        "_resourceType": "xhr",
+        "request": {
+          "method": "GET",
+          "url": "https://example.qq.com/activity/api/status?activity_id=demo",
+          "headers": [
+            {"name": "Referer", "value": "https://example.qq.com/activity/demo/index.html"}
+          ],
+          "queryString": [
+            {"name": "activity_id", "value": "demo"}
+          ]
+        },
+        "response": {
+          "status": 200,
+          "content": {
+            "mimeType": "application/json",
+            "text": "{\"ret\":0,\"msg\":\"ok\",\"data\":{\"has_claim\":1}}"
+          }
+        }
+      },
+      {
+        "_resourceType": "xhr",
+        "request": {
+          "method": "POST",
+          "url": "https://example.qq.com/activity/api/claim",
+          "headers": [
+            {"name": "Referer", "value": "https://example.qq.com/activity/demo/index.html"},
+            {"name": "Authorization", "value": "Bearer recorded-secret"},
+            {"name": "Content-Type", "value": "application/x-www-form-urlencoded"}
+          ],
+          "queryString": [],
+          "postData": {
+            "mimeType": "application/x-www-form-urlencoded",
+            "text": "activity_id=demo&source=web",
+            "params": [
+              {"name": "activity_id", "value": "demo"},
+              {"name": "source", "value": "web"}
+            ]
+          }
+        },
+        "response": {
+          "status": 200,
+          "content": {
+            "mimeType": "application/json",
+            "text": "{\"ret\":0,\"msg\":\"领取成功\"}"
+          }
+        }
+      },
+      {
+        "_resourceType": "xhr",
+        "request": {
+          "method": "GET",
+          "url": "https://example.qq.com/activity/api/failed",
+          "headers": [],
+          "queryString": []
+        },
+        "response": {
+          "status": 500,
+          "content": {"mimeType": "application/json", "text": "{\"ret\":-1}"}
+        }
+      }
+    ]
+  }
+}
