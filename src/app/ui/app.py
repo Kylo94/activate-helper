@@ -1,8 +1,9 @@
 """NiceGUI 应用入口：单页 + 四个业务标签页。
 
 页面：工作台、账号、运行记录、活动定义 / 调试。
-客户端更新/重启、活动包更新、激活码与授权状态统一收敛到桌面启动器；
-Web 只专注业务操作。顶部只放只读的账号健康状态灯（点击跳到工作台登录态总览），
+客户端更新/重启、活动包更新、激活码与授权状态的主入口是桌面启动器；
+Web 页面为无启动器环境保留右上角「维护」弹窗作为显式入口（不自动弹提示），
+只专注业务操作。顶部只放只读的账号健康状态灯（点击跳到工作台登录态总览），
 不再有全局账号切换器——执行账号范围由工作台的多选决定，配置账号由各页内部选择。
 """
 
@@ -13,7 +14,7 @@ import os
 from nicegui import app, ui
 
 from app.config import Settings, get_settings
-from app.ui import navigation, services, share_relay, state, theme
+from app.ui import maintenance_dialog, navigation, services, share_relay, state, theme
 from app.ui.pages import (
     accounts_page,
     activities_page,
@@ -87,6 +88,13 @@ def _build_main_page(settings: Settings) -> None:
                     ui.label(f"🌏 {settings.timezone}").classes("ah-header-chip")
                     if _detect_container():
                         ui.label("🐳 容器模式").classes("ah-header-chip")
+                    ui.button(
+                        "维护",
+                        icon="build_circle",
+                        on_click=lambda: maintenance_dialog.open_maintenance_dialog(settings),
+                    ).classes("ah-header-chip ah-header-health").props(
+                        "flat dense no-caps"
+                    ).tooltip("版本、授权、更新与数据目录")
                     ui.button(
                         icon="dark_mode", on_click=lambda: dark.toggle()
                     ).props("flat dense round").tooltip("切换亮/暗主题")

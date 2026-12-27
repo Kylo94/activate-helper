@@ -22,6 +22,8 @@ services:
     environment:
       DNF_IN_DOCKER: "1"
       DNF_DATABASE_URL: "sqlite:////data/dnf_helper_local.db"
+      DNF_USER_DATA_DIR: "/data"
+      DNF_APP_UPDATE_DIR: "/data/app_update"
       TZ: "Asia/Shanghai"
       NO_PROXY: "*"
     profiles: ["setup"]  # 不默认启动，用 --profile setup 手动跑
@@ -29,6 +31,7 @@ services:
   scheduler:
     image: mcuadros/ofelia:latest
     container_name: dnf-helper-scheduler
+    restart: unless-stopped
     command: daemon --docker
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
@@ -42,6 +45,8 @@ services:
         --env-file /etc/dnf/.env
         -e DNF_IN_DOCKER=1
         -e DNF_DATABASE_URL=sqlite:////data/dnf_helper_local.db
+        -e DNF_USER_DATA_DIR=/data
+        -e DNF_APP_UPDATE_DIR=/data/app_update
         -e NO_PROXY=*
         -e TZ=Asia/Shanghai
         --pull=always

@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import logging
 import os
+import sys
 from collections.abc import Callable
 from typing import Any
 
@@ -39,6 +40,19 @@ COLG_NO_KERNEL_HINT = (
 
 def _in_container() -> bool:
     return os.path.exists("/.dockerenv") or bool(os.environ.get("DNF_IN_DOCKER"))
+
+
+def _headed_browser_available() -> bool:
+    """有头浏览器窗口能否弹出：容器内与无显示服务的 Linux 都不可用。
+
+    不可用时隐藏有头浏览器备用入口，避免用户点了才报错；
+    纯 HTTP 扫码、无头二维码投屏与手工导入 Cookie 仍然可用。
+    """
+    if _in_container():
+        return False
+    if sys.platform.startswith("linux"):
+        return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+    return True
 
 
 def _header(text: str, icon: str = "") -> None:
@@ -164,6 +178,11 @@ def browser_kernel_available() -> bool:
         return False
 
 
+def kernel_install_command() -> str:
+    """无启动器环境下的内核安装命令（源码 / Docker / Linux 无桌面通用）。"""
+    return "uv run python -m app.cli browser-kernel --install"
+
+
 def kernel_install_hint(system_browser: str = "") -> str:
     """内核缺失时的安装指引：桌面打包版走启动器，无启动器环境走 CLI 命令。"""
     from app.paths import is_frozen
@@ -177,7 +196,7 @@ def kernel_install_hint(system_browser: str = "") -> str:
             )
         return "请回到启动窗口（登录器）的「诊断 → 浏览器内核」下载安装内核。"
 
-    cmd = "uv run python -m app.cli browser-kernel --install"
+    cmd = kernel_install_command()
     if system_browser:
         return (
             f"已检测到系统浏览器（{system_browser}），但还缺少 Playwright 驱动"
@@ -218,6 +237,18 @@ def browser_kernel_ready() -> bool:
                 "也可以直接把 Chrome/Edge 当作内核，无需下载；"
                 "纯 HTTP 扫码（QQ 主态 / 道聚城 / 助手）始终无需内核。"
             ).classes("ah-muted text-caption text-center q-mt-sm")
+        from app.paths import is_frozen
+
+        if not is_frozen():
+            cmd = kernel_install_command()
+
+            def copy_install_command() -> None:
+                ui.clipboard.write(cmd)
+                ui.notify("已复制安装命令，到终端执行即可", type="positive")
+
+            ui.button(
+                "复制安装命令", icon="content_copy", on_click=copy_install_command
+            ).classes("ah-btn q-mt-md").props("outline color=primary")
         ui.button("知道了", on_click=dlg.close).classes("ah-btn q-mt-md").props("color=primary")
     dlg.open()
     return False
@@ -342,12 +373,20 @@ def render(settings: Settings) -> None:
             return []
         first, second = spec
         if key == "qq":
-            return [(*first, lambda: open_channel("qq")), (*second, do_qr_browser)]
-        if key == "djc":
-            return [(*first, lambda: open_channel("djc")), (*second, do_djc_browser)]
-        if key == "helper":
-            return [(*first, lambda: open_channel("helper")), (*second, open_relay_dialog)]
-        return []
+            buttons = [(*first, lambda: open_channel("qq")), (*second, do_qr_browser)]
+        elif key == "djc":
+            buttons = [(*first, lambda: open_channel("djc")), (*second, do_djc_browser)]
+        elif key == "helper":
+            buttons = [(*first, lambda: open_channel("helper")), (*second, open_relay_dialog)]
+        else:
+            return []
+        # 无图形界面（容器 / 无显示 Linux）时隐藏有头浏览器备用入口，只留纯 HTTP 主入口
+        if not _headed_browser_available() and buttons[-1][2] in (
+            do_qr_browser,
+            do_djc_browser,
+        ):
+            return buttons[:-1]
+        return buttons
 
     def refresh_credentials() -> None:
         """主渠道就绪度卡片：三个主码各含官方登录与备用入口；论坛/心悦/云游戏在折叠区。"""
@@ -502,16 +541,20 @@ def render(settings: Settings) -> None:
             )
 
         start = statuses.get("start")
+        start_actions: list[tuple[str, str, Callable[..., Any]]] = [
+            ("QQ 官方登录", "qr_code_2", open_start_qr_dialog)
+        ]
+        if _headed_browser_available():
+            start_actions.append(
+                ("网页扫码登录", "language", open_start_browser_qr_dialog)
+            )
         render_row(
             "START 云游戏",
             bool(start and start.ready),
             "已就绪（Token 已保存）"
             if start and start.ready
             else "未就绪（点右侧扫码获取，或手工导入 Token）",
-            [
-                ("QQ 官方登录", "qr_code_2", open_start_qr_dialog),
-                ("网页扫码登录", "language", open_start_browser_qr_dialog),
-            ],
+            start_actions,
         )
 
     # ---------- 弹窗：START 云游戏 start_token 导入 ----------
@@ -830,6 +873,9 @@ def render(settings: Settings) -> None:
         ).style("min-width:520px"):
 
             async def do_qr_browser() -> None:
+                if not _headed_browser_available():
+                    ui.notify("当前环境没有图形界面，请用手机扫码登录", type="warning")
+                    return
                 stop_qr()
                 dlg.close()
                 cancel = LoginCancel()
@@ -871,11 +917,12 @@ def render(settings: Settings) -> None:
                     ui.button("刷新二维码", icon="refresh", on_click=start_qr).classes(
                         "ah-btn"
                     ).props("flat size=sm")
-                    ui.button(
-                        "备用：打开浏览器扫码",
-                        icon="open_in_browser",
-                        on_click=do_qr_browser,
-                    ).classes("ah-btn").props("flat size=sm")
+                    if _headed_browser_available():
+                        ui.button(
+                            "备用：打开浏览器扫码",
+                            icon="open_in_browser",
+                            on_click=do_qr_browser,
+                        ).classes("ah-btn").props("flat size=sm")
                 ui.label(
                     "这份 Cookie 仅用于读取 COLG 活动与活动汇总帖；与 DNF 论坛的 bbs_cookie "
                     "分开存放，不会覆盖游戏内论坛登录态。也可手工粘贴 Cookie 作备用："
@@ -1646,7 +1693,10 @@ def render(settings: Settings) -> None:
         open_main_qr_dialog(aid, label)
 
     async def do_qr_browser() -> None:
-        """备用：有头浏览器扫码（容器内无法使用，需先检测内核）。"""
+        """备用：有头浏览器扫码（无图形界面 / 容器内不提供，需先检测内核）。"""
+        if not _headed_browser_available():
+            ui.notify("当前环境没有图形界面，请用「扫码登录」", type="warning")
+            return
         if not browser_kernel_ready():
             return
         current = list_accounts()
@@ -1676,9 +1726,9 @@ def render(settings: Settings) -> None:
             active_login["cancel"] = None
 
     async def do_djc_browser() -> None:
-        """道聚城备用：有头浏览器登录（容器内不可用，需先检测内核）。"""
-        if _in_container():
-            ui.notify("容器内无图形界面，请用手机扫码登录", type="warning")
+        """道聚城备用：有头浏览器登录（无图形界面 / 容器内不可用，需先检测内核）。"""
+        if not _headed_browser_available():
+            ui.notify("当前环境无图形界面，请用手机扫码登录", type="warning")
             return
         if not browser_kernel_ready():
             return

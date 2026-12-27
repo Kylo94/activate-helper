@@ -16,9 +16,9 @@ uv run python -m app.cli ui --host 0.0.0.0 --port 9000 --show
 
 ## 四个页面
 
-页面顶部的蓝色导航栏里是只读的**账号健康状态灯**（显示正常/待处理账号数，悬停查看检测时间，点击跳到工作台登录态总览）与 4 个业务页签。账号不再有全局切换器——执行范围由工作台「运行账号」多选决定，配置账号由各页内部选择，互不冲突。页签随导航栏固定在最顶端，页面上下滚动时不会消失。右上角可切换亮色/暗色主题，页面每 15~30 秒自动刷新状态。
+页面顶部的蓝色导航栏里是只读的**账号健康状态灯**（显示正常/待处理账号数，悬停查看检测时间，点击跳到工作台登录态总览）、右上角「维护」按钮（版本/授权/更新/数据目录）与 4 个业务页签。账号不再有全局切换器——执行范围由工作台「运行账号」多选决定，配置账号由各页内部选择，互不冲突。页签随导航栏固定在最顶端，页面上下滚动时不会消失。右上角可切换亮色/暗色主题，页面每 15~30 秒自动刷新状态。
 
-客户端更新与重启、活动包更新、激活码与授权状态统一收敛在桌面启动器（见 [启动器与打包](packaging.md)），Web 只保留业务工作台；无启动器环境（源码运行、Docker、Linux 无桌面）用 CLI 完成对应操作：`client-update` 下载客户端热更新、`activities-sync` 同步活动包（重启服务后生效）、`license-activate` / `license-status` 激活与查看授权、`browser-kernel --install` 安装浏览器内核、`data-status` / `data-clean` / `data-migrate` 管理数据目录、`run --all` 配合系统 cron（Linux/macOS 可参考 [定时执行指南](scheduling.md)，容器可用 `docker-compose.cron.yml`）做定时领取；首次打开会过一次「使用须知与免责声明」门槛（同意状态持久化，之后不再打扰）。同意后若还没有任何账号，页面**只展示「添加账号」**：只需填写账号备注称呼（QQ 号、Cookie 等无需填写），创建成功后自动跳到「账号」页并展示扫码引导（① QQ 主态 → ② 道聚城 → ③ 助手）。
+启动器仍是客户端更新、活动包更新、激活码与授权状态的主入口（见 [启动器与打包](packaging.md)）；Web 另有右上角「**维护**」弹窗作为无启动器环境（源码运行、Docker、Linux 无桌面）的显式入口（不自动弹提示）：展示版本/运行形态、数据目录、数据库、浏览器内核、客户端热更新与定时领取状态，支持输入激活码激活本机授权、同步活动包（立即生效）、下载客户端热更新（重启生效）。同一套能力也可用 CLI 完成：`license-activate` / `license-status`、`activities-sync`、`client-update`、`browser-kernel --install`、`data-status` / `data-clean` / `data-migrate`、`schedule set --time 08:00`（定时领取）与 `doctor`（运行诊断）；无桌面 Linux 的常驻 Web UI 可用 systemd 用户单元模板 `packaging/dnf-helper.service`（见 [定时执行指南](scheduling.md)，容器可用 `docker-compose.cron.yml`）。容器与无显示 Linux 下账号页会自动隐藏「备用：浏览器扫码」等有头浏览器入口；首次打开会过一次「使用须知与免责声明」门槛（同意状态持久化，之后不再打扰）。同意后若还没有任何账号，页面**只展示「添加账号」**：只需填写账号备注称呼（QQ 号、Cookie 等无需填写），创建成功后自动跳到「账号」页并展示扫码引导（① QQ 主态 → ② 道聚城 → ③ 助手）。
 
 | 页面 | 功能 |
 | --- | --- |
@@ -90,4 +90,4 @@ docker compose up -d
 
 ## 定时自动执行
 
-想让活动每天自动领取？两种方式的完整配置和注意事项见 **[定时执行指南](scheduling.md)**：系统 cron 与 Docker ofelia，示例文件为 `docker-compose.cron.yml`。GitHub Actions 定时形态已暂移除，后续会重新设计。
+想让活动每天自动领取？完整配置和注意事项见 **[定时执行指南](scheduling.md)**：无启动器环境推荐用内置 `schedule set --time 08:00`（与启动器同一套 Windows 计划任务 / launchd / crontab），也可用系统 cron、systemd 与 Docker ofelia（`docker-compose.cron.yml`）。GitHub Actions 定时形态已暂移除，后续会重新设计。

@@ -8,7 +8,7 @@ DNF「蚊子腿」活动领取助手。把多账号、登录态、活动执行�
 
 > 图标为爪印 + 对勾徽章，寓意「一键领取」。图标资源由 `packaging/render_icon.py` 用纯标准库生成 PNG/ICO/ICNS（不依赖第三方绘图库，CI 构建前自动重新生成），`src/app/assets/icon.svg` 为等形矢量源。
 
-当前版本：`6.1.1`
+当前版本：`6.1.2`
 
 ## 主要特性
 
@@ -42,7 +42,7 @@ uv run python -m app.cli ui         # Web UI，浏览器访问 http://127.0.0.1:
 uv run python -m app.cli ui --show  # Web UI 启动后自动打开浏览器；可加 --host / --port 改监听
 ```
 
-桌面设置面板可检测环境、按需下载浏览器内核、设置定时领取与开机自启；点面板里的「启动服务」会在后台拉起 Web UI，再点「打开应用主页」进入（在「账号」页配置登录态、「工作台」页选活动运行）。不用界面、直接在命令行一键领取用 `uv run python -m app.cli run --all`（定时任务场景）。登录态加密密钥首次启动时自动生成并持久化，无需手动配置。完整命令参数见 [CLI 命令参考](docs/cli-reference.md)，Web UI 页面与扫码登录见 [Web UI 使用指南](docs/web-ui.md)。
+桌面设置面板可检测环境、按需下载浏览器内核、设置定时领取与开机自启；点面板里的「启动服务」会在后台拉起 Web UI，再点「打开应用主页」进入（在「账号」页配置登录态、「工作台」页选活动运行）。不用界面、直接在命令行一键领取用 `uv run python -m app.cli run --all`（定时任务场景）。登录态加密密钥首次启动时自动生成并持久化，无需手动配置。完整命令参数见 [CLI 命令参考](docs/cli-reference.md)，Web UI 页面与扫码登录见 [Web UI 使用指南](docs/web-ui.md)。没有启动器（源码 / Docker / Linux 无桌面）时：Web UI 右上角「维护」弹窗可激活授权、同步活动包、下载客户端热更新并查看版本/数据目录/内核；定时领取用 `uv run python -m app.cli schedule set --time 08:00`，运行诊断用 `uv run python -m app.cli doctor`。
 
 ## 文档
 
@@ -58,7 +58,7 @@ uv run python -m app.cli ui --show  # Web UI 启动后自动打开浏览器；�
 | [活动配置编辑器使用教程](docs/activity-editor.md) | 从零新建活动的逐步示例 |
 | [活动生成记录](docs/activity-generation/) | 各活动从链接到脚本的完整逆向、接口与验证记录 |
 | [架构说明](docs/architecture.md) | 目录结构与一次运行的调用链 |
-| [定时执行指南](docs/scheduling.md) | 系统 cron 与 Docker ofelia 定时执行 |
+| [定时执行指南](docs/scheduling.md) | 内置 schedule、systemd、系统 cron 与 Docker ofelia 定时执行 |
 | [打包与发布](docs/packaging.md) | 精简版打包、Docker 镜像、Release 触发方式 |
 | [常见问题](docs/faq.md) | 高频问题与排障 |
 | [变更记录](CHANGELOG.md) | 各版本变更明细 |

@@ -225,6 +225,22 @@ def _build_parser() -> argparse.ArgumentParser:
     data_clean.add_argument("--apply", action="store_true", help="真正删除；不加只预览")
     data_migrate = sub.add_parser("data-migrate", help="迁移数据目录到新位置（复制校验后切换）")
     data_migrate.add_argument("--target", required=True, help="新数据目录路径")
+
+    sched = sub.add_parser(
+        "schedule", help="定时领取：设置/取消/查看每日自动执行（与启动器同一套系统计划任务）"
+    )
+    sched_sub = sched.add_subparsers(dest="schedule_action", required=True)
+    sched_set = sched_sub.add_parser("set", help="设置每天定时领取时间")
+    sched_set.add_argument(
+        "--time", default="08:00", help="每天执行时间 HH:MM，默认 08:00"
+    )
+    sched_sub.add_parser("remove", help="取消定时领取")
+    sched_sub.add_parser("status", help="查看当前定时领取设置")
+
+    sub.add_parser(
+        "doctor",
+        help="运行诊断（只读）：版本、数据目录、数据库、内核、授权、热更新、定时任务与端口",
+    )
     return parser
 
 
@@ -387,6 +403,45 @@ def _cmd_data_migrate(args: argparse.Namespace) -> int:
     ok, message = data_manager.migrate_data_dir(Path(args.target), on_progress=print)
     print(message)
     return 0 if ok else 1
+
+
+def _cmd_schedule(args: argparse.Namespace) -> int:
+    """定时领取命令：与桌面启动器复用 system_tasks（计划任务 / launchd / crontab）。"""
+    from app.desktop import system_tasks
+
+    action = getattr(args, "schedule_action", "status")
+    if action == "set":
+        hour, minute = system_tasks.parse_time_text(args.time)
+        result = system_tasks.schedule_daily(hour, minute)
+        print(result.message)
+        return 0 if result.ok else 1
+    if action == "remove":
+        result = system_tasks.remove_schedule()
+        print(result.message)
+        return 0 if result.ok else 1
+    info = system_tasks.schedule_info()
+    if info.enabled:
+        when = f"每天 {info.time_text} 执行 run --all" if info.time_text else info.detail
+        print(f"定时领取：已开启（{when}）")
+    else:
+        detail = f"（{info.detail}）" if info.detail else ""
+        print(
+            f"定时领取：未设置{detail}；可用 `schedule set --time 08:00` 设置，"
+            "或参考 docs/scheduling.md 使用 cron / systemd / Docker ofelia"
+        )
+    return 0
+
+
+def _cmd_doctor(settings: Settings) -> int:
+    """只读运行诊断：无启动器环境排障入口。"""
+    from app.desktop import diagnostics
+
+    report = diagnostics.collect_diagnostics(settings)
+    print("DNF Helper 运行诊断")
+    print("=" * 40)
+    for line in report.lines():
+        print(line)
+    return 0
 
 
 def _collect_colg_qr_cookie(timeout: float) -> str:
@@ -729,6 +784,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _cmd_data_clean(args)
         elif args.command == "data-migrate":
             return _cmd_data_migrate(args)
+        elif args.command == "schedule":
+            return _cmd_schedule(args)
+        elif args.command == "doctor":
+            return _cmd_doctor(settings)
         return 0
     except KeyboardInterrupt:
         # uvicorn/uvloop 下 Ctrl+C 会以 KeyboardInterrupt 逃出 asyncio.run，

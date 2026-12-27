@@ -2,6 +2,14 @@
 
 返回 [README](../README.md)。
 
+## 没有桌面启动器（源码运行 / Docker / Linux 无桌面）怎么用
+
+启动器的功能都有等价入口：
+
+- **Web UI 右上角「维护」弹窗**：查看版本/数据目录/数据库/浏览器内核/热更新/定时领取状态，输入激活码激活本机授权，同步服务端活动包（立即生效），下载客户端热更新（重启生效；Docker 用 `docker compose restart`）。
+- **CLI 命令**：`license-status`、`license-activate --code ...`、`activities-sync`、`client-update`、`browser-kernel --install`、`data-status` / `data-clean` / `data-migrate`、`schedule set --time 08:00`（定时领取）、`doctor`（一次性运行诊断）。详见 [CLI 命令参考](cli-reference.md) 与 [定时执行指南](scheduling.md)。
+- 容器内无图形界面，账号页会自动隐藏「备用：浏览器扫码」等有头浏览器入口；纯 HTTP 扫码、二维码投屏与手工导入 Cookie 不受影响。
+
 ## 启动提示 `DNF_SECRET_KEY`
 
 只有显式写了占位值或少于 16 位才会报这个错。正常情况**无需配置密钥**：留空时程序首次启动自动生成并保存到数据库同目录的 `secret.key`，之后自动复用。若你手动填了值，改成随机串或干脆删掉该行即可。更换密钥或只搬数据库不搬 `secret.key` 会让旧登录态失效，需重新导入。

@@ -41,6 +41,30 @@
 | `data-status` | 只读查看数据目录占用、顶层条目与可清理的冗余项 | — |
 | `data-clean` | 清理数据目录冗余项；默认只预览 | `--key` 可重复指定清理项；`--apply` 才真正删除 |
 | `data-migrate` | 迁移数据目录（复制校验后切换，旧目录保留可回退；执行前先停后台服务） | `--target` 必填，新目录路径 |
+| `schedule` | 定时领取：设置/取消/查看每日自动执行（与桌面启动器同一套系统任务：Windows 计划任务 / macOS launchd / Linux crontab，到点执行 `run --all`） | `schedule set --time HH:MM`（默认 `08:00`）、`schedule status`、`schedule remove` |
+| `doctor` | 运行诊断（只读）：版本与运行形态、数据目录及其来源、数据库、浏览器内核、本机授权、客户端热更新、定时领取、开机自启、活动数量与服务端口 | — |
+
+## 无启动器环境运维（源码 / Docker / Linux 无桌面）
+
+桌面启动器里的功能在无启动器环境下都有等价入口：Web UI 右上角「维护」弹窗（版本、数据目录、内核、授权激活、同步活动包、下载客户端热更新）与下列 CLI 命令。
+
+| 启动器功能 | 无启动器替代方式 |
+| --- | --- |
+| 授权激活 / 查看状态 | `license-status`、`license-activate --code DH-XXXX-XXXX-XXXX`；或 Web UI 右上角「维护」弹窗 |
+| 活动包更新 / 客户端热更新 | `activities-sync`、`client-update`；或 Web UI「维护」弹窗（活动包同步后立即生效；热更新下载后重启生效，Docker 执行 `docker compose restart`） |
+| 浏览器内核下载 | `browser-kernel --install`；容器内没有图形界面，纯 HTTP 扫码不需要内核 |
+| 定时领取 / 开机自启 | `schedule set --time 08:00`、`schedule status`、`schedule remove`（复用启动器同一套系统任务）；无桌面 Linux 的常驻 Web UI 用 systemd 用户单元模板 `packaging/dnf-helper.service`，或用 `@reboot` cron，见 [定时执行指南](scheduling.md) |
+| 数据目录迁移 / 清理 | `data-status`、`data-clean`、`data-migrate --target ...` |
+| 环境诊断 / 排障 | `doctor`（一次输出全部只读诊断项与下一步建议） |
+
+```bash
+uv run python -m app.cli doctor
+uv run python -m app.cli schedule set --time 08:00
+uv run python -m app.cli schedule status
+uv run python -m app.cli schedule remove
+```
+
+> Docker 容器内由 `boot_main` 启动，支持客户端热更新与活动包同步；容器无图形界面，账号页会自动隐藏「备用：浏览器扫码」等有头浏览器入口，只保留纯 HTTP 扫码、二维码投屏与手工导入。数据目录持久化到 `/data` 并设置 `DNF_USER_DATA_DIR=/data`，服务随容器自动重启（`restart: unless-stopped`）。
 
 ## 浏览器内核与数据目录
 

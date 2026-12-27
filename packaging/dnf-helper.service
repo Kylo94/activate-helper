@@ -1,0 +1,30 @@
+# DNF Helper Web UI 的 systemd 用户单元模板（Linux 无桌面 / 服务器 / 无启动器环境）
+#
+# 使用步骤（把 /home/you/projects/activate-helper 换成你的实际路径）：
+#   1. mkdir -p ~/.config/systemd/user
+#   2. cp packaging/dnf-helper.service ~/.config/systemd/user/dnf-helper.service
+#   3. 按实际路径修改 WorkingDirectory / ExecStart / Environment
+#   4. systemctl --user daemon-reload
+#   5. systemctl --user enable --now dnf-helper.service
+#   6. 查看日志：journalctl --user -u dnf-helper.service -f
+#
+# 开机即启动（无需登录桌面会话）：sudo loginctl enable-linger "$USER"
+# 数据目录：建议设置 DNF_USER_DATA_DIR（下面示例用默认的 ~/.dnf-helper）；
+# 若与其他方式混用，也可直接留空由程序按 launcher-prefs.json / 默认规则决定。
+# 只本机访问时用 --host 127.0.0.1；需要局域网访问改为 --host 0.0.0.0。
+
+[Unit]
+Description=DNF Helper Web UI
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/projects/activate-helper
+Environment=DNF_USER_DATA_DIR=%h/.dnf-helper
+ExecStart=%h/projects/activate-helper/.venv/bin/python -m app.cli ui --host 127.0.0.1 --port 8080
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

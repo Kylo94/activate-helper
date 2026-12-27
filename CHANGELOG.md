@@ -2,6 +2,15 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [6.1.2] - 2026-12-27
+
+### 新增
+
+- **无启动器运维命令 `schedule` 与 `doctor`**：`schedule set --time 08:00` / `schedule status` / `schedule remove` 复用桌面启动器同一套系统定时任务（Windows 计划任务 / macOS launchd / Linux crontab），无需手写 crontab；`doctor` 只读输出应用版本与运行形态、数据目录及来源、数据库、浏览器内核、本机授权、客户端热更新、定时领取、开机自启、活动数量与服务端口，并给出下一步建议。
+- **Web UI 右上角「维护」弹窗**：无启动器环境（源码 / Docker / Linux 无桌面）可在页面内查看版本 / 数据目录 / 数据库 / 浏览器内核 / 热更新 / 定时领取状态，输入激活码激活本机授权、同步服务端活动包（立即生效）、下载客户端热更新（容器提示 `docker compose restart`）；全部为显式按需操作，不做启动自动提示。
+- **无图形界面环境隐藏有头浏览器入口**：容器内与无 `DISPLAY` 的 Linux 不显示有头浏览器备用入口，仅保留纯 HTTP 扫码、无头二维码投屏与手工导入；无启动器环境的内核缺失弹窗新增「复制安装命令」按钮。
+- **无桌面 Linux 部署模板与文档**：新增 `packaging/dnf-helper.service`（systemd 用户单元模板）与 `@reboot` cron 示例；`docker-compose.cron.yml` 补全 `DNF_USER_DATA_DIR` / `DNF_APP_UPDATE_DIR` 与调度器 `restart: unless-stopped`；同步更新 CLI / Web UI / 定时执行 / FAQ 文档。
+
 ## [6.1.1] - 2026-12-27
 
 ### 修复

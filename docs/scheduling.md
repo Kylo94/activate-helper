@@ -4,7 +4,7 @@
 按你的运行环境选一种即可。两者都基于同一个 CLI 命令 `run --all`（执行所有账号的启用活动），
 因此登录态、运行记录、活动开关的语义与手动执行完全一致。
 
-> GitHub Actions 定时形态已暂移除，后续会重新设计；当前保留桌面启动器「定时领取」、宿主机 cron 与 Docker ofelia 三种。打包版双击启动器后在左侧「计划任务 → 定时领取 / 启动选项」可直接设置每日执行时间与开机自启，无需手写 crontab。
+> GitHub Actions 定时形态已暂移除，后续会重新设计；当前保留桌面启动器「定时领取」、CLI 内置 `schedule`、宿主机 cron / systemd 与 Docker ofelia 几种。打包版双击启动器后在左侧「计划任务 → 定时领取 / 启动选项」可直接设置每日执行时间与开机自启；没有启动器（源码运行、Docker、Linux 无桌面）直接用 `schedule` 命令，无需手写 crontab。
 
 > 无论哪种方式，都先确认两件事：
 > 1. 已用 `qr-login` / `import-cookie` 导入登录态，且 `activity-enable` 启用了目标活动；
@@ -12,7 +12,24 @@
 
 ---
 
-## 方式一：宿主机系统 cron / 任务计划（最简单）
+## 方式一：内置 `schedule` 命令（推荐，无启动器环境）
+
+与桌面启动器「定时领取」复用同一套系统任务：Windows 写任务计划程序、macOS 写 launchd、Linux 写当前用户 crontab；到点直接执行 `run --all`，不需要保持 Web UI 或终端开着。
+
+```bash
+uv run python -m app.cli schedule set --time 08:00   # 设置每天 08:00 自动领取（默认 08:00）
+uv run python -m app.cli schedule status              # 查看当前是否已设置及时间
+uv run python -m app.cli schedule remove              # 取消定时领取
+```
+
+注意：
+
+- 记录的是设置当天的程序路径；移动项目/虚拟环境后重新执行一次 `schedule set`；
+- 关机、睡眠或没开机导致错过的时间点不会补跑；
+- 改完可用 `uv run python -m app.cli doctor` 看「定时领取」一行确认；
+- 容器内不要用 `schedule`（cron 在容器里不持久），用下方「方式三：Docker + ofelia」。
+
+## 方式二：宿主机系统 cron / 任务计划（手动配置）
 
 适合 CLI 本地运行（Windows 用「任务计划程序」，Linux/macOS 用 crontab）。
 
@@ -38,7 +55,7 @@ crontab -e
 
 ---
 
-## 方式二：Docker + ofelia 定时容器
+## 方式三：Docker + ofelia 定时容器
 
 适合已经用 Docker 部署的场景。仓库提供 `docker-compose.cron.yml` 作为示例；镜像由 GitHub Actions 推送到 Docker Hub（`kylo94c/activate_helper`），不本地构建：
 
@@ -65,6 +82,30 @@ docker compose -f docker-compose.cron.yml up -d
 > 若遇到问题，建议优先用「方式一」。
 
 ---
+
+## 无桌面 Linux：systemd 用户单元与 `@reboot` cron
+
+无桌面 Linux / 服务器上常驻 Web UI（开机自启、崩溃自动重启）推荐 systemd 用户单元，仓库提供模板 [`packaging/dnf-helper.service`](../packaging/dnf-helper.service)：
+
+```bash
+mkdir -p ~/.config/systemd/user
+cp packaging/dnf-helper.service ~/.config/systemd/user/dnf-helper.service
+# 按实际路径修改 WorkingDirectory / ExecStart / Environment 后：
+systemctl --user daemon-reload
+systemctl --user enable --now dnf-helper.service
+sudo loginctl enable-linger "$USER"   # 未登录桌面也随开机启动
+journalctl --user -u dnf-helper.service -f
+```
+
+没有 systemd 的环境（精简容器、WSL1 等）可用 `@reboot` cron 拉起 Web UI（只启动服务，**不要**用它跑 `run --all`，定时领取请用上面的 `schedule` 或 ofelia）：
+
+```bash
+crontab -e
+# 追加一行（路径按实际项目位置修改）：
+@reboot sleep 15 && cd ~/projects/activate-helper && .venv/bin/python -m app.cli ui --host 127.0.0.1 --port 8080 >> ~/dnf-helper.log 2>&1
+```
+
+`schedule set` 在无桌面 Linux 写的是当前用户 crontab（到点执行 `run --all`），与 `@reboot` 拉起 Web UI 互不影响。出问题时先运行 `uv run python -m app.cli doctor` 看定时任务、数据目录、授权、内核与端口状态。
 
 ## 关于"完全无人值守"
 

@@ -8,6 +8,7 @@ macOS 用 launchd (launchctl)；Linux 用 systemd --user 或 crontab。
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -46,6 +47,11 @@ SCHEDULE_HELP = """定时领取怎么工作
    打包版从命令行带参数运行 dnf-helper.exe records --limit 10。
 
 8. 点「取消」会删除系统里的这个任务，之后不再自动执行。
+
+9. 没有启动器（源码 / Docker / Linux 无桌面）用同一套任务的命令行入口：
+   uv run python -m app.cli schedule set --time 08:00
+   uv run python -m app.cli schedule status
+   uv run python -m app.cli schedule remove
 """
 
 
@@ -55,6 +61,51 @@ class TaskResult:
 
     ok: bool
     message: str
+
+
+@dataclass(frozen=True)
+class ScheduleInfo:
+    """只读查询到的定时领取状态（供 CLI status、 doctor 与说明展示）。"""
+
+    enabled: bool
+    hour: int | None = None
+    minute: int | None = None
+    detail: str = ""
+
+    @property
+    def time_text(self) -> str:
+        """已设置的打卡时间 ``HH:MM``；无法解析时为空串。"""
+        if self.hour is None or self.minute is None:
+            return ""
+        return f"{self.hour:02d}:{self.minute:02d}"
+
+
+def format_time_text(hour: int, minute: int) -> str:
+    return f"{hour:02d}:{minute:02d}"
+
+
+def parse_time_text(text: str) -> tuple[int, int]:
+    """解析 ``--time``：支持 ``HH:MM``、``H:MM``、``HHMM``、``HH``，返回 (hour, minute)。"""
+    raw = str(text or "").strip().replace("：", ":")
+    if not raw:
+        raise ValueError("时间不能为空，应为 HH:MM（如 08:00）")
+    if ":" in raw:
+        hour_text, _, minute_text = raw.partition(":")
+        if not hour_text.isdigit() or not minute_text.isdigit():
+            raise ValueError(f"时间格式不正确：{text!r}，应为 HH:MM（如 08:00）")
+        hour, minute = int(hour_text), int(minute_text)
+    elif raw.isdigit():
+        if len(raw) <= 2:
+            hour, minute = int(raw), 0
+        elif len(raw) == 4:
+            hour, minute = int(raw[:2]), int(raw[2:])
+        else:
+            raise ValueError(f"时间格式不正确：{text!r}，应为 HH:MM（如 08:00）")
+    else:
+        raise ValueError(f"时间格式不正确：{text!r}，应为 HH:MM（如 08:00）")
+    if not (0 <= hour <= 23 and 0 <= minute <= 59):
+        raise ValueError(f"时间不合法：{text!r}，小时 00–23、分钟 00–59")
+    return hour, minute
 
 
 def _executable() -> Path:
@@ -202,6 +253,95 @@ def remove_schedule() -> TaskResult:
     except (OSError, subprocess.TimeoutExpired) as exc:
         return TaskResult(False, f"取消定时领取失败：{exc}")
     return TaskResult(True, "已取消定时领取")
+
+
+def schedule_info() -> ScheduleInfo:
+    """只读查询当前是否已设置定时领取、以及设置的时间。
+
+    平台命令差异封装在这里，任何异常一律降级为「未设置」并保留原因，
+    供 CLI ``schedule status``、``doctor`` 与 Web UI 维护弹窗展示。
+    """
+    if sys.platform == "win32":
+        return _schedule_info_windows()
+    if sys.platform == "darwin":
+        return _schedule_info_launchd()
+    return _schedule_info_cron()
+
+
+def _parse_hhmm_from_text(text: str) -> tuple[int, int] | None:
+    """从 schtasks 输出里抓第一个 ``HH:MM:SS`` 当作每日执行时间。"""
+    match = re.search(r"(\d{1,2}):(\d{2}):\d{2}", text)
+    if match is None:
+        return None
+    hour, minute = int(match.group(1)), int(match.group(2))
+    if 0 <= hour <= 23 and 0 <= minute <= 59:
+        return hour, minute
+    return None
+
+
+def _schedule_info_windows() -> ScheduleInfo:
+    try:
+        result = _run("schtasks", "/Query", "/TN", TASK_NAME, "/FO", "LIST")
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return ScheduleInfo(False, detail=f"查询计划任务失败：{exc}")
+    if result.returncode != 0:
+        return ScheduleInfo(False, detail="未设置计划任务")
+    parsed = _parse_hhmm_from_text(result.stdout)
+    if parsed is None:
+        return ScheduleInfo(True, detail="已设置（具体时间请查看任务计划程序）")
+    return ScheduleInfo(True, hour=parsed[0], minute=parsed[1])
+
+
+def _read_plist_time(content: str) -> tuple[int, int] | None:
+    hour_match = re.search(r"<key>Hour</key>\s*<integer>(\d+)</integer>", content)
+    minute_match = re.search(r"<key>Minute</key>\s*<integer>(\d+)</integer>", content)
+    if hour_match is None or minute_match is None:
+        return None
+    hour, minute = int(hour_match.group(1)), int(minute_match.group(1))
+    if 0 <= hour <= 23 and 0 <= minute <= 59:
+        return hour, minute
+    return None
+
+
+def _schedule_info_launchd() -> ScheduleInfo:
+    plist = _launchd_plist_path()
+    if not plist.is_file():
+        return ScheduleInfo(False, detail="未设置 launchd 任务")
+    try:
+        content = plist.read_text(encoding="utf-8")
+    except OSError as exc:
+        return ScheduleInfo(True, detail=f"已设置（读取 launchd 配置失败：{exc}）")
+    parsed = _read_plist_time(content)
+    if parsed is None:
+        return ScheduleInfo(True, detail="已设置（launchd 配置中未找到时间）")
+    return ScheduleInfo(True, hour=parsed[0], minute=parsed[1])
+
+
+def _parse_cron_time(line: str) -> tuple[int, int] | None:
+    parts = line.split()
+    if len(parts) < 2 or not parts[0].isdigit() or not parts[1].isdigit():
+        return None
+    minute, hour = int(parts[0]), int(parts[1])
+    if 0 <= hour <= 23 and 0 <= minute <= 59:
+        return hour, minute
+    return None
+
+
+def _schedule_info_cron() -> ScheduleInfo:
+    try:
+        current = _run("crontab", "-l")
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return ScheduleInfo(False, detail=f"读取 crontab 失败：{exc}")
+    if current.returncode != 0:
+        return ScheduleInfo(False, detail="未设置 crontab 任务")
+    for line in current.stdout.splitlines():
+        if TASK_NAME not in line or line.lstrip().startswith("#"):
+            continue
+        parsed = _parse_cron_time(line)
+        if parsed is not None:
+            return ScheduleInfo(True, hour=parsed[0], minute=parsed[1])
+        return ScheduleInfo(True, detail="已设置（无法解析 crontab 时间）")
+    return ScheduleInfo(False, detail="未设置 crontab 任务")
 
 
 # ---- 开机自启 ----
