@@ -91,7 +91,6 @@ _DESKTOP_UA = (
     "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"
 )
 _BBS_URL = "https://dnf.gamebbs.qq.com/"
-_COLG_URL = "https://bbs.colg.cn/"
 _START_LOGIN_INVALID_CODES = frozenset({"22001"})
 _START_LOGIN_INVALID_WORDS = (
     "登录失效",
@@ -217,6 +216,7 @@ def verify_login_session(
     bbs_cookie: str = "",
     colg_cookie: str = "",
     start_token: str = "",
+    colg_probe: Callable[[str], tuple[bool | None, str]] | None = None,
     timeout: float = _CHECK_TIMEOUT,
     retries: int = _CHECK_RETRIES,
     http_client: HttpClient | None = None,
@@ -265,12 +265,12 @@ def verify_login_session(
             )
         )
         if has_optional and on_progress:
-            on_progress("正在检查其他已登录渠道（心悦 / 论坛 / 云游戏）…")
+            on_progress("正在检查其他已登录渠道（心悦 / 论坛 / COLG / 云游戏）…")
         xinyue_status, xinyue_detail = _check_xinyue(
             xy_openid, xy_token, openid, access_token, qc_status, qc_detail
         )
         bbs_status, bbs_detail = _check_forum_cookie("DNF 论坛", _BBS_URL, bbs_cookie, http)
-        colg_status, colg_detail = _check_forum_cookie("COLG", _COLG_URL, colg_cookie, http)
+        colg_status, colg_detail = _check_colg(colg_cookie, probe=colg_probe)
         start_status, start_detail = _check_start_token(start_token, http)
         if on_progress:
             on_progress("正在汇总检查结果…")
@@ -451,7 +451,7 @@ def _check_forum_cookie(
     cookie: str,
     http: HttpClient,
 ) -> tuple[str, str]:
-    """论坛 Cookie 只读探测：未登录不探测；访问首页看登录/退出标记。"""
+    """DNF 论坛 Cookie 只读探测：未登录不探测；访问首页看登录/退出标记。"""
     raw = (cookie or "").strip()
     if not raw:
         return STATUS_ABSENT, f"未登录（未配置{label} Cookie）"
@@ -465,6 +465,33 @@ def _check_forum_cookie(
     if "action=login" in text:
         return STATUS_INVALID, f"登录态已失效（{label}要求重新登录）"
     return STATUS_UNKNOWN, f"无法判定（{label}页面未包含登录标记）"
+
+
+def _check_colg(
+    cookie: str,
+    *,
+    probe: Callable[[str], tuple[bool | None, str]] | None = None,
+) -> tuple[str, str]:
+    """COLG Cookie 只读探测：站点有 EdgeOne 风控，纯 HTTP 必得 567，改用无头浏览器。"""
+    raw = (cookie or "").strip()
+    if not raw:
+        return STATUS_ABSENT, "未登录（未配置COLG Cookie）"
+    if probe is None:
+        from app.sessions.colg_probe import probe_colg_cookie
+
+        probe = probe_colg_cookie
+    try:
+        logged_in, reason = probe(raw)
+    except Exception as exc:  # noqa: BLE001 - 探测异常只影响这一渠道
+        return STATUS_UNKNOWN, f"无法判定（COLG 探测异常：{type(exc).__name__}）"
+    if logged_in is True:
+        return STATUS_OK, "登录态有效（COLG 已登录）"
+    if logged_in is False:
+        return (
+            STATUS_INVALID,
+            reason or "登录态已失效（COLG 未登录或 Cookie 已过期），请重新网页扫码登录",
+        )
+    return STATUS_UNKNOWN, reason or "无法判定（COLG 暂时无法校验）"
 
 
 def _start_response_code_message(response: dict[str, object]) -> tuple[str, str]:

@@ -16,7 +16,14 @@ from typing import Any
 from nicegui import background_tasks, context
 
 
-def spawn(coro: Awaitable[Any], *, name: str = "ui-task") -> None:
-    """在当前 NiceGUI 上下文里后台执行协程，保留 slot/client 上下文。"""
-    slot = context.slot
+def spawn(
+    coro: Awaitable[Any], *, name: str = "ui-task", anchor: Any = None
+) -> None:
+    """在当前 NiceGUI 上下文里后台执行协程，保留 slot/client 上下文。
+
+    ``anchor`` 可指定稳定的容器元素或 slot：若任务会重绘发起点击的控件所在
+    容器（如列表卡片被 clear 重建），必须传外层稳定容器，避免任务结束时
+    原控件的 slot 已被删除，后续 ``ui.notify`` 等操作抛 RuntimeError。
+    """
+    slot = anchor if anchor is not None else context.slot
     background_tasks.create_or_defer(coro, name=name, context=slot)

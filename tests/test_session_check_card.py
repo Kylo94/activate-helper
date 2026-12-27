@@ -9,7 +9,13 @@ from typing import Any
 
 import pytest
 
-from app.session_verify import STATUS_INVALID, STATUS_OK, STATUS_UNKNOWN, SessionCheckResult
+from app.session_verify import (
+    STATUS_ABSENT,
+    STATUS_INVALID,
+    STATUS_OK,
+    STATUS_UNKNOWN,
+    SessionCheckResult,
+)
 from app.ui import app as ui_app
 from app.ui import services, session_check_card, state
 from app.ui.pages import accounts_page, dashboard_page
@@ -135,10 +141,11 @@ def test_card_flat_rows_no_fold_and_keeps_check_buttons() -> None:
     # 全部平铺，不再有「其余 N 个正常账号」折叠区
     assert "其余 {len(normal)} 个正常账号" not in source
     assert "ui.expansion" not in source
-    # 行内单账号检测 + 圆点展示（不再使用方框，数量随账号情况动态变化）
+    # 行内单账号检测 + 圆点展示（不再使用方框，七个圆点始终全部展示）
     assert "def do_one" in source
     assert "on_click=lambda h=health: do_one(h)" in source
     assert "channel_dots(health)" in source
+    assert 'anchor=holder.get("detail")' in source
     assert "ah-session-dots" in source
     assert "ah-session-boxes" not in source and "ah-mini" not in source
     assert "channel_boxes" not in source
@@ -305,14 +312,20 @@ def test_workbench_accounts_and_header_share_health_channel() -> None:
     assert "def subscribe_session_health" in state_src
 
 
-def test_channel_dots_order_states_and_dynamic_count() -> None:
-    """工作台用圆点展示登录态：顺序固定、灰/绿/红三态、未登录的可选渠道不占位。"""
+def test_channel_dots_order_states_and_all_seven() -> None:
+    """工作台圆点：顺序固定、灰/绿/红三态，七个圆点始终全部展示。"""
     dots = session_check_card.channel_dots(_health(1, qc=STATUS_INVALID))
-    assert [d[0] for d in dots] == ["skey", "qc", "helper"]
-    assert [d[1] for d in dots] == ["主态", "道聚城", "助手"]
-    assert [d[2] for d in dots] == ["is-ok", "is-bad", "is-ok"]
+    assert [d[0] for d in dots] == [
+        "skey", "qc", "helper", "xinyue", "colg", "bbs", "start",
+    ]
+    assert [d[1] for d in dots] == [
+        "主态", "道聚城", "助手", "心悦", "COLG", "DNF 论坛", "云游戏",
+    ]
+    assert [d[2] for d in dots] == [
+        "is-ok", "is-bad", "is-ok", "is-off", "is-off", "is-off", "is-off",
+    ]
 
-    # 可选渠道只有在登录过（探测结果非 absent）时才出现，数量随账号动态变化
+    # 已登录过的渠道按探测结果着色；未登录的 COLG 仍占一个灰点
     session = _result()
     session.bbs_status = STATUS_OK
     session.bbs_detail = "论坛已登录"
@@ -323,8 +336,12 @@ def test_channel_dots_order_states_and_dynamic_count() -> None:
     health = _health(2)
     health.session = session
     dots = session_check_card.channel_dots(health)
-    assert [d[0] for d in dots] == ["skey", "qc", "helper", "xinyue", "bbs", "start"]
-    assert [d[2] for d in dots] == ["is-ok", "is-ok", "is-ok", "is-ok", "is-ok", "is-bad"]
+    assert [d[0] for d in dots] == [
+        "skey", "qc", "helper", "xinyue", "colg", "bbs", "start",
+    ]
+    assert [d[2] for d in dots] == [
+        "is-ok", "is-ok", "is-ok", "is-ok", "is-off", "is-ok", "is-bad",
+    ]
     assert "检测通过" in session_check_card.dot_tooltip("论坛", "is-ok", "论坛已登录")
     assert "登录失效" in session_check_card.dot_tooltip("云游戏", "is-bad", "Token 失效")
 
@@ -332,23 +349,25 @@ def test_channel_dots_order_states_and_dynamic_count() -> None:
     stale.stale = True
     stale.session = None
     stale_dots = session_check_card.channel_dots(stale)
-    assert [d[0] for d in stale_dots] == ["skey", "qc", "helper"]
+    assert len(stale_dots) == 7
     assert {d[2] for d in stale_dots} == {"is-off"}
     failed = services.AccountHealth(account_id=4, name="账号4", error="超时")
-    assert len(session_check_card.channel_dots(failed)) == 3
-    assert {d[2] for d in session_check_card.channel_dots(failed)} == {"is-off"}
+    failed_dots = session_check_card.channel_dots(failed)
+    assert len(failed_dots) == 7
+    assert {d[2] for d in failed_dots} == {"is-off"}
 
 
 def test_dot_states_map_to_gray_green_red() -> None:
-    """未登录/未检测=灰、检测通过=绿、登录失效=红。"""
+    """未登录/未检测=灰、检测通过=绿、登录失效=红；未登录渠道显示灰点而非隐藏。"""
     session = _result(qc=STATUS_UNKNOWN)
-    session.bbs_status = "absent"
+    session.bbs_status = STATUS_ABSENT
     health = _health(5)
     health.session = session
     dots = {d[0]: d[2] for d in session_check_card.channel_dots(health)}
     assert dots["skey"] == "is-ok"
     assert dots["qc"] == "is-off"
-    assert "bbs" not in dots
+    assert dots["bbs"] == "is-off"
+    assert dots["colg"] == "is-off"
 
 
 def test_cache_roundtrip_keeps_optional_channel_states() -> None:
@@ -368,12 +387,14 @@ def test_cache_roundtrip_keeps_optional_channel_states() -> None:
     assert restored.session.status_for("colg") == STATUS_INVALID
     assert restored.session.status_for("start") == STATUS_UNKNOWN
     dots = session_check_card.channel_dots(restored)
-    assert [d[0] for d in dots] == ["skey", "qc", "helper", "colg", "bbs", "start"]
+    assert [d[0] for d in dots] == [
+        "skey", "qc", "helper", "xinyue", "colg", "bbs", "start",
+    ]
     assert {d[0]: d[2] for d in dots}["colg"] == "is-bad"
 
 
-def test_old_cache_without_optional_fields_shows_only_core_dots() -> None:
-    """旧版本缓存没有可选渠道字段时按未登录处理，不把未登录渠道画成灰点。"""
+def test_old_cache_without_optional_fields_shows_gray_optional_dots() -> None:
+    """旧版本缓存没有可选渠道字段时按未登录处理，七个圆点仍齐全且未登录为灰。"""
     health = _health(1)
     raw = session_check_card.health_to_dict(health)
     session_raw = raw["session"]
@@ -384,7 +405,10 @@ def test_old_cache_without_optional_fields_shows_only_core_dots() -> None:
     restored = session_check_card.health_from_dict(raw)
     assert restored is not None and restored.session is not None
     dots = session_check_card.channel_dots(restored)
-    assert [d[0] for d in dots] == ["skey", "qc", "helper"]
+    assert [d[0] for d in dots] == [
+        "skey", "qc", "helper", "xinyue", "colg", "bbs", "start",
+    ]
+    assert {d[0]: d[2] for d in dots}["colg"] == "is-off"
 
 
 def test_all_absent_account_badge_says_not_logged_in() -> None:
@@ -402,5 +426,5 @@ def test_all_absent_account_badge_says_not_logged_in() -> None:
     )
     assert session_check_card.overall_badge(health) == ("未验证", "ah-muted")
     dots = session_check_card.channel_dots(health)
-    assert [d[0] for d in dots] == ["skey", "qc", "helper"]
+    assert len(dots) == 7
     assert {d[2] for d in dots} == {"is-off"}

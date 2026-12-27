@@ -12,12 +12,20 @@ ROOT = Path(__file__).parents[1] / "src" / "app"
 
 
 def test_spawn_keeps_nicegui_context() -> None:
-    """后台任务统一走 spawn，把当前 slot 上下文带进新任务。"""
+    """后台任务统一走 spawn，把当前 slot 上下文带进新任务；支持指定稳定锚点。"""
     source = Path(async_utils.__file__).read_text(encoding="utf-8")
     assert "from nicegui import background_tasks, context" in source
     assert "context.slot" in source
+    assert "anchor: Any = None" in source
     assert "background_tasks.create_or_defer(" in source
     assert "asyncio.create_task(" not in source
+
+
+def test_rebuildable_card_buttons_spawn_with_stable_anchor() -> None:
+    """点击会重建卡片的按钮必须锚到稳定容器，避免原按钮 slot 被删后 RuntimeError。"""
+    src = Path(ROOT / "ui" / "session_check_card.py").read_text(encoding="utf-8")
+    assert 'anchor=holder.get("detail")' in src
+    assert "spawn(do_check(account_ids=[health.account_id]))" not in src
 
 
 def test_ui_has_no_bare_asyncio_create_task() -> None:

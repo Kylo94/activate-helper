@@ -8,8 +8,8 @@
 
 - 工作台只给结论：每个账号一张紧凑卡片，卡片下方用**圆点**展示登录态：
   未登录/未检测为灰色，检测通过为绿色，登录失效为红色；圆点顺序固定为
-  主态、道聚城、助手、心悦、COLG、DNF 论坛、云游戏。核心三项始终展示，
-  其余渠道仅在账号登录过（配置了凭证）时出现，数量随账号情况动态变化。
+  主态、道聚城、助手、心悦、COLG、DNF 论坛、云游戏，七个圆点始终全部展示，
+  未登录的渠道显示灰点（不再隐藏）。
 - 只检测已登录过的渠道（未配置凭证的渠道直接记为「未登录」，不发探测请求）。
 - 手动触发，头部只保留一个「一键检测」按钮（检测全部账号），每行另有单账号
   「检测」按钮；进页面显示上次结果。
@@ -37,7 +37,6 @@ from app.accounts import (
 from app.config import Settings, get_settings
 from app.core.timeutil import now_in_tz
 from app.session_verify import (
-    CORE_LOGIN_STATES,
     LOGIN_STATE_ATTRS,
     LOGIN_STATE_LABELS,
     LOGIN_STATE_ORDER,
@@ -431,31 +430,31 @@ def channel_dots(
 ) -> list[tuple[str, str, str, str]]:
     """工作台账号卡片下方的圆点：(key, 标签, 状态样式类, 悬停详情)。
 
-    顺序固定：主态、道聚城、助手、心悦、COLG、DNF 论坛、云游戏。
-    核心三项始终显示（未登录是灰点）；其余渠道仅在账号登录过（有凭证）时
-    才出现，数量随账号情况动态变化，未登录过的渠道不检测也不占位。
+    顺序固定：主态、道聚城、助手、心悦、COLG、DNF 论坛、云游戏；七个渠道
+    始终全部展示（未登录/未检测显示灰点），状态随账号情况变化：
+    灰=未登录/未检测、绿=检测通过、红=登录失效。
     """
     if health.stale:
         detail = "凭证已变更，旧结论已作废，点「检测」重新探测"
         return [
-            (key, LOGIN_STATE_LABELS[key], "is-off", detail) for key in CORE_LOGIN_STATES
+            (key, LOGIN_STATE_LABELS[key], "is-off", detail) for key in LOGIN_STATE_ORDER
         ]
     if health.error:
         return [
-            (key, LOGIN_STATE_LABELS[key], "is-off", health.error) for key in CORE_LOGIN_STATES
+            (key, LOGIN_STATE_LABELS[key], "is-off", health.error)
+            for key in LOGIN_STATE_ORDER
         ]
     if health.session is None:
         return [
             (key, LOGIN_STATE_LABELS[key], "is-off", "尚未检测")
-            for key in CORE_LOGIN_STATES
+            for key in LOGIN_STATE_ORDER
         ]
     dots: list[tuple[str, str, str, str]] = []
     for key in LOGIN_STATE_ORDER:
         status = health.session.status_for(key)
         if status == STATUS_ABSENT:
-            if key not in CORE_LOGIN_STATES:
-                continue
-            dots.append((key, LOGIN_STATE_LABELS[key], "is-off", "未登录（未配置凭证）"))
+            detail = health.session.detail_for(key) or "未登录（未配置凭证）"
+            dots.append((key, LOGIN_STATE_LABELS[key], "is-off", detail))
             continue
         detail = health.session.detail_for(key)
         if status == STATUS_UNKNOWN and not detail:
@@ -621,7 +620,9 @@ def render(settings: Settings) -> None:
 
     def do_one(health: services.AccountHealth) -> None:
         """行内「检测」：只重测这一个账号，结果合并进共享缓存。"""
-        spawn(do_check(account_ids=[health.account_id]))
+        # 重绘会 clear 重建发起点击的卡片；锚到外层 detail 容器，避免任务
+        # 结束时的 ui.notify 仍引用已删除的卡片 slot 而抛 RuntimeError。
+        spawn(do_check(account_ids=[health.account_id]), anchor=holder.get("detail"))
 
     async def do_check(
         *, all_accounts: bool = False, account_ids: list[int] | None = None

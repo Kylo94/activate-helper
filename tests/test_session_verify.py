@@ -358,11 +358,16 @@ def test_logged_in_optional_channels_are_probed() -> None:
         _responses(
             **{
                 "dnf.gamebbs.qq.com": "<a href='member.php?mod=logging&action=logout'>退出</a>",
-                "bbs.colg.cn": "<a href='member.php?mod=logging&action=login'>请登录</a>",
                 "my.start.qq.com": {"code": 0, "data": {"iRet": 0}},
             }
         )
     )
+    colg_calls: list[str] = []
+
+    def fake_colg(cookie: str) -> tuple[bool | None, str]:
+        colg_calls.append(cookie)
+        return False, ""
+
     result = _verify(
         http_client=http,
         xy_openid="openid-1",
@@ -370,6 +375,7 @@ def test_logged_in_optional_channels_are_probed() -> None:
         bbs_cookie="bbs_auth=ok",
         colg_cookie="colg_auth=old",
         start_token="start-token-1",
+        colg_probe=fake_colg,
     )
     assert result.status_for("xinyue") == STATUS_OK  # 与道聚城共用票据
     assert result.status_for("bbs") == STATUS_OK
@@ -377,7 +383,30 @@ def test_logged_in_optional_channels_are_probed() -> None:
     assert result.status_for("start") == STATUS_OK
     assert result.overall_ok is False
     assert "COLG" in relogin_hint(result)
+    assert colg_calls == ["colg_auth=old"]
+    assert all("colg" not in url for url in http.urls)  # COLG 走浏览器探测，不发纯 HTTP
     assert all(key in LOGIN_STATE_ORDER for key in ("xinyue", "colg", "bbs", "start"))
+
+
+def test_colg_probe_success_and_unknown_reasons() -> None:
+    """COLG 浏览器探测：已登录为绿，无法判定保留原因且不判失效。"""
+    ok = _verify(colg_cookie="colg_auth=ok", colg_probe=lambda _c: (True, ""))
+    assert ok.status_for("colg") == STATUS_OK
+    unknown = _verify(
+        colg_cookie="colg_auth=ok", colg_probe=lambda _c: (None, "无法判定（缺少浏览器内核）")
+    )
+    assert unknown.status_for("colg") == STATUS_UNKNOWN
+    assert "浏览器内核" in unknown.detail_for("colg")
+    assert unknown.overall_ok is True
+
+
+def test_colg_probe_exception_is_unknown_not_invalid() -> None:
+    def boom(_cookie: str) -> tuple[bool | None, str]:
+        raise RuntimeError("浏览器启动失败")
+
+    result = _verify(colg_cookie="colg_auth=ok", colg_probe=boom)
+    assert result.status_for("colg") == STATUS_UNKNOWN
+    assert "RuntimeError" in result.detail_for("colg")
 
 
 def test_optional_channel_network_error_is_unknown_not_invalid() -> None:

@@ -2,6 +2,14 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [6.1.10] - 2026-12-27
+
+### 修复
+
+- **工作台单账号「只检测」（刷新图标）报 RuntimeError / 看起来超时**：点击后检测完成会清空重建登录态卡片，任务随后调用 `ui.notify` 时仍引用已被删除的按钮 slot，抛 `RuntimeError: The parent element this slot belongs to has been deleted` 并显示「检测失败：RuntimeError」；`spawn` 现支持指定稳定锚点容器，行内检测改锚到不会被删除的明细容器，拿到结果后正常刷新并提示。
+- **COLG 登录态常显灰点或「HTTP 567」**：`bbs.colg.cn` 有 EdgeOne 安全校验，`requests` 等纯 HTTP 请求即使携带完整 Cookie 也一律返回 HTTP 567；COLG 登录态改由无头浏览器注入 Cookie 后访问只读账号接口（`logged_in`），风控时重试并退回首页标记兜底；浏览器关闭放到后台线程不阻塞界面；未安装浏览器内核时给出灰点与安装提示，不再误报网络异常。
+- **COLG 未登录时不显示圆点**：工作台登录态圆点恢复为七个渠道始终全部展示（主态 / 道聚城 / 助手 / 心悦 / COLG / DNF 论坛 / 云游戏），未登录/未检测显示灰点、通过显示绿点、失效显示红点；旧缓存与未检测/失败状态同样补齐七个灰点。
+
 ## [6.1.9] - 2026-12-27
 
 ### 修复
