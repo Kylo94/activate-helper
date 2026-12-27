@@ -294,7 +294,9 @@ def open_activity_settings_dialog(
     creds = services.list_credential_values(account_id, settings)
     values = initial_values(schema, creds)
 
-    with root_dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:640px"):
+    with root_dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style(
+        "width:min(680px,94vw); max-width:94vw; max-height:88vh; overflow-y:auto"
+    ):
         ui.label(f"{meta['activity_name']} · {meta['label']}").classes("ah-title q-mb-sm")
         if account_options and len(account_options) > 1:
             def switch_account(e: object) -> None:
@@ -339,14 +341,19 @@ def open_activity_settings_dialog(
                     ui.label(label).classes("text-caption ah-muted q-mt-sm")
                     chosen = set(values[key])
                     boxes: list[tuple[str, Any]] = []
+                    # 必须显式 overflow-y:auto：只设 max-height 时列会按 220px 占位，
+                    # 但选项内容仍向下溢出，叠住后面的输入框/开关，看起来像「被遮挡」
                     with ui.column().classes("w-full ah-scroll-area").style(
-                        "max-height:220px"
+                        "max-height:220px; overflow-y:auto; overflow-x:hidden; "
+                        "padding-right:4px"
                     ):
                         for opt in field["options"]:
                             opt_value = str(opt["value"])
                             box = ui.checkbox(
                                 str(opt["label"]), value=opt_value in chosen
-                            ).classes("text-caption w-full")
+                            ).classes("text-caption w-full").style(
+                                "white-space:normal; align-items:flex-start"
+                            )
                             boxes.append((opt_value, box))
                     getters[key], enablers[key] = _bind_boxes(boxes)
                     change_widgets.extend(box for _, box in boxes)

@@ -501,6 +501,25 @@ def overall_badge(health: services.AccountHealth) -> tuple[str, str]:
     return ("正常" if status == STATUS_OK else "待处理"), _STATUS_CLASS[status]
 
 
+def overview_healths(
+    accounts: list[Any], healths: list[services.AccountHealth]
+) -> list[services.AccountHealth]:
+    """按当前账号列表组装总览行：缓存里还没有结论的账号按「未检测」占位。
+
+    首次启动或新浏览器会话时共享缓存为空，若只按缓存渲染，就会把已配置
+    的账号误显示成「还没有账号 / 去添加账号」。账号是否存在以数据库为准，
+    缓存只负责填充检测结论。
+    """
+    by_id = {h.account_id: h for h in healths}
+    rows: list[services.AccountHealth] = []
+    for account in accounts:
+        health = by_id.get(account.id)
+        if health is None:
+            health = services.AccountHealth(account_id=account.id, name=account.name)
+        rows.append(health)
+    return rows
+
+
 def render(settings: Settings) -> None:
     """在工作台当前位置渲染多账号登录态总览（每个 client 独立持有控件）。"""
     holder: dict[str, Any] = {}
@@ -574,8 +593,8 @@ def render(settings: Settings) -> None:
         navigation.go("accounts")
 
     def render_rows(healths: list[services.AccountHealth], checked_at: str) -> None:
-        current_ids = {a.id for a in list_accounts()}
-        visible = [h for h in healths if h.account_id in current_ids]
+        # 以当前账号列表为准补齐行（首次启动缓存为空也要列出账号，见 overview_healths）
+        visible = overview_healths(list_accounts(), healths)
         # 严格按账号页拖拽保存的顺序展示同一批账号（不再按问题前置打乱）
         ordered = order_accounts(visible, key=lambda h: h.account_id)
         detail = holder.get("detail")
@@ -592,8 +611,6 @@ def render(settings: Settings) -> None:
                     with ui.element("div").classes("ah-session-grid"):
                         for health in ordered:
                             one_row(health)
-                elif visible:
-                    ui.label(_IDLE_HINT).classes("text-caption ah-muted q-pa-sm")
                 else:
                     with ui.element("div").classes("ah-session-empty"):
                         ui.icon("person_add", size="22px").classes("ah-muted")

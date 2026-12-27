@@ -597,7 +597,7 @@ wheels = [
 
 [[package]]
 name = "dnf-helper"
-version = "6.1.14"
+version = "6.1.15"
 source = { editable = "." }
 dependencies = [
     { name = "cryptography" },

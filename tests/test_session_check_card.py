@@ -87,6 +87,21 @@ def test_overview_summary_counts_problems() -> None:
     assert "3 个账号" in mixed and "1 正常" in mixed and "2 待处理" in mixed
 
 
+def test_overview_rows_include_accounts_without_cache() -> None:
+    """首次启动/缓存为空时，总览仍按账号列表展示（占位未检测），不显示「去添加账号」。"""
+    accounts = [_Account(1, "账号1"), _Account(2, "账号2")]
+    rows = session_check_card.overview_healths(accounts, [])
+    assert [(r.account_id, r.name, r.session) for r in rows] == [
+        (1, "账号1", None),
+        (2, "账号2", None),
+    ]
+    cached = _health(2, skey=STATUS_INVALID)
+    merged = session_check_card.overview_healths(accounts, [cached])
+    assert merged[1] is cached
+    assert merged[0].session is None and merged[0].name == "账号1"
+    assert session_check_card.overview_healths([], []) == []
+
+
 def test_split_healths_puts_problems_first() -> None:
     attention, normal = session_check_card.split_healths(
         [_health(1), _health(2, qc=STATUS_INVALID), _health(3, error="失败")]

@@ -148,6 +148,7 @@ body {
   background: linear-gradient(180deg, var(--ah-primary), var(--ah-secondary));
 }
 .ah-muted { color: var(--ah-text-dim); }
+.ah-scroll-area { overflow-y: auto; overflow-x: hidden; min-height: 0; }
 .ah-divider { border-color: var(--ah-border) !important; }
 
 /* 统计小卡 */
