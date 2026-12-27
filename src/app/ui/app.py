@@ -1,6 +1,6 @@
 """NiceGUI 应用入口：单页 + 四个业务标签页。
 
-页面：工作台、账号、运行记录、活动定义 / 调试。
+页面：工作台、账号、运行记录、活动脚本（定义编辑与单步调试）。
 客户端更新/重启、活动包更新、激活码与授权状态的主入口是桌面启动器；
 Web 页面为无启动器环境保留右上角「维护」弹窗作为显式入口（不自动弹提示），
 只专注业务操作。顶部只放只读的账号健康状态灯（点击跳到工作台登录态总览），
@@ -64,7 +64,7 @@ def _build_page(settings: Settings) -> None:
 
 
 def _build_main_page(settings: Settings) -> None:
-    """正常业务主页面：四个页签（工作台 / 账号 / 运行记录 / 活动定义）。"""
+    """正常业务主页面：四个页签（工作台 / 账号 / 运行记录 / 活动脚本）。"""
     dark = ui.dark_mode()
     health_chip: ui.button | None = None
     health_tip: ui.tooltip | None = None
@@ -103,9 +103,9 @@ def _build_main_page(settings: Settings) -> None:
                 workbench = ui.tab("工作台", icon="space_dashboard")
                 accounts = ui.tab("账号", icon="manage_accounts")
                 records = ui.tab("运行记录", icon="history")
-                # 活动定义 JSON 编辑器 + 单步调试属进阶用途，改名并移到末位，
+                # 活动定义 JSON 编辑器 + 单步调试属进阶用途，命名「活动脚本」并放在末位，
                 # 避免与工作台卡片上的「设置」（活动专属参数）混淆。
-                activities = ui.tab("活动定义 / 调试", icon="tune")
+                activities = ui.tab("活动脚本", icon="code")
 
     def refresh_health_chip() -> None:
         """只读状态灯：与工作台/账号页共用缓存，点进去看明细（不做账号切换）。"""
@@ -159,8 +159,8 @@ def _build_main_page(settings: Settings) -> None:
     )
 
     # panel 声明顺序必须与顶部 tabs 完全一致：Quasar 按 panel 索引方向决定
-    # slide-left / slide-right 动画；若「活动定义」排在「运行记录」前面，
-    # 从运行记录切到活动定义时动画就会左右颠倒。
+    # slide-left / slide-right 动画；若「活动脚本」排在「运行记录」前面，
+    # 从运行记录切到活动脚本时动画就会左右颠倒。
     with ui.tab_panels(
         tabs, value=accounts if initial_tab == "accounts" else workbench
     ).classes("w-full ah-page"):

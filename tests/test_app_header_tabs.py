@@ -22,14 +22,14 @@ def test_tabs_are_nested_in_fixed_header() -> None:
 
 
 def test_header_has_exactly_four_business_tabs() -> None:
-    """Web 只保留工作台、账号、运行记录、活动定义 / 调试。"""
+    """Web 只保留工作台、账号、运行记录、活动脚本。"""
     lines = Path(app.__file__).read_text(encoding="utf-8").splitlines()
     tabs_i, _ = _line_with("with ui.tabs()")
     panels_i, _ = _line_with("with ui.tab_panels(")
     tab_lines = [line for line in lines[tabs_i:panels_i] if "ui.tab(" in line]
     assert len(tab_lines) == 4
     labels = [line.split('"')[1] for line in tab_lines]
-    assert labels == ["工作台", "账号", "运行记录", "活动定义 / 调试"]
+    assert labels == ["工作台", "账号", "运行记录", "活动脚本"]
 
 
 def test_tab_panel_order_matches_header_tabs() -> None:
@@ -45,8 +45,8 @@ def test_tab_panel_order_matches_header_tabs() -> None:
     tab_names = [line.split('"')[1] for line in tab_lines]
     panel_names = [line.split("(")[1].split(")")[0] for line in panel_lines]
     assert panel_names == ["workbench", "accounts", "records", "activities"]
-    # 顶部第 3/4 个分别是运行记录、活动定义 / 调试，panel 顺序必须跟随
-    assert "运行记录" in tab_names[2] and "活动定义" in tab_names[3]
+    # 顶部第 3/4 个分别是运行记录、活动脚本，panel 顺序必须跟随
+    assert "运行记录" in tab_names[2] and "活动脚本" in tab_names[3]
 
 
 def test_web_has_no_update_or_license_prompts() -> None:

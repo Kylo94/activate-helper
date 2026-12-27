@@ -57,7 +57,7 @@ _FINGERPRINT_KEYS = (
     "helper_roleId",
 )
 _DETAIL_MAX_HEIGHT = "220px"
-_IDLE_HINT = "点「检测选中账号」或「一键检测全部」查看登录态（只读，不改会话）"
+_IDLE_HINT = "点「检测运行账号」或「一键检测全部」查看登录态（只读，不改会话）"
 _CHANNELS = (
     ("skey", "QQ skey", "skey_status", "skey_detail"),
     ("qc", "道聚城", "qc_status", "qc_detail"),
@@ -79,6 +79,19 @@ _STATUS_CLASS = {
     STATUS_INVALID: "text-negative",
     STATUS_UNKNOWN: "ah-muted",
 }
+
+
+def status_dot_class(css_class: str) -> str:
+    """整体健康度颜色类 → 状态点样式（正常实绿、异常实红、未知灰点）。"""
+    return {"text-positive": "is-ok", "text-negative": "is-bad"}.get(css_class, "")
+
+
+def badge_pill_class(css_class: str) -> str:
+    """整体健康度颜色类 → 徽章底色类（未知状态用默认灰底）。"""
+    return {
+        "text-positive": "ah-badge-positive",
+        "text-negative": "ah-badge-negative",
+    }.get(css_class, "")
 _TITLES = {key: title for key, title, *_ in _CHANNELS}
 _CSS_COLS = "1.2fr .7fr .7fr .7fr 1.3fr .8fr"
 
@@ -439,7 +452,7 @@ def render(settings: Settings) -> None:
         )
 
     def one_row(health: services.AccountHealth) -> None:
-        # 工作台只给整体结论：账号名颜色代表登录态，具体哪路失效只在账号页显示。
+        # 工作台只给整体结论：状态点 + 徽标代表整体登录态，具体哪路失效只在账号页显示。
         badge_text, badge_css = overall_badge(health)
         if health.stale:
             hint = "凭证已变更，旧结论已作废，点「检测」重新探测"
@@ -447,21 +460,31 @@ def render(settings: Settings) -> None:
             hint = relogin_hint(health.session)
         else:
             hint = ""
-        with ui.row().classes("w-full items-center q-pa-xs gap-2 ah-session-row"):
-            ui.label(f"#{health.account_id} {health.name}").classes(
-                f"text-caption text-weight-medium ellipsis {badge_css} flex-1"
-            ).tooltip(hint or "点击「检测」重新探测该账号登录态")
-            ui.label(badge_text).classes(f"text-caption {badge_css}")
-            ui.button(
-                "检测", icon="verified_user",
-                on_click=lambda h=health: do_one(h),
-            ).classes("ah-btn").props("flat size=sm").tooltip(
-                "只检测这个账号的登录态（只读）"
-            )
-            if health.needs_attention:
+        tile_cls = "ah-session-tile" + (" is-bad" if badge_css == "text-negative" else "")
+        with ui.element("div").classes(tile_cls):
+            with ui.element("div").classes("ah-session-tile-top"):
+                ui.element("span").classes(f"ah-dot {status_dot_class(badge_css)}".strip())
+                with ui.column().classes("gap-0 min-w-0 flex-1"):
+                    ui.label(health.name).classes("ah-session-name").tooltip(
+                        hint or "点击「检测」重新探测该账号登录态"
+                    )
+                    ui.label(f"#{health.account_id}").classes("ah-session-id")
+                ui.label(badge_text).classes(
+                    f"ah-badge ah-session-badge {badge_pill_class(badge_css)}".strip()
+                )
+            if hint:
+                ui.label(hint).classes("ah-session-hint")
+            with ui.element("div").classes("ah-session-tile-actions"):
                 ui.button(
-                    "去处理", icon="login", on_click=lambda h=health: go_fix(h),
-                ).props("dense size=sm flat color=negative")
+                    "检测", icon="verified_user",
+                    on_click=lambda h=health: do_one(h),
+                ).classes("ah-btn").props("flat dense size=sm").tooltip(
+                    "只检测这个账号的登录态（只读）"
+                )
+                if health.needs_attention:
+                    ui.button(
+                        "去处理", icon="login", on_click=lambda h=health: go_fix(h),
+                    ).classes("ah-btn").props("flat dense size=sm color=negative")
 
     def go_fix(health: services.AccountHealth) -> None:
         # 先把目标账号设为选中，否则跳到账号页操作的还是原账号
@@ -483,14 +506,30 @@ def render(settings: Settings) -> None:
                 f"max-height:{_DETAIL_MAX_HEIGHT}; overflow-y:auto; width:100%"
             ).classes("gap-0"):
                 if ordered:
-                    for health in ordered:
-                        one_row(health)
-                else:
+                    with ui.element("div").classes("ah-session-grid"):
+                        for health in ordered:
+                            one_row(health)
+                elif visible:
                     ui.label(_IDLE_HINT).classes("text-caption ah-muted q-pa-sm")
+                else:
+                    with ui.element("div").classes("ah-session-empty"):
+                        ui.icon("person_add", size="22px").classes("ah-muted")
+                        ui.label("还没有账号，先到「账号」页添加并完成扫码").classes(
+                            "text-caption ah-muted"
+                        )
+                        ui.button(
+                            "去添加账号",
+                            icon="arrow_forward",
+                            on_click=lambda: navigation.go("accounts"),
+                        ).classes("ah-btn").props("flat dense size=sm color=primary")
         set_summary(visible)
         footer = holder.get("footer")
         if isinstance(footer, ui.label):
-            footer.text = f"上次检测 {checked_at}" if checked_at else "尚未检测"
+            footer.text = (
+                f"上次检测 {checked_at} · 只读探测，不会修改登录态"
+                if checked_at
+                else "尚未检测 · 只读探测，不会修改登录态"
+            )
 
     def refresh_from_cache() -> None:
         healths, checked_at = load_cached_healths(settings)
@@ -553,28 +592,32 @@ def render(settings: Settings) -> None:
         # 多账号结果不随选中账号切换而失效，只递增代次丢弃在途请求
         generation["value"] += 1
 
-    with ui.card().classes("ah-card q-pa-sm w-full q-mb-md"):
-        with ui.row().classes("w-full items-center gap-2 flex-wrap"):
-            ui.label("🛡 登录态总览").classes("ah-section-title")
-            holder["summary"] = ui.label(_IDLE_HINT).classes(
-                "text-caption ah-muted q-ml-sm"
-            )
-            holder["check_one_btn"] = ui.button(
-                "检测运行账号",
-                icon="verified_user",
-                on_click=lambda: do_check(all_accounts=False),
-            ).classes("ah-btn q-ml-auto").props("color=primary size=sm").tooltip(
-                "只检测工作台「运行账号」里选中的账号；与账号页共用检测结果"
-            )
-            holder["check_all_btn"] = ui.button(
-                "一键检测全部",
-                icon="fact_check",
-                on_click=lambda: do_check(all_accounts=True),
-            ).classes("ah-btn").props("outline size=sm").tooltip(
-                "检测全部账号；结果同步到账号页与顶部状态灯"
-            )
-        holder["detail"] = ui.column().classes("w-full")
-        holder["footer"] = ui.label("").classes("text-caption ah-muted q-mt-xs")
+    with ui.card().classes("ah-card ah-session-panel w-full q-mb-md"):
+        with ui.element("div").classes("ah-session-head"):
+            with ui.element("div").classes("ah-session-icon"):
+                ui.icon("shield", size="20px")
+            with ui.column().classes("ah-session-meta gap-0"):
+                ui.label("登录态总览").classes("ah-session-title")
+                holder["summary"] = ui.label(_IDLE_HINT).classes(
+                    "ah-session-summary text-caption ah-muted"
+                )
+            with ui.element("div").classes("ah-session-actions"):
+                holder["check_one_btn"] = ui.button(
+                    "检测运行账号",
+                    icon="verified_user",
+                    on_click=lambda: do_check(all_accounts=False),
+                ).classes("ah-btn").props("outline size=sm").tooltip(
+                    "只检测工作台「运行账号」里选中的账号；与账号页共用检测结果"
+                )
+                holder["check_all_btn"] = ui.button(
+                    "一键检测全部",
+                    icon="fact_check",
+                    on_click=lambda: do_check(all_accounts=True),
+                ).classes("ah-btn").props("color=primary size=sm").tooltip(
+                    "检测全部账号；结果同步到账号页与顶部状态灯"
+                )
+        holder["detail"] = ui.element("div").classes("w-full")
+        holder["footer"] = ui.label("").classes("ah-session-foot")
 
     refresh_from_cache()
     state.subscribe(reset)

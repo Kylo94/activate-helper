@@ -26,9 +26,11 @@ from app.ui import (
     chronicle_settings,
     escort_settings,
     form_editor,
+    script_guide,
     services,
 )
 from app.ui import state as ui_state
+from app.ui.dialogs import root_dialog
 
 _STATUS_BADGE = {
     "success": ("✅ 成功", "ah-badge-positive"),
@@ -137,6 +139,7 @@ def render(settings: Settings) -> None:
         "config": {},
         "debug_config": {},
         "form_text": "",
+        "query": "",
     }
     holder: dict[str, object] = {}
 
@@ -173,12 +176,7 @@ def render(settings: Settings) -> None:
             if isinstance(editor, ui.codemirror):
                 editor.set_value(state["form_text"])
         state["mode"] = mode
-        form_host = holder.get("form_host")
-        json_host = holder.get("json_host")
-        if isinstance(form_host, ui.element):
-            form_host.set_visibility(mode == "form")
-        if isinstance(json_host, ui.element):
-            json_host.set_visibility(mode == "json")
+        refresh_editor_view()
         form_btn = holder.get("form_btn")
         json_btn = holder.get("json_btn")
         if isinstance(form_btn, ui.button):
@@ -219,8 +217,37 @@ def render(settings: Settings) -> None:
         if state["confirm_delete"] == filename:
             _reset_delete_confirm()
 
+    def _set_visible(key: str, visible: bool) -> None:
+        el = holder.get(key)
+        if isinstance(el, ui.element):
+            el.set_visibility(visible)
+
+    def refresh_editor_view() -> None:
+        """按脚本来源与编辑模式切换编辑区与操作按钮，不同来源只露出可用操作。"""
+        source = str(state.get("source") or "script")
+        editable = source == "script"
+        debuggable = source in ("script", "remote")
+        _set_visible("form_host", editable and state["mode"] == "form")
+        _set_visible("json_host", source in ("script", "remote"))
+        _set_visible("info_host", source == "builtin")
+        _set_visible("mode_seg", editable)
+        _set_visible("validate_btn", editable)
+        _set_visible("save_btn", editable)
+        _set_visible("delete_btn", editable)
+        _set_visible("duplicate_btn", source in ("script", "remote"))
+        dup = holder.get("duplicate_btn")
+        if isinstance(dup, ui.button):
+            dup.set_text("另存为副本" if source == "script" else "复制到本地脚本")
+        _set_visible("debug_card", debuggable)
+        editor = holder.get("editor")
+        if isinstance(editor, ui.codemirror):
+            if editable:
+                editor.enable()
+            else:
+                editor.disable()
+
     def select_activity(code: str) -> None:
-        """统一选中：脚本活动显示 JSON 编辑区，固定活动只显示专属参数与说明。"""
+        """统一选中：脚本可编辑可调试；服务端下发只读可复制；固定活动只读说明。"""
         item = next(
             (i for i in services.activity_setting_items() if i.code == code), None
         )
@@ -231,48 +258,52 @@ def render(settings: Settings) -> None:
         state["code"] = code
         state["source"] = item.source
         _reset_delete_confirm()
-        # script：可编辑可调试；remote：服务端下发的 JSON，只读但可单步调试；
-        # builtin：Python 适配器，无 JSON 步骤，两者都不适用。
-        editable = item.source == "script"
-        debuggable = item.source in ("script", "remote")
         state["debug_config"] = item.debug_config
-        editor_card = holder.get("editor_card")
-        debug_card = holder.get("debug_card")
-        if isinstance(editor_card, ui.card):
-            editor_card.set_visibility(editable)
-        if isinstance(debug_card, ui.card):
-            debug_card.set_visibility(debuggable)
-            if not debuggable:
-                _reset_debug(quiet=True)
+        state["mode"] = "form" if item.source == "script" else "json"
+        badge = holder.get("source_badge")
+        if isinstance(badge, ui.label):
+            if item.source == "script":
+                badge.text = "本地脚本"
+                badge.classes(replace="ah-badge ah-badge-primary")
+            elif item.source == "remote":
+                badge.text = "服务端下发 · 只读"
+                badge.classes(replace="ah-badge ah-badge-info")
+            else:
+                badge.text = "固定活动 · Python"
+                badge.classes(replace="ah-badge")
         title = holder.get("title")
         meta = holder.get("meta")
         if item.source == "remote":
+            select_cached_config(item.debug_config)
             if isinstance(title, ui.label):
-                title.text = f"{item.name} · 服务端下发（只读）"
+                title.text = item.name or item.code
             if isinstance(meta, ui.label):
                 meta.text = (
-                    f"{item.code} · 由服务端下发，可单步调试；修改请在服务端活动包发布后同步"
+                    f"{item.code} · 服务端下发，可单步调试；点「复制到本地脚本」可改后另存"
                     + (f" · ⚠ {item.unavailable_reason}" if item.unavailable_reason else "")
                 )
                 meta.classes(
                     "text-caption text-negative"
-                    if item.unavailable_reason else "text-caption ah-muted"
+                    if item.unavailable_reason
+                    else "text-caption ah-muted"
                 )
-            select_cached_config(item.debug_config)
         elif item.source == "builtin":
             if isinstance(title, ui.label):
-                title.text = f"{item.name} · 固定活动"
+                title.text = item.name or item.code
             if isinstance(meta, ui.label):
                 meta.text = (
-                    f"{item.code} · Python 适配器实现（无 JSON 定义可编辑）"
+                    f"{item.code} · Python 适配器实现，无 JSON 定义可编辑"
                     + (f" · ⚠ {item.unavailable_reason}" if item.unavailable_reason else "")
                 )
                 meta.classes(
                     "text-caption text-negative"
-                    if item.unavailable_reason else "text-caption ah-muted"
+                    if item.unavailable_reason
+                    else "text-caption ah-muted"
                 )
         else:
             select_script_definition(item.filename)
+        refresh_editor_view()
+        _reset_debug(quiet=True)
         status = holder.get("status")
         if isinstance(status, ui.label):
             status.text = ""
@@ -294,16 +325,17 @@ def render(settings: Settings) -> None:
             state["config"] = {}
         editor = holder.get("editor")
         if isinstance(editor, ui.codemirror):
+            editor.enable()
             editor.set_value(text)
         rebuild_form()
         info = store.get_definition_info(filename)
         title = holder.get("title")
         if isinstance(title, ui.label) and info:
-            title.text = f"{info.name} · {filename}"
+            title.text = info.name or filename
         meta = holder.get("meta")
         if isinstance(meta, ui.label) and info:
             meta.text = (
-                f"{info.engine} · {info.step_count} 步骤 · {info.request_count} 请求"
+                f"{filename} · {info.engine} · {info.step_count} 步骤 · {info.request_count} 请求"
                 + (f" · ⚠ {info.error}" if info.error else "")
             )
             meta.classes(
@@ -311,31 +343,77 @@ def render(settings: Settings) -> None:
             )
 
     def select_cached_config(config: dict[str, Any]) -> None:
-        """服务端下发的配置活动：把只读配置放进调试数据源，不写回本地定义目录。
+        """服务端下发的配置活动：只读放进 JSON 编辑器与调试数据源，不写回本地定义目录。
 
-        编辑器卡片整体隐藏，但调试面板要用同一份配置；用 ``debug_config``
-        作为调试输入，避免把服务端下发的配置误存进 definitions/ 破坏缓存 hash。
+        避免把服务端下发的配置误存进 definitions/ 破坏缓存 hash；用户想改就点
+        「复制到本地脚本」，另存为本地脚本后再编辑保存。
         """
         state["config"] = config
         state["debug_config"] = config
+        editor = holder.get("editor")
+        if isinstance(editor, ui.codemirror):
+            editor.disable()
+            editor.set_value(json.dumps(config, ensure_ascii=False, indent=2) + "\n")
+
+    def duplicate_current() -> None:
+        """把当前脚本另存为本地副本（服务端下发脚本则复制到本地），改起最省事。"""
+        source = str(state.get("source") or "")
+        if source == "builtin":
+            return
+        try:
+            if source == "remote":
+                data = dict(state.get("debug_config") or {})
+            else:
+                parsed = json.loads(current_text())
+                if not isinstance(parsed, dict):
+                    raise ValueError("根节点必须是对象")
+                data = parsed
+            if not data.get("code"):
+                raise ValueError("缺少 code 字段")
+        except (ValueError, json.JSONDecodeError) as exc:
+            ui.notify(f"无法复制：{exc}", type="negative")
+            return
+        taken = {item.code for item in services.activity_setting_items()}
+        base = f"{data['code']}_copy"
+        code = base
+        serial = 2
+        while code in taken:
+            code = f"{base}{serial}"
+            serial += 1
+        data["code"] = code
+        base_name = str(data.get("name") or data["code"]).strip() or code
+        data["name"] = f"{base_name}（副本）"
+        text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+        filename = f"{code}.json"
+        try:
+            store.save_definition(filename, text, create=True)
+        except ValueError as exc:
+            ui.notify(f"复制失败：{exc}", type="negative")
+            return
+        reload_activities()
+        select_definition(filename)
+        ui.notify(f"已创建本地脚本 {filename}，改完记得「保存并生效」", type="positive")
 
     def _render_def_row(item: Any) -> None:
         selected = item.code == state["code"]
         fixed = item.source == "builtin"
-        icon = "code" if fixed else ("api" if item.engine == "http" else "bolt")
+        icon = "lock" if fixed else ("api" if item.engine == "http" else "bolt")
         archived = item.archived
-        row = ui.row().classes(
-            "ah-def-row" + (" is-selected" if selected else "")
-            + (" ah-def-row-archived" if archived else "")
-        )
+        row_cls = "ah-def-row"
+        if selected:
+            row_cls += " is-selected"
+        if archived:
+            row_cls += " ah-def-row-archived"
+        if item.error:
+            row_cls += " ah-def-row-error"
+        row = ui.row().classes(row_cls)
         with row:
-            ui.icon(icon, size="18px").classes(
-                "text-primary" if not item.error else "text-negative"
-            )
+            with ui.element("span").classes("ah-def-icon"):
+                ui.icon(icon, size="16px")
             with ui.column().classes("gap-0 flex-1 min-w-0"):
                 ui.label(item.name or item.code).classes("text-sm font-bold ellipsis")
-                suffix = "固定活动" if fixed else item.filename
-                ui.label(f"{item.code} · {suffix}").classes("ah-activity-code")
+                suffix = "固定活动" if fixed else (item.filename or item.code)
+                ui.label(f"{item.code} · {suffix}").classes("ah-activity-code ellipsis")
             if item.error:
                 ui.icon("error", color="negative", size="16px").tooltip(item.error)
             elif archived:
@@ -367,17 +445,36 @@ def render(settings: Settings) -> None:
         if default_open or selected_here:
             expansion.open()
 
+    def on_search(text: str) -> None:
+        state["query"] = text.strip().lower()
+        refresh_list()
+
     def refresh_list() -> None:
         area = holder.get("list")
         if not isinstance(area, ui.element):
             return
         area.clear()
         items = services.activity_setting_items()
+        query = str(state.get("query") or "")
+        if query:
+            items = [
+                item
+                for item in items
+                if query in f"{item.name} {item.code} {item.filename} {item.engine}".lower()
+            ]
         with area:
+            rendered = 0
             for key, label, hint, default_open, group_items in (
                 services.group_setting_items(items)
             ):
+                if not group_items:
+                    continue
+                rendered += 1
                 _render_group(key, label, hint, default_open, group_items)
+            if rendered == 0:
+                ui.label("没有匹配的脚本，换个关键词或新建一个").classes(
+                    "ah-muted text-caption q-pa-sm"
+                )
 
     def current_text() -> str:
         if state["mode"] == "form":
@@ -455,16 +552,22 @@ def render(settings: Settings) -> None:
         reload_activities()
 
     def show_create_dialog() -> None:
-        dialog = ui.dialog()
-        with dialog, ui.card().classes("ah-card q-pa-lg"):
-            ui.label("新建活动定义").classes("ah-section-title")
+        dialog = root_dialog()
+        with dialog, ui.card().classes("ah-card q-pa-lg").style("min-width:min(440px, 92vw)"):
+            ui.label("新建脚本").classes("ah-title q-mb-xs")
+            ui.label(
+                "先填两个名字，会按模板生成一份最小可运行的 HTTP 脚本；"
+                "创建后可对照「编写指南」改请求与步骤。"
+            ).classes("text-caption ah-muted q-mb-sm")
             code_input = ui.input("活动 code", placeholder="my_custom_activity").classes(
                 "w-full"
-            )
-            name_input = ui.input("中文名称", placeholder="我的自定义活动").classes("w-full")
+            ).props("dense")
+            name_input = ui.input("中文名称", placeholder="我的自定义活动").classes(
+                "w-full"
+            ).props("dense")
             engine_select = ui.select(
-                {"http": "HTTP 请求（通用）", "ide": "腾讯 IDE 活动"}, value="http"
-            ).classes("w-full")
+                {"http": "HTTP 请求（通用，推荐）", "ide": "腾讯 IDE 活动"}, value="http"
+            ).classes("w-full").props("dense")
             hint = ui.label(
                 "文件名自动用 code 生成；创建后可改动全部 JSON 字段"
             ).classes("text-caption ah-muted")
@@ -507,8 +610,10 @@ def render(settings: Settings) -> None:
                 hint.text = f"已创建 {filename}"
 
             with ui.row().classes("w-full justify-end gap-2 q-mt-md"):
-                ui.button("取消", on_click=dialog.close).props("flat")
-                ui.button("创建", icon="add", on_click=create).props("color=primary")
+                ui.button("取消", on_click=dialog.close).classes("ah-btn").props("flat")
+                ui.button("创建", icon="add", on_click=create).classes("ah-btn").props(
+                    "color=primary"
+                )
         dialog.open()
 
     # ---------- 单步调试 ----------
@@ -543,14 +648,21 @@ def render(settings: Settings) -> None:
                         json.dumps(step.variables, ensure_ascii=False, indent=2)
                     ).classes("ah-debug-code")
 
+    def _show_steps_empty() -> None:
+        area = holder.get("steps")
+        if isinstance(area, ui.element):
+            area.clear()
+            with area:
+                ui.label(
+                    "还没有调试记录：点「开始调试」准备会话，再用「下一步」逐步执行或「全部执行」。"
+                ).classes("ah-empty-hint text-caption ah-muted w-full")
+
     def _reset_debug(*, quiet: bool = False) -> None:
         debugger = holder.get("debugger")
         if isinstance(debugger, ActivityDebugger):
             debugger.ctx.close()
         holder["debugger"] = None
-        area = holder.get("steps")
-        if isinstance(area, ui.element):
-            area.clear()
+        _show_steps_empty()
         if not quiet:
             ui.notify("调试会话已重置", type="info")
 
@@ -655,123 +767,171 @@ def render(settings: Settings) -> None:
         if not isinstance(area, ui.column):
             return
         area.clear()
+        card = holder.get("settings_card")
         # 账号维度在页内自洽：用「调试账号」下拉选中的账号，不读全局选中账号
         aid = state.get("account_id")
-        if aid is None:
-            with area:
-                ui.label("请先在下方「调试账号」里选择账号").classes("ah-muted text-caption")
-            return
         code = current_code()
+        spec = services.activity_settings_spec(code or "")
+        opener = _opener_for(code or "")
+        # 没有专属参数的活动整张卡片隐藏，把版面留给编辑与调试
+        visible = aid is not None and spec is not None and opener is not None
+        if isinstance(card, ui.card):
+            card.set_visibility(visible)
+        if not visible or spec is None or opener is None or aid is None:
+            return
         with area:
-            ui.label(f"配置账号：#{aid} · 活动：{code or '未选择'}").classes(
-                "ah-muted text-caption q-mb-sm"
+            ui.label(f"配置账号：#{aid} · 活动：{code}").classes(
+                "ah-muted text-caption"
             )
-            spec = services.activity_settings_spec(code or "")
-            opener = _opener_for(code or "")
-            if spec is not None and opener is not None:
-                ui.label(spec.description).classes("ah-muted text-caption")
-                ui.button(
-                    spec.label, icon="tune",
-                    on_click=lambda _, o=opener, a=aid: o(a, settings, refresh_activity_settings),
-                ).classes("ah-btn").props("outline size=sm")
-            elif state.get("source") == "builtin":
-                ui.label(
-                    "该固定活动由 Python 适配器实现，无需 JSON 定义；"
-                    "登录态与凭证请到「账号」页补齐。"
-                ).classes("ah-muted text-caption")
-            else:
-                ui.label("该活动暂无专属参数，全部配置都在左侧定义里。").classes(
-                    "ah-muted text-caption"
-                )
+            ui.label(spec.description).classes("ah-muted text-caption")
+            ui.button(
+                spec.label, icon="tune",
+                on_click=lambda _, o=opener, a=aid: o(a, settings, refresh_activity_settings),
+            ).classes("ah-btn").props("outline size=sm")
 
     def on_global_account_change() -> None:
         # 保留订阅以兼容账号增删后的刷新，但不再用全局账号覆盖页内配置账号
         refresh_activity_settings()
 
     # ---------- UI 构建 ----------
-    with ui.row().classes("w-full gap-4 items-start flex-wrap"):
-        with ui.column().classes("ah-def-list q-pa-sm"):
-            with ui.row().classes("w-full items-center q-px-sm q-mb-sm"):
-                ui.label("📁 活动定义").classes("ah-section-title flex-1")
-                ui.button(icon="refresh", on_click=refresh_list).props(
-                    "flat dense size=sm"
-                ).tooltip("刷新列表")
-                ui.button(icon="add", on_click=show_create_dialog).props(
-                    "flat dense size=sm color=primary"
-                ).tooltip("新建活动")
-            holder["list"] = ui.column().classes("w-full gap-1")
+    with ui.column().classes("w-full gap-3"):
+        with ui.row().classes("w-full items-center gap-3 flex-wrap"):
+            ui.label("🧩 活动脚本").classes("ah-title")
+            ui.label("用 JSON 描述请求与步骤：校验 → 调试 → 保存生效").classes(
+                "text-caption ah-muted"
+            )
+            ui.space()
+            ui.button(
+                "编写指南",
+                icon="menu_book",
+                on_click=lambda: script_guide.open_guide_dialog(on_create=show_create_dialog),
+            ).classes("ah-btn").props("outline size=sm")
+            ui.button("新建脚本", icon="add", on_click=show_create_dialog).classes(
+                "ah-btn"
+            ).props("color=primary size=sm")
 
-        with ui.column().classes("flex-1 min-w-[420px] gap-3"):
-            editor_card = ui.card().classes("ah-card q-pa-md w-full")
-            holder["editor_card"] = editor_card
-            with editor_card:
-                with ui.row().classes("w-full items-center gap-2 flex-wrap"):
-                    holder["title"] = ui.label("选择左侧活动定义").classes("ah-title flex-1")
-                    holder["form_btn"] = ui.button(
-                        "表单编辑", icon="edit_note", on_click=lambda: switch_mode("form")
-                    ).classes("ah-btn ah-mode-active").props("flat size=sm")
-                    holder["json_btn"] = ui.button(
-                        "JSON 源码", icon="code", on_click=lambda: switch_mode("json")
-                    ).classes("ah-btn").props("flat size=sm")
-                    ui.button("校验", icon="checklist", on_click=validate).classes(
-                        "ah-btn"
-                    ).props("flat size=sm")
-                    ui.button("保存并生效", icon="save", on_click=save).classes(
-                        "ah-btn"
-                    ).props("color=primary size=sm")
-                    holder["delete_btn"] = ui.button(
-                        "删除", icon="delete", on_click=remove
-                    ).classes("ah-btn").props("color=negative outline size=sm")
-                    ui.button(
-                        icon="restart_alt", on_click=reload_activities
-                    ).props("flat dense size=sm").tooltip("重新加载全部定义")
-                holder["meta"] = ui.label("").classes("text-caption ah-muted")
-                holder["status"] = ui.label("").classes("text-caption")
-                form_host = ui.element("div").classes("w-full q-mt-sm")
-                holder["form_host"] = form_host
-                json_host = ui.element("div").classes("w-full q-mt-sm")
-                json_host.set_visibility(False)
-                holder["json_host"] = json_host
-                with json_host:
-                    holder["editor"] = ui.codemirror(
-                        "", language="JSON", line_wrapping=True
-                    ).classes("ah-json-editor w-full")
-
-            with ui.card().classes("ah-card q-pa-md w-full"):
-                with ui.row().classes("w-full items-center gap-2"):
-                    ui.label("⚙ 活动专属参数").classes("ah-section-title flex-1")
-                holder["activity_settings"] = ui.column().classes("w-full q-mt-sm")
-
-            debug_card = ui.card().classes("ah-card q-pa-md w-full")
-            holder["debug_card"] = debug_card
-            with debug_card:
-                with ui.row().classes("w-full items-center gap-2 flex-wrap"):
-                    ui.label("🐞 按步骤调试").classes("ah-section-title flex-1")
-                    ui.select(
-                        account_options,
-                        value=state["account_id"],
-                        label="配置 / 调试账号",
-                        on_change=on_debug_account_change,
-                    ).classes("w-52").tooltip(
-                        "专属参数按此账号保存；调试也用此账号"
-                    )
-                    ui.button("开始调试", icon="play_arrow", on_click=debug_start).classes(
-                        "ah-btn"
-                    ).props("color=primary size=sm")
-                    ui.button("下一步", icon="skip_next", on_click=debug_next).classes(
-                        "ah-btn"
-                    ).props("size=sm")
-                    ui.button("全部执行", icon="fast_forward", on_click=debug_all).classes(
-                        "ah-btn"
-                    ).props("size=sm outline")
-                    ui.button(icon="restart_alt", on_click=lambda: _reset_debug()).props(
+        with ui.row().classes("w-full gap-4 items-start flex-wrap"):
+            with ui.column().classes("ah-def-list"):
+                with ui.row().classes("w-full items-center gap-1 q-mb-xs"):
+                    ui.label("脚本列表").classes("ah-section-title flex-1")
+                    ui.button(icon="refresh", on_click=refresh_list).props(
                         "flat dense size=sm"
-                    ).tooltip("重置调试会话")
-                ui.label(
-                    "⚠ 调试会真实调用接口并可能产生领取副作用；请求/响应均已脱敏，"
-                    "建议逐步查看后再继续。"
-                ).classes("text-caption ah-muted q-mt-xs")
-                holder["steps"] = ui.column().classes("w-full gap-2 q-mt-sm")
+                    ).tooltip("刷新列表")
+                ui.input(
+                    placeholder="搜索名称 / code / 文件名",
+                    on_change=lambda e: on_search(str(e.value or "")),
+                ).props("dense clearable borderless").classes(
+                    "ah-def-search w-full q-mb-sm"
+                )
+                holder["list"] = ui.column().classes("w-full gap-1")
+
+            with ui.column().classes("flex-1 min-w-[420px] gap-3"):
+                editor_card = ui.card().classes("ah-card ah-editor-card q-pa-none w-full")
+                holder["editor_card"] = editor_card
+                with editor_card:
+                    with ui.row().classes("ah-editor-head w-full items-center gap-3 flex-wrap"):
+                        with ui.column().classes("gap-0 min-w-0 flex-1"):
+                            with ui.row().classes("items-center gap-2 flex-wrap"):
+                                holder["title"] = ui.label("选择一个脚本开始").classes("ah-title")
+                                holder["source_badge"] = ui.label("").classes("ah-badge")
+                            holder["meta"] = ui.label("").classes("text-caption ah-muted")
+                        with ui.row().classes("ah-editor-actions items-center flex-wrap"):
+                            mode_seg = ui.element("div").classes("ah-seg")
+                            holder["mode_seg"] = mode_seg
+                            with mode_seg:
+                                holder["form_btn"] = ui.button(
+                                    "表单",
+                                    icon="edit_note",
+                                    on_click=lambda: switch_mode("form"),
+                                ).classes("ah-seg-btn ah-mode-active").props("flat dense no-caps")
+                                holder["json_btn"] = ui.button(
+                                    "JSON",
+                                    icon="code",
+                                    on_click=lambda: switch_mode("json"),
+                                ).classes("ah-seg-btn").props("flat dense no-caps")
+                            holder["validate_btn"] = ui.button(
+                                "校验", icon="checklist", on_click=lambda: validate()
+                            ).classes("ah-btn").props("flat dense size=sm")
+                            holder["duplicate_btn"] = ui.button(
+                                "另存为副本",
+                                icon="content_copy",
+                                on_click=duplicate_current,
+                            ).classes("ah-btn").props("flat dense size=sm")
+                            holder["delete_btn"] = ui.button(
+                                "删除", icon="delete", on_click=remove
+                            ).classes("ah-btn").props("outline color=negative size=sm")
+                            ui.button(icon="restart_alt", on_click=reload_activities).props(
+                                "flat dense size=sm"
+                            ).tooltip("重新加载全部定义")
+                            holder["save_btn"] = ui.button(
+                                "保存并生效", icon="save", on_click=save
+                            ).classes("ah-btn").props("color=primary size=sm")
+                    ui.separator().classes("ah-divider")
+                    with ui.column().classes("ah-editor-body w-full gap-3"):
+                        holder["status"] = ui.label("").classes("text-caption")
+
+                        form_host = ui.element("div").classes("w-full")
+                        holder["form_host"] = form_host
+
+                        json_host = ui.element("div").classes("w-full")
+                        json_host.set_visibility(False)
+                        holder["json_host"] = json_host
+                        with json_host:
+                            holder["editor"] = ui.codemirror(
+                                "", language="JSON", line_wrapping=True
+                            ).classes("ah-json-editor w-full")
+
+                        info_host = ui.element("div").classes("w-full")
+                        info_host.set_visibility(False)
+                        holder["info_host"] = info_host
+                        with info_host:
+                            with ui.element("div").classes("ah-info-block w-full"):
+                                ui.icon("lock", size="22px").classes("ah-muted")
+                                with ui.column().classes("gap-0 flex-1"):
+                                    ui.label("固定活动没有 JSON 定义").classes(
+                                        "text-sm font-bold"
+                                    )
+                                    ui.label(
+                                        "由客户端内置 Python 代码实现，不能在这里编辑或单步调试；"
+                                        "登录态与凭证请到「账号」页补齐。"
+                                    ).classes("text-caption ah-muted")
+
+                settings_card = ui.card().classes("ah-card q-pa-md w-full")
+                settings_card.set_visibility(False)
+                holder["settings_card"] = settings_card
+                with settings_card:
+                    ui.label("⚙ 活动专属参数").classes("ah-section-title")
+                    holder["activity_settings"] = ui.column().classes("w-full q-mt-sm")
+
+                debug_card = ui.card().classes("ah-card q-pa-md w-full")
+                holder["debug_card"] = debug_card
+                with debug_card:
+                    with ui.row().classes("w-full items-center gap-2 flex-wrap"):
+                        ui.label("🐞 按步骤调试").classes("ah-section-title")
+                        ui.space()
+                        ui.select(
+                            account_options,
+                            value=state["account_id"],
+                            label="调试账号",
+                            on_change=on_debug_account_change,
+                        ).classes("w-52").tooltip("专属参数按此账号保存；调试也用此账号")
+                        ui.button(
+                            "开始调试", icon="play_arrow", on_click=debug_start
+                        ).classes("ah-btn").props("color=primary size=sm")
+                        ui.button("下一步", icon="skip_next", on_click=debug_next).classes(
+                            "ah-btn"
+                        ).props("size=sm")
+                        ui.button(
+                            "全部执行", icon="fast_forward", on_click=debug_all
+                        ).classes("ah-btn").props("size=sm outline")
+                        ui.button(
+                            icon="restart_alt", on_click=lambda: _reset_debug()
+                        ).props("flat dense size=sm").tooltip("重置调试会话")
+                    ui.label(
+                        "调试使用编辑器当前内容（未保存也会生效）；按「下一步」逐条执行或「全部执行」。"
+                        "⚠ 会真实调用接口，可能产生领取副作用。"
+                    ).classes("text-caption ah-muted q-mt-xs")
+                    holder["steps"] = ui.column().classes("w-full")
 
     def consume_focus() -> None:
         code = _FOCUS_REQUEST.pop("code", None)
@@ -780,11 +940,22 @@ def render(settings: Settings) -> None:
 
     ui_state.subscribe(on_global_account_change)
     refresh_list()
-    # 默认选中首个分组的首个活动，避免首屏就展开默认折叠的固定/禁用组
+    # 默认选中首个分组的首个脚本，首屏直接给出可编辑与调试的完整界面
     first_group = next(
-        (g for g in services.group_setting_items(services.activity_setting_items()) if g[4]),
+        (
+            g
+            for g in services.group_setting_items(services.activity_setting_items())
+            if g[0] == "script" and g[4]
+        ),
         None,
     )
+    if first_group is None:
+        first_group = next(
+            (g for g in services.group_setting_items(services.activity_setting_items()) if g[4]),
+            None,
+        )
     if first_group:
         select_activity(first_group[4][0].code)
+    else:
+        _show_steps_empty()
     ui.timer(0.2, consume_focus)

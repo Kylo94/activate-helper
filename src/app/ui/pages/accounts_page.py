@@ -353,17 +353,19 @@ def render(settings: Settings) -> None:
         health = current_health()
         result = health.session if health is not None else None
         area.text = (
-            f"🎯 当前配置账号：#{aid} {name} · "
+            f"当前配置账号：#{aid} {name} · "
             f"{verification_summary(result, ready, len(statuses))}"
         )
         status = (
             session_check_card.health_status(health) if health is not None else STATUS_UNKNOWN
         )
         css = {
-            STATUS_OK: "ah-badge-positive",
-            STATUS_INVALID: "ah-badge-negative",
-        }.get(status, "")
-        area.classes(add=css, remove="ah-badge-positive ah-badge-negative")
+            STATUS_OK: "text-positive",
+            STATUS_INVALID: "text-negative",
+        }.get(status, "ah-muted")
+        area.classes(
+            replace=f"text-caption q-ml-xs {css}",
+        )
 
     # ---------- 渠道卡片 + 高级凭证 ----------
     def primary_channel_buttons(key: str) -> list[tuple[str, str, Callable[..., Any]]]:
@@ -1061,34 +1063,39 @@ def render(settings: Settings) -> None:
 
     def refresh_accounts() -> None:
         area = holder.get("account_area")
-        if not isinstance(area, ui.row):
+        if not isinstance(area, ui.element):
             return
         area.clear()
         rows = list_accounts()
         if not rows:
             with area:
-                ui.label("暂无账号，点右上角「添加账号」创建").classes(
+                ui.label("暂无账号，点上方「添加账号」创建").classes(
                     "ah-muted text-caption q-pa-sm"
                 )
             return
 
         def on_pick(aid: int) -> None:
-            # 走全局 state：顶部选择器与其他页面同步；本页由 sync_selected 刷新
+            # 走全局 state：其他页面与顶部状态灯同步；本页由 sync_selected 刷新
             state.set_selected_account_id(aid)
 
         with area:
             for a in rows:
                 is_sel = a.id == selected["id"]
-                with ui.row().classes(f"ah-account-chip{' is-selected' if is_sel else ''}"):
+                item_cls = "ah-account-item" + (" is-selected" if is_sel else "")
+                with ui.element("div").classes(item_cls):
+                    with ui.element("div").classes("ah-account-pick").on(
+                        "click", lambda _, aid=a.id: on_pick(aid)
+                    ):
+                        ui.label((str(a.name).strip()[:1] or "号").upper()).classes("ah-avatar")
+                        with ui.column().classes("gap-0 min-w-0 flex-1"):
+                            ui.label(a.name).classes("ah-account-item-name").tooltip(
+                                "当前配置账号" if is_sel else "点此切换到该账号"
+                            )
+                            ui.label(f"#{a.id}").classes("ah-account-item-id")
                     ui.button(
-                        f"#{a.id} {a.name}",
-                        icon="check" if is_sel else "person",
-                        on_click=lambda _, aid=a.id: on_pick(aid),
-                    ).classes("ah-btn").props(
-                        "flat size=sm color=primary" if is_sel else "flat size=sm"
-                    )
-                    ui.button(icon="delete", on_click=lambda aid=a.id: confirm_delete(aid)).props(
-                        "flat dense round color=negative size=xs"
+                        icon="delete", on_click=lambda aid=a.id: confirm_delete(aid)
+                    ).classes("ah-account-item-del ah-btn").props(
+                        "flat dense round color=negative size=sm"
                     ).tooltip("删除账号")
 
     # ---------- 弹窗：添加账号 ----------
@@ -1956,18 +1963,8 @@ def render(settings: Settings) -> None:
                     ui.label(f"{no} {label}").classes("text-caption")
 
     # ================= 页面结构 =================
-    with ui.row().classes("w-full items-center gap-3 q-mb-md flex-wrap"):
+    with ui.row().classes("w-full items-center gap-2 q-mb-md flex-wrap"):
         ui.label("👤 账号与登录态").classes("ah-title")
-        ui.space()
-        holder["account_meta"] = (
-            ui.label("")
-            .classes("text-caption ah-badge ah-badge-primary")
-            .style("white-space:normal")
-            .tooltip("下方凭证、登录与登录态检测都作用于这个账号；点上方账号芯片可切换")
-        )
-        ui.button("添加账号", icon="add", on_click=open_add_dialog).classes("ah-btn").props(
-            "color=primary size=sm"
-        )
 
     # 首次引导创建账号后跳到这里：给出一条明确的扫码引导横幅
     from app.ui.pages import onboarding_page
@@ -1986,14 +1983,21 @@ def render(settings: Settings) -> None:
                         "用手机 QQ 扫码；论坛与心悦会自动补齐，扫码后自动验证登录态。"
                     ).classes("text-caption ah-muted")
 
-    # 账号切换条（紧凑 chips）+ 删除：宽度随内容收缩，单账号时不留大片空白
-    with ui.card().classes("ah-card q-pa-sm q-mb-sm self-start max-w-full"):
-        ui.label("当前配置账号（✓ 为当前，点账号切换）").classes(
-            "text-caption ah-muted q-px-xs"
-        )
-        holder["account_area"] = ui.row().classes(
-            "items-center gap-2 flex-wrap ah-account-chips"
-        )
+    # 账号切换：整卡可点，当前账号用底色与左侧强调条标出，删除按钮独立在行尾
+    with ui.card().classes("ah-card q-pa-md w-full q-mb-md"):
+        with ui.row().classes("w-full items-center gap-2 flex-wrap"):
+            ui.label("配置账号").classes("ah-section-title")
+            holder["account_meta"] = (
+                ui.label("")
+                .classes("text-caption ah-muted q-ml-xs")
+                .style("white-space:normal")
+                .tooltip("下方凭证、登录与登录态检测都作用于这个账号；点下方账号卡片可切换")
+            )
+            ui.space()
+            ui.button("添加账号", icon="add", on_click=open_add_dialog).classes("ah-btn").props(
+                "size=sm"
+            )
+        holder["account_area"] = ui.element("div").classes("w-full q-mt-sm ah-account-grid")
 
     if _in_container():
         ui.label("🐳 容器模式：扫码走二维码投屏，账密登录不可用").classes(

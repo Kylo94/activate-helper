@@ -12,18 +12,20 @@ def _src(rel: str) -> str:
 
 
 def test_accounts_page_refreshes_chips_on_account_switch() -> None:
-    """点账号芯片经 state 通知 sync_selected，必须同步重绘对号位置。"""
+    """点账号卡片经 state 通知 sync_selected，必须同步重绘选中态。"""
     src = _src("pages/accounts_page.py")
     sync_fn = src.split("def sync_selected() -> None:", 1)[1].split("\n    def ", 1)[0]
     assert "refresh_accounts()" in sync_fn
-    assert 'icon="check" if is_sel else "person"' in src
+    assert 'item_cls = "ah-account-item" + (" is-selected" if is_sel else "")' in src
+    assert 'ui.label(a.name).classes("ah-account-item-name")' in src
 
 
 def test_accounts_page_marks_current_config_account() -> None:
-    """页头与芯片区都明确标出「当前配置账号」，避免多账号分不清。"""
+    """页头与卡片区都明确标出「当前配置账号」，避免多账号分不清。"""
     src = _src("pages/accounts_page.py")
     assert "当前配置账号：#{aid} {name}" in src
-    assert "当前配置账号（✓ 为当前，点账号切换）" in src
+    assert 'ui.label("配置账号").classes("ah-section-title")' in src
+    assert "点下方账号卡片可切换" in src
     assert 'holder["account_meta"]' in src
 
 

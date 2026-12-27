@@ -38,11 +38,11 @@ def test_dashboard_expands_activities_and_labels_start_button() -> None:
 
 
 def test_tabs_put_advanced_definition_editor_last() -> None:
-    """一级页签末位为「活动定义 / 调试」，与工作台卡片「设置」区分。"""
+    """一级页签末位为「活动脚本」，与工作台卡片「设置」区分。"""
     lines = _src(ui_app).splitlines()
     tabs = [line for line in lines if "ui.tab(" in line]
     assert len(tabs) == 4
-    assert 'ui.tab("活动定义 / 调试", icon="tune")' in tabs[-1]
+    assert 'ui.tab("活动脚本", icon="code")' in tabs[-1]
     assert 'ui.tab("活动设置"' not in "\n".join(tabs)
 
 
@@ -55,7 +55,9 @@ def test_records_toolbar_precedes_table_and_ai_button_is_conditionally_shown() -
 
 def test_accounts_single_account_compact_and_rescan_label() -> None:
     src = _src(accounts_page)
-    assert 'q-mb-sm self-start max-w-full' in src
+    assert 'ui.card().classes("ah-card q-pa-md w-full q-mb-md")' in src
+    assert 'holder["account_area"] = ui.element("div")' in src
+    assert 'classes("w-full q-mt-sm ah-account-grid")' in src
     assert 'action_label = "重新扫码"' in src
 
 
