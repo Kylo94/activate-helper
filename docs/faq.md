@@ -43,7 +43,7 @@ uv run python -m app.cli init
 
 ## 启动器里找不到「下载浏览器」按钮
 
-按钮在左侧「诊断 → 浏览器内核」页里，只有浏览器内核未安装时才显示；已安装则显示「浏览器内核：已就绪」。首次点击会从授权服务器免费补齐 Playwright 驱动（约 40–52MB）：如果本机装有 Google Chrome 或 Microsoft Edge（Windows 10/11 自带 Edge），直接复用系统浏览器，**不再下载 Chromium 内核**；没有系统浏览器时才**优先从国内镜像**下载 Chromium（约 136–184MB，不再附带 Headless Shell，失败回退官方源）；启动器「诊断 → 浏览器内核」页会分行明确显示**下载源**（「国内镜像（npmmirror.com）」或「官方源（cdn.playwright.dev）」）、**下载进度**（精确百分比与已下载/总大小）和**下载速度**（实时 MB/s），无需重装或手动安装 Python；下载目录统一为用户数据目录下的 `browsers/`（如 `~/.dnf-helper/browsers/`，旧 `.local-browsers` 或旧版 exe 同级 `browsers/` 中的内核会自动迁移；启动时不再在 exe 同级生成 `browsers` 文件夹），避免「内核下载完成但未检测到 Chromium」；安装前会清理中断留下的半成品目录，完成后复核可执行文件确实存在。若提示下载失败，弹窗会带上具体原因与期望路径，检查网络后重试即可。若侧栏看不到「浏览器内核」入口，或 Windows 更新后重启报 `No module named cryptography.hazmat.bindings._rust` / `failed to remove temporary directory _MEI...`，说明还是旧内核 exe，请下载 v6.0.0 整包。日常扫码领取不需要浏览器内核；所有发布包都不预置内核，需要时手动点击「下载浏览器」即可。
+按钮在左侧「诊断 → 浏览器内核」页里，只有浏览器内核未安装时才显示；已安装则显示「浏览器内核：已就绪」。首次点击会从授权服务器免费补齐 Playwright 驱动（约 40–52MB）：如果本机装有 Google Chrome 或 Microsoft Edge（Windows 10/11 自带 Edge），直接复用系统浏览器，**不再下载 Chromium 内核**；没有系统浏览器时才**优先从国内镜像**下载 Chromium（约 136–184MB，不再附带 Headless Shell，失败回退官方源）；启动器「诊断 → 浏览器内核」页会分行明确显示**下载源**（「国内镜像（npmmirror.com）」或「官方源（cdn.playwright.dev）」）、**下载进度**（精确百分比与已下载/总大小）和**下载速度**（实时 MB/s），无需重装或手动安装 Python；下载目录统一为用户数据目录下的 `browsers/`（如 `~/.dnf-helper/browsers/`，旧 `.local-browsers` 或旧版 exe 同级 `browsers/` 中的内核会自动迁移；启动时不再在 exe 同级生成 `browsers` 文件夹），避免「内核下载完成但未检测到 Chromium」；安装前会清理中断留下的半成品目录，完成后复核可执行文件确实存在。若提示下载失败，弹窗会带上具体原因与期望路径，检查网络后重试即可。若侧栏看不到「浏览器内核」入口，或 Windows 更新后重启报 `No module named cryptography.hazmat.bindings._rust` / `failed to remove temporary directory _MEI...`，说明还是旧内核 exe，请下载 v6.0.0 整包。日常扫码领取不需要浏览器内核；所有发布包都不预置内核，需要时手动点击「下载浏览器」即可。没有启动器（源码运行、Docker、Linux 无桌面）时改执行 `uv run python -m app.cli browser-kernel --install`（打包版命令行运行 `dnf-helper browser-kernel --install`）；容器内无图形界面，浏览器扫码不可用，走纯 HTTP 扫码即可，不需要内核。
 
 ## 为什么更新后客户端版本变回了 3.x 这类旧版本
 
@@ -53,7 +53,7 @@ v6.0.0 起客户端做了两层防护：安装前校验热更新包的 `client_v
 
 ## 提示「无激活用户 / 无已激活账号」
 
-先在启动器「授权」页查看本机授权状态（本地验签是否有效），再执行 `uv run python -m app.cli activities-sync` 看服务端返回的真实原因；激活码只绑定当前机器码、不需要 QQ，常见原因是本机尚未激活或授权被吊销，重新在启动器「授权」页输入激活码即可——并不是没有 license，也不是没有已激活账号。
+先在启动器「授权」页查看本机授权状态（本地验签是否有效），再执行 `uv run python -m app.cli activities-sync` 看服务端返回的真实原因；激活码只绑定当前机器码、不需要 QQ，常见原因是本机尚未激活或授权被吊销，重新在启动器「授权」页输入激活码即可——并不是没有 license，也不是没有已激活账号。没有启动器时用 CLI 完成：`uv run python -m app.cli license-status` 查看状态、`uv run python -m app.cli license-activate --code DH-XXXX-XXXX-XXXX` 激活（Docker 在容器内执行同一命令）。
 
 ## v3.0.0 未激活时点「检查更新」为什么拉不到客户端热更新包
 

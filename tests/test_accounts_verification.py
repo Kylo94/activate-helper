@@ -48,7 +48,8 @@ def test_summary_separates_configured_from_verified() -> None:
 def test_accounts_page_automatically_probes_on_entry() -> None:
     source = Path(accounts_page.__file__).read_text(encoding="utf-8")
     assert "async def auto_verify" in source
-    assert "ui.timer(0.3, lambda: asyncio.create_task(auto_verify()), once=True)" in source
+    assert "ui.timer(0.3, lambda: spawn(auto_verify()), once=True)" in source
+    assert "asyncio.create_task" not in source
 
 
 def test_accounts_page_has_manual_verify_button_in_login_channel() -> None:

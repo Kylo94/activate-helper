@@ -72,10 +72,8 @@ def test_colg_dialog_gates_qr_on_browser_kernel() -> None:
     """无浏览器内核时只显示 Cookie 导入框与占位提示，不尝试拉二维码。"""
     from app.ui.pages import accounts_page
 
-    assert (
-        accounts_page.COLG_NO_KERNEL_HINT
-        == "如果想要扫码的话，需要回到登录器安装内核。"
-    )
+    assert "如果想要扫码的话，需要先安装浏览器内核" in accounts_page.COLG_NO_KERNEL_HINT
+    assert "browser-kernel --install" in accounts_page.COLG_NO_KERNEL_HINT
     src = Path(accounts_page.__file__).read_text(encoding="utf-8")
     assert "has_kernel = browser_kernel_available()" in src
     assert "if has_kernel:" in src

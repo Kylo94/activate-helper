@@ -2,6 +2,15 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [6.1.1] - 2026-12-27
+
+### 修复
+
+- **纯 Web UI（无启动器 / Docker / Linux 无桌面）访问报错 `The current slot cannot be determined`**：UI 中直接用 `asyncio.create_task` 启动的协程会丢失 NiceGUI 的 slot 上下文，账号页自动登录态探测、工作台单账号检测、工作台/执行页队列启动等路径在刷新 `.tooltip()` / `ui.notify` 时抛 `RuntimeError`；统一改为保留上下文的 `spawn()` 与异步 timer 回调，并去掉登录态回写后的重复刷新。
+- **顶部健康灯与账号页 tooltip 随刷新叠加**：tooltip 改为创建一次、刷新只更新文案，避免每次刷新新增 Tooltip 元素。
+- **无启动器时浏览器内核安装指引**：源码 / Docker / Linux 无桌面等无启动器环境不再提示「回启动器」，改为给出 `browser-kernel --install` 命令；打包桌面版仍指向启动器「浏览器内核」页。
+- **无启动器时数据目录偏好不生效**：`app.cli ui` 与所有 CLI 命令启动时先读取 `launcher-prefs.json` 的 `data_dir`，与桌面启动器共用同一数据目录，避免账号与登录设置落到默认目录。
+
 ## [6.1.0] - 2026-12-27
 
 ### 修复

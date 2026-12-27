@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import html
 import threading
 from typing import Any
@@ -306,7 +305,7 @@ def render(settings: Settings) -> None:
         async def launch() -> None:
             await start()
 
-        ui.timer(0.1, lambda: asyncio.create_task(launch()), once=True)
+        ui.timer(0.1, launch, once=True)
 
     ui.timer(0.2, drain)
     ui.timer(0.2, consume_pending)

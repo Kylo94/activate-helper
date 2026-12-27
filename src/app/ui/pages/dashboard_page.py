@@ -11,7 +11,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import html
 import threading
 from typing import Any
@@ -20,6 +19,7 @@ from nicegui import run, ui
 
 from app.config import Settings
 from app.ui import navigation, services, session_check_card, state
+from app.ui.async_utils import spawn
 
 
 def format_run_accounts_button(selected: list[int], accounts: list[Any]) -> str:
@@ -534,7 +534,7 @@ def render(settings: Settings) -> None:
         async def launch() -> None:
             await start([code])
 
-        asyncio.create_task(launch())
+        spawn(launch())
 
     def open_settings(code: str) -> None:
         """卡片设置齿轮：直接弹对应专属设置窗，不切到活动设置页。
@@ -966,7 +966,7 @@ def render(settings: Settings) -> None:
         async def launch() -> None:
             await start([code])
 
-        ui.timer(0.1, lambda: asyncio.create_task(launch()), once=True)
+        ui.timer(0.1, launch, once=True)
 
     state.subscribe(refresh)
     ui.timer(30, refresh)

@@ -7,7 +7,7 @@
 | 命令 | 作用 | 主要参数 |
 | --- | --- | --- |
 | `init` | 初始化本地数据库 | — |
-| `qr-login` | QQ 主态扫码登录并保存账号 | `--name` 或 `--account` 二选一（`--account` 用于失效重登到已有账号），`--timeout` 默认 300 秒；`--http` 走纯 HTTP 扫码（二维码存当前目录 `qq_main_qr.png`，无需浏览器），不加则用浏览器扫码（需浏览器内核，缺失时提示回启动器下载，不自动下载） |
+| `qr-login` | QQ 主态扫码登录并保存账号 | `--name` 或 `--account` 二选一（`--account` 用于失效重登到已有账号），`--timeout` 默认 300 秒；`--http` 走纯 HTTP 扫码（二维码存当前目录 `qq_main_qr.png`，无需浏览器），不加则用浏览器扫码（需浏览器内核，缺失时提示安装方式：启动器或 `browser-kernel --install`，不自动下载） |
 | `import-cookie` | 从浏览器 Cookie 导入 | `--name` 必填，`--cookie` 必填，`--uin` 可选 |
 | `qc-login` | 扫码补充道聚城 QC 凭证 | `--account` 必填，`--timeout` 默认 300 秒；`--http` 走纯 HTTP 扫码（只写 openid/access_token，保留已有道域 skey），不加则走浏览器并写入道域 skey |
 | `qc-import` | 手动合并 QC 凭证 | `--account`、`--cookie` 必填 |
@@ -18,9 +18,9 @@
 | `login-mode` | 查看/设置登录方式与自动重登密码 | `--account` 必填；`--mode` / `--password` / `--clear-password` 可选 |
 | `helper-link-import` | 从助手分享链接导入 helper 三件套 | `--account`、`--url` 必填 |
 | `helper-cdp-import` | 实验性：从助手 WebView 抓取票据（多数 release 版不可用） | `--account` 必填，`--timeout` 默认 120 秒，`--adb` 可选 |
-| `bbs-login` | 登录论坛并写入 `bbs_cookie`（复用已存 Cookie 与主态静默登录，失败才浏览器扫码） | `--account` 必填，`--timeout` 默认 300 秒；需浏览器内核时提示回启动器下载 |
+| `bbs-login` | 登录论坛并写入 `bbs_cookie`（复用已存 Cookie 与主态静默登录，失败才浏览器扫码） | `--account` 必填，`--timeout` 默认 300 秒；需浏览器内核时提示安装方式（启动器或 CLI） |
 | `colg-login` | QQ 扫码登录 COLG 并写入 `colg_cookie`（Web UI 账号页改为页面内投屏二维码，见 [登录流程速查](login-guide.md)） | `--account` 必填，`--timeout` 默认 300 秒；`--http` 走无头二维码投屏（`colg_qr.png`，不弹外部浏览器），均需浏览器内核 |
-| `xinyue-login` | 扫码心悦页面并写入票据（优先复用已有道聚城票据） | `--account` 必填，`--timeout` 默认 300 秒；需浏览器内核时提示回启动器下载 |
+| `xinyue-login` | 扫码心悦页面并写入票据（优先复用已有道聚城票据） | `--account` 必填，`--timeout` 默认 300 秒；需浏览器内核时提示安装方式（启动器或 CLI） |
 | `accounts` | 列出全部账号 | — |
 | `account-remove` | 删除账号及其登录态、凭证、开关、记录 | 位置参数 `account_id` |
 | `verify` | 探测 skey / 道聚城 QC / 助手三套登录态是否有效 | `--account` 必填 |
@@ -44,7 +44,9 @@
 
 ## 浏览器内核与数据目录
 
-Web 与 CLI 中需要浏览器内核的登录入口（QQ 主态/道聚城「备用：浏览器扫码」、论坛、心悦、COLG、账密登录）都**只检测、不自动下载**：缺失时提示回启动窗口（登录器）的「诊断 → 浏览器内核」下载安装。CLI 可用 `browser-kernel` 只读检测（未安装返回码 2），或显式执行 `browser-kernel --install` 安装。
+Web 与 CLI 中需要浏览器内核的登录入口（QQ 主态/道聚城「备用：浏览器扫码」、论坛、心悦、COLG、账密登录）都**只检测、不自动下载**：缺失时按运行形态提示安装方式——打包桌面版回启动窗口（登录器）的「诊断 → 浏览器内核」下载；源码 / Docker / Linux 无桌面等无启动器环境提示执行 `browser-kernel --install`。CLI 也可用 `browser-kernel` 只读检测（未安装返回码 2），或显式执行 `browser-kernel --install` 安装。
+
+CLI 与 Web UI 启动时会先读取 `launcher-prefs.json` 里的 `data_dir` 偏好，与桌面启动器共用同一数据目录（无启动器的容器 / 服务器仍用 `DNF_USER_DATA_DIR`、`DNF_DATABASE_URL` 等环境变量指定）。
 
 ```bash
 uv run python -m app.cli browser-kernel          # 只读检测

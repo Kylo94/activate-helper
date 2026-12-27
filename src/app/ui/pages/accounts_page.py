@@ -9,7 +9,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import logging
 import os
@@ -28,10 +27,14 @@ from app.session_verify import (
 )
 from app.sessions.login_cancel import LoginCancel, LoginCancelled
 from app.ui import services, session_check_card, share_relay, state
+from app.ui.async_utils import spawn
 from app.ui.dialogs import root_dialog
 
 _LOGGER = logging.getLogger(__name__)
-COLG_NO_KERNEL_HINT = "如果想要扫码的话，需要回到登录器安装内核。"
+COLG_NO_KERNEL_HINT = (
+    "如果想要扫码的话，需要先安装浏览器内核：桌面版在启动器「浏览器内核」页下载，"
+    "无启动器环境（源码 / 容器）执行 browser-kernel --install。"
+)
 
 
 def _in_container() -> bool:
@@ -161,8 +164,34 @@ def browser_kernel_available() -> bool:
         return False
 
 
+def kernel_install_hint(system_browser: str = "") -> str:
+    """内核缺失时的安装指引：桌面打包版走启动器，无启动器环境走 CLI 命令。"""
+    from app.paths import is_frozen
+
+    if is_frozen():
+        if system_browser:
+            return (
+                f"已检测到系统浏览器（{system_browser}），但还缺少 Playwright 驱动"
+                "（约 50MB），所以扫码窗口暂时打不开。请回到启动窗口（登录器）的"
+                "「浏览器内核」页点「下载浏览器」补齐驱动即可，不需要下载 Chromium 内核。"
+            )
+        return "请回到启动窗口（登录器）的「诊断 → 浏览器内核」下载安装内核。"
+
+    cmd = "uv run python -m app.cli browser-kernel --install"
+    if system_browser:
+        return (
+            f"已检测到系统浏览器（{system_browser}），但还缺少 Playwright 驱动"
+            f"（约 50MB），所以扫码窗口暂时打不开。请在项目目录执行 `{cmd}` "
+            "补齐驱动即可，不需要下载 Chromium 内核。"
+        )
+    return (
+        f"请在项目目录执行 `{cmd}` 安装浏览器内核；"
+        "也可以直接把 Chrome/Edge 当作内核，无需下载。"
+    )
+
+
 def browser_kernel_ready() -> bool:
-    """检测本机浏览器内核；缺失时弹窗提示回启动窗口补齐，绝不自动下载。"""
+    """检测本机浏览器内核；缺失时弹窗提示安装方式，绝不自动下载。"""
     from app.desktop.browser_manager import system_browser_label
     from app.sessions.browser import KERNEL_MISSING_HINT
 
@@ -179,11 +208,9 @@ def browser_kernel_ready() -> bool:
         if sys_browser:
             # 系统 Chrome/Edge 已就绪，只差 Playwright 驱动：说明白下一步只补驱动
             ui.label("缺少浏览器驱动").classes("ah-title q-mb-sm")
-            ui.label(
-                f"已检测到系统浏览器（{sys_browser}），但还缺少 Playwright 驱动"
-                "（约 50MB），所以扫码窗口暂时打不开。请回到启动窗口（登录器）的"
-                "「浏览器内核」页点「下载浏览器」补齐驱动即可，不需要下载 Chromium 内核。"
-            ).classes("ah-muted text-caption text-center")
+            ui.label(kernel_install_hint(sys_browser)).classes(
+                "ah-muted text-caption text-center"
+            )
         else:
             ui.label("未安装浏览器内核").classes("ah-title q-mb-sm")
             ui.label(KERNEL_MISSING_HINT).classes("ah-muted text-caption text-center")
@@ -261,7 +288,7 @@ def render(settings: Settings) -> None:
         refresh_credentials()
         refresh_role_area()
         refresh_accounts_meta()
-        asyncio.create_task(auto_verify())
+        spawn(auto_verify())
 
     def sync_meta_only() -> None:
         """凭证变更后只刷新顶部就绪度提示（通过订阅者通知）。"""
@@ -277,7 +304,7 @@ def render(settings: Settings) -> None:
         """凭证变更后自动作废旧结论并复检，结果回写共享缓存。"""
         health = current_health()
         if health is not None and health.stale:
-            asyncio.create_task(auto_verify())
+            spawn(auto_verify())
 
     def refresh_accounts_meta() -> None:
         """刷新账号列表区的读信息（当前账号名 / 登录态摘要）。"""
@@ -297,9 +324,6 @@ def render(settings: Settings) -> None:
         area.text = (
             f"🎯 当前配置账号：#{aid} {name} · "
             f"{verification_summary(result, ready, len(statuses))}"
-        )
-        area.tooltip(
-            "下方凭证、登录与登录态检测都作用于这个账号；点上方账号芯片可切换"
         )
         status = (
             session_check_card.health_status(health) if health is not None else STATUS_UNKNOWN
@@ -1434,7 +1458,7 @@ def render(settings: Settings) -> None:
                     refresh_credentials()
                     state.notify_account_changed()
                     # 道聚城登录成功后自动展示绑定角色
-                    asyncio.create_task(query_role_silent(aid))
+                    spawn(query_role_silent(aid))
                 except Exception as exc:  # noqa: BLE001
                     ui.notify(f"写入失败：{exc}", type="negative")
                 timer = timer_holder["obj"]
@@ -1669,8 +1693,8 @@ def render(settings: Settings) -> None:
             session=result,
         )
         session_check_card.merge_cached_healths([health], settings=settings)
+        # 通知已订阅本页的 refresh_from_shared 与工作台/顶部状态灯，无需再本地重复刷新
         state.notify_session_health_changed()
-        refresh_from_shared()
 
     async def refresh_after_login(aid: int, message: str) -> None:
         """浏览器/扫码登录成功后的统一收尾。
@@ -1722,7 +1746,7 @@ def render(settings: Settings) -> None:
             return
         # 探测期间用户刚扫码/导入了新凭证：旧结果作废，立刻重测
         if session_check_card.credential_fingerprint(aid, settings) != fp_before:
-            asyncio.create_task(auto_verify())
+            spawn(auto_verify())
             return
         apply_verify_result(aid, result)
 
@@ -1757,7 +1781,7 @@ def render(settings: Settings) -> None:
             return
         if session_check_card.credential_fingerprint(aid, settings) != fp_before:
             ui.notify("凭证已更新，正在重新检测…", type="info")
-            asyncio.create_task(auto_verify())
+            spawn(auto_verify())
             return
         apply_verify_result(aid, result)
         if result.qc_status == STATUS_OK:
@@ -1885,9 +1909,12 @@ def render(settings: Settings) -> None:
     with ui.row().classes("w-full items-center gap-3 q-mb-md flex-wrap"):
         ui.label("👤 账号与登录态").classes("ah-title")
         ui.space()
-        holder["account_meta"] = ui.label("").classes(
-            "text-caption ah-badge ah-badge-primary"
-        ).style("white-space:normal")
+        holder["account_meta"] = (
+            ui.label("")
+            .classes("text-caption ah-badge ah-badge-primary")
+            .style("white-space:normal")
+            .tooltip("下方凭证、登录与登录态检测都作用于这个账号；点上方账号芯片可切换")
+        )
         ui.button("添加账号", icon="add", on_click=open_add_dialog).classes("ah-btn").props(
             "color=primary size=sm"
         )
@@ -1984,4 +2011,4 @@ def render(settings: Settings) -> None:
     refresh_accounts_meta()
     refresh_role_area()
     # 进页即自动探测一次（只读），结果同步到共享缓存
-    ui.timer(0.3, lambda: asyncio.create_task(auto_verify()), once=True)
+    ui.timer(0.3, lambda: spawn(auto_verify()), once=True)

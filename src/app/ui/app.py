@@ -66,6 +66,7 @@ def _build_main_page(settings: Settings) -> None:
     """正常业务主页面：四个页签（工作台 / 账号 / 运行记录 / 活动定义）。"""
     dark = ui.dark_mode()
     health_chip: ui.button | None = None
+    health_tip: ui.tooltip | None = None
     initial_tab = onboarding_page.consume_pending_tab()
 
     with ui.header().classes("ah-header px-6 py-2"):
@@ -80,6 +81,9 @@ def _build_main_page(settings: Settings) -> None:
                     health_chip = ui.button(
                         on_click=lambda: navigation.go("workbench")
                     ).classes("ah-header-chip ah-header-health").props("flat dense")
+                    # Tooltip 只创建一次，刷新时只改文案，避免每次刷新叠加新元素
+                    health_tip = ui.tooltip("点击到工作台做一次登录态检测")
+                    health_tip.props["target"] = f"#{health_chip.html_id}"
                     ui.label(f"🌏 {settings.timezone}").classes("ah-header-chip")
                     if _detect_container():
                         ui.label("🐳 容器模式").classes("ah-header-chip")
@@ -97,7 +101,7 @@ def _build_main_page(settings: Settings) -> None:
 
     def refresh_health_chip() -> None:
         """只读状态灯：与工作台/账号页共用缓存，点进去看明细（不做账号切换）。"""
-        if health_chip is None:
+        if health_chip is None or health_tip is None:
             return
         from app.session_verify import STATUS_INVALID, STATUS_UNKNOWN
         from app.ui import session_check_card
@@ -106,7 +110,7 @@ def _build_main_page(settings: Settings) -> None:
         css = "ah-muted"
         if not healths:
             health_chip.text = "账号健康 · 未检测"
-            health_chip.tooltip("点击到工作台做一次登录态检测")
+            tip_text = "点击到工作台做一次登录态检测"
         else:
             statuses = [session_check_card.health_status(h) for h in healths]
             attention = sum(1 for s in statuses if s == STATUS_INVALID)
@@ -122,11 +126,12 @@ def _build_main_page(settings: Settings) -> None:
             else:
                 health_chip.text = f"账号健康 · {len(healths)} 正常"
                 css = "text-positive"
-            health_chip.tooltip(
+            tip_text = (
                 session_check_card.overview_summary(healths)
                 + (f"（{checked_at} 检测）" if checked_at else "")
                 + "\n点击到工作台查看登录态总览"
             )
+        health_tip.text = tip_text
         health_chip.classes(add=css, remove="ah-muted text-positive text-negative")
 
     state.subscribe(refresh_health_chip)
@@ -192,8 +197,11 @@ def run(host: str = "0.0.0.0", port: int = 8080, *, show: bool = False) -> int:
     端口被占用时自动向上寻找空闲端口（默认从传入端口起最多试 100 个），
     避免桌面版双击启动时因端口冲突失败。返回实际端口供调用方打印地址。
     """
+    from app.desktop import data_manager
     from app.desktop.environment import find_available_port
 
+    # 与桌面启动器共用数据目录偏好（launcher-prefs.json）：无启动器直接启动 Web UI 时也生效
+    data_manager.apply_data_dir_pref()
     settings = get_settings()
     services.bootstrap(settings)
     actual_port = find_available_port(port, host)

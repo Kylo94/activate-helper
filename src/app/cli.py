@@ -519,6 +519,11 @@ def _cmd_records(args: argparse.Namespace) -> int:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
+    # 读取启动器数据目录偏好（launcher-prefs.json）：无启动器直接跑 CLI/Web UI 时
+    # 也使用与桌面启动器一致的数据目录，避免账号/设置落到默认目录而"看起来丢了"。
+    from app.desktop import data_manager
+
+    data_manager.apply_data_dir_pref()
     settings = get_settings()
     try:
         _bootstrap(settings)

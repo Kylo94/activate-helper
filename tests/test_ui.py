@@ -1103,8 +1103,19 @@ def test_browser_kernel_ready_hints_driver_when_system_browser_exists(
     joined = "\n".join(texts)
     assert "缺少浏览器驱动" in joined
     assert "Microsoft Edge" in joined
-    assert "下载浏览器" in joined
+    # 无启动器（源码 / 容器）给 CLI 安装命令，不把用户指向不存在的启动器入口
+    assert "browser-kernel --install" in joined
     assert "不需要下载 Chromium" in joined
+
+    # 打包桌面版仍指向启动器「浏览器内核」页
+    import app.paths as paths_mod
+
+    texts.clear()
+    monkeypatch.setattr(paths_mod, "is_frozen", lambda: True)
+    assert accounts_page.browser_kernel_ready() is False
+    joined_frozen = "\n".join(texts)
+    assert "启动窗口" in joined_frozen
+    assert "下载浏览器" in joined_frozen
 
 
 def test_primary_channels_have_official_and_backup_buttons() -> None:

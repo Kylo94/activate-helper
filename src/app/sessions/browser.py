@@ -16,7 +16,8 @@ from typing import Any
 from app.sessions.login_cancel import LoginCancel
 
 KERNEL_MISSING_HINT = (
-    "未检测到浏览器内核，请回到启动窗口（登录器）的「诊断 → 浏览器内核」下载安装内核。"
+    "未检测到浏览器内核：桌面版请回到启动窗口（登录器）的「诊断 → 浏览器内核」下载安装；"
+    "命令行 / 无启动器环境请执行 `python -m app.cli browser-kernel --install`。"
 )
 
 

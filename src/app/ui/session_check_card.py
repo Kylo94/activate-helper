@@ -20,7 +20,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 from typing import Any
 
@@ -41,6 +40,7 @@ from app.session_verify import (
     relogin_hint,
 )
 from app.ui import navigation, services, state
+from app.ui.async_utils import spawn
 
 _CACHE_KEY = "session_health_overview"
 # 参与登录态判定的凭证键；任一变化都使缓存中的检测结论失效。
@@ -498,7 +498,7 @@ def render(settings: Settings) -> None:
 
     def do_one(health: services.AccountHealth) -> None:
         """行内「检测」：只重测这一个账号，结果合并进共享缓存。"""
-        asyncio.create_task(do_check(account_ids=[health.account_id]))
+        spawn(do_check(account_ids=[health.account_id]))
 
     async def do_check(
         *, all_accounts: bool = False, account_ids: list[int] | None = None
