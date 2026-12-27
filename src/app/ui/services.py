@@ -164,7 +164,7 @@ CHANNEL_PURPOSES = {
     "xinyue": "道聚城登录后自动补齐，一般无需手动扫",
     "start": "START 云游戏活动，点「QQ 官方登录」扫码获取",
 }
-# 需要手动扫码的主渠道（引导条第 ② 步据此判断完成度），论坛/心悦为派生渠道不计入。
+# 需要手动扫码的主渠道（界面主卡片按此顺序展示），论坛/心悦为派生渠道不计入。
 PRIMARY_QR_CHANNELS = ("qq", "djc", "helper")
 # 渠道行右侧直接显示可执行动作，避免只放「…」图标让人以为没有登录入口。
 CHANNEL_ACTION_LABELS = {
@@ -203,13 +203,6 @@ def channel_action(key: str) -> tuple[str, str]:
 def channel_purpose(key: str) -> str:
     """渠道用途说明（新手据此判断该扫哪个码）。"""
     return CHANNEL_PURPOSES.get(key, "")
-
-
-def channel_step_no(key: str) -> str:
-    """三个主码的引导序号（①②③）；派生/其他渠道返回空串。"""
-    if key in PRIMARY_QR_CHANNELS:
-        return "①②③"[PRIMARY_QR_CHANNELS.index(key)]
-    return ""
 
 
 @dataclass

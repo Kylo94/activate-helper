@@ -711,13 +711,15 @@ def test_login_channel_order_primary_qr_first() -> None:
     assert order.index("helper") < order.index("xinyue")
 
 
-def test_primary_qr_channels_and_step_numbers() -> None:
+def test_primary_qr_channels_without_step_numbers() -> None:
     assert services.PRIMARY_QR_CHANNELS == ("qq", "djc", "helper")
-    assert services.channel_step_no("qq") == "①"
-    assert services.channel_step_no("djc") == "②"
-    assert services.channel_step_no("helper") == "③"
-    assert services.channel_step_no("bbs") == ""
-    assert services.channel_step_no("xinyue") == ""
+    # 登录渠道卡片不再在标题前加 ①②③ 数字序号
+    assert not hasattr(services, "channel_step_no")
+    from app.ui.pages import accounts_page
+
+    source = Path(accounts_page.__file__).read_text(encoding="utf-8")
+    assert "channel_step_no" not in source
+    assert "render_card(\n                        title=st.label," in source
 
 
 def test_channel_purpose_covers_all_channels() -> None:

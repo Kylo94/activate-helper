@@ -8,7 +8,7 @@ DNF「蚊子腿」活动领取助手。把多账号、登录态、活动执行�
 
 > 图标为爪印 + 对勾徽章，寓意「一键领取」。图标资源由 `packaging/render_icon.py` 用纯标准库生成 PNG/ICO/ICNS（不依赖第三方绘图库，CI 构建前自动重新生成），`src/app/assets/icon.svg` 为等形矢量源。
 
-当前版本：`6.1.10`
+当前版本：`6.1.11`
 
 ## 主要特性
 
@@ -57,6 +57,7 @@ uv run python -m app.cli ui --show  # Web UI 启动后自动打开浏览器；�
 | [活动日期与时间窗](docs/activity-dates.md) | 时间窗判定规则与实时活动清单查询方式 |
 | [活动配置编辑器使用教程](docs/activity-editor.md) | 从零新建活动的逐步示例 |
 | [活动生成记录](docs/activity-generation/) | 各活动从链接到脚本的完整逆向、接口与验证记录 |
+| [活动通用化架构调研](docs/activity-architecture-research.md) | 现有活动与活动脚本的边界分析、通用架构与活动生成流水线建议 |
 | [架构说明](docs/architecture.md) | 目录结构与一次运行的调用链 |
 | [定时执行指南](docs/scheduling.md) | 内置 schedule、systemd、系统 cron 与 Docker ofelia 定时执行 |
 | [打包与发布](docs/packaging.md) | 精简版打包、Docker 镜像、Release 触发方式 |

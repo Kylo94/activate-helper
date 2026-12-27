@@ -205,16 +205,16 @@ LOGIN_GUIDE_INTRO = (
 # 每个扫码用途与「本机/联网」边界，逐条列清，避免新手分不清该扫哪个码。
 LOGIN_GUIDE_SECTIONS: tuple[tuple[str, str, str], ...] = (
     (
-        "① QQ 主态扫码",
+        "QQ 主态扫码",
         "AMS/小酱油等活动的登录基础；失效只拦依赖 skey 的活动，不影响论坛/道聚城签到。",
         "本机生成二维码，凭证存本机",
     ),
     (
-        "② 道聚城 QC 登录",
+        "道聚城 QC 登录",
         "道聚城活动与角色查询必需；心悦凭证随此登录自动补齐。",
         "本机扫码，凭证存本机",
     ),
-    ("③ 助手扫码", "编年史、心悦周礼包等活动必需。", "本机扫码，凭证存本机"),
+    ("助手扫码", "编年史、心悦周礼包等活动必需。", "本机扫码，凭证存本机"),
     (
         "DNF 论坛",
         "论坛签到用；通常由 QQ 主态登录后自动补齐，一般无需手动扫。",
@@ -540,14 +540,12 @@ def render(settings: Settings) -> None:
                         icon_name = "check_circle" if st.ready else "radio_button_unchecked"
                         icon_color = "positive" if st.ready else "grey"
                     purpose = services.channel_purpose(st.key)
-                    step_no = services.channel_step_no(st.key)
-                    name = f"{step_no} {st.label}" if step_no else st.label
                     actions = [
                         (btn_label, btn_icon, handler)
                         for btn_label, btn_icon, handler in primary_channel_buttons(st.key)
                     ]
                     render_card(
-                        title=name,
+                        title=st.label,
                         ready=st.ready,
                         purpose=purpose,
                         actions=actions,
