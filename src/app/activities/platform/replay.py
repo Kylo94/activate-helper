@@ -1,0 +1,213 @@
+"""离线回放（实验）：用录制样本驱动生成的定义，不发出真实请求。
+
+``replay_activity`` 复用正式步骤引擎与 ``ConfiguredHttpClient``，只把传输层
+替换为 ``ReplayHttp``（按 URL/方法/参数匹配录制响应）。支持两种模式：
+
+- 默认完整回放：查询与领取都执行；
+- ``readonly_only=True``：只读试跑，``op`` 写操作记为跳过（仅 query 与声明了
+  ``readonly: true`` 的请求执行）。
+
+这使「生成的活动定义是否可用」可以在不冒真实领奖风险的情况下验证。
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+from dataclasses import dataclass, field
+from types import SimpleNamespace
+from typing import Any
+
+from app.activities import configured_ide as engine
+from app.activities.config_loader import validate_config_data
+from app.activities.errors import ActivityError
+from app.activities.http_client import ConfiguredHttpClient, context_variables
+
+
+@dataclass
+class ReplayResult:
+    ok: bool
+    message: str
+    details: list[str] = field(default_factory=list)
+    variables: dict[str, Any] = field(default_factory=dict)
+    trace: list[dict[str, Any]] = field(default_factory=list)
+    skipped: bool = False
+    kind: str = ""
+
+
+def _normalize_params(params: Any) -> dict[str, str]:
+    if not isinstance(params, dict):
+        return {}
+    return {str(key): str(value) for key, value in params.items()}
+
+
+class ReplayHttp:
+    """按录制样本回放响应；找不到匹配样本时抛 ``ActivityError``。"""
+
+    def __init__(self, calls: list[dict[str, Any]]) -> None:
+        self._calls = [dict(call) for call in calls]
+        self._used = [False] * len(self._calls)
+        self.calls: list[dict[str, Any]] = []
+
+    def _consume(
+        self, method: str, url: str, params: Any = None
+    ) -> dict[str, Any]:
+        wanted = _normalize_params(params)
+        for index, call in enumerate(self._calls):
+            if self._used[index]:
+                continue
+            if str(call.get("url") or "") != url:
+                continue
+            recorded_method = str(call.get("method") or "").upper()
+            if recorded_method and recorded_method != method:
+                continue
+            recorded_params = _normalize_params(call.get("params"))
+            if recorded_params and wanted and not all(
+                wanted.get(key) == value for key, value in recorded_params.items()
+            ):
+                continue
+            self._used[index] = True
+            self.calls.append(
+                {"method": method, "url": url, "params": _normalize_params(params)}
+            )
+            return call
+        raise ActivityError(f"回放样本缺少匹配响应: {method} {url}")
+
+    def _response_json(self, call: dict[str, Any]) -> dict[str, Any]:
+        response = call.get("response")
+        if isinstance(response, dict):
+            return response
+        if isinstance(response, str):
+            try:
+                parsed = json.loads(response)
+            except ValueError:
+                return {"raw": response}
+            if isinstance(parsed, dict):
+                return parsed
+            return {"raw": response}
+        return {"raw": ""}
+
+    def _response_text(self, call: dict[str, Any]) -> str:
+        if "text" in call and call["text"] is not None:
+            return str(call["text"])
+        response = call.get("response")
+        if isinstance(response, str):
+            return response
+        return json.dumps(response or {}, ensure_ascii=False)
+
+    def get_json(self, url: str, params: Any = None, **_kwargs: Any) -> dict[str, Any]:
+        return self._response_json(self._consume("GET", url, params))
+
+    def get_text(self, url: str, params: Any = None, **_kwargs: Any) -> str:
+        return self._response_text(self._consume("GET_TEXT", url, params))
+
+    def post_form(self, url: str, data: Any = None, **_kwargs: Any) -> dict[str, Any]:
+        return self._response_json(self._consume("POST_FORM", url, data))
+
+    def post_form_text(self, url: str, data: Any = None, **_kwargs: Any) -> str:
+        return self._response_text(self._consume("POST_FORM_TEXT", url, data))
+
+    def post_json(
+        self, url: str, json: Any = None, params: Any = None, **_kwargs: Any
+    ) -> dict[str, Any]:
+        return self._response_json(self._consume("POST_JSON", url, params))
+
+    def close(self) -> None:
+        pass
+
+
+def replay_activity(
+    config: dict[str, Any],
+    fixture: dict[str, Any] | list[dict[str, Any]],
+    *,
+    credentials: dict[str, str] | None = None,
+    variables: dict[str, Any] | None = None,
+    readonly_only: bool = False,
+) -> ReplayResult:
+    """离线回放一份活动定义；``fixture`` 可传 ``{"calls": [...]}`` 或 calls 列表。"""
+    raw_calls = fixture.get("calls") if isinstance(fixture, dict) else fixture
+    calls = [dict(call) for call in (raw_calls or [])]
+    resolved = validate_config_data(copy.deepcopy(config), "回放配置")
+    creds = {
+        str(key): f"replay-{key}"
+        for key in (resolved.get("required_credentials") or [])
+        if str(key)
+    }
+    creds.update(credentials or {})
+    http = ReplayHttp(calls)
+    ctx = SimpleNamespace(
+        account=SimpleNamespace(id=1, name="回放账号"),
+        uin="o123456",
+        skey="replay_skey",
+        openid="replay_openid",
+        access_token="replay_token",
+        cookies="",
+        djc_skey="",
+        credentials=creds,
+        device_id="replay-device",
+        http=http,
+        platform="qq",
+        timezone="Asia/Shanghai",
+    )
+    variables_map = context_variables(ctx, "replay")
+    if isinstance(fixture, dict) and isinstance(fixture.get("variables"), dict):
+        variables_map.update(fixture["variables"])
+    variables_map.update(variables or {})
+    details: list[str] = []
+    trace: list[dict[str, Any]] = []
+    client = ConfiguredHttpClient(
+        ctx=ctx,  # type: ignore[arg-type]
+        requests=resolved.get("requests") or {},
+        variables=variables_map,
+        details=details,
+        trace=trace,
+    )
+    label = "（只读试跑）" if readonly_only else ""
+    try:
+        windows = engine._active_windows(resolved, ctx.timezone)
+        if not windows:
+            return ReplayResult(
+                True,
+                "当前不在活动开放时间，跳过",
+                details=details,
+                variables=variables_map,
+                trace=trace,
+                skipped=True,
+                kind="not_open",
+            )
+        for window_vars in windows:
+            variables_map.update(window_vars)
+            client.set_variables(variables_map)
+            engine._execute_steps(
+                resolved["steps"],
+                variables_map,
+                client,
+                details,
+                readonly_only=readonly_only,
+            )
+    except engine._SkipActivity as exc:
+        return ReplayResult(
+            True,
+            str(exc),
+            details=details,
+            variables=variables_map,
+            trace=trace,
+            skipped=True,
+        )
+    except ActivityError as exc:
+        return ReplayResult(
+            False,
+            str(exc),
+            details=details,
+            variables=variables_map,
+            trace=trace,
+            kind=str(exc.kind),
+        )
+    name = str(resolved.get("name") or "活动")
+    return ReplayResult(
+        True,
+        f"{name}{label}回放完成",
+        details=details,
+        variables=variables_map,
+        trace=trace,
+    )

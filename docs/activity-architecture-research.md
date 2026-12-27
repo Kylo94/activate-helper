@@ -251,3 +251,17 @@ A 识别入口  →  B 判定平台  →  C 选定接口  →  D 生成 & 只读
 - `src/app/activities/milo_common.py` / `kazan_common.py` / `xinyue_wpe_common.py` / `start_common.py` / `wechat_acs_common.py`：待上收的平台逻辑
 - `src/app/ui/pages/activities_page.py`、`src/app/ui/form_editor.py`、`src/app/ui/script_guide.py`：现有编辑/调试/指南
 - `docs/activity-generation/*.md`：手工生成活动的真实成本样本
+
+---
+
+## 8. 实验分支进展（`experiment/activity-platform`）
+
+第一批 P0/P1 原型已在独立分支落地，入口见
+[`experiments/activity_platform/README.md`](../experiments/activity_platform/README.md)：
+
+- **连接器注册表**：`app/activities/platform/connectors.py`（9 个平台，按 URL 识别并声明凭证/默认认证/是否需浏览器）；
+- **模板继承**：`platform/templates.py` + `template_library/*.json`，定义写 `extends` 即可继承公共字段，`request_defaults` 自动补给每个请求；
+- **步骤原语**：`assert`、`while`、`readonly_only` 只读试跑已加入步骤机，既有定义行为不变；
+- **生成向导**：`platform/wizard.py` 从录制样本生成带 `extends` 的定义草稿（分类查询/领取、推断成功判定与提取字段、自动生成断言）；
+- **离线回放**：`platform/replay.py` 用录制样本驱动生成的定义，不发出真实请求；
+- 演示：`uv run python experiments/activity_platform/demo.py`。该分支不改 `master`、不改版本号、不发布热更新。

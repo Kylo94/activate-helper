@@ -1,0 +1,514 @@
+"""活动通用化架构实验测试：连接器、模板继承、断言/条件循环、只读回放与生成向导。"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from app.activities import configured_ide as engine
+from app.activities.config_loader import validate_config_data
+from app.activities.errors import ActivityError, ErrorKind
+from app.activities.platform import connectors, templates, wizard
+from app.activities.platform.replay import replay_activity
+
+FIXTURE: dict[str, Any] = {
+    "calls": [
+        {
+            "label": "查询活动状态",
+            "url": "https://example.qq.com/activity/api/status",
+            "method": "GET",
+            "params": {"activity_id": "demo"},
+            "headers": {
+                "Referer": "https://example.qq.com/activity/demo/index.html",
+                "Cookie": "session=secret",
+            },
+            "response": {
+                "ret": 0,
+                "data": {"has_claim": 1, "points": 120, "nickname": "演示"},
+            },
+        },
+        {
+            "label": "领取奖励",
+            "url": "https://example.qq.com/activity/api/claim",
+            "method": "POST_FORM",
+            "params": {"activity_id": "demo"},
+            "headers": {"Authorization": "Bearer secret"},
+            "response": {"ret": 0, "msg": "领取成功"},
+        },
+    ]
+}
+
+
+class RecordingClient:
+    """记录 op 调用并按 flow 返回预设响应。"""
+
+    def __init__(self, responses: dict[str, dict[str, Any]] | None = None) -> None:
+        self.responses = responses or {}
+        self.calls: list[tuple[str, dict[str, str]]] = []
+        self.details: list[str] = []
+
+    def op(
+        self, flow_id: str, label: str, extra: dict[str, str] | None = None
+    ) -> dict[str, Any]:
+        self.calls.append((flow_id, dict(extra or {})))
+        return self.responses.get(flow_id, {"ret": 0})
+
+    def op_expect_done(
+        self,
+        flow_id: str,
+        label: str,
+        done_detail: str,
+        already_detail: str,
+        extra: dict[str, str] | None = None,
+    ) -> None:
+        self.op(flow_id, label, extra)
+        self.details.append(done_detail)
+
+
+def test_detect_maps_domains_to_platform_connectors() -> None:
+    cases = {
+        "https://comm.ams.game.qq.com/ide/api": "ide",
+        "https://x6m5.ams.game.qq.com/ams/ame/amesvr": "milo",
+        "https://dnf.qq.com/cp/a20260000demo/index.html": "milo",
+        "https://my.start.qq.com/capi/paas/flow": "start",
+        "https://agw.xinyue.qq.com/amp2.WPESrv/WPEIndex": "xinyue_wpe",
+        "https://kazan-api.qq.com/kazan-act/api/role": "kazan",
+        "https://game.weixin.qq.com/cgi-bin/gameacsplatformwap": "wechat_acs",
+        "https://dnf.gamebbs.qq.com/home.php": "forum",
+        "https://bbs.colg.cn/": "colg",
+        "https://example.com/api": "generic",
+    }
+    for url, expected in cases.items():
+        assert connectors.detect(url).name == expected, url
+    colg = connectors.get("colg")
+    assert colg is not None and colg.requires_browser is True
+
+
+def test_connectors_expose_credentials_and_defaults() -> None:
+    start = connectors.get("start")
+    assert start is not None
+    assert start.credentials == ("start_token",)
+    assert start.default_auth == "start"
+    assert start.request_defaults["method"] == "POST_JSON"
+    forum = connectors.get("forum")
+    assert forum is not None
+    assert forum.request_defaults["headers"]["Cookie"] == "{bbs_cookie}"
+    xinyue = connectors.get("xinyue_wpe")
+    assert xinyue is not None
+    assert xinyue.credentials == ("xy_openid", "xy_token")
+    assert {"generic", "ide", "milo", "forum", "colg"} <= set(connectors.names())
+
+
+def test_resolve_extends_deep_merges_and_applies_request_defaults(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "base.json").write_text(
+        json.dumps(
+            {
+                "engine": "http",
+                "required_credentials": ["base_cred"],
+                "request_defaults": {
+                    "headers": {"User-Agent": "UA", "X-Base": "1"}
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "mid.json").write_text(
+        json.dumps(
+            {
+                "extends": "base",
+                "request_defaults": {"headers": {"Referer": "https://ref"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "child.json").write_text(
+        json.dumps(
+            {
+                "extends": "mid",
+                "code": "demo_template",
+                "name": "演示",
+                "requests": {
+                    "one": {"url": "https://x.test/one", "headers": {"X-One": "2"}},
+                    "two": {"url": "https://x.test/two", "method": "POST"},
+                },
+                "steps": [{"label": "步骤", "flow_id": "one"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    child = json.loads((tmp_path / "child.json").read_text(encoding="utf-8"))
+    merged = templates.resolve_config(child, template_dir=tmp_path)
+    assert "extends" not in merged
+    assert "request_defaults" not in merged
+    assert merged["engine"] == "http"
+    assert merged["required_credentials"] == ["base_cred"]
+    one = merged["requests"]["one"]
+    two = merged["requests"]["two"]
+    assert one["headers"] == {
+        "User-Agent": "UA",
+        "X-Base": "1",
+        "Referer": "https://ref",
+        "X-One": "2",
+    }
+    assert two["method"] == "POST"
+    assert two["headers"]["Referer"] == "https://ref"
+    assert two["headers"]["User-Agent"] == "UA"
+
+
+def test_resolve_extends_reports_cycle_and_missing_template(tmp_path: Path) -> None:
+    (tmp_path / "a.json").write_text(
+        json.dumps({"extends": "b"}), encoding="utf-8"
+    )
+    (tmp_path / "b.json").write_text(
+        json.dumps({"extends": "a"}), encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="循环引用"):
+        templates.resolve_config(
+            {"extends": "a", "code": "x"}, template_dir=tmp_path
+        )
+    with pytest.raises(ValueError, match="模板不存在"):
+        templates.resolve_config({"extends": "nope"}, template_dir=tmp_path)
+
+
+def test_builtin_templates_resolve_and_validate() -> None:
+    available = set(templates.list_templates())
+    assert {
+        "generic_http",
+        "forum_cookie",
+        "milo_activity",
+        "start_activity",
+        "xinyue_wpe",
+        "ide_activity",
+    } <= available
+    config = validate_config_data(
+        {
+            "code": "demo_milo",
+            "name": "演示",
+            "extends": "milo_activity",
+            "requests": {
+                "q": {"url": "https://x6m5.ams.game.qq.com/ams/ame/amesvr"}
+            },
+            "steps": [
+                {
+                    "kind": "query",
+                    "flow_id": "q",
+                    "label": "查询",
+                    "extract": {
+                        "ret": {"path": "ret", "type": "int", "default": 0}
+                    },
+                }
+            ],
+        }
+    )
+    assert "extends" not in config
+    assert "request_defaults" not in config
+    spec = config["requests"]["q"]
+    assert spec["method"] == "POST_FORM"
+    assert spec["auth"] == "milo"
+    assert "User-Agent" in spec["headers"]
+
+
+def test_forum_template_injects_cookie_and_credential_requirement() -> None:
+    config = validate_config_data(
+        {
+            "code": "demo_forum",
+            "name": "论坛演示",
+            "extends": "forum_cookie",
+            "requests": {"q": {"url": "https://dnf.gamebbs.qq.com/plugin.php"}},
+            "steps": [{"kind": "op", "flow_id": "q", "label": "领取"}],
+        }
+    )
+    assert config["required_credentials"] == ["bbs_cookie"]
+    headers = config["requests"]["q"]["headers"]
+    assert headers["Cookie"] == "{bbs_cookie}"
+    assert headers["Referer"] == "https://dnf.gamebbs.qq.com/"
+
+
+def test_validation_rules_for_assert_and_while() -> None:
+    base: dict[str, Any] = {
+        "code": "demo_kinds",
+        "name": "演示",
+        "engine": "http",
+        "requests": {"q": {"url": "https://example.qq.com/q"}},
+    }
+    with pytest.raises(ValueError, match="assert 步骤缺少 when"):
+        validate_config_data(
+            {**base, "steps": [{"kind": "assert", "label": "断言"}]}
+        )
+    with pytest.raises(ValueError, match="while 步骤缺少 steps"):
+        validate_config_data(
+            {
+                **base,
+                "steps": [
+                    {"kind": "while", "label": "循环", "when": {"a": 1}}
+                ],
+            }
+        )
+    with pytest.raises(ValueError, match="max_iterations"):
+        validate_config_data(
+            {
+                **base,
+                "steps": [
+                    {
+                        "kind": "while",
+                        "label": "循环",
+                        "when": {"a": 1},
+                        "max_iterations": 0,
+                        "steps": [{"label": "请求", "flow_id": "q"}],
+                    }
+                ],
+            }
+        )
+    config = validate_config_data(
+        {
+            **base,
+            "steps": [
+                {
+                    "kind": "assert",
+                    "label": "断言",
+                    "when": {"a": 1},
+                    "category": "not_eligible",
+                },
+                {
+                    "kind": "while",
+                    "label": "循环",
+                    "when": {"a": 1},
+                    "max_iterations": 3,
+                    "steps": [{"label": "请求", "flow_id": "q"}],
+                },
+            ],
+        }
+    )
+    assert [step["kind"] for step in config["steps"]] == ["assert", "while"]
+
+
+def test_assert_step_passes_and_fails_with_category() -> None:
+    client = RecordingClient()
+    details: list[str] = []
+    engine._execute_steps(
+        [
+            {
+                "kind": "assert",
+                "label": "检查状态",
+                "when": {"status": 1},
+                "detail": "状态正常",
+            }
+        ],
+        {"status": 1},
+        client,
+        details,
+    )
+    assert "状态正常" in details
+    assert client.calls == []
+    with pytest.raises(ActivityError) as excinfo:
+        engine._execute_steps(
+            [
+                {
+                    "kind": "assert",
+                    "label": "检查资格",
+                    "when": {"status": 2},
+                    "message": "状态 {status} 不可领取",
+                    "category": "not_eligible",
+                }
+            ],
+            {"status": 1},
+            client,
+            details,
+        )
+    assert excinfo.value.kind is ErrorKind.NOT_ELIGIBLE
+    assert "状态 1 不可领取" in str(excinfo.value)
+
+
+def test_while_loops_until_condition_false_and_respects_max() -> None:
+    class PagingClient(RecordingClient):
+        def __init__(self) -> None:
+            super().__init__()
+            self.page = 1
+
+        def op(
+            self, flow_id: str, label: str, extra: dict[str, str] | None = None
+        ) -> dict[str, Any]:
+            self.calls.append((flow_id, dict(extra or {})))
+            self.page += 1
+            return {"ret": 0, "page": self.page}
+
+    steps = [
+        {
+            "kind": "while",
+            "label": "翻页查询",
+            "when": [{"var": "page", "op": "lt", "value": 3}],
+            "max_iterations": 10,
+            "steps": [
+                {
+                    "kind": "query",
+                    "flow_id": "q",
+                    "label": "查询第 {page} 页",
+                    "extract": {"page": {"path": "page", "type": "int"}},
+                }
+            ],
+        }
+    ]
+    client = PagingClient()
+    variables: dict[str, Any] = {"page": 1}
+    engine._execute_steps(steps, variables, client, [])
+    assert [call[0] for call in client.calls] == ["q", "q"]
+    assert variables["page"] == 3
+    assert "index" not in variables
+
+    limited_client = PagingClient()
+    limited = [{**steps[0], "max_iterations": 1}]
+    engine._execute_steps(limited, {"page": 1}, limited_client, [])
+    assert len(limited_client.calls) == 1
+
+
+def test_readonly_only_skips_op_writes_and_runs_queries() -> None:
+    class ReadonlyClient(RecordingClient):
+        def is_readonly(self, flow_id: str) -> bool:
+            return flow_id == "probe"
+
+    client = ReadonlyClient({"q": {"ret": 0, "x": 5}})
+    details: list[str] = []
+    steps = [
+        {
+            "kind": "query",
+            "flow_id": "q",
+            "label": "查询",
+            "extract": {"x": {"path": "x", "type": "int"}},
+        },
+        {"kind": "op", "flow_id": "claim", "label": "领取"},
+        {"kind": "op", "flow_id": "probe", "label": "只读接口"},
+        {"kind": "op", "flow_id": "manual", "label": "手动只读", "readonly": True},
+    ]
+    engine._execute_steps(steps, {}, client, details, readonly_only=True)
+    assert [call[0] for call in client.calls] == ["q", "probe", "manual"]
+    assert any("只读试跑：跳过写操作" in item for item in details)
+
+
+def test_wizard_builds_draft_from_recorded_calls() -> None:
+    draft = wizard.draft_from_fixture(FIXTURE, "demo_wizard", "向导演示活动")
+    assert draft["extends"] == "generic_http"
+    assert set(draft["requests"]) == {"query", "claim"}
+    query = draft["requests"]["query"]
+    assert query["ok_field"] == "ret"
+    assert query["ok_values"] == [0]
+    assert query["readonly"] is True
+    assert "Cookie" not in query["headers"]
+    assert query["headers"]["Referer"].endswith("index.html")
+    claim = draft["requests"]["claim"]
+    assert claim["readonly"] is False
+    assert "Authorization" not in claim["headers"]
+
+    kinds = [step["kind"] for step in draft["steps"]]
+    assert kinds == ["query", "assert", "op"]
+    extract = draft["steps"][0]["extract"]
+    assert extract["data_has_claim"] == {"path": "data.has_claim", "type": "int"}
+    assert extract["data_points"]["type"] == "int"
+    assert draft["steps"][2]["expect_done"] is True
+
+    resolved = validate_config_data(draft)
+    assert "User-Agent" in resolved["requests"]["query"]["headers"]
+    assert "extends" not in resolved
+
+
+def test_replay_runs_readonly_then_full_offline() -> None:
+    draft = wizard.draft_from_fixture(FIXTURE, "demo_wizard", "向导演示活动")
+    readonly = replay_activity(draft, FIXTURE, readonly_only=True)
+    assert readonly.ok is True, readonly.message
+    assert any("只读试跑" in item for item in readonly.details)
+    assert [item["flow_id"] for item in readonly.trace] == ["query"]
+
+    full = replay_activity(draft, FIXTURE)
+    assert full.ok is True, full.message
+    assert [item["flow_id"] for item in full.trace] == ["query", "claim"]
+    assert any("领取奖励完成" in item for item in full.details)
+
+
+def test_replay_reports_missing_sample_clearly() -> None:
+    draft = wizard.draft_from_fixture(FIXTURE, "demo_wizard", "向导演示活动")
+    missing_claim = replay_activity(draft, {"calls": FIXTURE["calls"][:1]})
+    assert missing_claim.ok is False
+    assert "回放样本缺少匹配响应" in missing_claim.message
+
+
+def test_replay_fills_required_credentials_for_template() -> None:
+    config = {
+        "code": "demo_forum",
+        "name": "论坛演示",
+        "extends": "forum_cookie",
+        "requests": {
+            "q": {
+                "url": "https://dnf.gamebbs.qq.com/plugin.php",
+                "method": "GET_TEXT",
+                "params": {"id": "demo"},
+                "text_mode": "regex",
+                "regex": {"token": "token=(\\w+)"},
+                "ok_field": "token",
+                "ok_values": ["__nonempty__"],
+            }
+        },
+        "steps": [
+            {
+                "kind": "query",
+                "flow_id": "q",
+                "label": "读取 token",
+                "extract": {"token": {"path": "token", "type": "str"}},
+            }
+        ],
+    }
+    fixture = [
+        {
+            "url": "https://dnf.gamebbs.qq.com/plugin.php",
+            "method": "GET_TEXT",
+            "params": {"id": "demo"},
+            "text": "token=abc123",
+        }
+    ]
+    result = replay_activity(config, fixture)
+    assert result.ok is True, result.message
+    assert result.variables["token"] == "abc123"
+    assert result.variables["bbs_cookie"] == "replay-bbs_cookie"
+
+
+def test_wizard_rejects_empty_sample() -> None:
+    with pytest.raises(ValueError, match="至少需要一条"):
+        wizard.build_draft("demo", "演示", [])
+
+
+def test_experiment_demo_fixture_is_valid() -> None:
+    fixture_path = (
+        Path(__file__).resolve().parents[1]
+        / "experiments"
+        / "activity_platform"
+        / "sample_activity.json"
+    )
+    fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
+    draft = wizard.draft_from_fixture(fixture, "demo", "演示")
+    readonly = replay_activity(draft, fixture, readonly_only=True)
+    assert readonly.ok is True, readonly.message
+    assert len(readonly.trace) == 1
+
+
+def test_experiment_forum_example_uses_template_instead_of_repeating_headers() -> None:
+    example_path = (
+        Path(__file__).resolve().parents[1]
+        / "experiments"
+        / "activity_platform"
+        / "example_forum_definition.json"
+    )
+    example = json.loads(example_path.read_text(encoding="utf-8"))
+    resolved = validate_config_data(example)
+    assert resolved["engine"] == "http"
+    assert resolved["required_credentials"] == ["bbs_cookie"]
+    for name in ("home", "signin"):
+        headers = resolved["requests"][name]["headers"]
+        assert headers["Cookie"] == "{bbs_cookie}"
+        assert headers["Referer"] == "https://dnf.gamebbs.qq.com/"
+        assert "Chrome/" in headers["User-Agent"]
+    assert "Cookie" not in example["requests"]["home"].get("headers", {})
+    assert example["requests"]["signin"]["params"]["formhash"] == "{formhash}"
+

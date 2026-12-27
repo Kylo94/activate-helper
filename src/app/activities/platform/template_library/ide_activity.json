@@ -1,0 +1,5 @@
+{
+  "template_description": "IDE 网关活动模板：engine=ide，步骤以 flow_id 调用 AMS IDE，角色绑定默认软模式。",
+  "engine": "ide",
+  "optional_role": true
+}

@@ -1,0 +1,42 @@
+{
+  "page_url": "https://example.qq.com/activity/demo/index.html",
+  "calls": [
+    {
+      "label": "查询活动状态",
+      "url": "https://example.qq.com/activity/api/status",
+      "method": "GET",
+      "params": {
+        "activity_id": "demo"
+      },
+      "headers": {
+        "Referer": "https://example.qq.com/activity/demo/index.html",
+        "Cookie": "session=recorded-secret-should-not-be-copied"
+      },
+      "response": {
+        "ret": 0,
+        "msg": "ok",
+        "data": {
+          "has_claim": 1,
+          "points": 120,
+          "nickname": "演示"
+        }
+      }
+    },
+    {
+      "label": "领取奖励",
+      "url": "https://example.qq.com/activity/api/claim",
+      "method": "POST_FORM",
+      "params": {
+        "activity_id": "demo",
+        "source": "web"
+      },
+      "headers": {
+        "Referer": "https://example.qq.com/activity/demo/index.html"
+      },
+      "response": {
+        "ret": 0,
+        "msg": "领取成功"
+      }
+    }
+  ]
+}

@@ -160,6 +160,11 @@ class ConfiguredHttpClient:
         """在窗口切换/变量更新后替换渲染上下文。"""
         self.variables = variables
 
+    def is_readonly(self, flow_id: str) -> bool:
+        """该请求是否声明为只读；只读试跑据此决定是否跳过写操作。"""
+        spec = self.requests.get(flow_id) or {}
+        return spec.get("readonly") is True
+
     def _headers(self, auth: str, appid: str | None = None) -> dict[str, str]:
         ctx = self.ctx
         if auth == "skey":

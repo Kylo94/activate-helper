@@ -25,6 +25,8 @@ KINDS = {
     "foreach": "遍历 foreach",
     "branch": "分支 branch",
     "set": "计算 set",
+    "assert": "断言 assert",
+    "while": "条件循环 while",
 }
 ENGINES = {"ide": "腾讯 IDE 网关", "http": "HTTP 请求"}
 METHODS = {m: m for m in ["GET", "GET_TEXT", "POST_FORM", "POST_FORM_TEXT", "POST_JSON"]}
@@ -447,6 +449,18 @@ def step_fields(
             ui.label("🧮 变量计算 set").classes("ah-form-subtitle")
             kv_editor(ui.element("div").classes("w-full"), ensure_dict(step, "set"), changed)
 
+        if kind == "assert":
+            ui.input("断言失败提示", value=as_text(step.get("message", ""))).on_value_change(
+                lambda e: put(step, "message", e.value, changed)
+            )
+
+        if kind == "while":
+            ui.number(
+                "最大迭代次数", value=float(step.get("max_iterations") or 10), min=1, max=100
+            ).on_value_change(
+                lambda e: put(step, "max_iterations", int(e.value or 1), changed)
+            )
+
         ui.label("🔀 执行条件 when").classes("ah-form-subtitle")
         when_editor(ui.element("div").classes("w-full"), step, changed)
 
@@ -475,7 +489,7 @@ def step_fields(
             lambda e: put(step, "else_detail", e.value, changed)
         )
 
-        if kind in ("repeat", "foreach"):
+        if kind in ("repeat", "foreach", "while"):
             ui.label("↻ 循环体子步骤").classes("ah-form-subtitle")
             render_steps(
                 ui.element("div").classes("ah-substeps w-full"),

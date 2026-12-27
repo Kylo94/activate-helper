@@ -22,7 +22,26 @@ DEFINITIONS_DIR = Path(
     or (user_data_dir() / "definitions" if is_frozen() else BUILTIN_DEFINITIONS_DIR)
 ).resolve()
 
-_STEP_KINDS = {"op", "query", "skip", "repeat", "foreach", "branch", "set"}
+_STEP_KINDS = {
+    "op",
+    "query",
+    "skip",
+    "repeat",
+    "foreach",
+    "branch",
+    "set",
+    "assert",
+    "while",
+}
+_ERROR_CATEGORIES = {
+    "already_done",
+    "login_invalid",
+    "risk_control",
+    "not_eligible",
+    "server",
+    "network",
+    "internal",
+}
 
 # 用户目录里记录「由客户端复制来的内置定义种子」的清单（非 .json，避免被当作定义加载）。
 _SEED_MANIFEST = ".builtin_seed"
@@ -209,6 +228,27 @@ def _validate_steps(steps: Any, label: str) -> None:
             if step.get("else"):
                 _validate_steps(step["else"], label)
             continue
+        if kind == "while":
+            if not step.get("when"):
+                raise ValueError(f"活动配置 {label} 的 while 步骤缺少 when 条件")
+            if not step.get("steps"):
+                raise ValueError(f"活动配置 {label} 的 while 步骤缺少 steps")
+            _validate_steps(step.get("steps"), label)
+            limit = step.get("max_iterations", 10)
+            if not isinstance(limit, int) or not 1 <= limit <= 100:
+                raise ValueError(
+                    f"活动配置 {label} 的 while max_iterations 必须是 1~100 的整数"
+                )
+            continue
+        if kind == "assert":
+            if not step.get("when"):
+                raise ValueError(f"活动配置 {label} 的 assert 步骤缺少 when 条件")
+            category = step.get("category")
+            if category and category not in _ERROR_CATEGORIES:
+                raise ValueError(
+                    f"活动配置 {label} 的 assert category 不支持: {category}"
+                )
+            continue
         if kind == "set" and not isinstance(step.get("set"), dict):
             raise ValueError(f"活动配置 {label} 的 set 步骤缺少 set 映射")
         # op/query 凭 flow_id 定位（HTTP 步骤用它引用 requests 里的请求定义）；
@@ -234,7 +274,15 @@ def _validate_requests(requests: Any, label: str) -> None:
 
 
 def validate_config_data(data: Any, label: str = "配置") -> dict[str, Any]:
-    """校验一份已解析的活动配置（UI 保存前与加载时共用同一套规则）。"""
+    """校验一份已解析的活动配置（UI 保存前与加载时共用同一套规则）。
+
+    含 ``extends`` 的定义先按实验模板库展开（见 ``platform/templates.py``），
+    展开后的配置不再带模板字段；不含 ``extends`` 的定义行为与之前一致。
+    """
+    if isinstance(data, dict) and "extends" in data:
+        from app.activities.platform.templates import resolve_config
+
+        data = resolve_config(data)
     if not isinstance(data, dict):
         raise ValueError(f"活动配置 {label} 必须是 JSON 对象")
     for key in ("code", "name", "engine"):
