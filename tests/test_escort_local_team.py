@@ -14,6 +14,7 @@ from app.activities.base import ActivityContext
 from app.config import Settings
 from app.models import GameAccount
 from app.services.role_binding import DnfRole
+from app.session_verify import STATUS_INVALID, STATUS_OK, SessionCheckResult
 
 
 class FakeHttp:
@@ -300,3 +301,36 @@ def test_bind_local_team_rejects_invalid_login_without_writes(
     assert 131103 not in env["http"][1].calls
     assert not env["cache"].exists()
     assert "xy_team_mode" not in env["creds"][1]
+
+
+def test_readiness_requires_qc_and_tickets_but_not_skey(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """心悦战场只依赖心悦票据与道聚城 QC，QQ 主态 skey 失效不拦截。"""
+    creds = {"xy_openid": "oid", "xy_token": "tok"}
+    monkeypatch.setattr(svc, "list_credentials", lambda aid, st: dict(creds))
+    monkeypatch.setattr(
+        svc,
+        "check_account_session",
+        lambda **_: SessionCheckResult(
+            qc_status=STATUS_OK, qc_detail="有效",
+            skey_status=STATUS_INVALID, skey_detail="失效",
+        ),
+    )
+    settings = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert svc._readiness(1, settings) == (True, "")
+
+    monkeypatch.setattr(
+        svc,
+        "check_account_session",
+        lambda **_: SessionCheckResult(
+            qc_status=STATUS_INVALID, qc_detail="失效",
+            skey_status=STATUS_OK, skey_detail="有效",
+        ),
+    )
+    ok, reason = svc._readiness(1, settings)
+    assert ok is False and "道聚城" in reason
+
+    creds.clear()
+    ok, reason = svc._readiness(1, settings)
+    assert ok is False and "心悦票据" in reason

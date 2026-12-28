@@ -2,7 +2,7 @@
   "code": "xinyue_escort",
   "name": "心悦战场",
   "description": "AI 生成：心悦战场自动完成三档运镖、队伍幸运加成、抽奖券抽奖与队伍查询；需心悦票据 xy_openid/xy_token 与道聚城绑定角色，无需抓包密文。",
-  "manual_notes": "活动原名：荣耀镖局，现更名为心悦战场。三档运镖每日只能完成一档，运镖次数/疲劳与队伍需游戏内或心悦页面配合；组队模式读取账号凭证 xy_team_mode（off=个人运镖；manual=使用 xy_team_code 队伍 ID 或自动建队；local_leader=自动建队并写入本地队伍缓存，队友自动按缓存加入；local_member=自动从本地队伍缓存读取队长队伍 ID 加入，也可手填 xy_team_code）。",
+  "manual_notes": "活动原名：荣耀镖局，现更名为心悦战场。三档运镖每日只能完成一档，运镖次数/疲劳与队伍需游戏内或心悦页面配合；组队模式读取账号凭证 xy_team_mode（off=个人运镖；manual=使用 xy_team_code 队伍 ID 或自动建队；local_leader=自动建队并写入本地队伍缓存，队友自动按缓存加入；local_member=自动从本地队伍缓存读取队长队伍 ID 加入，也可手填 xy_team_code）。每周队伍自动解散后无需重新绑定：每周先运行队长账号脚本会自动检测无队伍并重新建队、刷新队伍缓存，再运行队员账号脚本会自动按最新缓存加入。",
   "engine": "http",
   "url": "https://xinyue.qq.com/",
   "required_credentials": [
@@ -1205,7 +1205,7 @@
                   "op": "exists"
                 }
               ],
-              "else_detail": "队伍 ID 无效，改为尝试建队",
+              "else_detail": "队伍 ID 无效或已解散，跳过加入",
               "then": [
                 {
                   "kind": "op",
@@ -1267,7 +1267,7 @@
               "value": "local_member"
             }
           ],
-          "else_detail": "已加入队伍或等待队长建队，跳过建队",
+          "else_detail": "已加入队伍，或等待队长重新建队更新缓存（队员账号需先运行队长账号）",
           "then": [
             {
               "kind": "op",

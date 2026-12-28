@@ -78,11 +78,17 @@ def open_escort_dialog(
     saved_mode = creds.get(escort_team.KEY_MODE, escort_team.MODE_OFF) or escort_team.MODE_OFF
     if saved_mode not in _SAVED_MODES:
         saved_mode = escort_team.MODE_OFF
+    partner_id = str(creds.get(escort_team.KEY_PARTNER, "") or "").strip()
     team_code_value = (
         creds.get(escort_team.KEY_TEAM_CODE, "")
         if saved_mode == escort_team.MODE_MANUAL
         else ""
     )
+    cached_team_code = ""
+    if saved_mode == escort_team.MODE_LOCAL_LEADER:
+        cached_team_code = escort_team.read_team_cache(account_id)
+    elif saved_mode == escort_team.MODE_LOCAL_MEMBER and partner_id.isdigit():
+        cached_team_code = escort_team.read_team_cache(int(partner_id))
 
     guard = _DialogGuard()
     progress: deque[str] = deque()
@@ -201,6 +207,41 @@ def open_escort_dialog(
         ui.label("心悦票据：" + tickets_text).classes(
             "ah-badge ah-badge-positive" if tickets_ready else "ah-badge ah-badge-warning"
         )
+        ui.label(
+            "心悦战场只使用心悦票据与道聚城 QC，不依赖 QQ 主态 skey。"
+        ).classes("ah-muted text-caption q-mb-sm")
+
+        with ui.column().classes("w-full gap-1 q-mb-sm"):
+            if saved_mode == escort_team.MODE_LOCAL_LEADER:
+                partner_text = f"队友账号 #{partner_id}" if partner_id else "未指定队友"
+                ui.label(
+                    f"每周自动组队：已开启 · 当前是队长（{partner_text}）"
+                ).classes("ah-badge ah-badge-positive")
+                ui.label(
+                    "每周队伍会自动解散；解散后运行本账号脚本会自动重新建队并更新队伍缓存"
+                    f"（当前缓存：{cached_team_code or '暂无'}），队友随后运行会自动加入。"
+                ).classes("ah-muted text-caption")
+            elif saved_mode == escort_team.MODE_LOCAL_MEMBER:
+                leader_text = f"队长账号 #{partner_id}" if partner_id else "队长账号未指定"
+                ui.label(
+                    f"每周自动组队：已开启 · 当前是队员（{leader_text}）"
+                ).classes("ah-badge ah-badge-positive")
+                ui.label(
+                    "每周队伍解散后先运行队长账号（自动建队并更新缓存），"
+                    f"再运行本账号会自动按缓存加入（当前缓存：{cached_team_code or '暂无'}）。"
+                ).classes("ah-muted text-caption")
+            elif saved_mode == escort_team.MODE_MANUAL:
+                ui.label(
+                    f"组队模式：手动队伍 ID（{team_code_value or '未填写'}），不会自动建队/重组"
+                ).classes("ah-badge")
+            else:
+                ui.label("每周自动组队：未开启（当前为个人运镖）").classes(
+                    "ah-badge ah-badge-warning"
+                )
+                ui.label(
+                    "完成下方「绑定并组队」或把已有同队队友设为固定队后，"
+                    "每周运行脚本会自动检测队伍解散并重新组队。"
+                ).classes("ah-muted text-caption")
 
         with ui.row().classes("w-full items-center justify-between"):
             ui.label("当前队伍状态").classes("ah-section-title q-mt-md")
@@ -232,7 +273,10 @@ def open_escort_dialog(
         progress_timer = ui.timer(0.2, drain_progress)
 
         def render_bind_area(
-            candidates: list[EscortPartnerCandidate], *, in_team: bool = False
+            candidates: list[EscortPartnerCandidate],
+            *,
+            in_team: bool = False,
+            team_code: str = "",
         ) -> None:
             dynamic_controls.clear()
             bind_slot.clear()
@@ -244,9 +288,9 @@ def open_escort_dialog(
                 ready = [c for c in candidates if c.ready]
                 blocked = [c for c in candidates if not c.ready]
                 ui.label(
-                    "当前账号作为队长；点击下方按钮后会自动检测双方登录态"
-                    "（QQ 主态必须处于登录状态），再由队长建队或复用队伍、让队友加入，"
-                    "一次完成，无需再点其他保存按钮。"
+                    "当前账号作为队长；点击下方按钮后会自动检测双方心悦票据"
+                    "与道聚城登录态（不依赖 QQ 主态 skey），再由队长建队或复用队伍、"
+                    "让队友加入，一次完成，无需再点其他保存按钮。"
                     + (
                         "当前账号已在队伍中，可直接把队伍同步到本地并绑定队友。"
                         if in_team else ""
@@ -272,6 +316,75 @@ def open_escort_dialog(
                 for c in joined:
                     ui.label(f"✅ {c.name}{c.reason}（与当前队长同队）").classes(
                         "ah-badge ah-badge-positive text-caption"
+                    )
+                if in_team and joined and saved_mode != escort_team.MODE_LOCAL_MEMBER:
+                    joined_options = {c.account_id: c.name for c in joined}
+                    same_team_partner = register(
+                        ui.select(
+                            joined_options,
+                            value=next(iter(joined_options)),
+                            label="同队本地队友（保存后成为每周固定队友）",
+                        ).classes("w-full")
+                    )
+
+                    def save_weekly_auto() -> None:
+                        if not try_begin():
+                            return
+                        code = (team_code or "").strip()
+                        if not code:
+                            guard.end()
+                            ui.notify("当前队伍 ID 为空，请刷新队伍状态后重试", type="warning")
+                            return
+                        partner_value = same_team_partner.value
+                        if partner_value is None:
+                            guard.end()
+                            ui.notify("请先选择同队队友", type="warning")
+                            return
+                        partner_account = int(partner_value)
+                        set_busy(True)
+                        set_action_msg("正在保存每周自动组队配置…")
+                        try:
+                            escort_team.write_team_cache(
+                                account_id, code, member_account_id=partner_account
+                            )
+                            services.set_credential_value(
+                                account_id, escort_team.KEY_MODE,
+                                escort_team.MODE_LOCAL_LEADER, settings,
+                            )
+                            services.set_credential_value(
+                                account_id, escort_team.KEY_PARTNER,
+                                str(partner_account), settings,
+                            )
+                            services.clear_credential_value(
+                                account_id, escort_team.KEY_TEAM_CODE
+                            )
+                            services.set_credential_value(
+                                partner_account, escort_team.KEY_MODE,
+                                escort_team.MODE_LOCAL_MEMBER, settings,
+                            )
+                            services.set_credential_value(
+                                partner_account, escort_team.KEY_PARTNER,
+                                str(account_id), settings,
+                            )
+                            services.clear_credential_value(
+                                partner_account, escort_team.KEY_TEAM_CODE
+                            )
+                        except Exception as exc:  # noqa: BLE001
+                            guard.end()
+                            set_busy(False)
+                            fail(f"保存失败：{exc}")
+                            return
+                        guard.end()
+                        finish(
+                            f"已设为每周自动组队（队伍 {code}）：每周解散后先运行本账号"
+                            "自动建队，队友再运行会自动加入"
+                        )
+
+                    register(
+                        ui.button(
+                            "设为每周自动组队（每周解散后自动重建）", icon="autorenew",
+                            on_click=save_weekly_auto,
+                        ).props("color=primary").classes("ah-btn")
                     )
                 unavailable = [c for c in blocked if not c.same_team]
                 if unavailable:
@@ -487,7 +600,9 @@ def open_escort_dialog(
                     ).classes("ah-muted text-caption")
                     # 队友端只展示状态；队长端（含手机端已建队）允许手填 ID 写缓存并绑定队友
                     if saved_mode != escort_team.MODE_LOCAL_MEMBER:
-                        render_bind_area(candidates, in_team=True)
+                        render_bind_area(
+                            candidates, in_team=True, team_code=status.team_code
+                        )
                 else:
                     ui.label(f"⏭ {status.detail}").classes(
                         "ah-badge ah-badge-warning"

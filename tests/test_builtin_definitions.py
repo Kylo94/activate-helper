@@ -110,5 +110,6 @@ def test_escort_supports_local_team_cache() -> None:
     config = _builtin_defs()["xinyue_escort"]
     manual = config.get("manual_notes") or ""
     assert "local_leader" in manual and "local_member" in manual
+    assert "每周" in manual
     raw = json.dumps(config, ensure_ascii=False)
     assert "escort_cached_team" in raw and "escort_remember_team" in raw

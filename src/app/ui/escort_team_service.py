@@ -108,7 +108,11 @@ class _ProbeCache:
 
 
 def _readiness(account_id: int, settings: Settings) -> tuple[bool, str]:
-    """检查心悦战场所需登录态：QQ 主态 + 道聚城 QC + 心悦票据。"""
+    """检查心悦战场所需登录态：道聚城 QC + 心悦票据。
+
+    心悦战场接口只使用心悦票据（xy_openid/xy_token）与道聚城 QC，
+    不依赖 QQ 主态 skey；因此 skey 失效/为空不再拦截组队与建队。
+    """
     creds = list_credentials(account_id, settings)
     if not (creds.get("xy_openid") and creds.get("xy_token")):
         return False, "心悦票据未配置，请先完成心悦扫码登录"
@@ -116,12 +120,10 @@ def _readiness(account_id: int, settings: Settings) -> tuple[bool, str]:
         result = check_account_session(account_id=account_id, settings=settings)
     except Exception as exc:  # noqa: BLE001
         return False, f"登录态检测失败：{type(exc).__name__}"
-    if result.skey_status == STATUS_INVALID:
-        return False, "QQ 主态登录态已失效，请重新扫码"
     if result.qc_status == STATUS_INVALID:
         return False, "道聚城登录态已失效，请重新扫码"
-    if result.skey_status != STATUS_OK or result.qc_status != STATUS_OK:
-        return False, "登录态未就绪，请先在「账号」页检测并登录"
+    if result.qc_status != STATUS_OK:
+        return False, "道聚城登录态未就绪，请先在「账号」页检测并登录"
     return True, ""
 
 
