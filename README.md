@@ -1,5 +1,7 @@
 # 阿拉德小管家
 
+> 🌐 **项目主页**：[https://kylo94.github.io/activate-helper/](https://kylo94.github.io/activate-helper/) — 特性展示、实机截图与下载入口
+
 <p align="center">
   <img src="src/app/assets/icon.png" alt="阿拉德小管家图标" width="128">
 </p>
