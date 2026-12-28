@@ -57,6 +57,46 @@ def test_chronicle_settings_schema_drives_generic_dialog() -> None:
     assert services.has_own_settings("dnf_chronicle") is True
 
 
+def test_chronicle_rank_task_uses_app_view_049() -> None:
+    """「【周】查看地区排行榜」是真机 App 视图的 049，不能用默认视图的 047。
+
+    两套 getusertasklist 视图互斥：默认全量参数返回 047（浏览话题详细页，
+    claim 报 -70007），App 精简参数才返回 049（查看地区排行榜）。049 靠
+    无签名 actionreport(actionId=049) 点亮，再用精简参数领取经验。
+    """
+    config = _builtin_defs()["dnf_chronicle"]
+    reqs = config["requests"]
+    assert "047" not in json.dumps(config, ensure_ascii=False)
+
+    app_params = reqs["tasks_app"]["params"]
+    assert set(app_params) == {
+        "accessToken", "appOpenid", "gameId", "game_code", "openid", "sPartition",
+        "sRoleId", "token", "uin", "uniqueRoleId", "userId",
+        "cGameId", "cClientVersionCode", "getNavUaStr",
+    }
+    assert app_params["getNavUaStr"] == "_QQConnect GameHelper_1006/2104130004"
+
+    report = reqs["report_049"]
+    assert report["params"]["actionId"] == "049"
+    assert report["sign"] is False
+    assert report["ok_field"] == "data"
+    assert 0 in report["ok_values"]
+
+    claim = reqs["do_action_049"]
+    assert claim["params"]["actionId"] == "049"
+    assert claim["params"]["accType"] == "qc"
+    assert "getNavUaStr" not in claim["params"]
+
+    steps = json.dumps(config["steps"], ensure_ascii=False)
+    assert '"flow_id": "report_049"' in steps
+    assert '"flow_id": "do_action_049"' in steps
+    assert '"flow_id": "tasks_app"' in steps
+    # 旧的「访问地区排行榜」伴随请求不点亮 049，保留只会增加无效写请求
+    for dead in ("helper_rank", "helper_locations", "helper_professions", "helper_describe"):
+        assert dead not in reqs
+        assert dead not in steps
+
+
 def test_bind_phone_settings_schema_drives_generic_dialog() -> None:
     config = _builtin_defs()["dnf_bind_phone"]
     schema = {item["key"]: item for item in config["settings_schema"]}

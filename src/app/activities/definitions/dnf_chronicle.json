@@ -1552,219 +1552,6 @@
         "return_msg"
       ]
     },
-    "helper_rank": {
-      "url": "https://api.dnfhelper.qq.com/near/getlbsranklist",
-      "method": "POST_FORM",
-      "readonly": false,
-      "headers": {
-        "User-Agent": "Dalvik/2.1.0 (Linux; U; Android 10; MIX 3 Build/QKQ1.190828.002)",
-        "Content-Type": "application/x-www-form-urlencoded",
-        "Gh-Header": "2-1-1006-2104150001-{helper_userId}",
-        "x-online-host": "api.dnfhelper.qq.com"
-      },
-      "params": {
-        "cGzip": "1",
-        "cEnableTeenMode": "0",
-        "cGameId": "1006",
-        "cDeviceImei": "0",
-        "cDeviceScreenHeight": "2340",
-        "cDeviceCPU": "arm64-v8a$",
-        "cSystemVersionCode": "29",
-        "cDeviceNet": "WIFI",
-        "cClientVersionCode": "2104150001",
-        "cChannelId": "5",
-        "cDeviceMem": "113006",
-        "cDeviceMac": "00-00-00-00-00-00",
-        "cCurrentGameId": "10014",
-        "cDeviceScreenWidth": "1080",
-        "cDeviceModel": "Xiaomi MIX 3",
-        "cClientVersionName": "4.15.0",
-        "cSystem": "android",
-        "cSystemVersionName": "10",
-        "cLoginType": "qqConnect",
-        "userId": "{helper_userId}",
-        "token": "{helper_token}",
-        "cUin": "{h_qq_number}",
-        "cDeviceId": "06a5abb222217f14",
-        "channelId": "27000721",
-        "cRand": "{now_ms}",
-        "code": "0",
-        "type": "1",
-        "gameId": "10014",
-        "roleId": "{h_uid_role}",
-        "myCode": "0",
-        "roleJobId": "1252"
-      },
-      "ok_field": "result",
-      "ok_values": [
-        0,
-        "0"
-      ],
-      "code_fields": [
-        "result"
-      ],
-      "error_message_fields": [
-        "returnMsg",
-        "msg",
-        "return_msg"
-      ]
-    },
-    "helper_locations": {
-      "url": "https://api.dnfhelper.qq.com/near/getalllocations",
-      "method": "POST_FORM",
-      "readonly": false,
-      "headers": {
-        "User-Agent": "Dalvik/2.1.0 (Linux; U; Android 10; MIX 3 Build/QKQ1.190828.002)",
-        "Content-Type": "application/x-www-form-urlencoded",
-        "Gh-Header": "2-1-1006-2104150001-{helper_userId}",
-        "x-online-host": "api.dnfhelper.qq.com"
-      },
-      "params": {
-        "cGzip": "1",
-        "cEnableTeenMode": "0",
-        "cGameId": "1006",
-        "cDeviceImei": "0",
-        "cDeviceScreenHeight": "2340",
-        "cDeviceCPU": "arm64-v8a$",
-        "cSystemVersionCode": "29",
-        "cDeviceNet": "WIFI",
-        "cClientVersionCode": "2104150001",
-        "cChannelId": "5",
-        "cDeviceMem": "113006",
-        "cDeviceMac": "00-00-00-00-00-00",
-        "cCurrentGameId": "10014",
-        "cDeviceScreenWidth": "1080",
-        "cDeviceModel": "Xiaomi MIX 3",
-        "cClientVersionName": "4.15.0",
-        "cSystem": "android",
-        "cSystemVersionName": "10",
-        "cLoginType": "qqConnect",
-        "userId": "{helper_userId}",
-        "token": "{helper_token}",
-        "cUin": "{h_qq_number}",
-        "cDeviceId": "06a5abb222217f14",
-        "channelId": "27000721",
-        "cRand": "{now_ms}"
-      },
-      "ok_field": "result",
-      "ok_values": [
-        0,
-        "0"
-      ],
-      "code_fields": [
-        "result"
-      ],
-      "error_message_fields": [
-        "returnMsg",
-        "msg",
-        "return_msg"
-      ]
-    },
-    "helper_professions": {
-      "url": "https://api.dnfhelper.qq.com/near/getlbsprofessionlist",
-      "method": "POST_FORM",
-      "readonly": false,
-      "headers": {
-        "User-Agent": "Dalvik/2.1.0 (Linux; U; Android 10; MIX 3 Build/QKQ1.190828.002)",
-        "Content-Type": "application/x-www-form-urlencoded",
-        "Gh-Header": "2-1-1006-2104150001-{helper_userId}",
-        "x-online-host": "api.dnfhelper.qq.com"
-      },
-      "params": {
-        "cGzip": "1",
-        "cEnableTeenMode": "0",
-        "cGameId": "1006",
-        "cDeviceImei": "0",
-        "cDeviceScreenHeight": "2340",
-        "cDeviceCPU": "arm64-v8a$",
-        "cSystemVersionCode": "29",
-        "cDeviceNet": "WIFI",
-        "cClientVersionCode": "2104150001",
-        "cChannelId": "5",
-        "cDeviceMem": "113006",
-        "cDeviceMac": "00-00-00-00-00-00",
-        "cCurrentGameId": "10014",
-        "cDeviceScreenWidth": "1080",
-        "cDeviceModel": "Xiaomi MIX 3",
-        "cClientVersionName": "4.15.0",
-        "cSystem": "android",
-        "cSystemVersionName": "10",
-        "cLoginType": "qqConnect",
-        "userId": "{helper_userId}",
-        "token": "{helper_token}",
-        "cUin": "{h_qq_number}",
-        "cDeviceId": "06a5abb222217f14",
-        "channelId": "27000721",
-        "cRand": "{now_ms}",
-        "gameId": "10014"
-      },
-      "ok_field": "result",
-      "ok_values": [
-        0,
-        "0"
-      ],
-      "code_fields": [
-        "result"
-      ],
-      "error_message_fields": [
-        "returnMsg",
-        "msg",
-        "return_msg"
-      ]
-    },
-    "helper_describe": {
-      "url": "https://api.dnfhelper.qq.com/near/getdescribepageinfo",
-      "method": "POST_FORM",
-      "readonly": false,
-      "headers": {
-        "User-Agent": "Dalvik/2.1.0 (Linux; U; Android 10; MIX 3 Build/QKQ1.190828.002)",
-        "Content-Type": "application/x-www-form-urlencoded",
-        "Gh-Header": "2-1-1006-2104150001-{helper_userId}",
-        "x-online-host": "api.dnfhelper.qq.com"
-      },
-      "params": {
-        "cGzip": "1",
-        "cEnableTeenMode": "0",
-        "cGameId": "1006",
-        "cDeviceImei": "0",
-        "cDeviceScreenHeight": "2340",
-        "cDeviceCPU": "arm64-v8a$",
-        "cSystemVersionCode": "29",
-        "cDeviceNet": "WIFI",
-        "cClientVersionCode": "2104150001",
-        "cChannelId": "5",
-        "cDeviceMem": "113006",
-        "cDeviceMac": "00-00-00-00-00-00",
-        "cCurrentGameId": "10014",
-        "cDeviceScreenWidth": "1080",
-        "cDeviceModel": "Xiaomi MIX 3",
-        "cClientVersionName": "4.15.0",
-        "cSystem": "android",
-        "cSystemVersionName": "10",
-        "cLoginType": "qqConnect",
-        "userId": "{helper_userId}",
-        "token": "{helper_token}",
-        "cUin": "{h_qq_number}",
-        "cDeviceId": "06a5abb222217f14",
-        "channelId": "27000721",
-        "cRand": "{now_ms}",
-        "type": "1",
-        "gameId": "10014"
-      },
-      "ok_field": "result",
-      "ok_values": [
-        0,
-        "0"
-      ],
-      "code_fields": [
-        "result"
-      ],
-      "error_message_fields": [
-        "returnMsg",
-        "msg",
-        "return_msg"
-      ]
-    },
     "report_043": {
       "url": "https://dzhu.qq.com/yoyo/dnf/actionreport",
       "method": "POST_FORM",
@@ -2061,7 +1848,7 @@
         "已领过"
       ]
     },
-    "report_047": {
+    "report_008": {
       "url": "https://dzhu.qq.com/yoyo/dnf/actionreport",
       "method": "POST_FORM",
       "auth": "helper_hmac",
@@ -2092,7 +1879,7 @@
         "env": "",
         "sPlatId": "{h_s_plat}",
         "sArea": "{h_s_area}",
-        "actionId": "047"
+        "actionId": "008"
       },
       "ok_checks": [
         {
@@ -2135,12 +1922,12 @@
         "已领过"
       ]
     },
-    "report_008": {
-      "url": "https://dzhu.qq.com/yoyo/dnf/actionreport",
+    "tasks_app": {
+      "url": "https://dzhu.qq.com/yoyo/dnf/getUserTaskList",
       "method": "POST_FORM",
       "auth": "helper_hmac",
       "sign": true,
-      "readonly": false,
+      "readonly": true,
       "headers": {
         "User-Agent": "Mozilla/5.0 (Linux; Android 11; MIX 3 Build/RKQ1.200826.002; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/96.0.4664.104 Mobile Safari/537.36 GameHelper_1006/2103050005",
         "Charset": "UTF-8",
@@ -2163,10 +1950,122 @@
         "openid": "{openid}",
         "appOpenid": "{openid}",
         "accessToken": "{access_token}",
-        "env": "",
-        "sPlatId": "{h_s_plat}",
-        "sArea": "{h_s_area}",
-        "actionId": "008"
+        "cGameId": "1006",
+        "cClientVersionCode": "2104130004",
+        "getNavUaStr": "_QQConnect GameHelper_1006/2104130004"
+      },
+      "ok_checks": [
+        {
+          "fields": [
+            "returnCode",
+            "ret",
+            "code"
+          ],
+          "values": [
+            0,
+            200
+          ]
+        }
+      ],
+      "code_fields": [
+        "returnCode",
+        "ret",
+        "code"
+      ],
+      "error_message_fields": [
+        "returnMsg",
+        "msg",
+        "return_msg"
+      ],
+      "done_tokens": [
+        "已领取",
+        "已发放",
+        "已结算",
+        "已达上限",
+        "上限",
+        "已经领取",
+        "已签到",
+        "已参与",
+        "重复",
+        "暂无可领取",
+        "没有可领取",
+        "已完成",
+        "今日已",
+        "已经领过",
+        "已领过"
+      ]
+    },
+    "report_049": {
+      "url": "https://dzhu.qq.com/yoyo/dnf/actionreport",
+      "method": "POST_FORM",
+      "auth": "helper_hmac",
+      "sign": false,
+      "readonly": false,
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 11; MIX 3 Build/RKQ1.200826.002; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/96.0.4664.104 Mobile Safari/537.36 GameHelper_1006/2103050005",
+        "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+        "Accept": "application/json",
+        "Origin": "https://dzhu.qq.com",
+        "X-Requested-With": "com.tencent.gamehelper.dnf",
+        "Referer": "https://dzhu.qq.com/fe/dnf/weekly/main",
+        "Cookie": "access_token={access_token}; openid={openid}; appOpenid={openid}; appid=1105742785; uin={h_qq}; skey={skey}"
+      },
+      "params": {
+        "actionId": "049",
+        "gameId": "1006",
+        "userId": "{h_user}",
+        "token": "{h_token}",
+        "cGameId": "1006",
+        "cClientVersionCode": "2104130004",
+        "getNavUaStr": "_QQConnect GameHelper_1006/2104130004"
+      },
+      "ok_field": "data",
+      "ok_values": [
+        0,
+        "0"
+      ],
+      "code_fields": [
+        "data",
+        "returnCode"
+      ],
+      "error_message_fields": [
+        "returnMsg",
+        "msg",
+        "return_msg"
+      ]
+    },
+    "do_action_049": {
+      "url": "https://dzhu.qq.com/yoyo/dnf/doactionincrexp",
+      "method": "POST_FORM",
+      "auth": "helper_hmac",
+      "sign": true,
+      "readonly": false,
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 11; MIX 3 Build/RKQ1.200826.002; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/96.0.4664.104 Mobile Safari/537.36 GameHelper_1006/2103050005",
+        "Charset": "UTF-8",
+        "Accept": "application/json, text/plain, */*",
+        "Accept-Encoding": "gzip",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Referer": "https://dzhu.qq.com/fe/dnf/weekly/main",
+        "Access-Control-Request-Headers": "Clsq-Verify",
+        "Cookie": "access_token={access_token}; openid={openid}; appOpenid={openid}; appid=1105742785; uin={h_qq}; skey={skey}"
+      },
+      "params": {
+        "userId": "{h_user}",
+        "sPartition": "{service_id}",
+        "sRoleId": "{role_id}",
+        "uin": "{h_qq}",
+        "token": "{h_token}",
+        "uniqueRoleId": "{h_uid_role}",
+        "gameId": "1006",
+        "game_code": "dnf",
+        "openid": "{openid}",
+        "appOpenid": "{openid}",
+        "accessToken": "{access_token}",
+        "accType": "qc",
+        "cGameId": "1006",
+        "cClientVersionCode": "2104130004",
+        "actionId": "049"
       },
       "ok_checks": [
         {
@@ -2278,8 +2177,8 @@
         "lit_045": 0,
         "lit_009": 0,
         "lit_005": 0,
-        "lit_047": 0,
-        "lit_008": 0
+        "lit_008": 0,
+        "lit_049": 0
       }
     },
     {
@@ -2626,6 +2525,237 @@
         "risk_control"
       ],
       "soft_error_detail": "查询任务列表失败（{error}）"
+    },
+    {
+      "kind": "query",
+      "flow_id": "tasks_app",
+      "label": "查询 App 视图任务列表",
+      "hidden": true,
+      "extract": {
+        "tasks_app_raw": {
+          "path": "data.taskList",
+          "type": "list",
+          "default": []
+        }
+      },
+      "success_set": {
+        "tasks_app_ok": 1
+      },
+      "error_set": {
+        "tasks_app_ok": 0,
+        "tasks_app_raw": []
+      },
+      "soft_error": true,
+      "soft_error_kinds": [
+        "server",
+        "not_eligible",
+        "already_done",
+        "risk_control"
+      ],
+      "soft_error_detail": "查询 App 视图任务列表失败（{error}）"
+    },
+    {
+      "kind": "set",
+      "label": "解析任务 049",
+      "set": {
+        "init_049": {
+          "func": "find_item",
+          "args": [
+            "{tasks_app_raw}",
+            "mActionId",
+            "049",
+            {}
+          ]
+        },
+        "status_049": {
+          "func": "safe_int",
+          "args": [
+            {
+              "func": "json_get_default",
+              "args": [
+                {
+                  "func": "find_item",
+                  "args": [
+                    "{tasks_app_raw}",
+                    "mActionId",
+                    "049",
+                    {}
+                  ]
+                },
+                "mStatus",
+                -1
+              ]
+            },
+            -1
+          ]
+        },
+        "exp_049": {
+          "func": "safe_int",
+          "args": [
+            {
+              "func": "json_get_default",
+              "args": [
+                {
+                  "func": "find_item",
+                  "args": [
+                    "{tasks_app_raw}",
+                    "mActionId",
+                    "049",
+                    {}
+                  ]
+                },
+                "mExp",
+                0
+              ]
+            },
+            0
+          ]
+        },
+        "type_049": {
+          "func": "safe_int",
+          "args": [
+            {
+              "func": "json_get_default",
+              "args": [
+                {
+                  "func": "find_item",
+                  "args": [
+                    "{tasks_app_raw}",
+                    "mActionId",
+                    "049",
+                    {}
+                  ]
+                },
+                "taskType",
+                -1
+              ]
+            },
+            -1
+          ]
+        },
+        "jump_049": {
+          "func": "json_get_default",
+          "args": [
+            {
+              "func": "find_item",
+              "args": [
+                "{tasks_app_raw}",
+                "mActionId",
+                "049",
+                {}
+              ]
+            },
+            "jumpUrl",
+            ""
+          ]
+        }
+      },
+      "hidden": true
+    },
+    {
+      "kind": "set",
+      "label": "计算任务 049 点亮方式",
+      "set": {
+        "is_new_049": {
+          "func": "equals",
+          "args": [
+            "{status_049}",
+            0
+          ]
+        },
+        "report_flag_049": {
+          "func": "and_",
+          "args": [
+            {
+              "func": "equals",
+              "args": [
+                "{status_049}",
+                0
+              ]
+            },
+            {
+              "func": "equals",
+              "args": [
+                "{type_049}",
+                2
+              ]
+            }
+          ]
+        },
+        "browse_flag_049": {
+          "func": "and_",
+          "args": [
+            {
+              "func": "equals",
+              "args": [
+                "{status_049}",
+                0
+              ]
+            },
+            {
+              "func": "not_",
+              "args": [
+                {
+                  "func": "equals",
+                  "args": [
+                    "{type_049}",
+                    2
+                  ]
+                }
+              ]
+            },
+            {
+              "func": "len",
+              "args": [
+                "{jump_049}"
+              ]
+            }
+          ]
+        },
+        "manual_flag_049": {
+          "func": "if_else",
+          "args": [
+            {
+              "func": "and_",
+              "args": [
+                {
+                  "func": "equals",
+                  "args": [
+                    "{status_049}",
+                    0
+                  ]
+                },
+                {
+                  "func": "not_",
+                  "args": [
+                    {
+                      "func": "equals",
+                      "args": [
+                        "{type_049}",
+                        2
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "func": "not_",
+                  "args": [
+                    {
+                      "func": "len",
+                      "args": [
+                        "{jump_049}"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            1,
+            0
+          ]
+        }
+      },
+      "hidden": true
     },
     {
       "kind": "set",
@@ -3997,209 +4127,6 @@
     },
     {
       "kind": "set",
-      "label": "解析任务 047",
-      "set": {
-        "init_047": {
-          "func": "find_item",
-          "args": [
-            "{tasks_raw}",
-            "mActionId",
-            "047",
-            {}
-          ]
-        },
-        "status_047": {
-          "func": "safe_int",
-          "args": [
-            {
-              "func": "json_get_default",
-              "args": [
-                {
-                  "func": "find_item",
-                  "args": [
-                    "{tasks_raw}",
-                    "mActionId",
-                    "047",
-                    {}
-                  ]
-                },
-                "mStatus",
-                -1
-              ]
-            },
-            -1
-          ]
-        },
-        "exp_047": {
-          "func": "safe_int",
-          "args": [
-            {
-              "func": "json_get_default",
-              "args": [
-                {
-                  "func": "find_item",
-                  "args": [
-                    "{tasks_raw}",
-                    "mActionId",
-                    "047",
-                    {}
-                  ]
-                },
-                "mExp",
-                0
-              ]
-            },
-            0
-          ]
-        },
-        "type_047": {
-          "func": "safe_int",
-          "args": [
-            {
-              "func": "json_get_default",
-              "args": [
-                {
-                  "func": "find_item",
-                  "args": [
-                    "{tasks_raw}",
-                    "mActionId",
-                    "047",
-                    {}
-                  ]
-                },
-                "taskType",
-                -1
-              ]
-            },
-            -1
-          ]
-        },
-        "jump_047": {
-          "func": "json_get_default",
-          "args": [
-            {
-              "func": "find_item",
-              "args": [
-                "{tasks_raw}",
-                "mActionId",
-                "047",
-                {}
-              ]
-            },
-            "jumpUrl",
-            ""
-          ]
-        }
-      },
-      "hidden": true
-    },
-    {
-      "kind": "set",
-      "label": "计算任务 047 点亮方式",
-      "set": {
-        "is_new_047": {
-          "func": "equals",
-          "args": [
-            "{status_047}",
-            0
-          ]
-        },
-        "report_flag_047": {
-          "func": "and_",
-          "args": [
-            {
-              "func": "equals",
-              "args": [
-                "{status_047}",
-                0
-              ]
-            },
-            {
-              "func": "equals",
-              "args": [
-                "{type_047}",
-                2
-              ]
-            }
-          ]
-        },
-        "browse_flag_047": {
-          "func": "and_",
-          "args": [
-            {
-              "func": "equals",
-              "args": [
-                "{status_047}",
-                0
-              ]
-            },
-            {
-              "func": "not_",
-              "args": [
-                {
-                  "func": "equals",
-                  "args": [
-                    "{type_047}",
-                    2
-                  ]
-                }
-              ]
-            },
-            {
-              "func": "len",
-              "args": [
-                "{jump_047}"
-              ]
-            }
-          ]
-        },
-        "manual_flag_047": {
-          "func": "if_else",
-          "args": [
-            {
-              "func": "and_",
-              "args": [
-                {
-                  "func": "equals",
-                  "args": [
-                    "{status_047}",
-                    0
-                  ]
-                },
-                {
-                  "func": "not_",
-                  "args": [
-                    {
-                      "func": "equals",
-                      "args": [
-                        "{type_047}",
-                        2
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "func": "not_",
-                  "args": [
-                    {
-                      "func": "len",
-                      "args": [
-                        "{jump_047}"
-                      ]
-                    }
-                  ]
-                }
-              ]
-            },
-            1,
-            0
-          ]
-        }
-      },
-      "hidden": true
-    },
-    {
-      "kind": "set",
       "label": "解析任务 008",
       "set": {
         "init_008": {
@@ -4412,7 +4339,6 @@
             "{browse_flag_045}",
             "{browse_flag_009}",
             "{browse_flag_005}",
-            "{browse_flag_047}",
             "{browse_flag_008}"
           ]
         }
@@ -4580,11 +4506,11 @@
     },
     {
       "kind": "branch",
-      "label": "点亮任务 047",
+      "label": "点亮任务 049",
       "silent": true,
       "when": [
         {
-          "var": "report_flag_047",
+          "var": "report_flag_049",
           "op": "eq",
           "value": 1
         }
@@ -4592,19 +4518,19 @@
       "then": [
         {
           "kind": "query",
-          "flow_id": "report_047",
+          "flow_id": "report_049",
           "label": "点亮任务-查看地区排行榜",
           "hidden": true,
           "write": true,
           "extract": {
-            "report_res_047": {
+            "report_res_049": {
               "path": "returnCode",
               "type": "any",
               "default": "0"
             }
           },
           "success_set": {
-            "lit_047": 1
+            "lit_049": 1
           },
           "soft_error": true,
           "soft_error_kinds": [
@@ -4613,7 +4539,7 @@
             "already_done",
             "risk_control"
           ],
-          "soft_error_detail": "点亮任务 047 跳过（{error}）",
+          "soft_error_detail": "点亮任务 049 跳过（{error}）",
           "delay": 0.3
         }
       ]
@@ -4869,20 +4795,6 @@
                 "{lit_005}"
               ]
             },
-            "lit_047": {
-              "func": "if_else",
-              "args": [
-                {
-                  "func": "and_",
-                  "args": [
-                    "{browse_flag_047}",
-                    "{browse_lit}"
-                  ]
-                },
-                1,
-                "{lit_047}"
-              ]
-            },
             "lit_008": {
               "func": "if_else",
               "args": [
@@ -4901,99 +4813,6 @@
           "hidden": true
         }
       ]
-    },
-    {
-      "kind": "query",
-      "flow_id": "helper_rank",
-      "label": "访问地区排行榜",
-      "hidden": true,
-      "write": true,
-      "extract": {
-        "rank_res": {
-          "path": "result",
-          "type": "any",
-          "default": -1
-        }
-      },
-      "success_set": {
-        "rank_lit": 1
-      },
-      "error_set": {
-        "rank_lit": 0
-      },
-      "soft_error": true,
-      "soft_error_kinds": [
-        "server",
-        "risk_control",
-        "not_eligible"
-      ],
-      "soft_error_detail": "访问地区排行榜失败（{error}）"
-    },
-    {
-      "kind": "op",
-      "flow_id": "helper_locations",
-      "label": "排行榜页面伴随请求",
-      "hidden": true,
-      "soft_error": true,
-      "soft_error_kinds": [
-        "server",
-        "risk_control",
-        "not_eligible"
-      ],
-      "soft_error_detail": "排行榜伴随接口跳过（{error}）"
-    },
-    {
-      "kind": "op",
-      "flow_id": "helper_professions",
-      "label": "排行榜页面伴随请求",
-      "hidden": true,
-      "soft_error": true,
-      "soft_error_kinds": [
-        "server",
-        "risk_control",
-        "not_eligible"
-      ],
-      "soft_error_detail": "排行榜伴随接口跳过（{error}）"
-    },
-    {
-      "kind": "op",
-      "flow_id": "helper_describe",
-      "label": "排行榜页面伴随请求",
-      "hidden": true,
-      "soft_error": true,
-      "soft_error_kinds": [
-        "server",
-        "risk_control",
-        "not_eligible"
-      ],
-      "soft_error_detail": "排行榜伴随接口跳过（{error}）"
-    },
-    {
-      "kind": "set",
-      "label": "记录排行榜点亮",
-      "set": {
-        "lit_047": {
-          "func": "if_else",
-          "args": [
-            {
-              "func": "and_",
-              "args": [
-                "{rank_lit}",
-                {
-                  "func": "equals",
-                  "args": [
-                    "{status_047}",
-                    0
-                  ]
-                }
-              ]
-            },
-            1,
-            "{lit_047}"
-          ]
-        }
-      },
-      "hidden": true
     },
     {
       "kind": "query",
@@ -5023,6 +4842,64 @@
       ],
       "soft_error_detail": "刷新任务状态失败，按初始状态判定（{error}）",
       "delay": 1.0
+    },
+    {
+      "kind": "query",
+      "flow_id": "tasks_app",
+      "label": "刷新 App 视图任务状态",
+      "hidden": true,
+      "extract": {
+        "tasks_app_final_raw": {
+          "path": "data.taskList",
+          "type": "list",
+          "default": []
+        }
+      },
+      "success_set": {
+        "tasks_app_refresh_ok": 1
+      },
+      "error_set": {
+        "tasks_app_refresh_ok": 0,
+        "tasks_app_final_raw": []
+      },
+      "soft_error": true,
+      "soft_error_kinds": [
+        "server",
+        "not_eligible",
+        "already_done",
+        "risk_control"
+      ],
+      "soft_error_detail": "刷新 App 视图任务状态失败，按初始状态判定（{error}）",
+      "delay": 0.5
+    },
+    {
+      "kind": "set",
+      "label": "计算任务 049 最终状态",
+      "set": {
+        "final_049": {
+          "func": "safe_int",
+          "args": [
+            {
+              "func": "json_get_default",
+              "args": [
+                {
+                  "func": "find_item",
+                  "args": [
+                    "{tasks_app_final_raw}",
+                    "mActionId",
+                    "049",
+                    {}
+                  ]
+                },
+                "mStatus",
+                "{status_049}"
+              ]
+            },
+            "{status_049}"
+          ]
+        }
+      },
+      "hidden": true
     },
     {
       "kind": "set",
@@ -5114,28 +4991,6 @@
               ]
             },
             "{status_005}"
-          ]
-        },
-        "final_047": {
-          "func": "safe_int",
-          "args": [
-            {
-              "func": "json_get_default",
-              "args": [
-                {
-                  "func": "find_item",
-                  "args": [
-                    "{tasks_final_raw}",
-                    "mActionId",
-                    "047",
-                    {}
-                  ]
-                },
-                "mStatus",
-                "{status_047}"
-              ]
-            },
-            "{status_047}"
           ]
         },
         "final_008": {
@@ -6171,33 +6026,33 @@
     },
     {
       "kind": "set",
-      "label": "领取任务 047",
+      "label": "领取任务 049",
       "set": {
-        "cur_action_id": "047"
+        "cur_action_id": "049"
       },
       "hidden": true
     },
     {
       "kind": "query",
-      "flow_id": "do_action",
+      "flow_id": "do_action_049",
       "label": "领取任务经验-查看地区排行榜",
       "hidden": true,
       "write": true,
       "extract": {
-        "increxp_data": {
+        "increxp_data_049": {
           "path": "data",
           "type": "any",
           "default": 0
         }
       },
       "success_set": {
-        "increxp_got": {
+        "increxp_got_049": {
           "func": "if_else",
           "args": [
             {
               "func": "gt",
               "args": [
-                "{increxp_data}",
+                "{increxp_data_049}",
                 0
               ]
             },
@@ -6207,7 +6062,7 @@
         }
       },
       "error_set": {
-        "increxp_got": 0
+        "increxp_got_049": 0
       },
       "soft_error": true,
       "soft_error_kinds": [
@@ -6216,21 +6071,21 @@
         "already_done",
         "risk_control"
       ],
-      "soft_error_detail": "领取任务 047 跳过（{error}）",
+      "soft_error_detail": "领取任务 049 跳过（{error}）",
       "delay": 0.5
     },
     {
       "kind": "set",
-      "label": "生成任务 047 结论",
+      "label": "生成任务 049 结论",
       "set": {
-        "got_047": "{increxp_got}",
-        "reason_047": {
+        "got_049": "{increxp_got_049}",
+        "reason_049": {
           "func": "if_else",
           "args": [
             {
               "func": "equals",
               "args": [
-                "{increxp_got}",
+                "{increxp_got_049}",
                 1
               ]
             },
@@ -6239,81 +6094,25 @@
               "func": "if_else",
               "args": [
                 {
-                  "func": "or_",
+                  "func": "equals",
                   "args": [
-                    "{lit_047}",
-                    {
-                      "func": "equals",
-                      "args": [
-                        "{final_047}",
-                        2
-                      ]
-                    }
+                    "{final_049}",
+                    1
                   ]
                 },
-                "lit",
-                {
-                  "func": "if_else",
-                  "args": [
-                    {
-                      "func": "equals",
-                      "args": [
-                        "{final_047}",
-                        1
-                      ]
-                    },
-                    "claimed",
-                    {
-                      "func": "if_else",
-                      "args": [
-                        {
-                          "func": "and_",
-                          "args": [
-                            {
-                              "func": "gt",
-                              "args": [
-                                "{task_list_nonempty}",
-                                0
-                              ]
-                            },
-                            {
-                              "func": "equals",
-                              "args": [
-                                {
-                                  "func": "len",
-                                  "args": [
-                                    "{init_047}"
-                                  ]
-                                },
-                                0
-                              ]
-                            }
-                          ]
-                        },
-                        "claimed",
-                        {
-                          "func": "if_else",
-                          "args": [
-                            "{manual_flag_047}",
-                            "manual",
-                            "unfinished"
-                          ]
-                        }
-                      ]
-                    }
-                  ]
-                }
+                "claimed",
+                "lit"
               ]
             }
           ]
         },
-        "status_047_out": {
+        "status_049_out": {
           "func": "if_else",
           "args": [
             {
               "func": "equals",
               "args": [
-                "{increxp_got}",
+                "{increxp_got_049}",
                 1
               ]
             },
@@ -6321,13 +6120,13 @@
             "skipped"
           ]
         },
-        "detail_047_out": {
+        "detail_049_out": {
           "func": "if_else",
           "args": [
             {
               "func": "equals",
               "args": [
-                "{increxp_got}",
+                "{increxp_got_049}",
                 1
               ]
             },
@@ -6335,77 +6134,21 @@
               "func": "concat",
               "args": [
                 "已领取经验 +",
-                "{exp_047}"
+                "{exp_049}"
               ]
             },
             {
               "func": "if_else",
               "args": [
                 {
-                  "func": "or_",
+                  "func": "equals",
                   "args": [
-                    "{lit_047}",
-                    {
-                      "func": "equals",
-                      "args": [
-                        "{final_047}",
-                        2
-                      ]
-                    }
+                    "{final_049}",
+                    1
                   ]
                 },
-                "已点亮，待领取",
-                {
-                  "func": "if_else",
-                  "args": [
-                    {
-                      "func": "equals",
-                      "args": [
-                        "{final_047}",
-                        1
-                      ]
-                    },
-                    "已领取过跳过",
-                    {
-                      "func": "if_else",
-                      "args": [
-                        {
-                          "func": "and_",
-                          "args": [
-                            {
-                              "func": "gt",
-                              "args": [
-                                "{task_list_nonempty}",
-                                0
-                              ]
-                            },
-                            {
-                              "func": "equals",
-                              "args": [
-                                {
-                                  "func": "len",
-                                  "args": [
-                                    "{init_047}"
-                                  ]
-                                },
-                                0
-                              ]
-                            }
-                          ]
-                        },
-                        "已领取过跳过",
-                        {
-                          "func": "if_else",
-                          "args": [
-                            "{manual_flag_047}",
-                            "需在游戏内完成跳过",
-                            "未完成跳过"
-                          ]
-                        }
-                      ]
-                    }
-                  ]
-                }
+                "已领取过跳过",
+                "已点亮，待领取"
               ]
             }
           ]
@@ -6416,8 +6159,8 @@
     {
       "kind": "emit",
       "label": "查看地区排行榜",
-      "detail": "{detail_047_out}",
-      "status": "{status_047_out}"
+      "detail": "{detail_049_out}",
+      "status": "{status_049_out}"
     },
     {
       "kind": "set",
