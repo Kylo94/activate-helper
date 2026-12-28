@@ -215,7 +215,9 @@ def _invoke_in_client(client: Any, callback: Callable[[], None]) -> None:
     """在单个客户端上下文里执行回调，并补齐请求上下文供 app.storage.user 使用。"""
     token = request_contextvar.set(getattr(client, "request", None))
     try:
-        client.safe_invoke(callback)
+        # safe_invoke 会把「恰好 1 个形参」的回调当成 `func(client)` 调用；
+        # 用零参包装隔离这一约定，避免带默认参数的回调被塞入 Client 对象。
+        client.safe_invoke(lambda: callback())
     finally:
         request_contextvar.reset(token)
 
@@ -258,7 +260,7 @@ def notify_relay_submitted(account_id: int) -> None:
                 _RELAY_LISTENERS.pop(client_id, None)
                 continue
             for listener in list(listeners):
-                _invoke_in_client(client, lambda cb=listener: cb(account_id))
+                _invoke_in_client(client, lambda listener=listener: listener(account_id))
 
     if _on_ui_loop(deliver):
         return

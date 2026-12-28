@@ -2,6 +2,13 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [6.2.9] - 2026-12-29
+
+### 修复
+
+- 修复工作台同时勾选多个账号点击「开始领取」时，只有第一个账号实际执行、其余账号完全没有领取记录的问题：根因是 `run_activity_for_account` 创建「执行中」运行记录后只 `flush` 不提交，SQLite 写事务贯穿整个活动执行（包含大量网络等待）；并行执行的其他账号检查登录态写库时被 `busy_timeout` 卡死并抛出 `database is locked`，导致整号登录态检查失败、所有活动被判定为未登录（不落运行记录）。现创建运行记录后立即提交并释放写锁，同时把 `busy_timeout` 放宽到 15 秒。
+- 修复手机回填提交后电脑端弹窗仍不自动关闭的问题：NiceGUI `Client.safe_invoke` 会把「恰好一个形参」的回调当作 `func(client)` 调用，回填成功通知的 lambda 带默认参数 `cb=listener` 被误识别为单参回调，实际收到 `Client` 对象并报 `'Client' object is not callable`；现统一用零参包装调用回调，回填弹窗可正常收到账号 id 并自动关闭刷新。
+
 ## [6.2.8] - 2026-12-29
 
 ### 修复

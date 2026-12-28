@@ -426,6 +426,10 @@ def run_activity_for_account(
         )
         db.add(record)
         db.flush()
+        # 立即提交「执行中」记录并释放 SQLite 写锁：活动执行期间包含大量网络等待，
+        # 若事务一直挂到活动结束，并行执行的另一个账号写库会被 busy_timeout 拖死
+        # （database is locked），导致整号被误判为登录态检查失败。
+        db.commit()
 
         try:
             # 活动级重试：仅对明确的 NETWORK 错误重跑（HTTP 层已有请求级重试，

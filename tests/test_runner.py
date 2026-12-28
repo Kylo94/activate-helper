@@ -231,6 +231,35 @@ def test_record_persists_terminal_step_details(
     ]
 
 
+def test_running_record_releases_write_lock_during_activity(
+    seeded: int, db_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """活动执行期间不能持有 SQLite 写事务，否则并行账号写库会 database is locked。"""
+    import sqlite3
+
+    db_path = db_url.removeprefix("sqlite:///")
+    probe: dict[str, object] = {"acquired": False}
+
+    class _LockProbeActivity(Activity):
+        code = "fake_lock_probe"
+        name = "锁探测活动"
+
+        def run(self, ctx: ActivityContext) -> ActivityResult:
+            conn = sqlite3.connect(db_path, timeout=0.2)
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                conn.rollback()
+                probe["acquired"] = True
+            finally:
+                conn.close()
+            return ActivityResult(True, "执行完成")
+
+    monkeypatch.setitem(_REGISTRY, _LockProbeActivity.code, _LockProbeActivity)
+    record = _run(seeded, _LockProbeActivity.code)
+    assert probe["acquired"] is True
+    assert record.status == "success"
+
+
 def test_short_circuit_result_is_skipped(seeded: int) -> None:
     """条件未满足（NOT_ELIGIBLE）属于可预期跳过，不再算失败。"""
     record = _run(seeded, CODE_SHORT_CIRCUIT)

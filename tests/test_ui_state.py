@@ -267,3 +267,27 @@ def test_dashboard_honors_empty_selection(monkeypatch: pytest.MonkeyPatch) -> No
     # 勾选（即启用分组）必须以「是否保存过」为条件，而非以 remembered 列表真假为条件
     assert "(c.code in remembered) if has_selection else c.enabled" in src
     assert "if remembered else card.enabled" not in src
+
+
+def test_notify_relay_submitted_respects_nicegui_safe_invoke_signature(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """safe_invoke 会给「单形参回调」传 client；零参包装后仍需正确收到账号 id。"""
+    import inspect
+
+    class _StrictClient:
+        is_deleted = False
+        request = None
+
+        def safe_invoke(self, func: Any) -> None:
+            if len(inspect.signature(func).parameters) == 1:
+                func(self)
+            else:
+                func()
+
+    received: list[int] = []
+    monkeypatch.setattr(state, "_UI_LOOP", None)
+    monkeypatch.setattr(state.Client, "instances", {"cid": _StrictClient()})
+    monkeypatch.setattr(state, "_RELAY_LISTENERS", {"cid": [received.append]})
+    state.notify_relay_submitted(7)
+    assert received == [7]
