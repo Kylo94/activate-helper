@@ -151,16 +151,27 @@ def schedule_daily(hour: int = DEFAULT_HOUR, minute: int = DEFAULT_MINUTE) -> Ta
 
 
 def _schedule_windows(hour: int, minute: int) -> TaskResult:
-    command = (
-        f'schtasks /Create /TN "{TASK_NAME}" /TR "{_exec_command()}" '
-        f"/SC DAILY /ST {hour:02d}:{minute:02d} /F"
-    )
+    # 直接以参数列表调用 schtasks，不能拼成字符串交给 cmd /C：
+    # /TR 值里的引号会与 cmd 的引号规则冲突，导致 run 被当成 schtasks 的参数而创建失败。
     try:
-        result = _run("cmd", "/C", command)
+        result = _run(
+            "schtasks",
+            "/Create",
+            "/TN",
+            TASK_NAME,
+            "/TR",
+            _exec_command(),
+            "/SC",
+            "DAILY",
+            "/ST",
+            f"{hour:02d}:{minute:02d}",
+            "/F",
+        )
     except (OSError, subprocess.TimeoutExpired) as exc:
         return TaskResult(False, f"创建计划任务失败：{exc}")
     if result.returncode != 0:
-        return TaskResult(False, f"创建计划任务失败：{result.stderr.strip()}")
+        detail = (result.stderr or result.stdout or "").strip()
+        return TaskResult(False, f"创建计划任务失败：{detail}" if detail else "创建计划任务失败")
     return TaskResult(True, f"已设置每天 {hour:02d}:{minute:02d} 自动领取")
 
 

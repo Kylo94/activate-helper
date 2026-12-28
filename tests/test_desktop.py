@@ -521,6 +521,11 @@ def test_schedule_daily_windows(monkeypatch: pytest.MonkeyPatch) -> None:
     assert result.ok is True
     assert any("schtasks" in " ".join(c) for c in commands)
     assert any("08:30" in " ".join(c) for c in commands)
+    # 直接传参给 schtasks，不经过 cmd /C：/TR 是一整条带引号的命令，不能被拆散
+    assert commands and commands[0][0] == "schtasks"
+    tr_index = commands[0].index("/TR")
+    assert commands[0][tr_index + 1] == system_tasks._exec_command()
+    assert "run" in commands[0][tr_index + 1]
 
 
 def test_schedule_daily_launchd_writes_plist(

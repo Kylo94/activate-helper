@@ -66,3 +66,23 @@ def test_delete_definition_has_visual_confirmation_and_timeout() -> None:
     assert 'holder["delete_btn"]' in src
     assert 'btn.set_text("再点确认删除")' in src
     assert "ui.timer(5.0, lambda: _cancel_delete_confirm(filename), once=True)" in src
+
+
+def test_records_message_column_cannot_push_detail_button_offscreen() -> None:
+    """结果说明列吃剩余宽度并省略截断；明细按钮列固定，不因长文本被顶出可视区。"""
+    css = theme._CSS
+    assert ".ah-table table { table-layout: fixed; width: 100%; }" in css
+    msg_block = css.split(".ah-record-message {", 1)[1].split("}", 1)[0]
+    # 截断宽度不能绑定 vw：页面有 max-width，全屏时 vw 放大反而挤掉最右列
+    assert "vw" not in msg_block
+    assert "max-width: 100%" in msg_block
+
+    src = _src(records_page)
+    assert src.index('"name": "message"') < src.index('"name": "detail"')
+    msg_section = src.split('"name": "message"', 1)[1].split("},", 1)[0]
+    assert "min-width" not in msg_section
+    assert "width" not in msg_section
+    detail_section = src.split('"name": "detail"', 1)[1].split("},", 1)[0]
+    assert '"style": "width:64px"' in detail_section
+    assert '"headerStyle": "width:64px"' in detail_section
+

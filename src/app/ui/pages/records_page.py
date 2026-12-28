@@ -96,35 +96,43 @@ def render(settings: Settings) -> None:
         columns=[
             {
                 "name": "id", "label": "#", "field": "id",
-                "align": "left", "sortable": True, "style": "width:52px",
+                "align": "left", "sortable": True,
+                "style": "width:52px", "headerStyle": "width:52px",
             },
             {
                 "name": "name", "label": "活动", "field": "name",
-                "align": "left", "sortable": True, "style": "min-width:130px",
+                "align": "left", "sortable": True,
+                "style": "width:150px", "headerStyle": "width:150px",
             },
             {
                 "name": "account", "label": "账号", "field": "account",
-                "align": "left", "style": "width:72px",
+                "align": "left",
+                "style": "width:84px", "headerStyle": "width:84px",
             },
             {
                 "name": "status", "label": "状态", "field": "status",
-                "align": "center", "style": "width:78px",
+                "align": "center",
+                "style": "width:86px", "headerStyle": "width:86px",
             },
             {
                 "name": "duration", "label": "耗时", "field": "duration",
-                "align": "center", "style": "width:64px",
+                "align": "center",
+                "style": "width:70px", "headerStyle": "width:70px",
             },
             {
                 "name": "started", "label": "开始时间", "field": "started",
-                "align": "left", "sortable": True, "style": "width:140px",
+                "align": "left", "sortable": True,
+                "style": "width:150px", "headerStyle": "width:150px",
             },
+            # 不设宽度：占满其余列之后的所有剩余空间，内容超长由 ah-record-message 省略
             {
                 "name": "message", "label": "结果说明", "field": "message",
-                "align": "left", "style": "min-width:220px",
+                "align": "left",
             },
             {
                 "name": "detail", "label": "明细", "field": "detail",
-                "align": "center", "style": "width:72px",
+                "align": "center",
+                "style": "width:64px", "headerStyle": "width:64px",
             },
         ],
         rows=[],

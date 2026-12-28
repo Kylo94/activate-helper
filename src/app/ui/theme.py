@@ -533,10 +533,14 @@ body {
 
 /* 表格 */
 .ah-table { border-radius: 14px !important; overflow: hidden; }
+/* 列宽由列定义 + 剩余空间决定，禁止长文本把整张表撑出横向滚动（全屏时会顶走最右列） */
+.ah-table table { table-layout: fixed; width: 100%; }
 .ah-table thead tr { background: var(--ah-surface-2) !important; }
 .ah-table th { font-weight: 700 !important; color: var(--ah-text-dim) !important; font-size: .78rem !important; }
+.ah-table th, .ah-table td { overflow: hidden; }
+/* 截断宽度跟随所在单元格，不使用 vw：页面有 max-width，vw 放大后反而挤掉右侧按钮 */
 .ah-record-message {
-  display: block; max-width: 32vw; overflow: hidden; text-overflow: ellipsis;
+  display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap;
 }
 
