@@ -1,4 +1,4 @@
-# DNF 蚊子腿助手 Web UI：容器内运行
+# 阿拉德小管家 Web UI：容器内运行
 # CI：推送整包 tag（vX.Y.0，补丁位为 0）后 .github/workflows/docker.yml 构建并推送 kylo94c/activate_helper
 # 本地调试：docker build -t kylo94c/activate_helper:dev .
 # 运行：docker compose up -d（从 Docker Hub 拉取镜像）

@@ -64,7 +64,9 @@ def _bootstrap(settings: Settings) -> None:
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="dnf-helper", description="DNF 蚊子腿助手（本地 CLI 版）")
+    parser = argparse.ArgumentParser(
+        prog="dnf-helper", description="阿拉德小管家（DNF 活动领取本地 CLI 版）"
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("init", help="初始化本地数据库")
@@ -459,7 +461,7 @@ def _cmd_doctor(settings: Settings) -> int:
     from app.desktop import diagnostics
 
     report = diagnostics.collect_diagnostics(settings)
-    print("DNF Helper 运行诊断")
+    print("阿拉德小管家 · 运行诊断")
     print("=" * 40)
     for line in report.lines():
         print(line)

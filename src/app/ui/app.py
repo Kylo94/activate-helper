@@ -85,7 +85,7 @@ def _build_main_page(settings: Settings, dark: ui.dark_mode | None = None) -> No
                 with ui.row().classes("items-center gap-3"):
                     ui.icon("auto_awesome", size="28px").classes("text-white")
                     with ui.column().classes("gap-0"):
-                        ui.label("DNF 蚊子腿助手").classes("ah-brand-title text-white")
+                        ui.label("阿拉德小管家").classes("ah-brand-title text-white")
                         ui.label("每日奖励 · 一键领取 · 状态可视").classes("ah-brand-sub")
                 with ui.row().classes("items-center gap-2"):
                     health_chip = ui.button(
@@ -228,7 +228,7 @@ def run(host: str = "0.0.0.0", port: int = 8080, *, show: bool = False) -> int:
     ui.run(
         host=host,
         port=actual_port,
-        title="DNF 蚊子腿助手",
+        title="阿拉德小管家",
         favicon=_favicon(),
         dark=None,
         show=show,

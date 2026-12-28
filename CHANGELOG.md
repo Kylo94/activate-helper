@@ -2,6 +2,13 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [6.1.21] - 2026-12-28
+
+### 变更
+
+- **项目展示名称更名为「阿拉德小管家」**：Web UI 顶栏与浏览器标题、首次使用页、桌面启动器窗口标题、CLI 帮助与诊断标题、macOS `.app` 显示名、Linux 自启项描述、双击错误弹窗、README 与打包注释统一为「阿拉德小管家」。
+- 内部技术标识保持不变：Python 包名 `dnf-helper`、命令名、数据目录 `~/.dnf-helper`、Release 资产名与热更新签名身份均不变，既有授权、配置、历史记录与热更新链路不受影响。
+
 ## [6.1.20] - 2026-12-28
 
 ### 新增

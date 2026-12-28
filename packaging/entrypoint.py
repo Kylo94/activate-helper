@@ -45,7 +45,7 @@ def _show_error_dialog(message: str) -> None:
 
         root = tk.Tk()
         root.withdraw()
-        messagebox.showerror("DNF 蚊子腿助手", message)
+        messagebox.showerror("阿拉德小管家", message)
         root.destroy()
     except Exception:  # noqa: BLE001  无 GUI 环境（如服务器）不能因弹窗失败掩盖原错误
         pass

@@ -445,7 +445,7 @@ def _autostart_xdg() -> TaskResult:
     desktop.write_text(
         "[Desktop Entry]\n"
         "Type=Application\n"
-        "Name=DNF Helper\n"
+        "Name=阿拉德小管家\n"
         f"{exec_line}\n"
         "X-GNOME-Autostart-enabled=true\n",
         encoding="utf-8",

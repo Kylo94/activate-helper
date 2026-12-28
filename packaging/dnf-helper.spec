@@ -107,8 +107,8 @@ if IS_MACOS:
         bundle_identifier="com.kylo.dnf-helper",
         version=APP_VERSION,
         info_plist={
-            "CFBundleName": "DNF 蚊子腿助手",
-            "CFBundleDisplayName": "DNF 蚊子腿助手",
+            "CFBundleName": "阿拉德小管家",
+            "CFBundleDisplayName": "阿拉德小管家",
             "CFBundleShortVersionString": APP_VERSION,
             "NSHighResolutionCapable": True,
         },

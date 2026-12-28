@@ -1271,3 +1271,23 @@ def test_channel_cards_use_two_by_two_grid() -> None:
     assert ".ah-channel-card" not in css  # 不额外分叉样式，避免卡片两套外观
     assert ".ah-channel-actions" in css and "margin-top: auto" in css
     assert "@media (max-width: 720px)" in css
+
+
+def test_brand_name_is_consistent_across_entrypoints() -> None:
+    """展示名称统一为「阿拉德小管家」，技术包名/数据目录保持不变。"""
+    from app.desktop import launcher
+    from app.ui import app as ui_app
+    from app.ui.pages import onboarding_page
+
+    sources = [
+        Path(ui_app.__file__),
+        Path(onboarding_page.__file__),
+        Path(launcher.__file__),
+        Path(__file__).resolve().parents[1] / "packaging" / "entrypoint.py",
+        Path(__file__).resolve().parents[1] / "packaging" / "dnf-helper.spec",
+    ]
+    for path in sources:
+        text = path.read_text(encoding="utf-8")
+        assert "阿拉德小管家" in text, path.name
+        assert "蚊子腿助手" not in text and "DNF Helper" not in text, path.name
+    assert launcher.WINDOW_TITLE == "阿拉德小管家"

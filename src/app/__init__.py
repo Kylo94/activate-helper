@@ -1,4 +1,4 @@
-"""dnf-helper：本地运行的 DNF 活动领取 CLI。"""
+"""阿拉德小管家：本地运行的 DNF 活动领取 CLI。"""
 
 from app import playwright_runtime as _playwright_runtime
 from app.core.constants import APP_VERSION

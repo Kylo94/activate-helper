@@ -1,14 +1,14 @@
-# dnf-helper
+# 阿拉德小管家
 
 <p align="center">
-  <img src="src/app/assets/icon.png" alt="DNF 蚊子腿助手图标" width="128">
+  <img src="src/app/assets/icon.png" alt="阿拉德小管家图标" width="128">
 </p>
 
-DNF「蚊子腿」活动领取助手。把多账号、登录态、活动执行与运行记录集中到一处；活动以声明式 JSON 描述为主，需要私有签名或复杂流程时用 Python 适配器扩展。提供桌面设置面板、Web UI 与 CLI 三种使用方式，支持本地运行与 Docker 部署。
+**阿拉德小管家** —— DNF「蚊子腿」活动领取助手。把多账号、登录态、活动执行与运行记录集中到一处；活动以声明式 JSON 描述为主，需要私有签名或复杂流程时用 Python 适配器扩展。提供桌面设置面板、Web UI 与 CLI 三种使用方式，支持本地运行与 Docker 部署。
 
 > 图标为爪印 + 对勾徽章，寓意「一键领取」。图标资源由 `packaging/render_icon.py` 用纯标准库生成 PNG/ICO/ICNS（不依赖第三方绘图库，CI 构建前自动重新生成），`src/app/assets/icon.svg` 为等形矢量源。
 
-当前版本：`6.1.20`
+当前版本：`6.1.21`
 
 ## 主要特性
 

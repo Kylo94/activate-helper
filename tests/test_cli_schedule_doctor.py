@@ -163,7 +163,7 @@ def test_cli_doctor_prints_diagnostics(
     monkeypatch.setattr(diagnostics, "collect_diagnostics", lambda _s: report)
     assert cli.main(["doctor"]) == 0
     out = capsys.readouterr().out
-    assert "DNF Helper 运行诊断" in out
+    assert "阿拉德小管家 · 运行诊断" in out
     assert "应用版本：6.1.2（源码版）" in out
     assert "本机授权：未授权：未激活（先激活）" in out
 

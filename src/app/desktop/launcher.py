@@ -38,7 +38,7 @@ from app.desktop import (
 )
 from app.download_progress import DownloadInfo
 
-WINDOW_TITLE = "DNF 蚊子腿助手"
+WINDOW_TITLE = "阿拉德小管家"
 WINDOW_SUBTITLE = "轻量后台 · 定时领取 · 活动更新"
 # 窗口禁止缩放；侧栏 8 项分级导航 + 底部状态摘要 + 右侧更新/授权卡片，720×660 可完整容纳。
 WINDOW_SIZE = "720x660"

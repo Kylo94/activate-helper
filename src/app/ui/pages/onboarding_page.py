@@ -98,7 +98,7 @@ def render(settings: Settings) -> None:
     ):
         with ui.column().classes("items-center q-mb-lg gap-1"):
             ui.icon("auto_awesome", size="44px", color="primary")
-            ui.label("DNF 蚊子腿助手").classes("ah-title")
+            ui.label("阿拉德小管家").classes("ah-title")
             ui.label("首次使用 · 先给账号起个备注称呼").classes("ah-muted text-caption")
 
         with ui.card().classes("ah-card q-pa-lg").style("width:440px; max-width:100%"):

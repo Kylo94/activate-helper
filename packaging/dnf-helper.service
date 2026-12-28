@@ -1,4 +1,4 @@
-# DNF Helper Web UI 的 systemd 用户单元模板（Linux 无桌面 / 服务器 / 无启动器环境）
+# 阿拉德小管家 Web UI 的 systemd 用户单元模板（Linux 无桌面 / 服务器 / 无启动器环境）
 #
 # 使用步骤（把 /home/you/projects/activate-helper 换成你的实际路径）：
 #   1. mkdir -p ~/.config/systemd/user
@@ -14,7 +14,7 @@
 # 只本机访问时用 --host 127.0.0.1；需要局域网访问改为 --host 0.0.0.0。
 
 [Unit]
-Description=DNF Helper Web UI
+Description=阿拉德小管家 Web UI
 After=network-online.target
 Wants=network-online.target
 
