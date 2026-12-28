@@ -55,6 +55,10 @@ class Settings(BaseSettings):
     retry_backoff: float = Field(default=0.5, gt=0)  # 退避基数（秒），按指数增长
     activity_retries: int = Field(default=2, ge=1)  # 网络类错误时重跑整个活动的最多次数
 
+    # Web UI 访问口令：非回环监听（0.0.0.0 / 局域网 / Docker）时强制鉴权；
+    # 留空则自动生成随机口令写入数据目录并打印在启动日志中。
+    web_auth_password: str = ""
+
     # Webhook 通知（P1-5）：默认关闭
     webhook_enabled: bool = False
     webhook_url: str = ""

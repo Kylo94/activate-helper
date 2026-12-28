@@ -104,7 +104,7 @@ def test_detail_rendering_still_reuses_task_card_html() -> None:
     assert "https://example.com" not in html_out
 
 
-def _card(code: str, *, tier: str = "free") -> services.ActivityCard:
+def _card(code: str, *, tier: str = "free", last_status: str = "") -> services.ActivityCard:
     return services.ActivityCard(
         code=code,
         name=code,
@@ -115,7 +115,7 @@ def _card(code: str, *, tier: str = "free") -> services.ActivityCard:
         homepage="",
         window_status="长期有效",
         enabled=False,
-        last_status="",
+        last_status=last_status,
         last_message="",
         last_time="",
         tier=tier,
@@ -142,4 +142,16 @@ def test_activity_list_groups_by_enabled_state() -> None:
     assert "长期有效 · 免费脚本" not in src
     assert '"更新脚本"' not in src
     assert "schedule_regroup()" in src
+
+
+def test_grid_signature_changes_only_when_rendered_data_changes() -> None:
+    """工作台增量刷新签名：数据一致时不变，状态/勾选/账号变化时改变。"""
+    cards = [_card("a", last_status="success"), _card("b", last_status="")]
+    sig = dashboard_page.grid_signature([1], [], {"a": True, "b": False}, cards)
+    assert sig == dashboard_page.grid_signature([1], [], {"a": True, "b": False}, cards)
+    assert sig != dashboard_page.grid_signature(
+        [1], [], {"a": True, "b": False}, [_card("a", last_status="failed"), cards[1]]
+    )
+    assert sig != dashboard_page.grid_signature([1], [], {"a": False, "b": False}, cards)
+    assert sig != dashboard_page.grid_signature([1, 2], [], {"a": True, "b": False}, cards)
 

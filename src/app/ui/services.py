@@ -544,19 +544,44 @@ def _is_archived(
 
 
 def _last_record(account_id: int, code: str, settings: Settings) -> RunRecord | None:
+    return _last_records([account_id], settings).get((account_id, code))
+
+
+def _last_records(
+    account_ids: list[int], settings: Settings
+) -> dict[tuple[int, str], RunRecord]:
+    """一次 SQL 批量取每个 (账号, 活动) 的最新运行记录，消除账号数 × 活动数的 N+1 查询。
+
+    用子查询按 (game_account_id, activity_code) 取 max(id)，再回表一次取完整行；
+    返回 detached 对象，调用方只读已加载字段（status/message/finished_at）。
+    """
+    if not account_ids:
+        return {}
+    from sqlalchemy import func
+
     with create_session() as db:
-        return db.execute(
-            select(RunRecord)
-            .where(
-                RunRecord.game_account_id == account_id,
-                RunRecord.activity_code == code,
+        latest_ids = db.execute(
+            select(
+                RunRecord.game_account_id,
+                RunRecord.activity_code,
+                func.max(RunRecord.id).label("max_id"),
             )
-            .order_by(RunRecord.id.desc())
-            .limit(1)
-        ).scalar_one_or_none()
+            .where(RunRecord.game_account_id.in_(account_ids))
+            .group_by(RunRecord.game_account_id, RunRecord.activity_code)
+        ).all()
+        ids = [int(row.max_id) for row in latest_ids if row.max_id is not None]
+        if not ids:
+            return {}
+        rows = db.execute(select(RunRecord).where(RunRecord.id.in_(ids))).scalars().all()
+        return {(row.game_account_id, row.activity_code): row for row in rows}
 
 
-def activity_cards(account_id: int | None, settings: Settings) -> list[ActivityCard]:
+def activity_cards(
+    account_id: int | None,
+    settings: Settings,
+    *,
+    last_records: dict[tuple[int, str], RunRecord] | None = None,
+) -> list[ActivityCard]:
     """组装看板数据；account_id 为空时启用状态按未启用处理。"""
     configs = {c["code"]: c for c in load_activity_configs()}
     enabled = set(enabled_activity_codes(account_id)) if account_id else set()
@@ -564,7 +589,11 @@ def activity_cards(account_id: int | None, settings: Settings) -> list[ActivityC
     for cls in all_activities():
         code = cls.code
         config = configs.get(code, {})
-        last = _last_record(account_id, code, settings) if account_id else None
+        last = (
+            (last_records.get((account_id, code)) if last_records else None)
+            if account_id
+            else None
+        )
         cards.append(
             ActivityCard(
                 code=code,
@@ -604,8 +633,9 @@ def activity_cards_merged(
         return []
     grouped: dict[str, list[ActivityCard]] = {}
     order: list[str] = []
+    last_records = _last_records(account_ids, settings)
     for aid in account_ids:
-        for card in activity_cards(aid, settings):
+        for card in activity_cards(aid, settings, last_records=last_records):
             if card.code not in grouped:
                 grouped[card.code] = []
                 order.append(card.code)

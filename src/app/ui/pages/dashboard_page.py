@@ -72,6 +72,29 @@ def should_blur_card(status: str, *, active: bool, in_batch: bool) -> bool:
     return active and in_batch and status not in _SETTLED_RUN_STATUSES
 
 
+def grid_signature(
+    run_ids: list[int],
+    account_rows: list[object],
+    checked_map: dict[str, bool],
+    cards_all: list[services.ActivityCard],
+) -> tuple[object, ...]:
+    """工作台卡片 DOM 所需数据的完整签名；不变时跳过重建，避免每 30 秒整页重绘。"""
+    return (
+        tuple(run_ids),
+        tuple((getattr(a, "id", 0), getattr(a, "name", "")) for a in account_rows),
+        tuple(sorted(checked_map.items())),
+        tuple(
+            (
+                c.code, c.name, c.engine, c.available, c.unavailable_reason,
+                c.description, c.homepage, c.window_status, c.enabled,
+                c.last_status, c.last_message, c.last_time, c.archived,
+                c.one_time, c.manual_notes, c.tier, c.has_settings, c.run_summary,
+            )
+            for c in cards_all
+        ),
+    )
+
+
 def split_enabled_groups(
     cards: list[services.ActivityCard], checked: set[str]
 ) -> tuple[list[services.ActivityCard], list[services.ActivityCard]]:
@@ -257,6 +280,8 @@ def render(settings: Settings) -> None:
     # 本轮领取涉及的活动：未跑完的卡片高斯模糊，跑完一张亮起一张
     batch_codes: set[str] = set()
     active_code = ""
+    # 定时刷新/状态订阅触发的签名：数据没变就完全不重建 DOM
+    grid_state: dict[str, object] = {"sig": None, "rendered": False}
 
     def _sync_card(code: str) -> None:
         """把某活动的最新运行态同步到卡片 DOM（进度、配色、徽章、模糊、明细按钮）。"""
@@ -651,6 +676,27 @@ def render(settings: Settings) -> None:
             or not isinstance(archive_area, ui.element)
         ):
             return
+        # 多账号聚合成一份共享活动清单（一次批量 SQL 取最新记录）；
+        # 勾选一次对所有运行账号生效
+        cards_all = services.activity_cards_merged(run_ids, settings) if run_ids else []
+        active = [c for c in cards_all if not c.archived]
+        archived = [c for c in cards_all if c.archived]
+
+        remembered = state.remembered_activities_shared()
+        has_selection = state.has_shared_selection()
+        # 分组与勾选严格同源：勾选即启用，取消勾选即归入未启用；
+        # 用户主动全不选时 remembered=[] 必须尊重，只有首次进入才用活动默认启用状态。
+        checked_map = {
+            c.code: ((c.code in remembered) if has_selection else c.enabled)
+            and not c.archived
+            for c in active
+        }
+        signature = grid_signature(run_ids, account_rows, checked_map, cards_all)
+        if grid_state["rendered"] and grid_state["sig"] == signature:
+            return
+        grid_state["sig"] = signature
+        grid_state["rendered"] = True
+
         restoring["active"] = True
         area.clear()
         stats_row.clear()
@@ -666,21 +712,8 @@ def render(settings: Settings) -> None:
                 )
             update_activity_drawer_label()
             return
-        # 多账号聚合成一份共享活动清单；勾选一次对所有运行账号生效
-        cards_all = services.activity_cards_merged(run_ids, settings)
-        active = [c for c in cards_all if not c.archived]
-        archived = [c for c in cards_all if c.archived]
         cards[:] = cards_all
 
-        remembered = state.remembered_activities_shared()
-        has_selection = state.has_shared_selection()
-        # 分组与勾选严格同源：勾选即启用，取消勾选即归入未启用；
-        # 用户主动全不选时 remembered=[] 必须尊重，只有首次进入才用活动默认启用状态。
-        checked_map = {
-            c.code: ((c.code in remembered) if has_selection else c.enabled)
-            and not c.archived
-            for c in active
-        }
         enabled_n = sum(1 for v in checked_map.values() if v)
         ok_n = sum(1 for c in active if c.last_status == "success")
         fail_n = sum(1 for c in active if c.last_status == "failed")
@@ -988,8 +1021,8 @@ def render(settings: Settings) -> None:
 
     state.subscribe(refresh)
     ui.timer(30, refresh)
-    ui.timer(0.2, drain)
-    ui.timer(0.2, consume_pending)
+    ui.timer(0.4, drain)
+    ui.timer(0.4, consume_pending)
     refresh()
 
 

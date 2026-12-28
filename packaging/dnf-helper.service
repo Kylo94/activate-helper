@@ -11,7 +11,8 @@
 # 开机即启动（无需登录桌面会话）：sudo loginctl enable-linger "$USER"
 # 数据目录：建议设置 DNF_USER_DATA_DIR（下面示例用默认的 ~/.dnf-helper）；
 # 若与其他方式混用，也可直接留空由程序按 launcher-prefs.json / 默认规则决定。
-# 只本机访问时用 --host 127.0.0.1；需要局域网访问改为 --host 0.0.0.0。
+# 默认 --host 127.0.0.1 仅本机免密访问；需要局域网访问改为 --host 0.0.0.0，
+# 此时自动要求访问口令（在 .env 配 DNF_WEB_AUTH_PASSWORD，或查看启动日志生成的随机口令）。
 
 [Unit]
 Description=阿拉德小管家 Web UI

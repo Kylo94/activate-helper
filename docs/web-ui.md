@@ -12,7 +12,7 @@ uv run python -m app.cli ui
 uv run python -m app.cli ui --host 0.0.0.0 --port 9000 --show
 ```
 
-主用纯 HTTP 扫码（QQ 主态 / 道聚城 / 助手）不需要 Playwright；只有「备用：浏览器扫码」及论坛/心悦浏览器兜底才需先装可选依赖 `uv sync --group qr`。只在本机使用时建议把监听限制在回环地址，见 [配置与安全](configuration.md)。
+默认只监听回环地址 `127.0.0.1`，本机访问免密；用 `--host 0.0.0.0` 开放局域网/Docker 访问时会自动启用访问口令（`.env` 配 `DNF_WEB_AUTH_PASSWORD`，未配则首次启动自动生成并打印在日志中），扫码回填中间页仍可正常访问。主用纯 HTTP 扫码（QQ 主态 / 道聚城 / 助手）不需要 Playwright；只有「备用：浏览器扫码」及论坛/心悦浏览器兜底才需先装可选依赖 `uv sync --group qr`，详见 [配置与安全](configuration.md)。
 
 ## 四个页面
 

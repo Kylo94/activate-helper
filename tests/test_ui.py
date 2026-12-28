@@ -941,9 +941,10 @@ def test_activity_cards_merged_aggregates_accounts(monkeypatch: pytest.MonkeyPat
         1: [card("a", enabled=True, status="success"), card("b", enabled=False, status="failed")],
         2: [card("a", enabled=False, status="success"), card("b", enabled=True, status="success")],
     }
-    monkeypatch.setattr(
-        services, "activity_cards", lambda aid, settings: by_account.get(aid, [])
-    )
+    def fake_cards(aid, settings, *, last_records=None):  # type: ignore[no-untyped-def]
+        return by_account.get(aid, [])
+
+    monkeypatch.setattr(services, "activity_cards", fake_cards)
     merged = services.activity_cards_merged([1, 2], object())  # type: ignore[arg-type]
     assert [c.code for c in merged] == ["a", "b"]
     a, b = merged
@@ -955,6 +956,44 @@ def test_activity_cards_merged_aggregates_accounts(monkeypatch: pytest.MonkeyPat
 
 def test_activity_cards_merged_empty() -> None:
     assert services.activity_cards_merged([], object()) == []  # type: ignore[arg-type]
+
+
+def test_last_records_batch_query_returns_latest_per_account_and_activity() -> None:
+    """批量取最新记录：2 条 SQL 覆盖全部 (账号, 活动)，不随账号×活动线性增长。"""
+    from sqlalchemy import event
+
+    from app.db import Base, create_session, get_engine, init_db
+    from app.models import GameAccount, RunRecord
+
+    init_db("sqlite:///:memory:")
+    Base.metadata.create_all(get_engine())
+    with create_session() as db:
+        a1 = GameAccount(name="A1", uin="o10001")
+        a2 = GameAccount(name="A2", uin="o10002")
+        db.add_all([a1, a2])
+        db.flush()
+        db.add_all(
+            [
+                RunRecord(game_account_id=a1.id, activity_code="a", status="failed"),
+                RunRecord(game_account_id=a1.id, activity_code="a", status="success"),
+                RunRecord(game_account_id=a1.id, activity_code="b", status="skipped"),
+                RunRecord(game_account_id=a2.id, activity_code="a", status="success"),
+            ]
+        )
+        db.commit()
+
+    statements: list[str] = []
+
+    @event.listens_for(get_engine(), "before_cursor_execute")
+    def _collect(_conn, _cursor, statement, *_args):  # type: ignore[no-untyped-def]
+        statements.append(statement)
+
+    result = services._last_records([a1.id, a2.id], object())  # type: ignore[arg-type]
+    assert len(statements) == 2
+    assert result[(a1.id, "a")].status == "success"
+    assert result[(a1.id, "b")].status == "skipped"
+    assert result[(a2.id, "a")].status == "success"
+    assert (a2.id, "b") not in result
 
 
 def test_browser_kernel_ready_detects_and_prompts_to_launcher(

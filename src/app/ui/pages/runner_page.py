@@ -307,6 +307,6 @@ def render(settings: Settings) -> None:
 
         ui.timer(0.1, launch, once=True)
 
-    ui.timer(0.2, drain)
-    ui.timer(0.2, consume_pending)
+    ui.timer(0.4, drain)
+    ui.timer(0.4, consume_pending)
     refresh_activities()

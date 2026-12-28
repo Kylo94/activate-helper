@@ -39,7 +39,8 @@
 
 ## 安全说明
 
-- 工具默认只在本机运行；Web UI 默认监听 `0.0.0.0:8080`（便于 Docker / 局域网访问），**请不要直接暴露到公网**。只在本机使用时建议 `uv run python -m app.cli ui --host 127.0.0.1` 把监听限制在回环地址，或用防火墙/反代加访问控制。CLI 命令本身不开放任何端口。
+- 工具默认只在本机运行；Web UI 默认监听 `127.0.0.1:8080`。需要 Docker / 局域网访问时显式传 `--host 0.0.0.0`，此时**自动启用访问口令鉴权**：可在 `.env` 配置 `DNF_WEB_AUTH_PASSWORD`，留空则首次启动自动生成随机口令写入数据目录 `web_auth.json` 并打印在启动日志中（登录页输入该口令即可，会话 cookie 7 天有效）。**请不要直接暴露到公网**，对外仍建议配合防火墙/反代与 HTTPS。CLI 命令本身不开放任何端口。
+- Web 会话 cookie 的签名密钥与登录态加密主密钥 `DNF_SECRET_KEY` **独立派生**；即使会话 cookie 被伪造，也不等于拿到凭证解密密钥。
 - `skey`、`openid`、`access_token` 和完整 Cookie 经加密密钥派生后入库。密钥默认由程序首次运行自动生成，存到数据库同目录的 `secret.key`（源码版 `data/secret.key`、打包版 `~/.dnf-helper/secret.key`、Docker `/data/secret.key`），权限仅当前用户可读写；也可在 `.env` 里用 `DNF_SECRET_KEY` 显式指定。
 - **密钥文件要与数据库一起备份/迁移**：只搬数据库不搬 `secret.key`，已保存的登录态会因无法解密而全部失效，需重新导入。
 - 不要把 `.env`、`data/` 或数据库文件提交到版本库（已配置 gitignore）。

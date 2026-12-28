@@ -191,7 +191,9 @@ def _build_parser() -> argparse.ArgumentParser:
     clear.add_argument("--account", type=int, help="只清理指定账号；不填则清理全部")
 
     web = sub.add_parser("ui", help="启动 Web UI（浏览器访问，支持 Docker 部署）")
-    web.add_argument("--host", default="0.0.0.0", help="监听地址，默认 0.0.0.0")
+    web.add_argument(
+        "--host", default="127.0.0.1", help="监听地址，默认 127.0.0.1；0.0.0.0 时启用访问口令"
+    )
     web.add_argument("--port", type=int, default=8080, help="监听端口，默认 8080")
     web.add_argument("--show", action="store_true", help="启动后自动打开浏览器")
 

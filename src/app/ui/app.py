@@ -14,7 +14,7 @@ import os
 from nicegui import app, ui
 
 from app.config import Settings, get_settings
-from app.ui import maintenance_dialog, navigation, services, share_relay, state, theme
+from app.ui import maintenance_dialog, navigation, services, share_relay, state, theme, web_auth
 from app.ui.pages import (
     accounts_page,
     activities_page,
@@ -213,10 +213,11 @@ def build(settings: Settings | None = None) -> None:
     _BUILT = True
 
 
-def run(host: str = "0.0.0.0", port: int = 8080, *, show: bool = False) -> int:
+def run(host: str = "127.0.0.1", port: int = 8080, *, show: bool = False) -> int:
     """启动 Web 服务，返回实际监听端口。
 
-    端口被占用时自动向上寻找空闲端口（默认从传入端口起最多试 100 个），
+    默认只监听回环地址；需要局域网/公网访问时显式传 ``--host 0.0.0.0``，
+    此时自动启用访问口令鉴权。端口被占用时自动向上寻找空闲端口（最多试 100 个），
     避免桌面版双击启动时因端口冲突失败。返回实际端口供调用方打印地址。
     """
     from app.desktop import data_manager
@@ -229,6 +230,7 @@ def run(host: str = "0.0.0.0", port: int = 8080, *, show: bool = False) -> int:
     actual_port = find_available_port(port, host)
     share_relay.configure(host, actual_port)
     build(settings)
+    session_secret = web_auth.install_auth_middleware(settings, host)
     print(f"Web UI 已启动：http://{host}:{actual_port}", flush=True)
     ui.run(
         host=host,
@@ -238,6 +240,6 @@ def run(host: str = "0.0.0.0", port: int = 8080, *, show: bool = False) -> int:
         dark=None,
         show=show,
         reload=False,
-        storage_secret=settings.secret_key,
+        storage_secret=session_secret,
     )
     return actual_port

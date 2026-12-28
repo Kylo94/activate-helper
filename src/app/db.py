@@ -42,6 +42,10 @@ def make_engine(database_url: str, *, debug: bool = False) -> Engine:
         @event.listens_for(engine, "connect")
         def _enable_sqlite_fk(dbapi_connection, _connection_record) -> None:  # type: ignore[no-untyped-def]
             cursor = dbapi_connection.cursor()
+            # WAL 允许读写并发，busy_timeout 避免多账号并行领取时偶发 database is locked
+            cursor.execute("PRAGMA busy_timeout=5000")
+            if database_url not in ("sqlite://", "sqlite:///:memory:"):
+                cursor.execute("PRAGMA journal_mode=WAL")
             cursor.execute("PRAGMA foreign_keys=ON")
             cursor.close()
 
