@@ -651,12 +651,38 @@ body {
 }
 .ah-session-tile {
   display: flex; flex-direction: column; gap: 6px; min-width: 0;
+  position: relative; overflow: hidden;
   padding: 8px 10px; background: var(--ah-surface-2);
   border: 1px solid var(--ah-border); border-radius: 12px;
   transition: border-color .16s ease, box-shadow .16s ease;
 }
 .ah-session-tile:hover { border-color: var(--ah-primary); box-shadow: var(--ah-shadow); }
 .ah-session-tile.is-bad { border-color: color-mix(in srgb, var(--ah-negative) 45%, var(--ah-border)); }
+/* 检测登录态中：卡片内容高斯模糊 + 居中 loading 遮罩 */
+.ah-session-tile.is-checking {
+  border-color: color-mix(in srgb, var(--ah-primary) 35%, var(--ah-border));
+}
+.ah-session-tile.is-checking > *:not(.ah-session-loading) {
+  filter: blur(2.5px);
+  opacity: .45;
+  pointer-events: none;
+  user-select: none;
+}
+.ah-session-loading {
+  position: absolute; inset: 0; z-index: 2;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  background: color-mix(in srgb, var(--ah-surface-2) 30%, transparent);
+  color: var(--ah-primary); font-size: .72rem; font-weight: 600;
+  pointer-events: none;
+}
+.ah-session-spinner {
+  width: 18px; height: 18px; border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--ah-primary) 22%, transparent);
+  border-top-color: var(--ah-primary);
+  animation: ah-session-spin .75s linear infinite;
+}
+.ah-session-loading-text { letter-spacing: .02em; }
+@keyframes ah-session-spin { to { transform: rotate(360deg); } }
 .ah-session-tile-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .ah-session-tile-actions { display: flex; align-items: center; gap: 2px; margin-left: auto; flex: none; }
 .ah-session-name { font-size: .82rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

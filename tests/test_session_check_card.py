@@ -446,6 +446,22 @@ def test_auto_check_triggers_on_first_render_and_tracks_in_progress() -> None:
     assert "_CHECK_ACTIVE[\"count\"] += 1" in source
 
 
+def test_checking_cards_get_blur_and_loading_overlay() -> None:
+    """检测登录态时目标账号卡片加高斯模糊与 loading 动画，结束后恢复。"""
+    from app.ui import theme
+
+    source = Path(session_check_card.__file__).read_text(encoding="utf-8")
+    assert "checking_ids.update(target_ids)" in source
+    assert 'tile_cls += " is-checking"' in source
+    assert "ah-session-loading" in source
+    assert "ah-session-spinner" in source
+    assert "checking_ids.difference_update(target_ids)" in source
+    theme_src = Path(theme.__file__).read_text(encoding="utf-8")
+    assert ".ah-session-tile.is-checking" in theme_src
+    assert "filter: blur(" in theme_src
+    assert "ah-session-spin" in theme_src
+
+
 def test_merge_cached_healths_keeps_previous_role(cache_env: Any) -> None:
     """账号页单账号复检不带角色时，保留总览检测查到的绑定角色。"""
     original = _health(1)

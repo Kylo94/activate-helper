@@ -552,6 +552,8 @@ def render(settings: Settings) -> None:
     """在工作台当前位置渲染多账号登录态总览（每个 client 独立持有控件）。"""
     holder: dict[str, Any] = {}
     checking = {"active": False}
+    # 正在检测登录态的账号 id：对应卡片加高斯模糊 + loading 遮罩
+    checking_ids: set[int] = set()
     generation = {"value": 0}
 
     def summary_line(healths: list[services.AccountHealth]) -> str:
@@ -587,7 +589,10 @@ def render(settings: Settings) -> None:
             hint = "凭证已变更，旧结论已作废，点「检测」重新探测"
         elif health.session and not health.session.overall_ok:
             hint = relogin_hint(health.session)
+        is_checking = health.account_id in checking_ids
         tile_cls = "ah-session-tile" + (" is-bad" if health.needs_attention else "")
+        if is_checking:
+            tile_cls += " is-checking"
         with ui.element("div").classes(tile_cls):
             with ui.element("div").classes("ah-session-tile-head"):
                 ui.label(health.name).classes("ah-session-name").tooltip(
@@ -614,6 +619,11 @@ def render(settings: Settings) -> None:
                     ):
                         ui.element("span").classes("ah-dot")
                         ui.label(label).classes("ah-dot-label")
+            if is_checking:
+                # 遮罩放在卡片内部，本身不参与模糊，保证 loading 动画清晰可见
+                with ui.element("div").classes("ah-session-loading"):
+                    ui.element("span").classes("ah-session-spinner")
+                    ui.label("检测中…").classes("ah-session-loading-text")
 
     def go_fix(health: services.AccountHealth) -> None:
         # 先把目标账号设为选中，否则跳到账号页操作的还是原账号
@@ -678,9 +688,16 @@ def render(settings: Settings) -> None:
         checking["active"] = True
         _CHECK_ACTIVE["count"] += 1
         current_generation = generation["value"]
+        # 本次要检测的账号：未指定则为全部账号，对应卡片先进入模糊 + loading 状态
+        target_ids = (
+            {a.id for a in list_accounts()} if account_ids is None else set(account_ids)
+        )
+        checking_ids.update(target_ids)
         btn = holder.get("check_all_btn")
         if isinstance(btn, ui.button):
             btn.props("loading")
+        # 先按缓存结果重绘卡片（保留旧结论），为目标卡片加上模糊与 loading 遮罩
+        refresh_from_cache()
         label = holder.get("summary")
         if isinstance(label, ui.label):
             label.text = "⏳ 正在检测…"
@@ -692,8 +709,12 @@ def render(settings: Settings) -> None:
             checked_at = now_in_tz(settings.timezone).strftime("%m-%d %H:%M:%S")
             # 结果一律写回共享缓存并通知其他页面，避免账号切换等操作导致在途结果被丢弃
             merged = merge_cached_healths(healths, checked_at, settings)
+            checking_ids.difference_update(target_ids)
             if current_generation == generation["value"]:
                 render_rows(merged, checked_at)
+            else:
+                # 代次已变化：仍刷新一次以撤掉 loading 遮罩
+                refresh_from_cache()
             attention = sum(1 for h in merged if h.needs_attention)
             # 同步顶部健康灯与已打开的账号页，避免两处结论不一致
             state.notify_session_health_changed()
@@ -702,13 +723,17 @@ def render(settings: Settings) -> None:
                 type="warning" if attention else "positive",
             )
         except Exception as exc:  # noqa: BLE001 - 检测失败只影响这张卡片
-            label = holder.get("summary")
-            if current_generation == generation["value"] and isinstance(label, ui.label):
-                label.text = f"检测失败：{type(exc).__name__}"
-                label.classes(add="text-negative", remove="ah-muted text-positive")
+            checking_ids.difference_update(target_ids)
+            refresh_from_cache()
+            if current_generation == generation["value"]:
+                label = holder.get("summary")
+                if isinstance(label, ui.label):
+                    label.text = f"检测失败：{type(exc).__name__}"
+                    label.classes(add="text-negative", remove="ah-muted text-positive")
         finally:
             checking["active"] = False
             _CHECK_ACTIVE["count"] = max(0, _CHECK_ACTIVE["count"] - 1)
+            checking_ids.difference_update(target_ids)
             if isinstance(btn, ui.button):
                 btn.props(remove="loading")
 
