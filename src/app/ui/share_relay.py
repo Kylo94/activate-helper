@@ -9,9 +9,13 @@
 2. 渲染手机端轻量中间页（纯 HTML，无需 websocket）；
 3. 提供提交接口，校验令牌后解析链接并写入凭证。
 
-局域网访问地址默认取本机网卡 IP + UI 端口，可用 ``DNF_SHARE_RELAY_HOST`` 覆盖；
+局域网访问地址默认取本机网卡 IP + 回填端口，可用 ``DNF_SHARE_RELAY_HOST`` 覆盖；
 服务器部署时把它设成公网地址即可让手机访问。助手唤起按钮默认用官方活动页 scheme，
 可用 ``DNF_HELPER_APP_SCHEME`` 覆盖，页面上也允许手动输入。
+
+Web UI 默认只监听回环地址时，本模块会在 ``0.0.0.0`` 上额外起一个仅提供回填
+两条路由的小监听（默认端口为 UI 端口 + 1，见 ``start_lan_relay``），这样手机
+仍可扫码回填，而完整 Web UI 不暴露到局域网。
 """
 
 from __future__ import annotations
@@ -21,10 +25,15 @@ import hashlib
 import hmac
 import html
 import io
+import ipaddress
 import json
+import logging
 import socket
+import threading
 import time
-from urllib.parse import quote
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+from urllib.parse import parse_qs, quote, urlparse
 
 import segno
 from fastapi import Request
@@ -35,6 +44,8 @@ from app.config import Settings
 from app.sessions.helper_link import parse_helper_share_url
 from app.ui import services, state
 
+logger = logging.getLogger(__name__)
+
 _RELAY_PATH = "/share-relay"
 _SUBMIT_PATH = "/api/share-relay/submit"
 # 取自 https://dnf.txmmp.cn/ 官方活动页「点击跳转助手」按钮：唤起 App 并直达三国活动页。
@@ -44,16 +55,33 @@ _DEFAULT_SCHEME = (
 )
 _TOKEN_TTL_SECONDS = 30 * 60
 _MAX_URL_LENGTH = 8192
+_MAX_SUBMIT_BODY = 64 * 1024
+_RELAY_PORT_SPAN = 20
 
 _runtime_host = ""
 _runtime_port = 8080
+# 主服务只监听回环时额外起的回填小监听的端口；主服务本身监听非回环时为 None
+_runtime_relay_port: int | None = None
+_relay_server: ThreadingHTTPServer | None = None
 
 
 def configure(host: str, port: int) -> None:
-    """由 UI 启动时写入实际监听端口，供二维码生成使用。"""
-    global _runtime_host, _runtime_port
+    """由 UI 启动时写入实际监听地址与端口，供二维码生成使用。"""
+    global _runtime_host, _runtime_port, _runtime_relay_port
     _runtime_host = host
     _runtime_port = port
+    _runtime_relay_port = None
+
+
+def _is_loopback_host(host: str) -> bool:
+    """监听地址是否只绑定本机回环（含 localhost 与任意 127.x）。"""
+    value = (host or "").strip().lower()
+    if value == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(value).is_loopback
+    except ValueError:
+        return False
 
 
 def _sign(payload: str, secret: str) -> str:
@@ -153,12 +181,24 @@ def _detect_lan_ip() -> str:
 
 
 def relay_base_url(settings: Settings, *, port: int | None = None) -> str:
-    """返回手机可访问的助手基础地址，如 ``http://192.168.1.10:8080``。"""
+    """返回手机可访问的助手基础地址，如 ``http://192.168.1.10:8081``。
+
+    主服务只监听回环（默认）时不能把 ``127.0.0.1`` 写进二维码——那是手机自己的
+    回环地址，因此改探测本机局域网 IP 并配合独立回填监听端口。
+    """
     override = getattr(settings, "share_relay_host", "").strip()
     if override:
         return override.rstrip("/") if override.startswith("http") else f"http://{override.rstrip('/')}"
-    host = _runtime_host if _runtime_host not in ("", "0.0.0.0") else _detect_lan_ip()
-    actual_port = port if port is not None else _runtime_port
+    if _runtime_host and _runtime_host != "0.0.0.0" and not _is_loopback_host(_runtime_host):
+        host = _runtime_host
+    else:
+        host = _detect_lan_ip()
+    if port is not None:
+        actual_port = port
+    elif _runtime_relay_port is not None:
+        actual_port = _runtime_relay_port
+    else:
+        actual_port = _runtime_port
     return f"http://{host}:{actual_port}"
 
 
@@ -281,18 +321,48 @@ document.getElementById('submit').onclick = async () => {{
 </html>"""
 
 
-def handle_relay_page(request: Request, settings: Settings) -> HTMLResponse:
-    """中间页 GET 处理：校验令牌并渲染两步页面。"""
-    token = request.query_params.get("t", "")
+def relay_page_html(token: str, settings: Settings) -> tuple[str, int]:
+    """校验令牌并渲染中间页，返回 (html, status_code)；供主服务与局域网回填监听复用。"""
     try:
         account_id = verify_token(token, settings)
     except ValueError as exc:
-        return HTMLResponse(f"<h3>二维码无效：{_escape(str(exc))}</h3>", status_code=400)
+        return f"<h3>二维码无效：{_escape(str(exc))}</h3>", 400
     account = get_account(account_id)
     if account is None:
-        return HTMLResponse("<h3>账号不存在，请在电脑上重新生成二维码</h3>", status_code=400)
+        return "<h3>账号不存在，请在电脑上重新生成二维码</h3>", 400
     scheme = settings.helper_app_scheme.strip() or _DEFAULT_SCHEME
-    return HTMLResponse(render_relay_page(token, account.name, scheme))
+    return render_relay_page(token, account.name, scheme), 200
+
+
+def handle_relay_page(request: Request, settings: Settings) -> HTMLResponse:
+    """中间页 GET 处理：校验令牌并渲染两步页面。"""
+    body, status = relay_page_html(request.query_params.get("t", ""), settings)
+    return HTMLResponse(body, status_code=status)
+
+
+def submit_relay_payload(body: Any, settings: Settings) -> tuple[dict[str, Any], int]:
+    """校验提交体并写入助手凭证，返回 (JSON 负载, status_code)。"""
+    if not isinstance(body, dict):
+        return {"ok": False, "error": "请求格式错误"}, 400
+    token = body.get("token", "")
+    url = body.get("url", "")
+    if not isinstance(token, str) or not isinstance(url, str):
+        return {"ok": False, "error": "参数错误"}, 400
+    if len(url) > _MAX_URL_LENGTH:
+        return {"ok": False, "error": "链接过长"}, 400
+    try:
+        account_id = verify_token(token, settings)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}, 400
+    try:
+        imported = parse_helper_share_url(url)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}, 400
+    for key, value in imported.items():
+        services.set_credential_value(account_id, key, value, settings)
+    # 手机端提交后，PC 端无需手动刷新即可看到渠道状态变化
+    state.notify_credential_updated("助手凭证已回填，页面已自动刷新")
+    return {"ok": True, "keys": sorted(imported)}, 200
 
 
 async def handle_submit(request: Request, settings: Settings) -> JSONResponse:
@@ -301,27 +371,108 @@ async def handle_submit(request: Request, settings: Settings) -> JSONResponse:
         body = await request.json()
     except (ValueError, UnicodeDecodeError):
         return JSONResponse({"ok": False, "error": "请求格式错误"}, status_code=400)
-    if not isinstance(body, dict):
-        return JSONResponse({"ok": False, "error": "请求格式错误"}, status_code=400)
-    token = body.get("token", "")
-    url = body.get("url", "")
-    if not isinstance(token, str) or not isinstance(url, str):
-        return JSONResponse({"ok": False, "error": "参数错误"}, status_code=400)
-    if len(url) > _MAX_URL_LENGTH:
-        return JSONResponse({"ok": False, "error": "链接过长"}, status_code=400)
-    try:
-        account_id = verify_token(token, settings)
-    except ValueError as exc:
-        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
-    try:
-        imported = parse_helper_share_url(url)
-    except ValueError as exc:
-        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
-    for key, value in imported.items():
-        services.set_credential_value(account_id, key, value, settings)
-    # 手机端提交后，PC 端无需手动刷新即可看到渠道状态变化
-    state.notify_credential_updated("助手凭证已回填，页面已自动刷新")
-    return JSONResponse({"ok": True, "keys": sorted(imported)})
+    payload, status = submit_relay_payload(body, settings)
+    return JSONResponse(payload, status_code=status)
+
+
+class _RelayRequestHandler(BaseHTTPRequestHandler):
+    """只服务回填两条路由的最小 HTTP 处理器（标准库，不暴露任何 UI 路由）。"""
+
+    server_version = "DnfShareRelay/1.0"
+    settings: Settings
+
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+        logger.debug("share-relay %s", format % args)
+
+    def _send(self, status: int, content_type: str, body: bytes) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_json(self, payload: dict[str, Any], status: int) -> None:
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self._send(status, "application/json; charset=utf-8", data)
+
+    def do_GET(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        if parsed.path != _RELAY_PATH:
+            self._send(404, "text/plain; charset=utf-8", b"not found")
+            return
+        token = parse_qs(parsed.query).get("t", [""])[0]
+        body, status = relay_page_html(token, self.settings)
+        self._send(status, "text/html; charset=utf-8", body.encode("utf-8"))
+
+    def do_POST(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        if parsed.path != _SUBMIT_PATH:
+            self._send_json({"ok": False, "error": "not found"}, 404)
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = 0
+        if length <= 0 or length > _MAX_SUBMIT_BODY:
+            self._send_json({"ok": False, "error": "请求格式错误"}, 400)
+            return
+        raw = self.rfile.read(length)
+        try:
+            body = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            self._send_json({"ok": False, "error": "请求格式错误"}, 400)
+            return
+        payload, status = submit_relay_payload(body, self.settings)
+        self._send_json(payload, status)
+
+
+def start_lan_relay(settings: Settings, host: str, ui_port: int) -> int | None:
+    """主服务只监听回环时，额外在 ``0.0.0.0`` 起仅含回填路由的小监听。
+
+    返回回填监听端口；主服务本身已监听非回环地址（如 ``--host 0.0.0.0``）时
+    直接复用主服务端口，返回 ``None``。优先用 ``DNF_SHARE_RELAY_PORT``（0 为
+    自动取 ``ui_port + 1``），端口占用时向上找空闲端口。
+    """
+    global _runtime_relay_port, _relay_server
+    if not _is_loopback_host(host):
+        return None
+    if _relay_server is not None:
+        _runtime_relay_port = int(_relay_server.server_address[1])
+        return _runtime_relay_port
+    preferred = int(getattr(settings, "share_relay_port", 0) or 0) or (ui_port + 1)
+    handler = type("_BoundRelayHandler", (_RelayRequestHandler,), {"settings": settings})
+    server: ThreadingHTTPServer | None = None
+    for offset in range(_RELAY_PORT_SPAN):
+        candidate = preferred + offset
+        if candidate > 65535:
+            break
+        try:
+            server = ThreadingHTTPServer(("0.0.0.0", candidate), handler)
+            break
+        except OSError:
+            continue
+    if server is None:
+        logger.warning(
+            "扫码回填监听启动失败（端口 %s 起均被占用），手机将无法访问回填页面", preferred
+        )
+        return None
+    server.daemon_threads = True
+    _relay_server = server
+    _runtime_relay_port = int(server.server_address[1])
+    threading.Thread(target=server.serve_forever, name="share-relay", daemon=True).start()
+    return _runtime_relay_port
+
+
+def stop_lan_relay() -> None:
+    """停止回填小监听并清空状态（测试与进程收尾用）。"""
+    global _runtime_relay_port, _relay_server
+    server = _relay_server
+    _relay_server = None
+    _runtime_relay_port = None
+    if server is not None:
+        server.shutdown()
+        server.server_close()
 
 
 def register_routes(settings: Settings) -> None:

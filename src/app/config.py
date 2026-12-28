@@ -35,8 +35,10 @@ class Settings(BaseSettings):
     database_url: str = Field(default_factory=default_database_url)
     debug: bool = False
 
-    # 扫码回填：局域网访问地址（留空自动探测）；助手 App 唤起链接（留空用 intent 包名唤起）
+    # 扫码回填：局域网访问地址（留空自动探测）；回填专用监听端口（0=UI 端口+1）
+    # 助手 App 唤起链接（留空用 intent 包名唤起）
     share_relay_host: str = ""
+    share_relay_port: int = 0
     helper_app_scheme: str = ""
     # 微信票据回填中间页的默认活动 H5 地址（留空用内置签到有礼入口）
     wechat_act_url: str = ""

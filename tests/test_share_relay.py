@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import base64
+import http.client
+import json
+import socket
 import time
 from pathlib import Path
 
@@ -15,6 +18,12 @@ from app.accounts import create_account
 from app.config import Settings
 from app.db import ensure_schema, init_db
 from app.ui import services, share_relay
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
 
 
 def _settings(tmp_path: Path) -> Settings:
@@ -67,6 +76,85 @@ def test_relay_url_and_qrcode(tmp_path: Path) -> None:
     assert url.startswith("http://192.168.1.9:9999/share-relay?t=")
     svg = share_relay.qrcode_svg(url)
     assert "<svg" in svg and "</svg>" in svg
+
+
+def test_relay_url_uses_lan_ip_and_relay_port_when_ui_listens_loopback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Web UI 只监听 127.0.0.1 时，二维码不能再写回环地址，应指向局域网 IP + 回填端口。"""
+    monkeypatch.setattr(share_relay, "_runtime_host", "127.0.0.1")
+    monkeypatch.setattr(share_relay, "_runtime_port", 8080)
+    monkeypatch.setattr(share_relay, "_runtime_relay_port", 8081)
+    monkeypatch.setattr(share_relay, "_detect_lan_ip", lambda: "192.168.31.31")
+
+    settings = _settings(tmp_path)
+    url = share_relay.build_relay_url(7, settings)
+    assert url.startswith("http://192.168.31.31:8081/share-relay?t=")
+    assert share_relay.relay_base_url(settings) == "http://192.168.31.31:8081"
+
+    # 主服务监听 0.0.0.0 时沿用主端口，不改用回填端口
+    monkeypatch.setattr(share_relay, "_runtime_host", "0.0.0.0")
+    monkeypatch.setattr(share_relay, "_runtime_relay_port", None)
+    assert share_relay.relay_base_url(settings) == "http://192.168.31.31:8080"
+
+
+def test_start_lan_relay_only_when_ui_loopback(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    assert share_relay.start_lan_relay(settings, "0.0.0.0", 8080) is None
+    assert share_relay.start_lan_relay(settings, "192.168.31.31", 8080) is None
+
+
+def test_lan_relay_serves_only_relay_routes(tmp_path: Path) -> None:
+    """回环监听模式下额外回填监听可完成中间页打开与链接提交，且只开放回填路由。"""
+    port = _free_port()
+    settings = _settings(tmp_path).model_copy(update={"share_relay_port": port})
+    init_db(settings.database_url)
+    ensure_schema()
+    account_id = create_account(name="回填测试号")
+    assert account_id is not None
+    token = share_relay.make_token(account_id, settings)
+
+    try:
+        started = share_relay.start_lan_relay(settings, "127.0.0.1", 18080)
+        assert started == port
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+
+        conn.request("GET", f"/share-relay?t={token}")
+        page = conn.getresponse()
+        body = page.read().decode("utf-8")
+        assert page.status == 200
+        assert "第 1 步" in body and "回填测试号" in body
+
+        conn.request("GET", "/")
+        root = conn.getresponse()
+        root.read()
+        assert root.status == 404
+
+        link = "https://dnf.qq.com/act/?userId=100&token=abc&uniqueRoleId=200"
+        payload = json.dumps({"token": token, "url": link})
+        conn.request(
+            "POST",
+            "/api/share-relay/submit",
+            body=payload,
+            headers={"Content-Type": "application/json"},
+        )
+        submitted = conn.getresponse()
+        result = json.loads(submitted.read().decode("utf-8"))
+        assert submitted.status == 200
+        assert result["ok"] is True
+        assert result["keys"] == ["helper_roleId", "helper_token", "helper_userId"]
+
+        conn.request("POST", "/api/private", body=b"{}")
+        private = conn.getresponse()
+        private.read()
+        assert private.status == 404
+
+        creds = services.list_credential_values(account_id, settings)
+        assert creds["helper_userId"] == "100"
+        assert creds["helper_token"] == "abc"
+        conn.close()
+    finally:
+        share_relay.stop_lan_relay()
 
 
 def test_relay_page_and_submit(tmp_path: Path) -> None:

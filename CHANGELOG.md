@@ -2,6 +2,14 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [6.2.7] - 2026-12-29
+
+### 修复
+
+- 修复 Web UI 默认只监听 `127.0.0.1` 后，助手「扫码回填」生成的二维码变成 `http://127.0.0.1:8080/share-relay?...`、手机扫码提示访问不到的问题。
+- 回填地址不再写入回环地址：主服务只监听回环时，改为探测本机局域网 IP 并额外在 `0.0.0.0` 的「UI 端口 + 1」（默认 8081，`DNF_SHARE_RELAY_PORT` 可指定）启动一个只开放 `/share-relay` 与 `/api/share-relay/submit` 两条令牌接口的小监听，手机可正常回填且完整 Web UI 仍只对本机开放；`--host 0.0.0.0` 或 Docker 部署时直接复用主服务端口。
+- 回填弹窗中的回环地址提示与配置、凭证、Web UI 文档同步更新回填端口说明。
+
 ## [6.2.6] - 2026-12-29
 
 ### 修复

@@ -13,7 +13,8 @@
 | `DNF_DATABASE_URL` | 源码：项目根 `data/dnf_helper_local.db`；打包版：`~/.dnf-helper/dnf_helper_local.db` | SQLite 路径 |
 | `DNF_USER_DATA_DIR` | 空（源码用项目 `data/`，打包版用 `~/.dnf-helper/`） | 数据根目录（数据库、密钥、登录态、活动定义、热更新与浏览器 profile）；打包版也可在启动器「诊断 → 数据目录」点「更改目录并迁移」，偏好写入 `launcher-prefs.json` 的 `data_dir` 并自动设置该变量；选中的文件夹仅作存放位置，数据会放进其下新建的 `.dnf-helper` 子目录，不与原有文件混合；另有「修改目录」/ `data-set-dir` 只重新指定目录而不复制旧数据，用于选错位置后修正 |
 | `DNF_DEFINITIONS_DIR` | 空（用内置定义） | 自定义活动定义目录；容器/打包版建议指向持久卷 |
-| `DNF_SHARE_RELAY_HOST` | 空（自动探测本机网卡 IP） | 扫码回填的中间页访问地址，如 `192.168.1.9:8080` |
+| `DNF_SHARE_RELAY_HOST` | 空（自动探测本机网卡 IP + 回填端口） | 扫码回填的中间页访问地址，如 `192.168.1.9:8081` |
+| `DNF_SHARE_RELAY_PORT` | `0`（UI 端口 + 1，如 `8081`） | 扫码回填专用监听端口：Web UI 只监听回环时，会自动在 `0.0.0.0` 上额外起一个只提供 `/share-relay` 与 `/api/share-relay/submit` 的小监听（不暴露任何 UI 页面）；用 `--host 0.0.0.0` 或 Docker 部署时直接复用主服务端口，无需设置 |
 | `DNF_HELPER_APP_SCHEME` | 空（用官方三国活动页 scheme） | 扫码回填页唤起助手 App 的自定义链接 |
 | `DNF_HELPER_QR_TRUST_ENV` | `false` | 助手与 QQ 主态两条纯 HTTP 扫码是否走系统代理；默认关闭避免代理干扰腾讯直连，仅代理环境需要开启 |
 | `DNF_LICENSE_SERVER_URL` | `https://kylols.top` | 授权与活动包/客户端热更新服务地址；本地调试可覆盖 |
@@ -39,7 +40,7 @@
 
 ## 安全说明
 
-- 工具默认只在本机运行；Web UI 默认监听 `127.0.0.1:8080`。需要 Docker / 局域网访问时显式传 `--host 0.0.0.0`，此时**自动启用访问口令鉴权**：可在 `.env` 配置 `DNF_WEB_AUTH_PASSWORD`，留空则首次启动自动生成随机口令写入数据目录 `web_auth.json` 并打印在启动日志中（登录页输入该口令即可，会话 cookie 7 天有效）。**请不要直接暴露到公网**，对外仍建议配合防火墙/反代与 HTTPS。CLI 命令本身不开放任何端口。
+- 工具默认只在本机运行；Web UI 默认监听 `127.0.0.1:8080`。需要 Docker / 局域网访问时显式传 `--host 0.0.0.0`，此时**自动启用访问口令鉴权**：可在 `.env` 配置 `DNF_WEB_AUTH_PASSWORD`，留空则首次启动自动生成随机口令写入数据目录 `web_auth.json` 并打印在启动日志中（登录页输入该口令即可，会话 cookie 7 天有效）。默认回环监听时，为让手机扫码回填仍可用，会在 `0.0.0.0` 的「UI 端口 + 1」（默认 8081，可用 `DNF_SHARE_RELAY_PORT` 指定）上额外起一个仅含回填两条路由的小监听，其余路径一律 404，完整 Web UI 仍只在本机可访问。**请不要直接暴露到公网**，对外仍建议配合防火墙/反代与 HTTPS。CLI 命令本身不开放任何端口。
 - Web 会话 cookie 的签名密钥与登录态加密主密钥 `DNF_SECRET_KEY` **独立派生**；即使会话 cookie 被伪造，也不等于拿到凭证解密密钥。
 - `skey`、`openid`、`access_token` 和完整 Cookie 经加密密钥派生后入库。密钥默认由程序首次运行自动生成，存到数据库同目录的 `secret.key`（源码版 `data/secret.key`、打包版 `~/.dnf-helper/secret.key`、Docker `/data/secret.key`），权限仅当前用户可读写；也可在 `.env` 里用 `DNF_SECRET_KEY` 显式指定。
 - **密钥文件要与数据库一起备份/迁移**：只搬数据库不搬 `secret.key`，已保存的登录态会因无法解密而全部失效，需重新导入。

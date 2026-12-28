@@ -1837,8 +1837,9 @@ def render(settings: Settings) -> None:
                 ).props("flat dense round").tooltip("复制地址")
             if url.startswith("http://127.0.0.1"):
                 ui.label(
-                    "当前探测到回环地址：若手机无法访问，请设 "
-                    "DNF_SHARE_RELAY_HOST=192.168.x.x:8080 后重启助手。"
+                    "当前探测到回环地址：请确认手机与电脑连接同一局域网，"
+                    "或设 DNF_SHARE_RELAY_HOST=192.168.x.x:回填端口 后重启助手"
+                    "（回填端口默认是 UI 端口 + 1，可用 DNF_SHARE_RELAY_PORT 指定）。"
                 ).classes("text-caption text-warning")
             with ui.row().classes("w-full justify-end q-mt-md"):
                 ui.button("关闭", on_click=dlg.close).classes("ah-btn").props("flat")

@@ -229,9 +229,16 @@ def run(host: str = "127.0.0.1", port: int = 8080, *, show: bool = False) -> int
     services.bootstrap(settings)
     actual_port = find_available_port(port, host)
     share_relay.configure(host, actual_port)
+    relay_port = share_relay.start_lan_relay(settings, host, actual_port)
     build(settings)
     session_secret = web_auth.install_auth_middleware(settings, host)
     print(f"Web UI 已启动：http://{host}:{actual_port}", flush=True)
+    if relay_port:
+        print(
+            f"扫码回填监听：{share_relay.relay_base_url(settings)}/share-relay"
+            "（仅回填页面与提交接口对局域网开放）",
+            flush=True,
+        )
     ui.run(
         host=host,
         port=actual_port,

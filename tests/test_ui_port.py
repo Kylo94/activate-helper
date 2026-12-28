@@ -20,6 +20,12 @@ def test_run_uses_preferred_port_when_free(monkeypatch) -> None:
         configured.append((host, port))
 
     monkeypatch.setattr(ui_app.share_relay, "configure", fake_configure)
+    relay_calls: list[tuple[str, int]] = []
+    monkeypatch.setattr(
+        ui_app.share_relay,
+        "start_lan_relay",
+        lambda _settings, host, port: relay_calls.append((host, port)) or None,
+    )
     monkeypatch.setattr(
         ui_app.web_auth, "install_auth_middleware", lambda _settings, _host: "session-secret"
     )
@@ -36,6 +42,7 @@ def test_run_uses_preferred_port_when_free(monkeypatch) -> None:
 
     assert ui_app.run(host="0.0.0.0", port=8080) == 8080
     assert configured == [("0.0.0.0", 8080)]
+    assert relay_calls == [("0.0.0.0", 8080)]
     assert started["port"] == 8080
     assert started["storage_secret"] == "session-secret"
 
@@ -50,6 +57,7 @@ def test_run_falls_back_to_available_port(monkeypatch) -> None:
     monkeypatch.setattr(
         ui_app.share_relay, "configure", lambda host, port: configured.append(port)
     )
+    monkeypatch.setattr(ui_app.share_relay, "start_lan_relay", lambda *_args: None)
     monkeypatch.setattr(
         ui_app.web_auth, "install_auth_middleware", lambda _settings, _host: "session-secret"
     )
