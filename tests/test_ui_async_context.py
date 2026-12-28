@@ -50,7 +50,7 @@ def test_verify_result_notifies_once_and_tooltips_are_created_once() -> None:
     ]
     assert ".tooltip(" not in meta_block
     assert 'holder["account_meta"]' in src
-    assert "下方凭证、登录与登录态检测都作用于这个账号" in src
+    assert "下方凭证、登录与登录态检测都作用于选中的账号" in src
 
     app_src = (ROOT / "ui" / "app.py").read_text(encoding="utf-8")
     chip_block = app_src[

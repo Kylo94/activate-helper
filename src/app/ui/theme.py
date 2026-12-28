@@ -403,6 +403,8 @@ body {
 }
 .ah-channel-cell.ah-channel-primary { border-left: 3px solid var(--ah-primary); }
 .ah-channel-cell.is-ready { border-left-color: var(--ah-positive); }
+.ah-channel-cell.is-bad { border-left-color: var(--ah-negative); }
+.ah-channel-cell.is-pending { border-left-color: var(--ah-warning); }
 .ah-channel-cell:hover { box-shadow: var(--ah-shadow); }
 .ah-channel-cell.ah-channel-derived { opacity: .78; }
 .ah-channel-head { display: flex; align-items: center; gap: 6px; min-height: 22px; }
@@ -410,8 +412,34 @@ body {
 .ah-channel-badge {
   flex: none; padding: 1px 7px; border-radius: 999px;
   font-size: .68rem; font-weight: 700; line-height: 1.5;
+  color: var(--ah-text-dim); background: var(--ah-surface-2);
+  border: 1px solid var(--ah-border);
+}
+.ah-channel-badge.is-ok {
   color: var(--ah-positive); background: rgba(22,163,74,.12);
-  border: 1px solid rgba(22,163,74,.25);
+  border-color: rgba(22,163,74,.25);
+}
+.ah-channel-badge.is-bad {
+  color: var(--ah-negative); background: rgba(239,68,68,.12);
+  border-color: rgba(239,68,68,.28);
+}
+.ah-channel-badge.is-pending {
+  color: var(--ah-warning);
+  background: color-mix(in srgb, var(--ah-warning) 12%, transparent);
+  border-color: color-mix(in srgb, var(--ah-warning) 35%, transparent);
+}
+.ah-run-account-list {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.ah-run-account-chip {
+  display: inline-flex; align-items: center; padding: 2px 10px 2px 4px;
+  border: 1px solid var(--ah-border); border-radius: 999px;
+  background: var(--ah-surface-2); min-height: 32px;
+}
+.ah-run-account-chip .q-checkbox__label { font-size: .82rem; font-weight: 600; }
+.ah-run-account-chip:has(.q-checkbox[aria-checked="true"]) {
+  border-color: color-mix(in srgb, var(--ah-primary) 50%, var(--ah-border));
+  background: var(--ah-primary-soft);
 }
 .ah-channel-desc {
   font-size: .75rem; line-height: 1.4; color: var(--ah-text-dim);
@@ -652,67 +680,69 @@ body {
 .ah-session-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 10px; }
 .ah-session-foot { display: block; font-size: .7rem; color: var(--ah-text-dim); padding-top: 8px; }
 
-/* ===== 账号页：账号切换（可拖拽排序） ===== */
-.ah-account-grid {
-  display: grid; gap: 10px; width: 100%; padding-top: 2px;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+/* ===== 账号页：浏览器标签式账号切换 ===== */
+.ah-account-tabbar {
+  display: flex; align-items: flex-end; gap: 4px; width: 100%;
+  padding: 4px 2px 0; margin-bottom: 0;
+  overflow-x: auto; overflow-y: hidden;
+  border-bottom: 1px solid var(--ah-border);
 }
-.ah-account-item {
-  position: relative; display: flex; align-items: center; gap: 6px; min-width: 0;
-  padding: 10px 10px 10px 4px; border: 1px solid var(--ah-border); border-radius: 14px;
-  background: var(--ah-surface);
-  box-shadow: 0 1px 2px rgba(15,23,42,.04);
-  transition: border-color .16s ease, background .16s ease, box-shadow .16s ease,
-    transform .16s ease;
+.ah-account-tab {
+  position: relative; display: flex; align-items: center; gap: 6px;
+  flex: none; max-width: 240px; min-width: 0;
+  padding: 8px 10px 8px 4px; margin-bottom: -1px;
+  border: 1px solid transparent; border-bottom: none;
+  border-radius: 12px 12px 0 0;
+  background: transparent; color: var(--ah-text-dim);
+  transition: background .16s ease, color .16s ease, box-shadow .16s ease;
+  cursor: pointer;
 }
-.ah-account-item:hover {
-  border-color: color-mix(in srgb, var(--ah-primary) 55%, var(--ah-border));
-  box-shadow: 0 6px 16px rgba(37,99,235,.12); transform: translateY(-1px);
+.ah-account-tab:hover { background: var(--ah-surface-2); color: var(--ah-text); }
+.ah-account-tab.is-selected {
+  z-index: 1; color: var(--ah-text);
+  background: var(--ah-surface); border-color: var(--ah-border);
+  box-shadow: 0 -3px 10px rgba(37,99,235,.08);
 }
-.ah-account-item.is-selected {
-  border-color: var(--ah-primary);
-  background: linear-gradient(135deg, var(--ah-primary-soft), var(--ah-surface) 72%);
-  box-shadow: 0 0 0 1px var(--ah-primary) inset, 0 6px 16px rgba(37,99,235,.14);
+.ah-account-tab.is-selected::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: -1px;
+  height: 2px; background: var(--ah-surface);
 }
-.ah-account-item.is-selected::before {
-  content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px;
-  border-radius: 0 3px 3px 0; background: var(--ah-primary);
+.ah-account-tab.is-dragging { opacity: .5; border-style: dashed; }
+.ah-account-tab.is-drop-target {
+  border-color: var(--ah-primary); background: var(--ah-primary-soft);
+}
+.ah-account-panel {
+  border-top: none !important;
+  border-top-left-radius: 0 !important;
+  border-top-right-radius: 0 !important;
 }
 .ah-account-drag {
   display: flex; align-items: center; justify-content: center; flex: none;
-  width: 22px; height: 28px; color: var(--ah-text-dim); opacity: .45;
+  width: 18px; height: 24px; color: var(--ah-text-dim); opacity: .35;
   cursor: grab; border-radius: 6px; transition: opacity .15s ease, background .15s ease;
 }
-.ah-account-item:hover .ah-account-drag { opacity: .9; }
+.ah-account-tab:hover .ah-account-drag { opacity: .85; }
 .ah-account-drag:hover { background: var(--ah-surface-2); }
 .ah-account-drag:active { cursor: grabbing; }
-.ah-account-item.is-dragging { opacity: .5; border-style: dashed; }
-.ah-account-item.is-drop-target {
-  border-color: var(--ah-primary);
-  box-shadow: 0 0 0 2px var(--ah-primary-soft), 0 6px 16px rgba(37,99,235,.14);
+.ah-account-tab-pick {
+  display: flex; align-items: center; gap: 6px; min-width: 0; cursor: pointer;
 }
-.ah-account-pick {
-  display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0;
-  padding: 2px 2px 2px 0; cursor: pointer;
+.ah-account-tab-avatar {
+  width: 20px; height: 20px; border-radius: 6px; flex: none;
+  display: inline-flex !important; align-items: center; justify-content: center;
+  background: linear-gradient(135deg, var(--ah-primary), var(--ah-secondary));
+  color: #fff; font-weight: 700; font-size: .66rem;
 }
-.ah-account-item .ah-avatar {
-  width: 36px; height: 36px; border-radius: 12px; font-size: .86rem; flex: none;
-  box-shadow: 0 4px 10px rgba(37,99,235,.22);
-}
-.ah-account-item-name {
-  font-size: .88rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis;
+.ah-account-tab .ah-account-item-name {
+  font-size: .82rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ah-account-item-id { font-size: .68rem; color: var(--ah-text-dim); font-variant-numeric: tabular-nums; }
-.ah-account-current {
-  flex: none; padding: 1px 8px; border-radius: 999px;
-  font-size: .62rem; font-weight: 700; letter-spacing: .03em;
-  color: #fff; background: var(--ah-primary);
-  box-shadow: 0 2px 6px rgba(37,99,235,.28);
-}
+.ah-account-tab.is-selected .ah-account-item-name { font-weight: 700; }
+.ah-account-item-id { font-size: .66rem; color: var(--ah-text-dim); font-variant-numeric: tabular-nums; flex: none; }
 .ah-account-item-del { opacity: 0; transition: opacity .15s ease; }
-.ah-account-item:hover .ah-account-item-del,
-.ah-account-item:focus-within .ah-account-item-del { opacity: .9; }
+.ah-account-tab:hover .ah-account-item-del,
+.ah-account-tab:focus-within .ah-account-item-del,
+.ah-account-tab.is-selected .ah-account-item-del { opacity: .85; }
 
 /* ===== 活动脚本页 ===== */
 .ah-def-list {

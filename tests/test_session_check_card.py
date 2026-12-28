@@ -426,6 +426,38 @@ def test_old_cache_without_optional_fields_shows_gray_optional_dots() -> None:
     assert {d[0]: d[2] for d in dots}["colg"] == "is-off"
 
 
+def test_auto_check_is_claimed_once_per_server_process() -> None:
+    """每次启动服务器后首次进入 WebUI 只自动检测一次。"""
+    session_check_card.reset_auto_check()
+    try:
+        assert session_check_card.claim_auto_check() is True
+        assert session_check_card.claim_auto_check() is False
+        session_check_card.reset_auto_check()
+        assert session_check_card.claim_auto_check() is True
+    finally:
+        session_check_card.reset_auto_check()
+
+
+def test_auto_check_triggers_on_first_render_and_tracks_in_progress() -> None:
+    source = Path(session_check_card.__file__).read_text(encoding="utf-8")
+    assert "if list_accounts() and claim_auto_check():" in source
+    assert "ui.timer(0.3, lambda: spawn(do_check(all_accounts=True)), once=True)" in source
+    assert "def check_in_progress() -> bool:" in source
+    assert "_CHECK_ACTIVE[\"count\"] += 1" in source
+
+
+def test_merge_cached_healths_keeps_previous_role(cache_env: Any) -> None:
+    """账号页单账号复检不带角色时，保留总览检测查到的绑定角色。"""
+    original = _health(1)
+    session_check_card.merge_cached_healths([original], "12-23 10:00:00")
+    session = _result()
+    updated = services.AccountHealth(account_id=1, name="账号1", session=session)
+    merged = session_check_card.merge_cached_healths([updated], "12-23 10:01:00")
+    target = next(h for h in merged if h.account_id == 1)
+    assert target.role is not None and target.role.found is True
+    assert target.session is session
+
+
 def test_all_absent_account_badge_says_not_logged_in() -> None:
     health = services.AccountHealth(
         account_id=9,

@@ -73,7 +73,7 @@ def drag_start_js(account_id: int) -> str:
     return (
         "(e) => {"
         " const card = e.target && e.target.closest"
-        " ? e.target.closest('.ah-account-item') : null;"
+        " ? e.target.closest('.ah-account-tab') : null;"
         " if (e.dataTransfer) {"
         " e.dataTransfer.effectAllowed = 'move';"
         f" e.dataTransfer.setData('text/plain', '{int(account_id)}');"
@@ -88,9 +88,9 @@ def drag_end_js() -> str:
     return (
         "(e) => {"
         " const card = e.target && e.target.closest"
-        " ? e.target.closest('.ah-account-item') : null;"
+        " ? e.target.closest('.ah-account-tab') : null;"
         " if (card) card.classList.remove('is-dragging');"
-        " document.querySelectorAll('.ah-account-item.is-drop-target')"
+        " document.querySelectorAll('.ah-account-tab.is-drop-target')"
         " .forEach(function (el) { el.classList.remove('is-drop-target'); });"
         " }"
     )
@@ -102,7 +102,7 @@ def drag_over_js() -> str:
         " e.preventDefault();"
         " if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';"
         " const card = e.target && e.target.closest"
-        " ? e.target.closest('.ah-account-item') : null;"
+        " ? e.target.closest('.ah-account-tab') : null;"
         " if (card) card.classList.add('is-drop-target');"
         " }"
     )
@@ -112,7 +112,7 @@ def drag_leave_js() -> str:
     return (
         "(e) => {"
         " const card = e.target && e.target.closest"
-        " ? e.target.closest('.ah-account-item') : null;"
+        " ? e.target.closest('.ah-account-tab') : null;"
         " if (card && !(e.relatedTarget && card.contains(e.relatedTarget)))"
         " card.classList.remove('is-drop-target');"
         " }"
@@ -124,9 +124,9 @@ def drop_js() -> str:
         "(e) => {"
         " e.preventDefault();"
         " const card = e.target && e.target.closest"
-        " ? e.target.closest('.ah-account-item') : null;"
+        " ? e.target.closest('.ah-account-tab') : null;"
         " if (card) card.classList.remove('is-drop-target');"
-        " document.querySelectorAll('.ah-account-item.is-dragging')"
+        " document.querySelectorAll('.ah-account-tab.is-dragging')"
         " .forEach(function (el) { el.classList.remove('is-dragging'); });"
         " const raw = e.dataTransfer ? e.dataTransfer.getData('text/plain') : '';"
         " const id = parseInt(raw, 10);"
@@ -194,6 +194,52 @@ def verification_summary(result: SessionCheckResult | None, ready: int, total: i
     if STATUS_OK in statuses:
         return f"{base} · 登录态已验证"
     return f"{base} · 登录态未验证"
+
+
+def channel_card_view(
+    ready: bool, mark: tuple[str, str, str, str, str] | None
+) -> tuple[str, str, str, str, str]:
+    """渠道卡片展示状态：(图标, 颜色, 徽章文案, 徽章类, 卡片状态类)。
+
+    配置就绪（凭证填全）不等于登录态有效：失效时徽章与卡片都必须是红色，
+    未验证时显示中性「待验证」，不能再出现绿色「已就绪」配红色登录态。
+    """
+    if not ready:
+        return (
+            "radio_button_unchecked",
+            "grey",
+            "",
+            "ah-channel-badge",
+            "",
+        )
+    if mark is not None:
+        icon, color = mark[0], mark[1]
+        if color == "negative":
+            return icon, color, "登录态失效", "ah-channel-badge is-bad", "is-bad"
+        if color == "positive":
+            return icon, color, "登录态有效", "ah-channel-badge is-ok", "is-ready"
+        return icon, color, "待验证", "ah-channel-badge is-pending", "is-pending"
+    return "help_outline", "warning", "待验证", "ah-channel-badge is-pending", "is-pending"
+
+
+def channel_row_view(
+    key: str,
+    ready: bool,
+    marks: dict[str, tuple[str, str, str, str, str]],
+    ready_text: str,
+    unready_hint: str,
+) -> tuple[str, str, str, str]:
+    """「其他登录」行的展示状态：(图标, 颜色, 文案, 文字类)。"""
+    if not ready:
+        return "radio_button_unchecked", "grey", unready_hint, "text-caption ah-muted"
+    mark = marks.get(key)
+    if mark is None:
+        return "help_outline", "warning", f"{ready_text}（待验证）", "text-caption ah-muted"
+    if mark[1] == "negative":
+        return mark[0], "negative", "登录态失效，请重新登录", "text-caption text-negative"
+    if mark[1] == "positive":
+        return mark[0], "positive", ready_text, "text-caption text-positive"
+    return mark[0], mark[1], f"{ready_text}（待验证）", "text-caption ah-muted"
 
 
 # 登录说明弹窗的文案：只描述本机行为与各码用途，给用户一个可随时查看的入口。
@@ -348,9 +394,8 @@ def render(settings: Settings) -> None:
     start_qr_session: dict[str, services.StartQrSession | None] = {"obj": None}
     start_browser_qr_session: dict[str, Any] = {"obj": None}
     holder: dict[str, object] = {}
-    # 验证进度：后台线程只入队，UI 线程由 timer 消费（控件更新必须在事件循环线程）
-    verify_queue: list[str] = []
-    verifying = {"active": False}
+    # 按账号记录进行中的探测，避免切换账号或其它页面通知把在途状态清掉
+    verifying_ids: set[int] = set()
     # 当前活跃登录的取消器：有头登录（账密/浏览器扫码）用它中断 wait_for_* 轮询，
     # 避免用户关闭网页/取消后后台线程仍等到 300 秒超时、浏览器迟迟不关。
     active_login: dict[str, LoginCancel | None] = {"cancel": None}
@@ -395,15 +440,17 @@ def render(settings: Settings) -> None:
     )
 
     def sync_selected() -> None:
-        """顶部或账号芯片切换后同步本页状态并刷新各区（含对号位置）。"""
-        selected["id"] = state.selected_account_id()
-        verify_queue.clear()
-        verifying["active"] = False
+        """顶部或账号标签切换后同步本页状态并刷新各区（含选中高亮）。"""
+        new_id = state.selected_account_id()
+        changed = new_id != selected["id"]
+        selected["id"] = new_id
         refresh_accounts()
         refresh_credentials()
         refresh_role_area()
         refresh_accounts_meta()
-        spawn(auto_verify())
+        # 仅真正的账号切换才触发自动探测；工作台勾选运行账号等通知不再打断在途检测
+        if changed:
+            spawn(auto_verify())
 
     def sync_meta_only() -> None:
         """凭证变更后只刷新顶部就绪度提示（通过订阅者通知）。"""
@@ -496,10 +543,15 @@ def render(settings: Settings) -> None:
             note: str = "",
             status_icon: str | None = None,
             status_color: str | None = None,
+            badge_text: str = "",
+            badge_cls: str = "ah-channel-badge",
+            state_cls: str = "",
         ) -> None:
             """四张卡片共用的统一结构：状态+标题 → 说明 → 操作按钮（底对齐）。"""
             cls = "ah-channel-cell ah-channel-primary ah-channel-card"
-            if ready:
+            if state_cls:
+                cls += f" {state_cls}"
+            elif ready:
                 cls += " is-ready"
             icon_name = status_icon or ("check_circle" if ready else "radio_button_unchecked")
             icon_color = status_color or ("positive" if ready else "grey")
@@ -509,8 +561,8 @@ def render(settings: Settings) -> None:
                     ui.label(title).classes(
                         "text-sm font-bold ellipsis ah-channel-title"
                     ).tooltip(purpose)
-                    if ready:
-                        ui.label("已就绪").classes("ah-channel-badge")
+                    if badge_text:
+                        ui.label(badge_text).classes(badge_cls)
                 ui.label(purpose).classes("ah-channel-desc").tooltip(purpose)
                 if note:
                     ui.label(note).classes("ah-channel-note")
@@ -534,11 +586,9 @@ def render(settings: Settings) -> None:
                     if not services.is_primary_channel(st.key):
                         continue
                     mark = marks.get(st.key) if st.ready else None
-                    if mark is not None:
-                        icon_name, icon_color = mark[0], mark[1]
-                    else:
-                        icon_name = "check_circle" if st.ready else "radio_button_unchecked"
-                        icon_color = "positive" if st.ready else "grey"
+                    icon_name, icon_color, badge_text, badge_cls, state_cls = (
+                        channel_card_view(st.ready, mark)
+                    )
                     purpose = services.channel_purpose(st.key)
                     actions = [
                         (btn_label, btn_icon, handler)
@@ -552,11 +602,18 @@ def render(settings: Settings) -> None:
                         note=services.HELPER_LOGIN_NOTE if st.key == "helper" else "",
                         status_icon=icon_name,
                         status_color=icon_color,
+                        badge_text=badge_text,
+                        badge_cls=badge_cls,
+                        state_cls=state_cls,
                     )
                 # COLG 论坛 Cookie：同一网格里的第四张卡片，版式与三个主渠道完全一致
                 creds = services.list_credential_values(aid, settings)
                 colg_ready = bool(creds.get(services.COLG_COOKIE_KEY))
                 colg_purpose = "COLG 活动帖登录态，保存后监控脚本可直接读取"
+                colg_mark = marks.get("colg") if colg_ready else None
+                c_icon, c_color, c_badge, c_badge_cls, c_state = channel_card_view(
+                    colg_ready, colg_mark
+                )
                 render_card(
                     title="COLG 论坛 Cookie",
                     ready=colg_ready,
@@ -564,6 +621,11 @@ def render(settings: Settings) -> None:
                     actions=[
                         ("网页扫码登录", "language", open_colg_cookie_dialog)
                     ],
+                    status_icon=c_icon,
+                    status_color=c_color,
+                    badge_text=c_badge,
+                    badge_cls=c_badge_cls,
+                    state_cls=c_state,
                 )
         refresh_extra_credentials()
         sync_credentials_changed()
@@ -581,24 +643,34 @@ def render(settings: Settings) -> None:
             return
 
         statuses = {st.key: st for st in services.channel_statuses(aid, settings)}
+        marks = verification_marks(current_verify_result())
 
         def render_row(
             label: str,
             ready: bool,
             hint: str,
             buttons: list[tuple[str, str, Callable[..., Any]]],
+            status_icon: str | None = None,
+            status_color: str | None = None,
+            hint_cls: str | None = None,
         ) -> None:
             with area:
                 with ui.row().classes("w-full items-center gap-3 q-px-sm q-py-sm ah-channel-row"):
                     ui.icon(
-                        "check_circle" if ready else "radio_button_unchecked",
-                        color="positive" if ready else "grey",
+                        status_icon
+                        or ("check_circle" if ready else "radio_button_unchecked"),
+                        color=status_color or ("positive" if ready else "grey"),
                         size="20px",
                     )
                     with ui.column().classes("gap-0 flex-1"):
                         ui.label(label).classes("text-sm font-bold")
                         ui.label(hint).classes(
-                            "text-caption text-positive" if ready else "text-caption ah-muted"
+                            hint_cls
+                            or (
+                                "text-caption text-positive"
+                                if ready
+                                else "text-caption ah-muted"
+                            )
                         )
                     for text, icon_name, action in buttons:
                         ui.button(text, icon=icon_name, on_click=action).classes("ah-btn").props(
@@ -611,17 +683,25 @@ def render(settings: Settings) -> None:
             ("xinyue", "道聚城登录后自动补齐，一般无需手动扫"),
         ):
             st = statuses.get(key)
+            ready = bool(st and st.ready)
             action_label, action_icon = services.channel_action(key)
-            if st and st.ready and "扫码" in action_label:
+            if ready and "扫码" in action_label:
                 action_label = "重新扫码"
+            icon_name, icon_color, hint_text, hint_cls = channel_row_view(
+                key, ready, marks, "已就绪（派生渠道）", hint
+            )
             render_row(
                 services.CHANNEL_LABELS[key],
-                bool(st and st.ready),
-                "已就绪（派生渠道）" if st and st.ready else hint,
+                ready,
+                hint_text,
                 [(action_label, action_icon, lambda k=key: open_channel(k))],
+                status_icon=icon_name,
+                status_color=icon_color,
+                hint_cls=hint_cls,
             )
 
         start = statuses.get("start")
+        start_ready = bool(start and start.ready)
         start_actions: list[tuple[str, str, Callable[..., Any]]] = [
             ("QQ 官方登录", "qr_code_2", open_start_qr_dialog)
         ]
@@ -629,13 +709,21 @@ def render(settings: Settings) -> None:
             start_actions.append(
                 ("网页扫码登录", "language", open_start_browser_qr_dialog)
             )
+        icon_name, icon_color, hint_text, hint_cls = channel_row_view(
+            "start",
+            start_ready,
+            marks,
+            "已就绪（Token 已保存）",
+            "未就绪（点右侧扫码获取，或手工导入 Token）",
+        )
         render_row(
             "START 云游戏",
-            bool(start and start.ready),
-            "已就绪（Token 已保存）"
-            if start and start.ready
-            else "未就绪（点右侧扫码获取，或手工导入 Token）",
+            start_ready,
+            hint_text,
             start_actions,
+            status_icon=icon_name,
+            status_color=icon_color,
+            hint_cls=hint_cls,
         )
 
     # ---------- 弹窗：START 云游戏 start_token 导入 ----------
@@ -1183,7 +1271,7 @@ def render(settings: Settings) -> None:
         with area:
             for a in rows:
                 is_sel = a.id == selected["id"]
-                item_cls = "ah-account-item" + (" is-selected" if is_sel else "")
+                item_cls = "ah-account-tab" + (" is-selected" if is_sel else "")
                 card = ui.element("div").classes(item_cls)
                 card.on("dragover", js_handler=drag_over_js())
                 card.on("dragleave", js_handler=drag_leave_js())
@@ -1195,26 +1283,25 @@ def render(settings: Settings) -> None:
                 with card:
                     handle = ui.element("div").classes("ah-account-drag").props(
                         'draggable="true"'
-                    ).tooltip("按住拖拽调整顺序")
+                    ).tooltip("按住拖拽调整标签顺序")
                     handle.on("dragstart", js_handler=drag_start_js(a.id))
                     handle.on("dragend", js_handler=drag_end_js())
                     with handle:
-                        ui.icon("drag_indicator", size="18px")
-                    with ui.element("div").classes("ah-account-pick").on(
+                        ui.icon("drag_indicator", size="16px")
+                    with ui.element("div").classes("ah-account-tab-pick").on(
                         "click", lambda _, aid=a.id: on_pick(aid)
                     ):
-                        ui.label((str(a.name).strip()[:1] or "号").upper()).classes("ah-avatar")
-                        with ui.column().classes("gap-0 min-w-0 flex-1"):
-                            ui.label(a.name).classes("ah-account-item-name").tooltip(
-                                "当前配置账号" if is_sel else "点此切换到该账号"
-                            )
-                            ui.label(f"#{a.id}").classes("ah-account-item-id")
-                    if is_sel:
-                        ui.label("当前").classes("ah-account-current")
+                        ui.label((str(a.name).strip()[:1] or "号").upper()).classes(
+                            "ah-account-tab-avatar"
+                        )
+                        ui.label(a.name).classes("ah-account-item-name").tooltip(
+                            "当前配置账号" if is_sel else "点此切换到该账号"
+                        )
+                        ui.label(f"#{a.id}").classes("ah-account-item-id")
                     ui.button(
                         icon="delete", on_click=lambda aid=a.id: confirm_delete(aid)
                     ).classes("ah-account-item-del ah-btn").props(
-                        "flat dense round color=negative size=sm"
+                        "flat dense round color=negative size=xs"
                     ).tooltip("删除账号")
 
     # ---------- 弹窗：添加账号 ----------
@@ -1880,44 +1967,54 @@ def render(settings: Settings) -> None:
         3. 自动跑一次只读登录态检测并回写共享缓存，让「QQ 主态」等工作台与
            顶部状态灯直接变绿，不需要用户再手动点「登录态检测」。
         """
+        verifying_ids.add(aid)
         try:
-            session_check_card.invalidate_cached_healths([aid], settings)
-        except Exception:  # noqa: BLE001 - 缓存失效失败不影响登录结果
-            pass
-        state.set_selected_account_id(aid)
-        refresh_accounts()
-        refresh_accounts_meta()
-        refresh_credentials()
-        ui.notify(message, type="positive")
-        if selected["id"] != aid:
-            return
-        try:
-            result = await run.io_bound(services.verify_session, aid, settings)
-        except Exception:  # noqa: BLE001 - 登录已成功，复检失败保留待验证
-            return
-        if selected["id"] == aid:
-            apply_verify_result(aid, result)
-            if result.qc_status == STATUS_OK:
-                # 道聚城登录成功后自动展示绑定角色
-                await query_role_silent(aid)
+            try:
+                session_check_card.invalidate_cached_healths([aid], settings)
+            except Exception:  # noqa: BLE001 - 缓存失效失败不影响登录结果
+                pass
+            state.set_selected_account_id(aid)
+            refresh_accounts()
+            refresh_accounts_meta()
+            refresh_credentials()
+            ui.notify(message, type="positive")
+            if selected["id"] != aid:
+                return
+            try:
+                result = await run.io_bound(services.verify_session, aid, settings)
+            except Exception:  # noqa: BLE001 - 登录已成功，复检失败保留待验证
+                return
+            if selected["id"] == aid:
+                apply_verify_result(aid, result)
+                if result.qc_status == STATUS_OK:
+                    # 道聚城登录成功后自动展示绑定角色
+                    await query_role_silent(aid)
+        finally:
+            verifying_ids.discard(aid)
 
     async def auto_verify() -> None:
         """进页 / 切账号 / 凭证变更后自动做一次只读探测，结果共享给工作台。
 
         不弹二维码、不改凭证；探测失败静默保留「未检测」。
-        本页与工作台的检测共用同一套 verify_session 和同一份结果缓存。
+        本页与工作台的检测共用同一套 verify_session 和同一份结果缓存；
+        共享缓存已有当前凭证结论或工作台正在批量检测时直接跳过，避免并发覆盖。
         """
         aid = selected["id"]
-        if aid is None or verifying["active"]:
+        if aid is None or aid in verifying_ids:
             return
-        verifying["active"] = True
+        if session_check_card.check_in_progress():
+            return
+        health = current_health()
+        if health is not None and not health.stale and health.session is not None:
+            return
+        verifying_ids.add(aid)
         fp_before = session_check_card.credential_fingerprint(aid, settings)
         try:
             result = await run.io_bound(services.verify_session, aid, settings)
         except Exception:  # noqa: BLE001 - 自动探测是非关键路径
             return
         finally:
-            verifying["active"] = False
+            verifying_ids.discard(aid)
         if selected["id"] != aid:
             return
         # 探测期间用户刚扫码/导入了新凭证：旧结果作废，立刻重测
@@ -1936,10 +2033,10 @@ def render(settings: Settings) -> None:
         if aid is None:
             ui.notify("请先选择账号", type="warning")
             return
-        if verifying["active"]:
+        if aid in verifying_ids or session_check_card.check_in_progress():
             ui.notify("正在检测中，请稍候", type="warning")
             return
-        verifying["active"] = True
+        verifying_ids.add(aid)
         btn = holder.get("verify_btn")
         if isinstance(btn, ui.button):
             btn.props("loading")
@@ -1950,7 +2047,7 @@ def render(settings: Settings) -> None:
             ui.notify(f"检测失败：{type(exc).__name__}", type="negative")
             return
         finally:
-            verifying["active"] = False
+            verifying_ids.discard(aid)
             if isinstance(btn, ui.button):
                 btn.props(remove="loading")
         if selected["id"] != aid:
@@ -2064,32 +2161,31 @@ def render(settings: Settings) -> None:
                         "点「一键检测」查看登录态。"
                     ).classes("text-caption ah-muted")
 
-    # 账号切换：整卡可点，当前账号用底色与左侧强调条标出，删除按钮独立在行尾
-    with ui.card().classes("ah-card q-pa-md w-full q-mb-md"):
-        with ui.row().classes("w-full items-center gap-2 flex-wrap"):
-            ui.label("配置账号").classes("ah-section-title")
-            holder["account_meta"] = (
-                ui.label("")
-                .classes("text-caption ah-muted q-ml-xs")
-                .style("white-space:normal")
-                .tooltip(
-                    "下方凭证、登录与登录态检测都作用于这个账号；点账号卡片切换，"
-                    "拖拽卡片左边的手柄可调整顺序（工作台登录态总览同步按此排序）"
-                )
-            )
-            ui.space()
-            ui.button("添加账号", icon="add", on_click=open_add_dialog).classes("ah-btn").props(
-                "size=sm"
-            )
-        holder["account_area"] = ui.element("div").classes("w-full q-mt-sm ah-account-grid")
-
     if _in_container():
         ui.label("🐳 容器模式：扫码走二维码投屏，账密登录不可用").classes(
             "ah-muted text-caption q-mb-sm"
         )
 
+    # 账号切换：浏览器标签式，选中标签高亮并与下方「登录渠道」面板连成一体
+    with ui.row().classes("w-full items-center gap-2 flex-wrap q-mb-xs"):
+        ui.label("配置账号").classes("ah-section-title")
+        holder["account_meta"] = (
+            ui.label("")
+            .classes("text-caption ah-muted q-ml-xs")
+            .style("white-space:normal")
+            .tooltip(
+                "下方凭证、登录与登录态检测都作用于选中的账号；点账号标签切换，"
+                "拖拽标签左侧的手柄可调整顺序（工作台登录态总览同步按此排序）"
+            )
+        )
+        ui.space()
+        ui.button("添加账号", icon="add", on_click=open_add_dialog).classes("ah-btn").props(
+            "size=sm"
+        )
+    holder["account_area"] = ui.element("div").classes("w-full ah-account-tabbar")
+
     # 卡片 1：登录渠道（主码在前；其他方式收进同一卡片内的折叠区）
-    with ui.card().classes("ah-card q-pa-md w-full q-mb-md"):
+    with ui.card().classes("ah-card ah-account-panel q-pa-md w-full q-mb-md"):
         with ui.row().classes("w-full items-center gap-3 flex-wrap"):
             _header("登录渠道", "🔑")
             # 道聚城绑定角色紧跟标题「登录渠道」右侧，不与右侧操作按钮混在一起

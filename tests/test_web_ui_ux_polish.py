@@ -55,9 +55,9 @@ def test_records_toolbar_precedes_table_and_ai_button_is_conditionally_shown() -
 
 def test_accounts_single_account_compact_and_rescan_label() -> None:
     src = _src(accounts_page)
-    assert 'ui.card().classes("ah-card q-pa-md w-full q-mb-md")' in src
+    assert 'with ui.card().classes("ah-card ah-account-panel q-pa-md w-full q-mb-md"):' in src
     assert 'holder["account_area"] = ui.element("div")' in src
-    assert 'classes("w-full q-mt-sm ah-account-grid")' in src
+    assert 'classes("w-full ah-account-tabbar")' in src
     assert 'action_label = "重新扫码"' in src
 
 

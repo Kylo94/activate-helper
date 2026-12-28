@@ -63,6 +63,70 @@ def test_accounts_page_has_manual_verify_button_in_login_channel() -> None:
     assert "def verification_marks" in source
 
 
+def test_channel_card_view_reflects_login_state_not_just_credentials() -> None:
+    """凭证就绪不等于登录态有效：失效卡片必须是红色，未验证为待验证。"""
+    ok = accounts_page.channel_card_view(
+        True, ("check_circle", "positive", "已就绪 · 已验证", "text-caption text-positive", "")
+    )
+    assert ok[0] == "check_circle" and ok[1] == "positive"
+    assert ok[2] == "登录态有效" and ok[4] == "is-ready"
+
+    bad = accounts_page.channel_card_view(
+        True, ("error", "negative", "已配置 · 登录态失效", "text-caption text-negative", "")
+    )
+    assert bad[0] == "error" and bad[1] == "negative"
+    assert bad[2] == "登录态失效" and bad[4] == "is-bad"
+    assert "is-ready" not in bad[3]
+
+    pending = accounts_page.channel_card_view(True, None)
+    assert pending[2] == "待验证" and pending[4] == "is-pending"
+    unknown = accounts_page.channel_card_view(
+        True, ("help_outline", "warning", "已就绪 · 未验证", "text-caption ah-muted", "")
+    )
+    assert unknown[2] == "待验证" and unknown[4] == "is-pending"
+    unconfigured = accounts_page.channel_card_view(False, None)
+    assert unconfigured[2] == "" and unconfigured[4] == ""
+
+
+def test_channel_row_view_reflects_login_state() -> None:
+    marks = accounts_page.verification_marks(
+        _result(qc=STATUS_INVALID, skey=STATUS_OK, helper=STATUS_UNKNOWN)
+    )
+    icon, color, text, _cls = accounts_page.channel_row_view(
+        "djc", True, marks, "已就绪（派生渠道）", "未登录提示"
+    )
+    assert icon == "error" and color == "negative" and "登录态失效" in text
+    _icon, _color, text, _cls = accounts_page.channel_row_view(
+        "qq", True, marks, "已就绪（派生渠道）", "未登录提示"
+    )
+    assert text == "已就绪（派生渠道）"
+    _icon, _color, text, _cls = accounts_page.channel_row_view(
+        "helper", True, marks, "已就绪（派生渠道）", "未登录提示"
+    )
+    assert "待验证" in text
+    _icon, _color, text, _cls = accounts_page.channel_row_view(
+        "bbs", False, marks, "已就绪（派生渠道）", "未登录提示"
+    )
+    assert text == "未登录提示"
+
+
+def test_accounts_verify_sync_avoids_duplicate_inflight_probes() -> None:
+    """账号页按账号跟踪探测、工作台检测中不并发重复探测，避免两页结果不同步。"""
+    source = Path(accounts_page.__file__).read_text(encoding="utf-8")
+    assert "verifying_ids: set[int] = set()" in source
+    assert "session_check_card.check_in_progress()" in source
+    assert "if changed:\n            spawn(auto_verify())" in source
+    assert "verifying[" not in source
+    card_source = Path(__file__).parents[1].joinpath(
+        "src/app/ui/session_check_card.py"
+    ).read_text(encoding="utf-8")
+    assert "def claim_auto_check()" in card_source
+    assert "def check_in_progress()" in card_source
+    assert "spawn(do_check(all_accounts=True))" in card_source
+    # 检测结果始终写回共享缓存，不因代次变化丢弃
+    assert "merged = merge_cached_healths(healths, checked_at, settings)" in card_source
+
+
 def test_run_follows_active_card_via_frontend_observer() -> None:
     """执行跟随当前活动卡片走前端 MutationObserver，不依赖服务端 client 上下文。"""
     from app.ui import theme

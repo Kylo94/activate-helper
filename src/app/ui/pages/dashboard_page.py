@@ -22,18 +22,6 @@ from app.config import Settings
 from app.ui import navigation, services, session_check_card, state
 from app.ui.async_utils import spawn
 
-
-def format_run_accounts_button(selected: list[int], accounts: list[Any]) -> str:
-    """运行账号菜单按钮文案：一眼看到已选数量，而不是隐藏在下拉里。"""
-    total = len(accounts)
-    if total == 0:
-        return "运行账号 · 请先添加"
-    chosen = {aid for aid in selected if any(a.id == aid for a in accounts)}
-    if len(chosen) == total:
-        return f"运行账号 · 全部 {total} 个"
-    return f"运行账号 · 已选 {len(chosen)}/{total}"
-
-
 _STATUS_TAG = {
     "success": ("✅ 成功", "ah-badge-positive"),
     "skipped": ("⏭ 跳过", "ah-badge-warning"),
@@ -827,8 +815,15 @@ def render(settings: Settings) -> None:
         synced = state.run_account_ids()
         if synced != run_ids:
             run_ids[:] = synced
-        account_rows[:] = order_accounts(services_list_accounts())
-        sync_run_account_menu()
+        new_rows = order_accounts(services_list_accounts())
+        if (
+            [(a.id, a.name) for a in new_rows] != [(a.id, a.name) for a in account_rows]
+            or not isinstance(holder.get("run_account_checks"), dict)
+        ):
+            account_rows[:] = new_rows
+            render_run_account_checks()
+        else:
+            sync_run_account_checks()
         render_grid()
 
     # ---------- 页面结构 ----------
@@ -844,7 +839,7 @@ def render(settings: Settings) -> None:
     # 登录态检测置顶：常用入口，复用账号页同一套只读探测
     session_check_card.render(settings)
 
-    # 操作栏置顶：运行账号（点开带复选框的菜单）/ 全选 / 全不选 / 中止 / 开始执行
+    # 操作栏置顶：执行账号勾选（内联复选框）/ 全选 / 全不选 / 中止 / 开始执行
     # 与账号页拖拽保存的顺序一致
     account_rows = order_accounts(services_list_accounts())
     syncing_run_accounts = {"active": False}
@@ -854,24 +849,45 @@ def render(settings: Settings) -> None:
         run_ids[:] = state.run_account_ids()
         refresh()
 
-    def sync_run_account_menu() -> None:
-        btn = holder.get("run_account_btn")
-        if not isinstance(btn, ui.button):
+    def sync_run_account_checks() -> None:
+        checks = holder.get("run_account_checks")
+        if not isinstance(checks, dict):
             return
         syncing_run_accounts["active"] = True
         try:
-            btn.text = format_run_accounts_button(run_ids, account_rows)
-            btn.tooltip(
-                "已选："
-                + "、".join(f"#{a.id} {a.name}" for a in account_rows if a.id in run_ids)
-            )
-            checks = holder.get("run_account_checks")
-            if isinstance(checks, dict):
-                for aid, chk in checks.items():
-                    if isinstance(chk, ui.checkbox):
-                        chk.value = aid in run_ids
+            for aid, chk in checks.items():
+                if isinstance(chk, ui.checkbox):
+                    chk.value = aid in run_ids
         finally:
             syncing_run_accounts["active"] = False
+
+    def render_run_account_checks() -> None:
+        area = holder.get("run_account_area")
+        if not isinstance(area, ui.element):
+            return
+        area.clear()
+        run_checks: dict[int, ui.checkbox] = {}
+        syncing_run_accounts["active"] = True
+        try:
+            with area:
+                if not account_rows:
+                    ui.label("还没有账号，请先到「账号」页添加").classes(
+                        "text-caption ah-muted"
+                    )
+                for account in account_rows:
+                    with ui.element("div").classes("ah-run-account-chip"):
+                        run_checks[account.id] = ui.checkbox(
+                            f"{account.name} #{account.id}",
+                            value=account.id in run_ids,
+                            on_change=lambda e, aid=account.id: on_run_check(
+                                aid, bool(e.value)
+                            ),
+                        ).props("dense").tooltip(
+                            f"勾选后下方「开始领取」会给「{account.name}」执行；可多选"
+                        )
+        finally:
+            syncing_run_accounts["active"] = False
+        holder["run_account_checks"] = run_checks
 
     def on_run_check(aid: int, checked: bool) -> None:
         if syncing_run_accounts["active"]:
@@ -883,33 +899,14 @@ def render(settings: Settings) -> None:
 
     with ui.card().classes("ah-card q-pa-sm w-full q-mb-md"):
         with ui.row().classes("w-full items-center gap-2 flex-wrap"):
-            with ui.button("运行账号", icon="people").classes(
-                "ah-btn ah-run-account-btn"
-            ).props("flat dense no-caps") as run_account_btn:
-                holder["run_account_btn"] = run_account_btn
-                with ui.menu().classes("q-pa-none"):
-                    with ui.column().classes("q-pa-sm gap-1"):
-                        ui.label("点选要运行的账号（可多选）").classes(
-                            "text-caption ah-muted q-px-xs"
-                        )
-                        run_checks: dict[int, ui.checkbox] = {}
-                        for account in account_rows:
-                            run_checks[account.id] = ui.checkbox(
-                                f"#{account.id} {account.name}",
-                                value=account.id in run_ids,
-                                on_change=lambda e, aid=account.id: on_run_check(
-                                    aid, bool(e.value)
-                                ),
-                            )
-                        holder["run_account_checks"] = run_checks
-                        ui.separator()
-                        ui.button(
-                            "全选账号",
-                            icon="select_all",
-                            on_click=lambda: apply_run_accounts(
-                                [a.id for a in account_rows]
-                            ),
-                        ).classes("ah-btn self-start").props("flat dense size=sm color=primary")
+            ui.label("执行账号").classes("text-sm font-bold")
+            ui.label("勾选后下方「开始领取」只对选中的账号执行").classes(
+                "text-caption ah-muted"
+            )
+        holder["run_account_area"] = ui.element("div").classes(
+            "ah-run-account-list w-full q-mt-xs"
+        )
+        with ui.row().classes("w-full items-center gap-2 flex-wrap q-mt-sm"):
             ui.button("全选", icon="select_all", on_click=lambda: set_all(True)).classes(
                 "ah-btn"
             ).props("flat size=sm")

@@ -11,8 +11,8 @@
   主态、道聚城、助手、心悦、COLG、DNF 论坛、云游戏，七个圆点始终全部展示，
   未登录的渠道显示灰点（不再隐藏）。
 - 只检测已登录过的渠道（未配置凭证的渠道直接记为「未登录」，不发探测请求）。
-- 手动触发，头部只保留一个「一键检测」按钮（检测全部账号），每行另有单账号
-  「检测」按钮；进页面显示上次结果。
+- 首次进入自动检测：每次启动服务器后首次打开 WebUI 时自动跑一次全账号检测，
+  之后仍可点头部「一键检测」或每行单账号「检测」；进页面显示上次结果。
 - 全部账号平铺展示（问题账号前置），不再折叠；明细区 220px 封顶滚动。
 - 缓存按账号合并，单账号复检不会冲掉其他账号的结论；凭证指纹变化时旧结论
   自动作废为「待复检」（不计异常），避免账号页重登后工作台还显示过时异常。
@@ -52,6 +52,30 @@ from app.ui import navigation, services, state
 from app.ui.async_utils import spawn
 
 _CACHE_KEY = "session_health_overview"
+# 进程级标记：本次服务器启动后是否已经自动检测过登录态。
+_AUTO_CHECK_STATE = {"done": False}
+# 进程级进行中计数：工作台批量检测期间，账号页自动探测不再重复发起。
+_CHECK_ACTIVE = {"count": 0}
+
+
+def claim_auto_check() -> bool:
+    """首次进入页面时领取自动检测资格；每次服务器启动只成功领取一次。"""
+    if _AUTO_CHECK_STATE["done"]:
+        return False
+    _AUTO_CHECK_STATE["done"] = True
+    return True
+
+
+def reset_auto_check() -> None:
+    """重置自动检测标记（供测试或页面重建使用）。"""
+    _AUTO_CHECK_STATE["done"] = False
+
+
+def check_in_progress() -> bool:
+    """是否有批量登录态检测正在进行中。"""
+    return _CHECK_ACTIVE["count"] > 0
+
+
 # 参与登录态判定的凭证键；任一变化都使缓存中的检测结论失效。
 _FINGERPRINT_KEYS = (
     "uin",
@@ -345,6 +369,10 @@ def merge_cached_healths(
     by_id = {h.account_id: h for h in previous if h is not None}
     for health in healths:
         health.stale = False
+        previous_health = by_id.get(health.account_id)
+        # 账号页单账号复检只更新会话结论，保留总览检测时查到的绑定角色
+        if health.role is None and previous_health is not None:
+            health.role = previous_health.role
         by_id[health.account_id] = health
     valid_ids = {a.id for a in list_accounts()}
     final = [by_id[aid] for aid in sorted(by_id) if aid in valid_ids]
@@ -648,6 +676,7 @@ def render(settings: Settings) -> None:
             ui.notify("正在检测中，请稍候", type="warning")
             return
         checking["active"] = True
+        _CHECK_ACTIVE["count"] += 1
         current_generation = generation["value"]
         btn = holder.get("check_all_btn")
         if isinstance(btn, ui.button):
@@ -660,11 +689,11 @@ def render(settings: Settings) -> None:
             healths = await run.io_bound(
                 services.check_accounts_health, settings, account_ids=account_ids
             )
-            if current_generation != generation["value"]:
-                return
             checked_at = now_in_tz(settings.timezone).strftime("%m-%d %H:%M:%S")
+            # 结果一律写回共享缓存并通知其他页面，避免账号切换等操作导致在途结果被丢弃
             merged = merge_cached_healths(healths, checked_at, settings)
-            render_rows(merged, checked_at)
+            if current_generation == generation["value"]:
+                render_rows(merged, checked_at)
             attention = sum(1 for h in merged if h.needs_attention)
             # 同步顶部健康灯与已打开的账号页，避免两处结论不一致
             state.notify_session_health_changed()
@@ -673,14 +702,13 @@ def render(settings: Settings) -> None:
                 type="warning" if attention else "positive",
             )
         except Exception as exc:  # noqa: BLE001 - 检测失败只影响这张卡片
-            if current_generation != generation["value"]:
-                return
             label = holder.get("summary")
-            if isinstance(label, ui.label):
+            if current_generation == generation["value"] and isinstance(label, ui.label):
                 label.text = f"检测失败：{type(exc).__name__}"
                 label.classes(add="text-negative", remove="ah-muted text-positive")
         finally:
             checking["active"] = False
+            _CHECK_ACTIVE["count"] = max(0, _CHECK_ACTIVE["count"] - 1)
             if isinstance(btn, ui.button):
                 btn.props(remove="loading")
 
@@ -711,3 +739,6 @@ def render(settings: Settings) -> None:
     refresh_from_cache()
     state.subscribe(reset)
     state.subscribe_session_health(refresh_from_cache)
+    # 每次启动服务器后首次进入 WebUI：自动检测一次全部账号的登录态，无需手动点按钮
+    if list_accounts() and claim_auto_check():
+        ui.timer(0.3, lambda: spawn(do_check(all_accounts=True)), once=True)
