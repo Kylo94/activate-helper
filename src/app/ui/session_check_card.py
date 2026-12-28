@@ -626,9 +626,9 @@ def render(settings: Settings) -> None:
                     ui.label("检测中…").classes("ah-session-loading-text")
 
     def go_fix(health: services.AccountHealth) -> None:
-        # 先把目标账号设为选中，否则跳到账号页操作的还是原账号
-        state.set_selected_account_id(health.account_id)
+        # 先切到账号页再设为选中，避免切换账号触发的整页刷新打断跳转
         navigation.go("accounts")
+        state.set_selected_account_id(health.account_id)
 
     def render_rows(healths: list[services.AccountHealth], checked_at: str) -> None:
         # 以当前账号列表为准补齐行（首次启动缓存为空也要列出账号，见 overview_healths）

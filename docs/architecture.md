@@ -15,7 +15,7 @@ src/
     ├── session_verify.py      # 登录态只读探测（skey / 道聚城 QC / 助手）
     ├── license.py             # 授权 token 本地加密存储与 Ed25519 离线验签
     ├── machine_id.py          # 机器码持久化（与数据目录解耦）
-    ├── escort_team.py         # 荣耀镖局本地固定队 WPE 封装与队伍缓存
+    ├── escort_team.py         # 心悦战场本地固定队 WPE 封装与队伍缓存
     ├── update_notes.py        # 更新内容短摘要（单行去 Markdown、限长）
     ├── playwright_runtime.py  # 精简版按需下载 Playwright 驱动（免费、按平台）
     ├── crypto.py / security.py # 签名算法与 Fernet 加解密
@@ -51,7 +51,7 @@ src/
     │   ├── state.py               # 账号状态与订阅（运行账号范围 + 共享活动勾选）
     │   ├── dialogs.py             # root_dialog()：弹窗挂 client 根槽，避免局部刷新关闭
     │   ├── activity_settings_dialog.py # 按插件 schema 自动渲染的通用设置弹窗
-    │   ├── escort_settings.py / escort_team_service.py # 荣耀镖局本地组队设置
+    │   ├── escort_settings.py / escort_team_service.py # 心悦战场本地组队设置
     │   ├── chronicle_settings.py / bind_phone_settings.py # 专属设置弹窗
     │   ├── form_editor.py         # 活动配置表单编辑器（填表式 → JSON）
     │   └── pages/                 # 工作台 / 账号 / 活动定义调试 / 运行记录（更新与授权见 desktop/）
@@ -113,7 +113,7 @@ uv run python -m app.cli activities
   签名参数变更通过 `app/activities/sign_errors.py`
   公共识别，签到、余额、角色绑定与配置驱动 HTTP 活动都会给出统一提示。
 - **编年史**：userId/token/uniqueRoleId 是账号级配置，推荐账号页「助手凭证 → 扫码登录」（纯 HTTP，自动补齐 `helper_roleId`），`helper-link-import` 与网页回填保留作降级。脚本可完成签到/礼物、任务经验领取、等级奖励、兑换、抽奖、QQ 绑定与固定搭档绑定；只有周任务 `047/008/049` 会 `actionreport`，其余任务只尝试领取经验不做无效上报。助手签到、浏览资讯、游戏内行为任务无法脚本完成，需手动或 auto.js。自动匹配搭档依赖作者自建服务，现已不可用；有固定搭档时可用 `helper_partner_userId` 让脚本绑定。
-- **荣耀镖局**：走 `agw.xinyue.qq.com` 的 WPE 明文接口。只需心悦票据和道聚城绑定角色，**不需要任何抓包密文**，adb/WebView 抓包对它也用不上。流程：维护检测 → 本地固定队（可选）→ 三档运镖（131323/131322/131305）→ 队伍幸运加成（131432）→ 抽奖（131324，次数查 131051）→ 任务状态查询。组队由 `xy_team_mode` 控制：`off`（默认，仅个人）、`local_leader`（谁点设置谁当队长，选中本地另一个有登录态的账号作队友，建队后写队伍缓存 `escort_team_cache.json`）、`local_member`（队友按缓存 ID 加入，设置页显示「已加入队伍」状态；与当前队长队伍 ID 不同时给出提示）、`manual`（手填 `xy_team_code` 或手机端已建队的队伍 ID 互组）。双方各自使用自己的登录态、仅调用官方 WPE 接口，不含第三方匹配服务；`role.game_open_id` 统一用去前导 0 的 `qq_plain()`，与心悦战场绑定角色一致。服务端「每日只能完成一个任务」「运镖任务没有完成，不能领取」等正常业务文案归为跳过并给出可读原因，不误报失败。
+- **心悦战场**：走 `agw.xinyue.qq.com` 的 WPE 明文接口。只需心悦票据和道聚城绑定角色，**不需要任何抓包密文**，adb/WebView 抓包对它也用不上。流程：维护检测 → 本地固定队（可选）→ 三档运镖（131323/131322/131305）→ 队伍幸运加成（131432）→ 抽奖（131324，次数查 131051）→ 任务状态查询。组队由 `xy_team_mode` 控制：`off`（默认，仅个人）、`local_leader`（谁点设置谁当队长，选中本地另一个有登录态的账号作队友，建队后写队伍缓存 `escort_team_cache.json`）、`local_member`（队友按缓存 ID 加入，设置页显示「已加入队伍」状态；与当前队长队伍 ID 不同时给出提示）、`manual`（手填 `xy_team_code` 或手机端已建队的队伍 ID 互组）。双方各自使用自己的登录态、仅调用官方 WPE 接口，不含第三方匹配服务；`role.game_open_id` 统一用去前导 0 的 `qq_plain()`，与心悦战场绑定角色一致。服务端「每日只能完成一个任务」「运镖任务没有完成，不能领取」等正常业务文案归为跳过并给出可读原因，不误报失败。
 
 > 心悦 app 的 G 分兑换（抓包密文回放）功能已在 v1.0.0 下架：加密在 App native 层完成，仓库无算法/密钥，只能回放用户抓包 body，且每个兑换每天仅能抓一次，投入产出比过低。相关活动、CLI 命令与 UI 入口均已移除。
 

@@ -246,7 +246,7 @@ def probe_colg_cookie(
     """
     entries = _cookie_entries(cookie)
     if not entries:
-        return False, "登录态已失效（COLG Cookie 为空或格式不正确），请重新网页扫码登录"
+        return False, "登录态已失效（COLG Cookie 为空或格式不正确），请重新浏览器登录"
     try:
         from app import playwright_runtime
 

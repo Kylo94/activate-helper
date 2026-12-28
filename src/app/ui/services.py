@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import datetime
+import json
 import logging
 import threading
 import time
@@ -170,25 +171,25 @@ PRIMARY_QR_CHANNELS = ("qq", "djc", "helper")
 CHANNEL_ACTION_LABELS = {
     "qq": "QQ 官方登录",
     "djc": "QQ 官方登录",
-    "bbs": "论坛登录",
-    "xinyue": "心悦登录",
+    "bbs": "浏览器登录",
+    "xinyue": "浏览器登录",
     "helper": "QQ 官方登录",
     "start": "QQ 官方登录",
 }
 CHANNEL_ACTION_ICONS = {
     "qq": "qr_code_2",
     "djc": "qr_code_2",
-    "bbs": "login",
-    "xinyue": "login",
+    "bbs": "language",
+    "xinyue": "language",
     "helper": "qr_code_2",
     "start": "qr_code_2",
 }
 # 三个主渠道各有两个登录入口：官方纯 HTTP 扫码，以及备用网页/回填登录。
 PRIMARY_CHANNEL_ACTIONS: dict[str, tuple[tuple[str, str], tuple[str, str]]] = {
-    # 同类入口全站同一图标：QQ 官方登录=qr_code_2；网页/浏览器登录=language；
+    # 同类入口全站同一图标：QQ 官方登录=qr_code_2；浏览器登录=language；
     # 扫码回填=qr_code_scanner。避免同名动作出现两种图标。
-    "qq": (("QQ 官方登录", "qr_code_2"), ("网页扫码登录", "language")),
-    "djc": (("QQ 官方登录", "qr_code_2"), ("浏览器网页登录", "language")),
+    "qq": (("QQ 官方登录", "qr_code_2"), ("浏览器登录", "language")),
+    "djc": (("QQ 官方登录", "qr_code_2"), ("浏览器登录", "language")),
     "helper": (("QQ 官方登录", "qr_code_2"), ("扫码回填登录", "qr_code_scanner")),
 }
 # 助手凭证两种登录方式对手机端的影响说明。
@@ -318,7 +319,7 @@ class OwnSettingSpec:
 # activity_settings_spec（静态优先 + schema 兜底）。
 ACTIVITY_OWN_SETTINGS: dict[str, OwnSettingSpec] = {
     "xinyue_escort": OwnSettingSpec(
-        label="镖局设置",
+        label="心悦战场设置",
         description="运镖/抽奖无需抓包密文；支持本地固定队与手动队伍 ID。",
         hint="查看队伍状态、绑定本地队友或填写队伍 ID",
     ),
@@ -681,6 +682,35 @@ class RecordRow:
     started: str
     finished: str
     duration: str
+    details: list[dict[str, str]] = field(default_factory=list)
+
+
+def _parse_record_details(raw: str | None) -> list[dict[str, str]]:
+    """解析运行记录里的步骤明细 JSON；旧记录/坏数据按空列表处理。"""
+    if not raw:
+        return []
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(data, list):
+        return []
+    steps: list[dict[str, str]] = []
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        label = str(item.get("label") or "").strip()
+        detail = str(item.get("detail") or "").strip()
+        if not label and not detail:
+            continue
+        steps.append(
+            {
+                "label": label,
+                "status": str(item.get("status") or ""),
+                "detail": detail,
+            }
+        )
+    return steps
 
 
 def recent_records(
@@ -712,6 +742,7 @@ def recent_records(
                 started=format_local(r.started_at, settings.timezone),
                 finished=format_local(r.finished_at, settings.timezone),
                 duration=duration,
+                details=_parse_record_details(r.details_json),
             )
         )
     return result
@@ -719,41 +750,6 @@ def recent_records(
 
 def clear_all_records(account_id: int | None = None) -> int:
     return clear_records(account_id)
-
-
-# ---- AI 排障建议（仅付费用户；失败记录按需加载） ----
-
-
-def can_show_ai_advice(row: RecordRow, settings: Settings) -> bool:
-    """是否为值得展示 AI 排障建议的失败记录（不查网络、不查 license）。
-
-    仅 failed/error/blocked 且有错误分类时展示；成功/跳过不打扰。
-    付费判定放在 fetch_advice 内部，这里只做记录维度的低成本筛选。
-    """
-    del settings
-    return row.status in ("failed", "error", "blocked") and bool(row.category)
-
-
-def fetch_record_advice(
-    row: RecordRow, settings: Settings
-) -> tuple[str, tuple[str, ...], str] | None:
-    """为一条失败记录取排障建议；非付费/网络失败返回 None。
-
-    返回 ``(title, steps, reason)``；供 UI 在后台线程调用后投递到事件循环。
-    只传 RecordRow 的结构化字段（code/category/status/account_id），
-    绝不把 row.message（自由文本）送进 AI 链路。
-    """
-    from app.ai_advice import Signal, fetch_advice
-
-    signal = Signal(
-        activity_code=row.code,
-        error_kind=row.category,
-        status=row.status,
-    )
-    advice = fetch_advice(signal, settings, account_id=row.account_id)
-    if advice is None:
-        return None
-    return advice.title, advice.steps, advice.reason
 
 
 # ---- 执行调度 ----

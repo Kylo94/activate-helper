@@ -1,4 +1,4 @@
-"""荣耀镖局活动专属设置弹窗：本地组队、手动队伍 ID 与队伍状态展示。
+"""心悦战场活动专属设置弹窗：本地组队、手动队伍 ID 与队伍状态展示。
 
 配置存账号扩展凭证与本地队伍缓存，执行时由 xinyue_escort 活动读取。
 「谁点设置谁当队长」：选中本地另一个有登录态且未组队的账号作为队友，
@@ -69,7 +69,7 @@ def open_escort_dialog(
     on_saved: Callable[[], None] | None = None,
     account_options: dict[int, str] | None = None,
 ) -> None:
-    """打开荣耀镖局设置弹窗；保存后可选回调刷新页面。
+    """打开心悦战场设置弹窗；保存后可选回调刷新页面。
 
     ``account_options`` 提供时弹窗顶部显示账号选择器，切换后按新账号重开。
     """
@@ -171,7 +171,7 @@ def open_escort_dialog(
     with root_dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style(
         "min-width:640px;max-width:760px"
     ):
-        ui.label("荣耀镖局设置").classes("ah-title q-mb-sm")
+        ui.label("心悦战场设置").classes("ah-title q-mb-sm")
         if account_options and len(account_options) > 1:
 
             def switch_account(e: object) -> None:
@@ -377,7 +377,7 @@ def open_escort_dialog(
                             fail(f"保存失败：{exc}")
                             return
                         guard.end()
-                        finish("荣耀镖局设置已保存")
+                        finish("心悦战场设置已保存")
 
                     with ui.row().classes("w-full gap-2 q-mt-sm"):
                         register(

@@ -181,7 +181,7 @@ def context_variables(ctx: ActivityContext, device_id: str) -> dict[str, str]:
         "qq_plain": qq_plain(ctx.uin),
     }
     variables.update(ctx.credentials)
-    # 荣耀镖局等可选组队凭证缺省为空串，避免模板把 {xy_team_mode} 当普通文本
+    # 心悦战场等可选组队凭证缺省为空串，避免模板把 {xy_team_mode} 当普通文本
     # 导致 coalesce 拿到字面量而误判组队模式；当前账号 ID 供本地队伍缓存读写。
     for optional_key in ("xy_team_mode", "xy_team_code", "xy_team_partner"):
         variables.setdefault(optional_key, "")

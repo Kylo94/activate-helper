@@ -1,4 +1,4 @@
-"""荣耀镖局本地组队的 UI 服务层。
+"""心悦战场本地组队的 UI 服务层。
 
 负责三件事：识别当前账号是否已加入队伍、筛选本地可组队队友、以及
 「先检测双方登录态 → 队长建队写缓存 → 队友按缓存加入」的完整绑定流程。
@@ -33,7 +33,7 @@ _CANDIDATE_CONCURRENCY = 4
 
 @dataclass
 class EscortTeamStatus:
-    """一个账号当前的荣耀镖局队伍状态。"""
+    """一个账号当前的心悦战场队伍状态。"""
 
     in_team: bool
     team_code: str = ""
@@ -108,7 +108,7 @@ class _ProbeCache:
 
 
 def _readiness(account_id: int, settings: Settings) -> tuple[bool, str]:
-    """检查荣耀镖局所需登录态：QQ 主态 + 道聚城 QC + 心悦票据。"""
+    """检查心悦战场所需登录态：QQ 主态 + 道聚城 QC + 心悦票据。"""
     creds = list_credentials(account_id, settings)
     if not (creds.get("xy_openid") and creds.get("xy_token")):
         return False, "心悦票据未配置，请先完成心悦扫码登录"
@@ -171,7 +171,7 @@ def _status_cached(
 def query_escort_team_status(
     account_id: int, settings: Settings, *, cache: _ProbeCache | None = None
 ) -> EscortTeamStatus:
-    """实时查询一个账号是否已加入荣耀镖局队伍（官方 131104）。"""
+    """实时查询一个账号是否已加入心悦战场队伍（官方 131104）。"""
     return _status_cached(account_id, settings, cache or _ProbeCache())
 
 

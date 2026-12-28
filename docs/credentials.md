@@ -112,7 +112,7 @@ uv run python -m app.cli qc-clear --account 1     # 填错了清掉重来
 
 ## 扩展凭证（部分活动需要）
 
-论坛签到、土罐幸运金币、心悦特权专区、荣耀镖局等活动使用**独立于 QQ 的登录态**，与上面两套凭证分开存放在 `extra_credentials` 表，同样加密落库、按账号隔离：
+论坛签到、土罐幸运金币、心悦特权专区、心悦战场等活动使用**独立于 QQ 的登录态**，与上面两套凭证分开存放在 `extra_credentials` 表，同样加密落库、按账号隔离：
 
 | 凭证名 | 用于 | 推荐获取方式 |
 | --- | --- | --- |
@@ -123,12 +123,12 @@ uv run python -m app.cli qc-clear --account 1     # 填错了清掉重来
 | `activity_extra.exchange_mode` / `activity_extra.exchange_ids` | 登仙录·鉴宝灵石兑换 | 由服务端活动插件声明的 `SETTINGS_SCHEMA` 生成设置弹窗：在「鉴宝兑换设置」里选模式（默认 `picked` 只兑勾选档位；`auto` 自动全部 / `off` 不自动兑换由用户自选），默认勾选 50Q币 与 +10装备增幅券，勾选档位写 `exchange_ids`；仍兼容旧凭证 `auto_exchange=0` / `exchange_ids` |
 | `helper_lottery` | 编年史碎片抽奖 | `1` / `true` 开启，默认关闭 |
 | `bbs_cookie` | 论坛签到 | QQ 主态登录后用 skey 静默写入；`bbs-login` 浏览器扫码兜底 |
-| `xy_openid` / `xy_token` | 心悦特权专区、荣耀镖局 | 道聚城登录后自动复用；`xinyue-login` 浏览器扫码兜底 |
-| `xy_team_mode` | 荣耀镖局组队模式 | 活动设置页「镖局设置」：`off`（默认，仅个人）/ `local_leader`（谁点设置谁当队长，选本地另一个有登录态账号作队友）/ `local_member`（本地固定队队友，识别已入队时对比当前队长队伍 ID：同队显示「已加入队伍」）/ `manual`（手填队伍 ID 互组，兼容手机端已建队） |
-| `xy_team_partner` | 荣耀镖局本地固定队搭档账号 ID | 在「镖局设置」选中本地队友后由双方自动写入；队长与队友各自用自己的登录态调官方接口，队伍 ID 通过本地缓存 `escort_team_cache.json` 交接 |
-| `xy_team_code` | 荣耀镖局手动互组的队伍 ID | 仅 `manual` 模式使用：填队友创建的队伍 ID；在「镖局设置」里保存 |
+| `xy_openid` / `xy_token` | 心悦特权专区、心悦战场 | 道聚城登录后自动复用；`xinyue-login` 浏览器扫码兜底 |
+| `xy_team_mode` | 心悦战场组队模式 | 活动设置页「心悦战场设置」：`off`（默认，仅个人）/ `local_leader`（谁点设置谁当队长，选本地另一个有登录态账号作队友）/ `local_member`（本地固定队队友，识别已入队时对比当前队长队伍 ID：同队显示「已加入队伍」）/ `manual`（手填队伍 ID 互组，兼容手机端已建队） |
+| `xy_team_partner` | 心悦战场本地固定队搭档账号 ID | 在「心悦战场设置」选中本地队友后由双方自动写入；队长与队友各自用自己的登录态调官方接口，队伍 ID 通过本地缓存 `escort_team_cache.json` 交接 |
+| `xy_team_code` | 心悦战场手动互组的队伍 ID | 仅 `manual` 模式使用：填队友创建的队伍 ID；在「心悦战场设置」里保存 |
 | `wechat_game_url` | 微信游戏圈签到有礼 | **Web 端已去掉微信登录**；仍需该凭证时可在微信内打开活动 H5（带 `realnameversion=1`），右上角「… → 复制链接」复制含 `uin/key/pass_ticket` 的当前页 URL，再用 `credential-set --account 1 --key wechat_game_url --value '完整链接'` 写入（「发送给文件传输助手」的 `openlink` 链接也能识别） |
-| `start_token` | START 云游戏 DNF 福利 | **Web UI「账号 → 其他登录 / 导入方式 → START 云游戏」**，获取方式：① 点「QQ 官方登录」纯 HTTP 投屏 QQ 二维码，手机 QQ 扫码后自动完成授权并换取 `start_token`（无需浏览器内核）；② 若纯 HTTP 授权被风控拦截，点「网页扫码登录」用无头浏览器打开授权页、投屏二维码兜底；弹窗内仍保留「手工导入 Token」。不支持主态派生（graph 授权域不认可 QQ 主态 `p_skey`，必须扫码授权换票）。若提示 `100070` 账号安全异常，请关闭代理/切换网络或更换 QQ 账号重试。在电脑浏览器登录 `https://my.start.qq.com/` 后从开发者工具 Cookie 复制 `start_token` 的值（也支持粘贴整段 Cookie，导入时会自动提取）同样有效。Token 失效后重新登录即可 |
+| `start_token` | START 云游戏 DNF 福利 | **Web UI「账号 → 其他登录 / 导入方式 → START 云游戏」**，获取方式：① 点「QQ 官方登录」纯 HTTP 投屏 QQ 二维码，手机 QQ 扫码后自动完成授权并换取 `start_token`（无需浏览器内核）；② 若纯 HTTP 授权被风控拦截，点「浏览器登录」用无头浏览器打开授权页、投屏二维码兜底；弹窗内仍保留「手工导入 Token」。不支持主态派生（graph 授权域不认可 QQ 主态 `p_skey`，必须扫码授权换票）。若提示 `100070` 账号安全异常，请关闭代理/切换网络或更换 QQ 账号重试。在电脑浏览器登录 `https://my.start.qq.com/` 后从开发者工具 Cookie 复制 `start_token` 的值（也支持粘贴整段 Cookie，导入时会自动提取）同样有效。Token 失效后重新登录即可 |
 | `colg_cookie` | COLG 活动汇总帖监控 | **Web UI「账号 → 其他登录 / 导入方式 → 云游戏 / 论坛凭证输入 → COLG 论坛 Cookie → 登录」**：与 QQ 主态同款扫码登录，点「登录」弹窗直接投屏 COLG 的 QQ 登录二维码，点「登录」会先检测本机是否已装浏览器内核：**已装**才投屏 QQ 二维码，手机 QQ 扫码确认后自动写入 `*_auth` 登录态，无需弹外部浏览器或手工复制 Cookie（另有「刷新二维码」「备用：打开浏览器扫码」与手工粘贴兜底）；**未装**则只显示导入 Cookie 输入框与占位提示「如果想要扫码的话，需要回到登录器安装内核。」，不尝试拉二维码。COLG 登录回调落在 `bbs.colg.cn`，该站前有 EdgeOne 安全校验会拦截纯 HTTP 请求，因此底层需本机 Chromium 完成回调（仅用于通过风控，不弹外部窗口）；二维码与轮询仍走 QQ 侧。命令行等价命令 `colg-login --account 1`。与 `bbs_cookie`（DNF 论坛）分开存放，不可混用；随后用 `--account-id` 让监控脚本直接读取，无需落盘 Cookie 文件 |
 
 ```bash
@@ -227,13 +227,13 @@ uv run python -m app.cli xinyue-login --account 1     # 打开心悦特权专区
 
 论坛静默登录的协议实现在 `app/sessions/bbs_silent_login.py`，心悦票据复用的纯函数在 `app/sessions/credential_reuse.py`；服务层 `auto_fill_derived()` 在登录成功后串联两者。
 
-### 荣耀镖局不需要抓包密文
+### 心悦战场不需要抓包密文
 
-荣耀镖局走心悦 WPE 明文接口（`agw.xinyue.qq.com`），只需 `xy_openid`/`xy_token` 和道聚城绑定角色。心悦 app 已能扫码登录，就说明票据已就绪，镖局可直接运行。组队参数在活动设置页的「镖局设置」里配置，默认只做个人运镖。
+心悦战场走心悦 WPE 明文接口（`agw.xinyue.qq.com`），只需 `xy_openid`/`xy_token` 和道聚城绑定角色。心悦 app 已能扫码登录，就说明票据已就绪，镖局可直接运行。组队参数在活动设置页的「心悦战场设置」里配置，默认只做个人运镖。
 
-本地固定队用法：谁点「镖局设置」谁就是**队长**，从候选列表选中另一个登录态正常、心悦票据齐备的本地账号作为队友。保存时先检测双方登录态，再由队长建队（或在「手动填写已有队伍 ID」里填入手机端已建的队伍号）并把队伍 ID 写入本地队伍缓存，队友按缓存里的 ID 加入。队友端打开设置若识别到已加入队伍，会对比当前队长账号的队伍 ID：一致时显示「✅ 已加入队伍 DNF…（与当前队长同队）」，不同时提示与队长队伍不一致；未加入时可继续绑定本地其他未组队账号，或手填队伍 ID 互组。队伍每周自动解散，日常执行时队长会重建并刷新缓存、队友自动续组。全过程只调用官方 WPE 接口，不含任何第三方匹配服务。
+本地固定队用法：谁点「心悦战场设置」谁就是**队长**，从候选列表选中另一个登录态正常、心悦票据齐备的本地账号作为队友。保存时先检测双方登录态，再由队长建队（或在「手动填写已有队伍 ID」里填入手机端已建的队伍号）并把队伍 ID 写入本地队伍缓存，队友按缓存里的 ID 加入。队友端打开设置若识别到已加入队伍，会对比当前队长账号的队伍 ID：一致时显示「✅ 已加入队伍 DNF…（与当前队长同队）」，不同时提示与队长队伍不一致；未加入时可继续绑定本地其他未组队账号，或手填队伍 ID 互组。队伍每周自动解散，日常执行时队长会重建并刷新缓存、队友自动续组。全过程只调用官方 WPE 接口，不含任何第三方匹配服务。
 
-WPE 网关当前校验道聚城体系的票据（appid `1101958653`），并在服务端明确返回 `appid校验不通过` 时自动回退历史心悦 appid `101478665`。appid、活动 URL、act_id、biz_id、`data` 解析与「已领取」文案统一放在 `app/activities/xinyue_wpe_common.py`；心悦特权专区、荣耀镖局以及配置驱动活动的 `auth: xinyue` 都复用这套兼容逻辑。若 `xy_openid`/`xy_token` 与道聚城 `openid`/`access_token` 一致，属正常情况，不影响 WPE 领取。
+WPE 网关当前校验道聚城体系的票据（appid `1101958653`），并在服务端明确返回 `appid校验不通过` 时自动回退历史心悦 appid `101478665`。appid、活动 URL、act_id、biz_id、`data` 解析与「已领取」文案统一放在 `app/activities/xinyue_wpe_common.py`；心悦特权专区、心悦战场以及配置驱动活动的 `auth: xinyue` 都复用这套兼容逻辑。若 `xy_openid`/`xy_token` 与道聚城 `openid`/`access_token` 一致，属正常情况，不影响 WPE 领取。
 
 > 心悦 app 的 G 分兑换（抓包密文回放）功能已在 v1.0.0 下架，相关活动、`xyapp-import` 命令与账号页「心悦密文」入口均已移除。数据库中历史存入的 `xyapp_body_*` 凭证不再被读取，可在账号页手动删除。
 

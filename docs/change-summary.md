@@ -49,8 +49,8 @@
 
 | 派生链路 | 实现 | 触发点 | 失败处理 |
 | --- | --- | --- | --- |
-| 主态 skey → 论坛 | `app/sessions/bbs_silent_login.py` 的 `collect_bbs_cookie_via_skey()` | QQ 主态扫码/账密登录写库后 | 静默跳过，点「论坛登录」才走浏览器扫码 |
-| 道聚城票据 → 心悦 | `app/sessions/credential_reuse.py` 的 `xinyue_from_djc()` | 道聚城扫码/导入写库后 | 静默跳过，点「心悦登录」才走浏览器扫码 |
+| 主态 skey → 论坛 | `app/sessions/bbs_silent_login.py` 的 `collect_bbs_cookie_via_skey()` | QQ 主态扫码/账密登录写库后 | 静默跳过，点「浏览器登录」才走浏览器扫码 |
+| 道聚城票据 → 心悦 | `app/sessions/credential_reuse.py` 的 `xinyue_from_djc()` | 道聚城扫码/导入写库后 | 静默跳过，点「浏览器登录」才走浏览器扫码 |
 
 - 服务层 `app/ui/services.py` 新增 `auto_fill_derived()`，在**所有登录写库点**（扫码、账密、导入、投屏、薄封装）统一串联两条链路；论坛/心悦按钮本身也先尝试补齐，凑不齐才降级浏览器扫码。
 - 论坛静默登录的唯一成功判据是落地 `*_auth`；xlogin 页面上的 `ptui_loginuin` / `defaultUin` **不可靠**（实测 skey 有效时也可能没有），已废弃作为判据。加 skey 形态快筛（`@` 开头且长度 ≥10）避免假 skey 触发真实网络请求。

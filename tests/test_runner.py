@@ -1,5 +1,6 @@
 """执行引擎（runner）测试：通过替换注册表中的活动实现，隔离网络。"""
 
+import json
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -198,7 +199,36 @@ def test_success_record(seeded: int) -> None:
     assert record.category == ""
     assert record.message == "执行完成｜步骤一；步骤二"
     assert record.finished_at is not None
+    assert record.details_json is not None
+    fallback_steps = json.loads(record.details_json)
+    assert [s["detail"] for s in fallback_steps] == ["步骤一", "步骤二"]
     assert len(_records()) == 1
+
+
+def test_record_persists_terminal_step_details(
+    seeded: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """运行记录保存步骤明细：running 中间态不落库，终态按顺序保留。"""
+
+    class _StepActivity(Activity):
+        code = "fake_steps"
+        name = "步骤活动"
+
+        def run(self, ctx: ActivityContext) -> ActivityResult:
+            ctx.on_step("查询状态", "running", "")
+            ctx.on_step("查询状态", "success", "找到 2 项")
+            ctx.on_step("领取奖励", "skipped", "今日已领")
+            return ActivityResult(True, "处理完成", details=["找到 2 项", "今日已领"])
+
+    monkeypatch.setitem(_REGISTRY, _StepActivity.code, _StepActivity)
+    record = _run(seeded, _StepActivity.code)
+    assert record.status == "success"
+    assert record.details_json is not None
+    steps = json.loads(record.details_json)
+    assert steps == [
+        {"label": "查询状态", "status": "success", "detail": "找到 2 项"},
+        {"label": "领取奖励", "status": "skipped", "detail": "今日已领"},
+    ]
 
 
 def test_short_circuit_result_is_skipped(seeded: int) -> None:

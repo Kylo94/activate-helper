@@ -19,6 +19,8 @@ class RunRecord(Base):
     status: Mapped[str] = mapped_column(String(16), default="running")
     category: Mapped[str] = mapped_column(String(32), default="")
     message: Mapped[str | None] = mapped_column(Text)
+    # 步骤明细 JSON：[{"label","status","detail"}]，供运行记录页查看任务明细
+    details_json: Mapped[str | None] = mapped_column(Text, default=None)
     started_at: Mapped[datetime.datetime] = mapped_column(
         DateTime, server_default=func.now()
     )

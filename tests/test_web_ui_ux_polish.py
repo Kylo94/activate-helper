@@ -46,11 +46,11 @@ def test_tabs_put_advanced_definition_editor_last() -> None:
     assert 'ui.tab("活动设置"' not in "\n".join(tabs)
 
 
-def test_records_toolbar_precedes_table_and_ai_button_is_conditionally_shown() -> None:
+def test_records_toolbar_precedes_table_and_detail_button_available() -> None:
     src = _src(records_page)
     assert src.index('ui.label("🕘 运行记录")') < src.index("table = ui.table(")
-    assert 'v-if="props.value && props.value.ai"' in src
-    assert 'ui.button(icon="auto_awesome"' in src
+    assert 'ui.button(icon="list_alt")' in src
+    assert "auto_awesome" not in src
 
 
 def test_accounts_single_account_compact_and_rescan_label() -> None:

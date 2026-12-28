@@ -1,4 +1,4 @@
-"""荣耀镖局设置弹窗的操作互斥保护测试。"""
+"""心悦战场设置弹窗的操作互斥保护测试。"""
 
 from app.ui.escort_settings import _DialogGuard
 

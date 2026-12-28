@@ -148,7 +148,7 @@ Body：
 | `src/app/activities/builtin/__init__.py` | 注册新活动 |
 | `src/app/sessions/start_login.py` | START 登录态获取：纯 HTTP QQ 官方登录扫码（`xlogin` → `ptqrshow`/`ptqrlogin` → `graph` 授权确认 → `capi/login/v2/oauth` 换 `start_token`）、浏览器扫码会话 `StartBrowserQrSession`（兜底） |
 | `src/app/ui/services.py` | `start` 渠道（`start_token`），动作「QQ 官方登录」；`StartQrSession`、`do_start_token_import` |
-| `src/app/ui/pages/accounts_page.py` | 账号页 START 行：提供「QQ 官方登录」（纯 HTTP 投屏）、「网页扫码登录」（无头浏览器兜底）与「手工导入 Token」 |
+| `src/app/ui/pages/accounts_page.py` | 账号页 START 行：提供「QQ 官方登录」（纯 HTTP 投屏）、「浏览器登录」（无头浏览器兜底）与「手工导入 Token」 |
 | `tests/test_start_dnf_cloud_welfare.py` | token 解析、配置解析、正常领取/抽奖、缺凭证、未绑定跳过、登录失效测试 |
 | `tests/test_ui.py` | 渠道动作断言同步 |
 
@@ -163,7 +163,7 @@ Body：
 
 ## 7. 限制与下一步
 
-1. `start_token` 获取方式：① 点「QQ 官方登录」走纯 HTTP 扫码（`my.start.qq.com` 应用 `client_id=101504368`，手机 QQ 扫码 → 授权确认 → `capi/login/v2/oauth` 换 `start_token`，无需浏览器内核）；② 「网页扫码登录」用无头浏览器打开授权页并投屏二维码兜底；仍保留手工导入 Token。**没有主态派生方案**：graph 授权域不认可 QQ 主态的 `skey`/`p_skey`，必须经过扫码授权的换票链路；主态 `skey` 本身也不能直接当 `start_token` 用。若授权确认返回 `100070`（账号安全异常/风控），请切换网络或更换 QQ 账号重试。
+1. `start_token` 获取方式：① 点「QQ 官方登录」走纯 HTTP 扫码（`my.start.qq.com` 应用 `client_id=101504368`，手机 QQ 扫码 → 授权确认 → `capi/login/v2/oauth` 换 `start_token`，无需浏览器内核）；② 「浏览器登录」用无头浏览器打开授权页并投屏二维码兜底；仍保留手工导入 Token。**没有主态派生方案**：graph 授权域不认可 QQ 主态的 `skey`/`p_skey`，必须经过扫码授权的换票链路；主态 `skey` 本身也不能直接当 `start_token` 用。若授权确认返回 `100070`（账号安全异常/风控），请切换网络或更换 QQ 账号重试。
 2. START 账号未绑定游戏账号 / 未绑定 DNF 角色时，AMS 会返回绑定类 code；脚本按 `NOT_ELIGIBLE` 跳过，不尝试自动绑定（前端绑定依赖第三方 `bind_start_token`，现有 QQ/道聚城票据无法直接构造）。
 3. 会员/VIP/SVIP 专属任务由服务端状态控制；脚本只领取状态为 2 的任务，不自行判断会员等级。
 4. `ts` 参数只是页面缓存标记，接口不依赖；活动下线以 `query-act` 返回配置和服务端状态为准。

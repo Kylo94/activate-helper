@@ -1,8 +1,7 @@
-"""运行记录：按账号/状态筛选，中文活动名 + 彩色状态徽章。"""
+"""运行记录：按账号/状态筛选，中文活动名 + 彩色状态徽章 + 任务明细。"""
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any
 
 from nicegui import ui
@@ -11,27 +10,7 @@ from app.accounts import list_accounts
 from app.config import Settings
 from app.ui import services
 from app.ui import state as ui_state
-
-
-def _is_paid(settings: Settings) -> bool:
-    """当前是否有任一账号已授权（用于决定是否展示 AI 排障入口）。"""
-    from app.ai_advice import _find_paid_account
-
-    return _find_paid_account(settings) is not None
-
-
-def build_action(row: services.RecordRow, settings: Settings, *, paid: bool) -> dict[str, Any]:
-    """表格操作列的按钮载荷。
-
-    id / code / account 供两个回调定位记录，缺一不可——历史上这里漏了 id，
-    导致 AI 排障按钮点击后静默 return。集中构造便于测试字段完整性。
-    """
-    return {
-        "id": row.id,
-        "code": row.code,
-        "account": row.account_id,
-        "ai": paid and services.can_show_ai_advice(row, settings),
-    }
+from app.ui.pages.dashboard_page import task_card_html
 
 
 def render(settings: Settings) -> None:
@@ -40,75 +19,59 @@ def render(settings: Settings) -> None:
         "account": ui_state.selected_account_id(), "status": "全部"
     }
     account_select: ui.select | None = None
+    rows_by_id: dict[int, services.RecordRow] = {}
 
-    def _show_advice_dialog(row: services.RecordRow) -> None:
-        with ui.dialog() as dialog, ui.card().classes("ah-card q-pa-lg").style("max-width:520px"):
-            ui.label("AI 排障建议").classes("ah-title q-mb-sm")
-            ui.label(f"{row.name} · {row.category}").classes("text-caption ah-muted q-mb-md")
-            result: dict[str, tuple[str, tuple[str, ...], str] | None] = {"value": None}
-
-            def render_result() -> None:
-                body.clear()
-                with body:
-                    advice = result["value"]
-                    if advice is None:
-                        ui.label("暂时无法获取建议（未授权或网络不可用），请稍后重试。").classes(
-                            "ah-muted text-body2"
-                        )
-                        return
-                    title, steps, reason = advice
-                    ui.label(title).classes("text-subtitle1 q-mb-sm")
-                    if reason:
-                        ui.label(reason).classes("ah-muted text-caption q-mb-md")
-                    with ui.column().classes("gap-1"):
-                        for step in steps:
-                            ui.row().classes("items-start gap-2").style("align-items:flex-start")
-                            ui.icon("check_circle", size="18px", color="primary")
-                            ui.label(step).classes("text-body2")
-
-            def fetch() -> tuple[str, tuple[str, ...], str] | None:
-                return services.fetch_record_advice(row, settings)
-
-            async def load() -> None:
-                render_loading()
-                result["value"] = await asyncio.to_thread(fetch)
-                render_result()
-
-            def render_loading() -> None:
-                body.clear()
-                with body:
-                    ui.spinner(size="lg")
-                    ui.label("正在分析失败原因…").classes("ah-muted text-caption")
-
-            body = ui.column().classes("w-full")
-            render_loading()
-            with ui.row().classes("w-full justify-end q-mt-md gap-2"):
-                ui.button("关闭", on_click=dialog.close).classes("ah-btn").props("flat")
-                ui.button("重新分析", icon="auto_awesome", on_click=load).classes("ah-btn")
+    def _show_detail_dialog(row: services.RecordRow) -> None:
+        """查看单条运行记录的任务结论与步骤明细。"""
+        task = {
+            "name": row.name,
+            "account": row.account,
+            "status": row.status,
+            "message": row.message,
+            "elapsed": row.duration,
+            "steps": row.details,
+        }
+        with (
+            ui.dialog() as dialog,
+            ui.card().classes("ah-card ah-detail-card q-pa-lg").style(
+                "max-width:760px; width:92vw"
+            ),
+        ):
+            with ui.column().classes("w-full gap-2"):
+                ui.label(f"📋 {row.name} · 任务明细").classes("ah-title")
+                ui.label(
+                    f"#{row.id} · {row.account} · {row.started}"
+                    + (f" · 耗时 {row.duration}" if row.duration else "")
+                ).classes("text-caption ah-muted")
+                ui.html(task_card_html(task, open_details=True)).classes("w-full")
+                if not row.details:
+                    ui.label(
+                        "该记录没有更细的步骤明细（旧版本记录或未产生步骤）。"
+                    ).classes("text-caption ah-muted")
+                with ui.row().classes("w-full justify-end q-mt-sm"):
+                    ui.button("关闭", on_click=dialog.close).classes("ah-btn").props(
+                        "flat dense"
+                    )
         dialog.open()
-        # 打开即触发一次加载：一次性 timer 支持 async 回调，避免在同步上下文裸调
-        ui.timer(0.1, load, once=True, immediate=False)
 
-    def _on_ai_from_row(event: Any) -> None:
+    def _on_detail_from_row(event: Any) -> None:
         payload = event.args
         if not isinstance(payload, dict):
             return
         row_id = payload.get("id")
         if not isinstance(row_id, int):
             return
-        row = next(
-            (r for r in services.recent_records(settings, limit=200) if r.id == row_id), None
-        )
+        row = rows_by_id.get(row_id)
         if row is not None:
-            _show_advice_dialog(row)
+            _show_detail_dialog(row)
 
     # 标题与筛选/清理栏必须排在表格之前：否则打开页面先看到 30 行长表，
     # 要滚到最底才能筛选或清理。
     with ui.row().classes("w-full items-center gap-3 q-mb-md flex-wrap"):
         ui.label("🕘 运行记录").classes("ah-title")
-        ui.label("历史结果台账 · 可筛选回看、AI 排障；实时执行过程看工作台日志").classes(
-            "text-caption ah-muted"
-        )
+        ui.label(
+            "历史结果台账 · 可筛选回看与查看任务明细；实时执行过程看工作台进度条与「明细」弹窗"
+        ).classes("text-caption ah-muted")
         ui.space()
         ui.label("账号").classes("text-caption ah-muted")
         account_select = ui.select(
@@ -160,7 +123,7 @@ def render(settings: Settings) -> None:
                 "align": "left", "style": "min-width:220px",
             },
             {
-                "name": "action", "label": "排障", "field": "action",
+                "name": "detail", "label": "明细", "field": "detail",
                 "align": "center", "style": "width:72px",
             },
         ],
@@ -197,20 +160,16 @@ def render(settings: Settings) -> None:
         """,
     )
 
-    # 运行记录只承载「历史台账 + AI 排障」：操作列仅保留 AI 按钮。
-    # 只在失败/异常/未登录且有建议的行显示图标按钮，成功行留空，避免整列橙色噪音。
+    # 每条记录都能打开任务明细弹窗（新记录含步骤级明细，旧记录至少显示结论说明）。
     # 字符串 slot 的 $emit 不会冒泡到 q-table，必须用真元素 .on('click',
     # js_handler='() => emit(props.row)') 才能把当前行可靠送到 Python 回调。
-    with table.add_slot("body-cell-action"):
-        with table.cell("action"):
-            ui.button(icon="auto_awesome", color="accent").props(
-                'v-if="props.value && props.value.ai" dense round flat size=sm'
-            ).tooltip("查看 AI 排障建议（仅授权账号的异常记录）").on(
-                "click", js_handler="() => emit(props.row)", handler=_on_ai_from_row
+    with table.add_slot("body-cell-detail"):
+        with table.cell("detail"):
+            ui.button(icon="list_alt").props(
+                "dense round flat size=sm color=primary"
+            ).classes("ah-btn").tooltip("查看任务明细").on(
+                "click", js_handler="() => emit(props.row)", handler=_on_detail_from_row
             )
-
-    # 付费门控：进入页面时判定一次（离线验签，无网络）；免费用户不显示 AI 按钮。
-    paid = _is_paid(settings)
 
     def refresh() -> None:
         rows = services.recent_records(
@@ -220,6 +179,8 @@ def render(settings: Settings) -> None:
         )
         if selected["status"] != "全部":
             rows = [r for r in rows if r.status == selected["status"]]
+        rows_by_id.clear()
+        rows_by_id.update({r.id: r for r in rows})
         table.rows = [
             {
                 "id": r.id,
@@ -229,7 +190,7 @@ def render(settings: Settings) -> None:
                 "duration": r.duration,
                 "started": r.started,
                 "message": f"[{r.category}] {r.message}" if r.category else r.message,
-                "action": build_action(r, settings, paid=paid),
+                "detail": "",
             }
             for r in rows
         ]

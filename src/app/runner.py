@@ -1,5 +1,6 @@
 """执行引擎：把一次「账号 × 活动」的领取动作编排为一条运行记录。"""
 
+import json
 import time
 from collections.abc import Callable
 
@@ -68,6 +69,18 @@ def _compose_message(message: str, details: list[str]) -> str:
     if len(text) > _MESSAGE_LIMIT:
         text = text[:_MESSAGE_LIMIT] + "…"
     return text
+
+
+def _merge_step(
+    steps: list[dict[str, str]], label: str, status: str, detail: str
+) -> None:
+    """按步骤名更新或追加一条执行明细，保留首次出现顺序。"""
+    for step in steps:
+        if step["label"] == label:
+            step["status"] = status
+            step["detail"] = detail
+            return
+    steps.append({"label": label, "status": status, "detail": detail})
 
 
 def _load_account_and_session(
@@ -348,10 +361,18 @@ def run_activity_for_account(
     """执行一次领取并落库运行记录（独立数据库会话）。"""
     db = create_session()
     ctx: ActivityContext | None = None
+    steps: list[dict[str, str]] = []
+    fallback_details: list[str] = []
+
+    def capture_step(label: str, status: str, detail: str) -> None:
+        _merge_step(steps, label, status, detail)
+        if on_step is not None:
+            on_step(label, status, detail)
+
     try:
         # 先校验账号/登录态，再创建运行记录，避免失败时留下脏记录
         ctx = build_activity_context(
-            db, account_id, settings, activity_code=activity_code, on_step=on_step
+            db, account_id, settings, activity_code=activity_code, on_step=capture_step
         )
         try:
             activity = get_activity(activity_code)
@@ -393,6 +414,7 @@ def run_activity_for_account(
                         else (result.category or ErrorKind.SERVER.value)
                     )
                     record.message = _compose_message(result.message, result.details)
+                    fallback_details = list(result.details)
                     break
                 except ActivityError as exc:
                     if (
@@ -409,6 +431,7 @@ def run_activity_for_account(
                     record.category = exc.kind.value
                     # 保留错误自带的步骤详情，再把重试记录附在后面
                     record.message = _compose_message(str(exc), exc.details + retry_notes)
+                    fallback_details = list(exc.details) + retry_notes
                     break
                 except Exception as exc:  # noqa: BLE001  活动实现不应让未捕获异常打穿
                     record.status = STATUS_FAILED
@@ -421,6 +444,18 @@ def run_activity_for_account(
             except Exception:  # noqa: BLE001
                 pass
             record.finished_at = utcnow()
+            persisted_steps = [s for s in steps if s["status"] != "running"]
+            if not persisted_steps and fallback_details:
+                # 纯 Python 适配器只写 details 文本、未上报步骤时，退化为逐条明细
+                final_status = record.status or STATUS_FAILED
+                persisted_steps = [
+                    {"label": "步骤", "status": final_status, "detail": str(item)}
+                    for item in fallback_details
+                    if str(item).strip()
+                ]
+            record.details_json = (
+                json.dumps(persisted_steps, ensure_ascii=False) if persisted_steps else None
+            )
             db.commit()
             db.refresh(record)
         return record

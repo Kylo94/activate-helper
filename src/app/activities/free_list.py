@@ -19,7 +19,7 @@ FREE_CODES: frozenset[str] = frozenset(
         "start_dnf_cloud_welfare",  # START DNF 云游戏福利
         "xiaojiangyou",  # 享酱油周礼包
         "xinyue_battle_ground",  # 心悦特权专区
-        "xinyue_escort",  # 心悦荣耀镖局
+        "xinyue_escort",  # 心悦战场
     }
 )
 

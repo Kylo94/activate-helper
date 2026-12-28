@@ -619,7 +619,7 @@ def render(settings: Settings) -> None:
                     ready=colg_ready,
                     purpose=colg_purpose,
                     actions=[
-                        ("网页扫码登录", "language", open_colg_cookie_dialog)
+                        ("浏览器登录", "language", open_colg_cookie_dialog)
                     ],
                     status_icon=c_icon,
                     status_color=c_color,
@@ -707,7 +707,7 @@ def render(settings: Settings) -> None:
         ]
         if _headed_browser_available():
             start_actions.append(
-                ("网页扫码登录", "language", open_start_browser_qr_dialog)
+                ("浏览器登录", "language", open_start_browser_qr_dialog)
             )
         icon_name, icon_color, hint_text, hint_cls = channel_row_view(
             "start",
@@ -738,7 +738,7 @@ def render(settings: Settings) -> None:
         with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:560px"):
             ui.label("导入 START 云游戏 Token").classes("ah-title q-mb-sm")
             ui.label(
-                "优先使用「QQ 官方登录 / 网页扫码登录」自动获取；也可以手工导入："
+                "优先使用「QQ 官方登录 / 浏览器登录」自动获取；也可以手工导入："
                 "在电脑浏览器登录 https://my.start.qq.com/ ，从开发者工具 / Cookie 里复制"
                 " start_token 的值（也支持粘贴整段 Cookie）。START 活动任务与领奖都用这个"
                 " 登录态，QQ 主态 skey 不能替代。"
@@ -860,7 +860,7 @@ def render(settings: Settings) -> None:
         session.start()
         dlg.open()
 
-    # ---------- 弹窗：START 网页扫码登录（浏览器扫码兜底） ----------
+    # ---------- 弹窗：START 浏览器登录（浏览器扫码兜底） ----------
     def open_start_browser_qr_dialog() -> None:
         if not browser_kernel_available():
             ui.notify("未安装浏览器内核，已切换为 QQ 官方登录（纯 HTTP 扫码）", type="warning")
@@ -931,7 +931,7 @@ def render(settings: Settings) -> None:
             ui.dialog() as dlg,
             ui.card().classes("ah-card q-pa-lg items-center").style("min-width:380px"),
         ):
-            ui.label("START 云游戏网页扫码登录").classes("ah-title q-mb-sm")
+            ui.label("START 云游戏浏览器登录").classes("ah-title q-mb-sm")
             ui.label(
                 f"账号：{name}。用手机 QQ 扫描下方二维码并在手机上确认，"
                 "授权完成后会自动写入 start_token；若需重新出码可关闭后重开。"
@@ -2214,7 +2214,7 @@ def render(settings: Settings) -> None:
                 )
         ui.label(
             "三个主登录态各有两个入口：「QQ 官方登录」走纯 HTTP 扫码；"
-            "「网页扫码 / 浏览器网页 / 扫码回填」为备用方式，其中网页与浏览器登录需要浏览器内核。"
+            "「浏览器登录 / 扫码回填」为备用方式，其中浏览器登录需要浏览器内核。"
             "论坛、心悦会随主态/道聚城登录自动补齐；START 云游戏需扫码获取，"
             "都已收进下方「其他登录」。"
         ).classes("text-caption ah-muted")
@@ -2228,7 +2228,7 @@ def render(settings: Settings) -> None:
             _header("派生渠道 / 云游戏凭证", "🎮")
             ui.label(
                 "DNF 论坛、心悦通常由主态/道聚城登录后自动补齐；"
-                "START 云游戏需点「QQ 官方登录 / 网页扫码登录」，也可手工导入 Token。"
+                "START 云游戏需点「QQ 官方登录 / 浏览器登录」，也可手工导入 Token。"
             ).classes("ah-muted text-caption q-mb-sm")
             holder["extra_area"] = ui.column().classes("w-full q-mb-sm")
 

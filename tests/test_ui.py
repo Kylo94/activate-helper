@@ -44,8 +44,8 @@ def test_channel_actions_are_explicit_buttons() -> None:
     expected = {
         "qq": "QQ 官方登录",
         "djc": "QQ 官方登录",
-        "bbs": "论坛登录",
-        "xinyue": "心悦登录",
+        "bbs": "浏览器登录",
+        "xinyue": "浏览器登录",
         "helper": "QQ 官方登录",
         "start": "QQ 官方登录",
     }
@@ -54,6 +54,9 @@ def test_channel_actions_are_explicit_buttons() -> None:
         action_label, icon = services.channel_action(key)
         assert action_label == label
         assert icon
+    # 浏览器登录类入口统一图标
+    for key in ("bbs", "xinyue"):
+        assert services.channel_action(key) == ("浏览器登录", "language")
     assert services.channel_action("unknown")[0] == "配置"
 
 
@@ -807,14 +810,27 @@ def test_workbench_gear_opens_dialog_without_navigation() -> None:
     assert "大号优先" in src
 
 
-def test_records_action_button_only_on_advice_rows() -> None:
-    """运行记录操作列仅对异常且有建议的行显示图标按钮，成功行留空降噪。"""
+def test_parse_record_details_handles_legacy_and_bad_data() -> None:
+    assert services._parse_record_details(None) == []
+    assert services._parse_record_details("not-json") == []
+    assert services._parse_record_details('{"a": 1}') == []
+    parsed = services._parse_record_details(
+        '[{"label": "查询", "status": "success", "detail": "找到 2 项"}, {"x": 1}]'
+    )
+    assert parsed == [{"label": "查询", "status": "success", "detail": "找到 2 项"}]
+
+
+def test_records_page_has_task_detail_actions_without_ai_advice() -> None:
+    """运行记录每行可查看任务明细，不再提供 AI 排障入口。"""
     from app.ui.pages import records_page
 
     src = Path(records_page.__file__).read_text(encoding="utf-8")
-    assert 'v-if="props.value && props.value.ai"' in src
-    assert 'ui.button(icon="auto_awesome"' in src
-    assert ".tooltip(" in src
+    assert 'ui.button(icon="list_alt")' in src
+    assert 'js_handler="() => emit(props.row)"' in src
+    assert "def _show_detail_dialog" in src
+    assert "task_card_html(task, open_details=True)" in src
+    assert "auto_awesome" not in src and "AI 排障" not in src
+    assert "fetch_record_advice" not in src and "can_show_ai_advice" not in src
     # 标题与筛选栏必须排在表格之前，打开页面就能筛选/清理
     assert src.index('ui.label("🕘 运行记录")') < src.index("table = ui.table(")
 
@@ -1125,8 +1141,8 @@ def test_browser_kernel_ready_hints_driver_when_system_browser_exists(
 def test_primary_channels_have_official_and_backup_buttons() -> None:
     """三个主渠道各两个按钮：QQ 官方登录 + 网页/浏览器/扫码回填备用入口。"""
     assert services.PRIMARY_CHANNEL_ACTIONS == {
-        "qq": (("QQ 官方登录", "qr_code_2"), ("网页扫码登录", "language")),
-        "djc": (("QQ 官方登录", "qr_code_2"), ("浏览器网页登录", "language")),
+        "qq": (("QQ 官方登录", "qr_code_2"), ("浏览器登录", "language")),
+        "djc": (("QQ 官方登录", "qr_code_2"), ("浏览器登录", "language")),
         "helper": (("QQ 官方登录", "qr_code_2"), ("扫码回填登录", "qr_code_scanner")),
     }
     # 同名动作图标全站一致：三个「QQ 官方登录」同一图标
@@ -1233,7 +1249,7 @@ def test_colg_card_matches_primary_channel_card_style() -> None:
     assert "def render_card(" in block
     assert block.count("render_card(") >= 3
     assert "title=\"COLG 论坛 Cookie\"" in block
-    assert '"网页扫码登录", "language", open_colg_cookie_dialog' in block
+    assert '"浏览器登录", "language", open_colg_cookie_dialog' in block
     # 卡片内部结构：标题行、说明行、底部等宽按钮行
     assert "ah-channel-head w-full no-wrap" in block
     assert "ah-channel-desc" in block

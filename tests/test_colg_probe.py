@@ -78,6 +78,6 @@ def test_check_colg_status_mapping(monkeypatch) -> None:
     assert _check_colg("")[0] == STATUS_ABSENT
     assert _check_colg("x", probe=lambda _c: (True, ""))[0] == STATUS_OK
     invalid_status, invalid_detail = _check_colg("x", probe=lambda _c: (False, ""))
-    assert invalid_status == STATUS_INVALID and "重新网页扫码" in invalid_detail
+    assert invalid_status == STATUS_INVALID and "重新浏览器登录" in invalid_detail
     unknown_status, unknown_detail = _check_colg("x", probe=lambda _c: (None, "无法判定（测试）"))
     assert unknown_status == STATUS_UNKNOWN and "测试" in unknown_detail

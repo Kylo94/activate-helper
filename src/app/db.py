@@ -80,3 +80,11 @@ def ensure_schema() -> None:
             "或设置 DNF_DATABASE_URL 指向新的本地库。"
         )
     Base.metadata.create_all(engine)
+    # 轻量列迁移：旧版本库的 run_records 没有 details_json，补列后记录页可查看任务明细
+    if engine.dialect.name == "sqlite" and "run_records" in tables:
+        columns = {c["name"] for c in inspect(engine).get_columns("run_records")}
+        if "details_json" not in columns:
+            from sqlalchemy import text
+
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE run_records ADD COLUMN details_json TEXT"))

@@ -191,7 +191,7 @@ def relogin_hint(result: SessionCheckResult) -> str:
     if result.status_for("xinyue") == STATUS_INVALID:
         parts.append("心悦登录态已失效，请在账号页重新完成心悦登录")
     if result.status_for("colg") == STATUS_INVALID:
-        parts.append("COLG 论坛 Cookie 已失效，请在账号页重新网页扫码登录")
+        parts.append("COLG 论坛 Cookie 已失效，请在账号页重新浏览器登录")
     if result.status_for("bbs") == STATUS_INVALID:
         parts.append("DNF 论坛 Cookie 已失效，请在账号页重新登录论坛")
     if result.status_for("start") == STATUS_INVALID:
@@ -489,7 +489,7 @@ def _check_colg(
     if logged_in is False:
         return (
             STATUS_INVALID,
-            reason or "登录态已失效（COLG 未登录或 Cookie 已过期），请重新网页扫码登录",
+            reason or "登录态已失效（COLG 未登录或 Cookie 已过期），请重新浏览器登录",
         )
     return STATUS_UNKNOWN, reason or "无法判定（COLG 暂时无法校验）"
 

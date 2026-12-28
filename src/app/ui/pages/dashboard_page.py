@@ -159,7 +159,7 @@ def step_icon(status: str) -> str:
     }.get(status, "·")
 
 
-def task_card_html(task: dict[str, Any]) -> str:
+def task_card_html(task: dict[str, Any], *, open_details: bool = False) -> str:
     """把一次任务渲染成一张结果卡：结论为折叠开关，明细在卡内展开。
 
     关键约定（供 UI 测试校验）：有明细时返回一个 ``<details class="ah-task">``，
@@ -209,8 +209,9 @@ def task_card_html(task: dict[str, Any]) -> str:
             f'{step_icon(str(step["status"]))}</span>'
             f'<span>{html.escape(str(step["label"]))} · {detail}</span></div>'
         )
+    open_attr = " open" if open_details else ""
     return (
-        '<details class="ah-task">'
+        f'<details class="ah-task"{open_attr}>'
         f'<summary class="ah-task-head">{head_inner}'
         f'<span class="ah-detail-hint">明细 {len(visible)}'
         '<span class="ah-chev">▾</span></span></summary>'

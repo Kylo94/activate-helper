@@ -612,7 +612,7 @@ def test_accounts_page_start_row_offers_official_and_browser_login() -> None:
 
     src = Path(accounts_page.__file__).read_text(encoding="utf-8")
     assert '("QQ 官方登录", "qr_code_2", open_start_qr_dialog)' in src
-    assert '("网页扫码登录", "language", open_start_browser_qr_dialog)' in src
+    assert '("浏览器登录", "language", open_start_browser_qr_dialog)' in src
     assert "def open_start_qr_dialog() -> None:" in src
     assert "def open_start_browser_qr_dialog() -> None:" in src
     assert "services.StartQrSession(" in src
