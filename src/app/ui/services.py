@@ -15,7 +15,7 @@ import logging
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
@@ -1796,12 +1796,22 @@ def verify_session(
     account_id: int,
     settings: Settings,
     on_progress: Callable[[str], None] | None = None,
+    *,
+    channels: Collection[str] | None = None,
+    baseline: SessionCheckResult | None = None,
 ) -> SessionCheckResult:
     """包装 runner 的关键字参数签名，便于 run.io_bound 按位置调用。
 
     ``on_progress`` 为可选的阶段回调（在后台线程执行），UI 层需自行投递到事件循环。
+    ``channels`` 非空时只探测指定渠道，其余渠道沿用 ``baseline`` 的既有结论。
     """
-    return check_account_session(account_id=account_id, settings=settings, on_progress=on_progress)
+    return check_account_session(
+        account_id=account_id,
+        settings=settings,
+        on_progress=on_progress,
+        channels=channels,
+        baseline=baseline,
+    )
 
 
 @dataclass

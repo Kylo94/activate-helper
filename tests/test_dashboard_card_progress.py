@@ -63,6 +63,23 @@ def test_theme_styles_card_progress_and_status_colors() -> None:
     assert '[data-status="skipped"]' in theme._CSS
     assert '[data-status="failed"]' in theme._CSS
     assert ".ah-activity-card.is-running" in theme._CSS
+    assert ".ah-activity-card.is-run-blurred" in theme._CSS
+    assert ":not(.ah-card-run-host)" in theme._CSS
+
+
+def test_batch_blur_clears_as_each_activity_finishes() -> None:
+    """领取开始时全部本轮卡片模糊，跑完的逐张亮起，结束后无残留模糊。"""
+    assert dashboard_page.should_blur_card("idle", active=True, in_batch=True)
+    assert dashboard_page.should_blur_card("running", active=True, in_batch=True)
+    for status in ("success", "skipped", "failed", "error", "blocked", "stopped"):
+        assert not dashboard_page.should_blur_card(status, active=True, in_batch=True)
+    assert not dashboard_page.should_blur_card("idle", active=False, in_batch=False)
+    assert not dashboard_page.should_blur_card("running", active=True, in_batch=False)
+
+    src = Path(dashboard_page.__file__).read_text(encoding="utf-8")
+    assert "batch_codes.clear()" in src
+    assert "batch_codes.update(selected)" in src
+    assert "is-run-blurred" in src
 
 
 def test_detail_rendering_still_reuses_task_card_html() -> None:

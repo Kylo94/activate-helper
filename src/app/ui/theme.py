@@ -269,6 +269,12 @@ body {
 .ah-activity-card > .ah-activity-head,
 .ah-activity-card > .ah-activity-meta,
 .ah-activity-card > .ah-activity-actions { position: relative; z-index: 1; }
+/* 批量领取：未跑完的卡片内容高斯模糊，跑完一张亮起一张；进度覆盖层保持清晰 */
+.ah-activity-card > :not(.ah-card-run-host) { transition: filter .32s ease; }
+.ah-activity-card.is-run-blurred > :not(.ah-card-run-host) {
+  filter: blur(2.5px);
+  pointer-events: none;
+}
 .ah-activity-head-right {
   flex: 0 0 auto; align-items: flex-end; gap: 4px; margin-left: auto;
 }

@@ -267,8 +267,8 @@ def test_merge_cached_healths_keeps_other_accounts(cache_env: Any) -> None:
     assert session_check_card.health_status(healths[1]) == STATUS_OK
 
 
-def test_credential_change_invalidates_only_affected_account(cache_env: Any) -> None:
-    """重登某个账号后，只有该账号变「待复检」，不会继续显示旧异常。"""
+def test_credential_change_invalidates_only_affected_channel(cache_env: Any) -> None:
+    """重登某个渠道后只有该渠道变「待验证」，其余渠道沿用旧结论不闪待验证。"""
     _, creds = cache_env
     session_check_card.merge_cached_healths(
         [_health(1), _health(2, skey=STATUS_INVALID)], "12-23 10:00:00"
@@ -278,13 +278,31 @@ def test_credential_change_invalidates_only_affected_account(cache_env: Any) -> 
     by_id = {h.account_id: h for h in healths}
     assert by_id[1].stale is False
     assert session_check_card.health_status(by_id[1]) == STATUS_OK
-    assert by_id[2].stale is True
-    assert by_id[2].session is None
+    assert by_id[2].stale is False
+    assert by_id[2].session is not None
+    assert by_id[2].session.skey_status == STATUS_UNKNOWN
+    assert by_id[2].session.qc_status == STATUS_OK
+    assert by_id[2].session.qc_detail == "道聚城详情"
     assert by_id[2].needs_attention is False
-    assert session_check_card.cached_session_for(2) is None
-    assert session_check_card.overall_badge(by_id[2]) == ("待复检", "ah-muted")
-    assert session_check_card.health_to_dict(by_id[1])["stale"] is False
-    assert session_check_card.health_to_dict(by_id[2])["stale"] is True
+    assert session_check_card.stale_channels(2) == ["skey"]
+    assert session_check_card.health_status(by_id[2]) == STATUS_OK
+    assert session_check_card.health_to_dict(by_id[2])["stale"] is False
+
+
+def test_merge_cached_healths_incremental_keeps_other_channels(cache_env: Any) -> None:
+    """按渠道合并只覆盖本次复检结论，并同步更新该渠道指纹。"""
+    session_check_card.merge_cached_healths([_health(1)], "12-23 10:00:00")
+    creds = cache_env[1]
+    creds[1] = {"uin": "10001", "skey": "skey-1-refreshed"}
+    assert session_check_card.stale_channels(1) == ["skey"]
+    fresh = _health(1, skey=STATUS_OK)
+    fresh.session = _result(qc=STATUS_INVALID, skey=STATUS_OK)
+    session_check_card.merge_cached_healths([fresh], channels=["skey"])
+    healths, _ = session_check_card.load_cached_healths()
+    assert healths[0].session is not None
+    assert healths[0].session.skey_status == STATUS_OK
+    assert healths[0].session.qc_status == STATUS_OK  # 沿用旧结论
+    assert session_check_card.stale_channels(1) == []
 
 
 def test_invalidate_cached_healths_marks_stale(cache_env: Any) -> None:

@@ -2,7 +2,7 @@
 
 import json
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 
 from sqlalchemy.orm import Session
 
@@ -246,10 +246,13 @@ def check_account_session(
     account_id: int,
     settings: Settings,
     on_progress: Callable[[str], None] | None = None,
+    channels: Collection[str] | None = None,
+    baseline: SessionCheckResult | None = None,
 ) -> SessionCheckResult:
     """验证某账号的登录态是否仍有效，并把结果写回 login_sessions。
 
     ``on_progress`` 为可选阶段回调，CLI 不传时不输出阶段进度。
+    ``channels`` 非空时只探测指定渠道，其余渠道沿用 ``baseline`` 的既有结论。
     """
     db = create_session()
     try:
@@ -291,6 +294,8 @@ def check_account_session(
             colg_cookie=creds.get("colg_cookie", ""),
             start_token=creds.get("start_token", ""),
             on_progress=on_progress,
+            only_channels=channels,
+            baseline=baseline,
         )
         if had_session:
             db.commit()

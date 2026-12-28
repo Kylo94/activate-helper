@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -123,12 +124,18 @@ def test_download_manager_background_progress_and_shared_state(
     """下载在后台线程跑，页面反复读取共享状态不影响进度与最终结果。"""
     from app.desktop import browser_manager as bm
 
+    started = threading.Event()
+    release = threading.Event()
+
     def fake_install(
         *,
         on_progress: Any = None,
         on_status: Any = None,
         **_kw: Any,
     ) -> browser_manager.InstallResult:
+        started.set()
+        # 卡住后台线程，确保「重复点击」一定发生在下载进行中而非瞬间完成后
+        release.wait(3)
         assert on_status is not None
         on_status(
             DownloadInfo(
@@ -142,8 +149,10 @@ def test_download_manager_background_progress_and_shared_state(
     monkeypatch.setattr(bm, "install_bundled_chromium", fake_install)
     manager = browser_kernel.KernelDownloadManager()
     assert manager.start(browser_kernel.BUNDLED_KEY) is True
+    assert started.wait(3)
     # 已有下载进行中时重复点击不会启动第二个任务
     assert manager.start(browser_kernel.BUNDLED_KEY) is False
+    release.set()
 
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:

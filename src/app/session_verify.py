@@ -35,7 +35,7 @@ openid/access_token、同一设备指纹）：
 import json
 import random
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 
 from app.activities.ide import probe_skey
@@ -221,6 +221,8 @@ def verify_login_session(
     retries: int = _CHECK_RETRIES,
     http_client: HttpClient | None = None,
     on_progress: Callable[[str], None] | None = None,
+    only_channels: Collection[str] | None = None,
+    baseline: SessionCheckResult | None = None,
 ) -> SessionCheckResult:
     """验证登录态，并把结果写回 ``login_session``（调用方负责 commit）。
 
@@ -230,7 +232,18 @@ def verify_login_session(
     ``http_client`` 仅用于测试注入；不传时自行创建短超时客户端。
     ``on_progress`` 在每一步探测前后收到简短阶段说明，供 UI 展示进度；
     回调在调用方线程执行（可能在后台线程），UI 需自行切回事件循环更新控件。
+
+    ``only_channels`` 用于增量复检（例如刚扫码登录一个渠道）：只探测指定渠道，
+    其余渠道沿用 ``baseline`` 的既有结论，避免新增一个登录态就把所有渠道重验一遍。
+    不传 ``only_channels`` 时保持全量探测，行为与原来完全一致。
     """
+    selected = set(LOGIN_STATE_ORDER) if only_channels is None else set(only_channels)
+
+    def inherited(key: str) -> tuple[str, str]:
+        if baseline is not None:
+            return baseline.status_for(key), baseline.detail_for(key)
+        return STATUS_UNKNOWN, "未检测"
+
     device_id = (
         login_session.device_id
         if login_session.device_id and is_valid_device_id(login_session.device_id)
@@ -239,39 +252,60 @@ def verify_login_session(
     owns_client = http_client is None
     http = http_client or HttpClient(timeout=timeout, retries=retries)
     try:
-        if on_progress:
-            on_progress("正在检查道聚城登录态…")
-        qc_status, qc_detail = _check_qc(
-            openid, access_token, djc_skey or skey, device_id, http
-        )
-        if on_progress:
-            on_progress("正在检查 QQ 登录态（skey）…")
-        skey_status, skey_detail, cookie_names = _check_skey(
-            uin, skey, device_id, http
-        )
-        helper_status, helper_detail = STATUS_UNKNOWN, "未导入助手登录态（userId/token）"
-        if helper_user_id and helper_token:
+        if "qc" in selected:
             if on_progress:
-                on_progress("正在检查助手登录态…")
-            helper_status, helper_detail = _check_helper(
-                helper_user_id, helper_token, uin, http
+                on_progress("正在检查道聚城登录态…")
+            qc_status, qc_detail = _check_qc(
+                openid, access_token, djc_skey or skey, device_id, http
             )
+        else:
+            qc_status, qc_detail = inherited("qc")
+        if "skey" in selected:
+            if on_progress:
+                on_progress("正在检查 QQ 登录态（skey）…")
+            skey_status, skey_detail, cookie_names = _check_skey(uin, skey, device_id, http)
+        else:
+            skey_status, skey_detail = inherited("skey")
+            cookie_names = list(baseline.cookie_names or []) if baseline is not None else []
+        if "helper" in selected:
+            helper_status, helper_detail = STATUS_UNKNOWN, "未导入助手登录态（userId/token）"
+            if helper_user_id and helper_token:
+                if on_progress:
+                    on_progress("正在检查助手登录态…")
+                helper_status, helper_detail = _check_helper(
+                    helper_user_id, helper_token, uin, http
+                )
+        else:
+            helper_status, helper_detail = inherited("helper")
+        optional_selected = {"xinyue", "bbs", "colg", "start"} & selected
         has_optional = any(
             (
-                xy_openid and xy_token,
-                (bbs_cookie or "").strip(),
-                (colg_cookie or "").strip(),
-                (start_token or "").strip(),
+                "xinyue" in optional_selected and xy_openid and xy_token,
+                "bbs" in optional_selected and (bbs_cookie or "").strip(),
+                "colg" in optional_selected and (colg_cookie or "").strip(),
+                "start" in optional_selected and (start_token or "").strip(),
             )
         )
         if has_optional and on_progress:
             on_progress("正在检查其他已登录渠道（心悦 / 论坛 / COLG / 云游戏）…")
-        xinyue_status, xinyue_detail = _check_xinyue(
-            xy_openid, xy_token, openid, access_token, qc_status, qc_detail
-        )
-        bbs_status, bbs_detail = _check_forum_cookie("DNF 论坛", _BBS_URL, bbs_cookie, http)
-        colg_status, colg_detail = _check_colg(colg_cookie, probe=colg_probe)
-        start_status, start_detail = _check_start_token(start_token, http)
+        if "xinyue" in selected:
+            xinyue_status, xinyue_detail = _check_xinyue(
+                xy_openid, xy_token, openid, access_token, qc_status, qc_detail
+            )
+        else:
+            xinyue_status, xinyue_detail = inherited("xinyue")
+        if "bbs" in selected:
+            bbs_status, bbs_detail = _check_forum_cookie("DNF 论坛", _BBS_URL, bbs_cookie, http)
+        else:
+            bbs_status, bbs_detail = inherited("bbs")
+        if "colg" in selected:
+            colg_status, colg_detail = _check_colg(colg_cookie, probe=colg_probe)
+        else:
+            colg_status, colg_detail = inherited("colg")
+        if "start" in selected:
+            start_status, start_detail = _check_start_token(start_token, http)
+        else:
+            start_status, start_detail = inherited("start")
         if on_progress:
             on_progress("正在汇总检查结果…")
     finally:

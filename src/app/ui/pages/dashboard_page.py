@@ -67,6 +67,11 @@ def run_progress(status: str, steps: list[dict[str, Any]]) -> int:
     return min(90, 12 + settled * 16)
 
 
+def should_blur_card(status: str, *, active: bool, in_batch: bool) -> bool:
+    """批量领取期间，本轮尚未跑完的活动卡片高斯模糊；跑完即亮起。"""
+    return active and in_batch and status not in _SETTLED_RUN_STATUSES
+
+
 def split_enabled_groups(
     cards: list[services.ActivityCard], checked: set[str]
 ) -> tuple[list[services.ActivityCard], list[services.ActivityCard]]:
@@ -249,10 +254,12 @@ def render(settings: Settings) -> None:
     # 按活动聚合本轮运行状态：进度条、颜色与「明细」按钮都从这里同步
     run_state: dict[str, dict[str, Any]] = {}
     card_els: dict[str, dict[str, Any]] = {}
+    # 本轮领取涉及的活动：未跑完的卡片高斯模糊，跑完一张亮起一张
+    batch_codes: set[str] = set()
     active_code = ""
 
     def _sync_card(code: str) -> None:
-        """把某活动的最新运行态同步到卡片 DOM（进度、配色、徽章、明细按钮）。"""
+        """把某活动的最新运行态同步到卡片 DOM（进度、配色、徽章、模糊、明细按钮）。"""
         refs = card_els.get(code)
         if refs is None:
             return
@@ -264,7 +271,13 @@ def render(settings: Settings) -> None:
         active = bool(st and status == "running" and code == active_code)
         refs["run"].content = card_run_html(code, status, progress, active)
         state_cls = _RUN_STATE_CLS.get(status, "is-off")
-        refs["card"].classes(replace=f"{refs['base']} {state_cls}")
+        blurred = should_blur_card(
+            status, active=running["active"], in_batch=code in batch_codes
+        )
+        refs["card"].classes(
+            replace=f"{refs['base']} {state_cls}"
+            + (" is-run-blurred" if blurred else "")
+        )
         tag_text, tag_cls = _RUN_STATE_TAG.get(status, ("— 未运行", "ah-badge"))
         refs["badge"].set_text(tag_text)
         refs["badge"].classes(replace=f"ah-badge {tag_cls} ah-activity-status")
@@ -481,8 +494,11 @@ def render(settings: Settings) -> None:
             start_btn.disable()
         if isinstance(stop_btn, ui.button):
             stop_btn.enable()
-        # 清空上一轮卡片进度与明细，让本轮从 0 开始逐张扫过
+        # 清空上一轮卡片进度与明细，让本轮从 0 开始逐张扫过；
+        # 本轮涉及的活动全部先模糊，跑完一张去掉一张的模糊
         run_state.clear()
+        batch_codes.clear()
+        batch_codes.update(selected)
         active_code = ""
         for code in selected:
             _sync_card(code)
@@ -504,9 +520,10 @@ def render(settings: Settings) -> None:
         )
         drain()
         active_code = ""
+        running["active"] = False
+        batch_codes.clear()
         for code in list(run_state):
             _sync_card(code)
-        running["active"] = False
         if regroup_pending["value"]:
             regroup_pending["value"] = False
             render_grid()

@@ -27,6 +27,7 @@ from app.accounts import (
 )
 from app.config import Settings
 from app.session_verify import (
+    LOGIN_STATE_ORDER,
     STATUS_INVALID,
     STATUS_OK,
     STATUS_UNKNOWN,
@@ -419,6 +420,28 @@ def render(settings: Settings) -> None:
         health = current_health()
         return health.session if health is not None else None
 
+    def ready_channel_keys(aid: int) -> set[str]:
+        """当前已配置凭证的渠道 key（含 COLG）。"""
+        ready = {st.key for st in services.channel_statuses(aid, settings) if st.ready}
+        if services.list_credential_values(aid, settings).get(services.COLG_COOKIE_KEY):
+            ready.add("colg")
+        return ready
+
+    def pending_channels(aid: int) -> list[str] | None:
+        """找出凭证已变化或待验证的渠道，供增量复检；None 表示需全量复检。"""
+        health = current_health()
+        if health is None or health.stale or health.session is None:
+            return None
+        changed = session_check_card.stale_channels(aid, settings)
+        if changed is None:
+            return None  # 旧缓存无逐渠道指纹，按全量复检升级缓存
+        ready = ready_channel_keys(aid)
+        keys = set(changed)
+        for key in LOGIN_STATE_ORDER:
+            if key in ready and health.session.status_for(key) == STATUS_UNKNOWN:
+                keys.add(key)
+        return [key for key in LOGIN_STATE_ORDER if key in keys]
+
     def cancel_active_login() -> None:
         cancel = active_login["cancel"]
         if cancel is not None:
@@ -469,9 +492,12 @@ def render(settings: Settings) -> None:
         refresh_credentials()
 
     def sync_credentials_changed() -> None:
-        """凭证变更后自动作废旧结论并复检，结果回写共享缓存。"""
-        health = current_health()
-        if health is not None and health.stale:
+        """凭证变更后自动复检受影响的渠道，结果回写共享缓存。"""
+        aid = selected["id"]
+        if aid is None or aid in verifying_ids:
+            return
+        channels = pending_channels(aid)
+        if channels is None or channels:
             spawn(auto_verify())
 
     def refresh_accounts_meta() -> None:
@@ -1954,7 +1980,9 @@ def render(settings: Settings) -> None:
             return
         await with_account(services.do_qc_login)
 
-    def apply_verify_result(aid: int, result: SessionCheckResult) -> None:
+    def apply_verify_result(
+        aid: int, result: SessionCheckResult, *, channels: list[str] | None = None
+    ) -> None:
         """探测结果写回共享缓存，并同步工作台总览与顶部状态灯。"""
         account = next((a for a in list_accounts() if a.id == aid), None)
         health = services.AccountHealth(
@@ -1962,24 +1990,21 @@ def render(settings: Settings) -> None:
             name=account.name if account else f"#{aid}",
             session=result,
         )
-        session_check_card.merge_cached_healths([health], settings=settings)
+        session_check_card.merge_cached_healths(
+            [health], settings=settings, channels=channels
+        )
         # 通知已订阅本页的 refresh_from_shared 与工作台/顶部状态灯，无需再本地重复刷新
         state.notify_session_health_changed()
 
     async def refresh_after_login(aid: int, message: str) -> None:
         """浏览器/扫码登录成功后的统一收尾。
 
-        1. 让旧登录态缓存失效并切到该账号；
-        2. 立即刷新账号页、徽章与渠道卡片并提示成功；
-        3. 自动跑一次只读登录态检测并回写共享缓存，让「QQ 主态」等工作台与
-           顶部状态灯直接变绿，不需要用户再手动点「登录态检测」。
+        1. 切到该账号并立即刷新账号页、徽章与渠道卡片并提示成功；
+        2. 只对凭证刚变化的渠道做只读探测并回写共享缓存，其他渠道沿用既有结论，
+           避免新增/重登一个登录态就把全部渠道一起打成「待验证」再全量重验。
         """
         verifying_ids.add(aid)
         try:
-            try:
-                session_check_card.invalidate_cached_healths([aid], settings)
-            except Exception:  # noqa: BLE001 - 缓存失效失败不影响登录结果
-                pass
             state.set_selected_account_id(aid)
             refresh_accounts()
             refresh_accounts_meta()
@@ -1987,12 +2012,20 @@ def render(settings: Settings) -> None:
             ui.notify(message, type="positive")
             if selected["id"] != aid:
                 return
+            channels = pending_channels(aid)
+            baseline = current_verify_result()
             try:
-                result = await run.io_bound(services.verify_session, aid, settings)
+                result = await run.io_bound(
+                    services.verify_session,
+                    aid,
+                    settings,
+                    channels=channels,
+                    baseline=baseline,
+                )
             except Exception:  # noqa: BLE001 - 登录已成功，复检失败保留待验证
                 return
             if selected["id"] == aid:
-                apply_verify_result(aid, result)
+                apply_verify_result(aid, result, channels=channels)
                 if result.qc_status == STATUS_OK:
                     # 道聚城登录成功后自动展示绑定角色
                     await query_role_silent(aid)
@@ -2000,24 +2033,30 @@ def render(settings: Settings) -> None:
             verifying_ids.discard(aid)
 
     async def auto_verify() -> None:
-        """进页 / 切账号 / 凭证变更后自动做一次只读探测，结果共享给工作台。
+        """进页 / 切账号 / 凭证变更后自动做一次只读增量探测，结果共享给工作台。
 
-        不弹二维码、不改凭证；探测失败静默保留「未检测」。
-        本页与工作台的检测共用同一套 verify_session 和同一份结果缓存；
-        共享缓存已有当前凭证结论或工作台正在批量检测时直接跳过，避免并发覆盖。
+        只探测凭证已变化或仍待验证的渠道（首次检测、旧缓存则全量），其他渠道
+        沿用既有结论；探测失败静默保留「未检测」。工作台正在批量检测时跳过，
+        避免并发覆盖。
         """
         aid = selected["id"]
         if aid is None or aid in verifying_ids:
             return
         if session_check_card.check_in_progress():
             return
-        health = current_health()
-        if health is not None and not health.stale and health.session is not None:
+        channels = pending_channels(aid)
+        if channels is not None and not channels:
             return
         verifying_ids.add(aid)
         fp_before = session_check_card.credential_fingerprint(aid, settings)
         try:
-            result = await run.io_bound(services.verify_session, aid, settings)
+            result = await run.io_bound(
+                services.verify_session,
+                aid,
+                settings,
+                channels=channels,
+                baseline=current_verify_result(),
+            )
         except Exception:  # noqa: BLE001 - 自动探测是非关键路径
             return
         finally:
@@ -2028,7 +2067,7 @@ def render(settings: Settings) -> None:
         if session_check_card.credential_fingerprint(aid, settings) != fp_before:
             spawn(auto_verify())
             return
-        apply_verify_result(aid, result)
+        apply_verify_result(aid, result, channels=channels)
 
     async def manual_verify() -> None:
         """「登录渠道」卡片的手动检测：全部已登录渠道只读探测 + 明确反馈。

@@ -1057,7 +1057,8 @@ def test_login_success_auto_refreshes_and_rechecks() -> None:
     assert source.count("await refresh_after_login(") >= 3
     start = source.index("async def refresh_after_login")
     block = source[start : start + 1200]
-    assert "invalidate_cached_healths" in block
+    assert "pending_channels(aid)" in block
+    assert "channels=channels" in block
     assert "state.set_selected_account_id(aid)" in block
     assert "verify_session" in block
     assert "apply_verify_result" in block

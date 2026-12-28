@@ -114,6 +114,35 @@ def test_verify_does_not_call_login_event() -> None:
     assert len(http.urls) == 2  # 只调余额查询 + IDE 长期探测桩
 
 
+def test_only_channels_inherits_baseline_without_extra_probes() -> None:
+    """增量复检只探测指定渠道，其余渠道沿用 baseline，不发多余网络请求。"""
+    baseline = SessionCheckResult(
+        qc_status=STATUS_OK,
+        qc_detail="旧道聚城结论",
+        skey_status=STATUS_INVALID,
+        skey_detail="旧主态结论",
+        helper_status=STATUS_OK,
+        helper_detail="旧助手结论",
+        bbs_status=STATUS_OK,
+        bbs_detail="旧论坛结论",
+    )
+    http = FakeHttp(_responses())
+    result = _verify(
+        http_client=http,
+        only_channels=["skey"],
+        baseline=baseline,
+    )
+    assert result.skey_status == STATUS_OK
+    assert result.qc_status == STATUS_OK
+    assert result.qc_detail == "旧道聚城结论"
+    assert result.helper_status == STATUS_OK
+    assert result.helper_detail == "旧助手结论"
+    assert result.bbs_status == STATUS_OK
+    assert result.bbs_detail == "旧论坛结论"
+    assert len(http.urls) == 1
+    assert "comm.ams.game.qq.com/ide/" in http.urls[0]
+
+
 def test_skey_probe_uses_long_lived_ide_template() -> None:
     """skey 探测走长期 IDE 桩（414203/HL2qNl），预置 token 不查 desc。"""
     from app.activities.ide import (

@@ -23,7 +23,9 @@
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
+from collections.abc import Collection
 from typing import Any
 
 from nicegui import app, run, ui
@@ -94,6 +96,17 @@ _FINGERPRINT_KEYS = (
     "colg_cookie",
     "start_token",
 )
+# 每个渠道的凭证指纹键：只有该渠道凭证变化才让它自己的旧结论作废，
+# 避免新增/重登一个渠道时把同账号其他渠道一起打成「待验证」。
+_CHANNEL_FINGERPRINT_KEYS: dict[str, tuple[str, ...]] = {
+    "skey": ("uin", "p_uin", "skey", "p_skey"),
+    "qc": ("openid", "access_token", "djc_skey", "djc_p_skey"),
+    "helper": ("helper_userId", "helper_token", "helper_roleId"),
+    "xinyue": ("xy_openid", "xy_token"),
+    "colg": ("colg_cookie",),
+    "bbs": ("bbs_cookie",),
+    "start": ("start_token",),
+}
 _DETAIL_MAX_HEIGHT = "220px"
 _IDLE_HINT = "点「一键检测」查看已登录渠道的登录态（只读，不改会话）"
 _CHANNELS = (
@@ -208,6 +221,16 @@ def overview_summary(healths: list[services.AccountHealth]) -> str:
     return f"{len(healths)} 个账号 · " + " · ".join(parts)
 
 
+def _merged_credentials(account_id: int, settings: Settings) -> dict[str, str]:
+    """读取账号的合并凭证视图；读取失败返回空字典（不做缓存失效）。"""
+    try:
+        creds = load_session_cookies(account_id, settings)
+        creds.update(load_credentials_for_run(account_id, settings))
+    except Exception:  # noqa: BLE001 - 指纹只用于缓存失效，读取失败不做失效
+        return {}
+    return creds
+
+
 def credential_fingerprint(account_id: int, settings: Settings | None = None) -> str:
     """当前登录凭证的内容指纹；任一凭证变化都会改变结果。
 
@@ -215,13 +238,49 @@ def credential_fingerprint(account_id: int, settings: Settings | None = None) ->
     调用方据此跳过失效判定，避免数据库瞬断误伤缓存。
     """
     settings = settings or get_settings()
-    try:
-        creds = load_session_cookies(account_id, settings)
-        creds.update(load_credentials_for_run(account_id, settings))
-    except Exception:  # noqa: BLE001 - 指纹只用于缓存失效，读取失败不做失效
+    creds = _merged_credentials(account_id, settings)
+    if not creds:
         return ""
     payload = "\x1f".join(f"{key}={creds[key]}" for key in _FINGERPRINT_KEYS if creds.get(key))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+
+def channel_fingerprints(
+    account_id: int, settings: Settings | None = None
+) -> dict[str, str]:
+    """逐渠道凭证指纹：只有某渠道凭证变化才使该渠道旧结论失效。
+
+    只写摘要、绝不落凭证明文；读取失败返回空字典，调用方据此跳过失效判定。
+    """
+    settings = settings or get_settings()
+    creds = _merged_credentials(account_id, settings)
+    if not creds:
+        return {}
+    return {
+        key: hashlib.sha256(
+            "\x1f".join(f"{name}={creds[name]}" for name in keys if creds.get(name)).encode(
+                "utf-8"
+            )
+        ).hexdigest()[:16]
+        for key, keys in _CHANNEL_FINGERPRINT_KEYS.items()
+    }
+
+
+def stale_channels(
+    account_id: int, settings: Settings | None = None
+) -> list[str] | None:
+    """按渠道指纹找出凭证已变化、需要增量复检的渠道。
+
+    返回 ``None`` 表示缓存是旧格式或读取失败，需要全量复检；返回空列表表示
+    没有渠道凭证变化。
+    """
+    saved = _cache_channel_fingerprints(_raw_cache()).get(str(account_id))
+    if not isinstance(saved, dict):
+        return None
+    current = channel_fingerprints(account_id, settings)
+    if not current:
+        return None
+    return [key for key in LOGIN_STATE_ORDER if saved.get(key) != current.get(key)]
 
 
 def health_to_dict(health: services.AccountHealth) -> dict[str, Any]:
@@ -305,13 +364,28 @@ def _cache_fingerprints(raw: dict[str, Any]) -> dict[str, str]:
     return {str(k): str(v) for k, v in fps.items()}
 
 
+def _cache_channel_fingerprints(raw: dict[str, Any]) -> dict[str, Any]:
+    fps = raw.get("channel_fingerprints")
+    return fps if isinstance(fps, dict) else {}
+
+
+def _mark_channel_unknown(health: services.AccountHealth, key: str, detail: str) -> None:
+    """仅把单个渠道结论作废为「待验证」，其他渠道沿用旧结论。"""
+    if health.session is None:
+        return
+    status_attr, detail_attr = LOGIN_STATE_ATTRS[key]
+    setattr(health.session, status_attr, STATUS_UNKNOWN)
+    setattr(health.session, detail_attr, detail)
+
+
 def load_cached_healths(
     settings: Settings | None = None,
 ) -> tuple[list[services.AccountHealth], str]:
     """读取共享缓存，返回 (结果, 检测时间文案)。
 
-    自动校正两种过时情况：已删除的账号剔除；凭证指纹与当前不符的账号旧结论
-    作废为「待复检」（不计异常），避免账号页重登后工作台仍显示旧异常。
+    自动校正过时情况：已删除的账号剔除；按渠道指纹比对，只把凭证变化的渠道
+    标为「待验证」，其余渠道沿用旧结论（不整账号作废，避免新增一个登录态就让
+    全部渠道一起闪「待验证」）。旧格式缓存回退到账号级指纹判定。
     """
     raw = _raw_cache()
     items = raw.get("items")
@@ -319,6 +393,7 @@ def load_cached_healths(
         return [], ""
     accounts = {a.id: a.name for a in list_accounts()}
     fps = _cache_fingerprints(raw)
+    channel_fps = _cache_channel_fingerprints(raw)
     healths: list[services.AccountHealth] = []
     for item in items:
         if not isinstance(item, dict):
@@ -327,12 +402,28 @@ def load_cached_healths(
         if health is None or health.account_id not in accounts:
             continue
         health.name = accounts[health.account_id]
-        fingerprint = credential_fingerprint(health.account_id, settings)
-        if fingerprint and fps.get(str(health.account_id)) != fingerprint:
-            health.session = None
-            health.role = None
+        saved_channels = channel_fps.get(str(health.account_id))
+        saved_map: dict[str, Any] = (
+            saved_channels if isinstance(saved_channels, dict) else {}
+        )
+        current_channels = (
+            channel_fingerprints(health.account_id, settings)
+            if saved_map and health.session is not None
+            else {}
+        )
+        if current_channels:
+            for key in LOGIN_STATE_ORDER:
+                if saved_map.get(key) != current_channels.get(key):
+                    _mark_channel_unknown(health, key, "凭证已更新，待验证")
             health.error = ""
-            health.stale = True
+            health.stale = False
+        else:
+            fingerprint = credential_fingerprint(health.account_id, settings)
+            if fingerprint and fps.get(str(health.account_id)) != fingerprint:
+                health.session = None
+                health.role = None
+                health.error = ""
+                health.stale = True
         healths.append(health)
     return healths, str(raw.get("checked_at") or "")
 
@@ -342,12 +433,16 @@ def save_cached_healths(
     checked_at: str,
     settings: Settings | None = None,
 ) -> None:
-    """把本轮结果写入会话缓存，并记录每个账号的凭证指纹。"""
+    """把本轮结果写入会话缓存，并记录每个账号的凭证指纹（账号级 + 逐渠道）。"""
+    settings = settings or get_settings()
     app.storage.user[_CACHE_KEY] = {
         "checked_at": checked_at,
         "items": [health_to_dict(h) for h in healths],
         "fingerprints": {
             str(h.account_id): credential_fingerprint(h.account_id, settings) for h in healths
+        },
+        "channel_fingerprints": {
+            str(h.account_id): channel_fingerprints(h.account_id, settings) for h in healths
         },
     }
 
@@ -356,8 +451,14 @@ def merge_cached_healths(
     healths: list[services.AccountHealth],
     checked_at: str | None = None,
     settings: Settings | None = None,
+    *,
+    channels: Collection[str] | None = None,
 ) -> list[services.AccountHealth]:
-    """按账号合并检测结果：只更新本次涉及的账号，保留其他账号上次结论。"""
+    """按账号合并检测结果：只更新本次涉及的账号，保留其他账号上次结论。
+
+    ``channels`` 非空时进一步按渠道合并：只覆盖本次复检的渠道，其余渠道沿用
+    缓存中的已验证结论，避免新增/重登一个渠道把同账号全部渠道打成待验证。
+    """
     settings = settings or get_settings()
     raw = _raw_cache()
     items = raw.get("items")
@@ -367,23 +468,55 @@ def merge_cached_healths(
         else []
     )
     by_id = {h.account_id: h for h in previous if h is not None}
+    fps = _cache_fingerprints(raw)
+    channel_fps = _cache_channel_fingerprints(raw)
     for health in healths:
         health.stale = False
         previous_health = by_id.get(health.account_id)
+        saved_channels = channel_fps.get(str(health.account_id))
+        saved_map: dict[str, Any] = (
+            saved_channels if isinstance(saved_channels, dict) else {}
+        )
+        selected_channels: Collection[str] = channels or ()
+        previous_session = (
+            previous_health.session if previous_health is not None else None
+        )
+        incremental = (
+            bool(selected_channels)
+            and bool(saved_map)
+            and previous_session is not None
+            and health.session is not None
+        )
+        if incremental and previous_session is not None and health.session is not None:
+            session = dataclasses.replace(previous_session)
+            for key in selected_channels:
+                status_attr, detail_attr = LOGIN_STATE_ATTRS[key]
+                setattr(session, status_attr, getattr(health.session, status_attr))
+                setattr(session, detail_attr, getattr(health.session, detail_attr))
+            health.session = session
         # 账号页单账号复检只更新会话结论，保留总览检测时查到的绑定角色
         if health.role is None and previous_health is not None:
             health.role = previous_health.role
         by_id[health.account_id] = health
+        current_channels = channel_fingerprints(health.account_id, settings)
+        if incremental and current_channels:
+            merged_channels = dict(saved_map)
+            for key in selected_channels:
+                merged_channels[key] = current_channels.get(key, "")
+            channel_fps[str(health.account_id)] = merged_channels
+        else:
+            channel_fps[str(health.account_id)] = current_channels
+        fps[str(health.account_id)] = credential_fingerprint(health.account_id, settings)
     valid_ids = {a.id for a in list_accounts()}
     final = [by_id[aid] for aid in sorted(by_id) if aid in valid_ids]
-    fps = _cache_fingerprints(raw)
-    for health in healths:
-        fps[str(health.account_id)] = credential_fingerprint(health.account_id, settings)
     app.storage.user[_CACHE_KEY] = {
         "checked_at": checked_at
         or now_in_tz(settings.timezone).strftime("%m-%d %H:%M:%S"),
         "items": [health_to_dict(h) for h in final],
         "fingerprints": {str(h.account_id): fps.get(str(h.account_id), "") for h in final},
+        "channel_fingerprints": {
+            str(h.account_id): channel_fps.get(str(h.account_id), {}) for h in final
+        },
     }
     return final
 
