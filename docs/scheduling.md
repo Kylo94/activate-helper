@@ -1,8 +1,8 @@
 # 定时执行指南
 
 本助手是"手动跑一次"的工具，但你大概率希望它每天自动领取。本文给出两种定时方式，
-按你的运行环境选一种即可。两者都基于同一个 CLI 命令 `run --all`（执行所有账号的启用活动），
-因此登录态、运行记录、活动开关的语义与手动执行完全一致。
+按你的运行环境选一种即可。两者都基于同一个 CLI 命令 `run --all --catch-up`（执行所有账号的启用活动；今天尚未成功执行过才补跑一次，同一天去重），
+因此登录态、运行记录、活动开关的语义与手动执行完全一致。可用 `daily-status` 查看最近 3 天执行记录与今天是否待补跑。
 
 > GitHub Actions 定时形态已暂移除，后续会重新设计；当前保留桌面启动器「定时领取」、CLI 内置 `schedule`、宿主机 cron / systemd 与 Docker ofelia 几种。打包版双击启动器后在左侧「计划任务 → 定时领取 / 启动选项」可直接设置每日执行时间与开机自启；没有启动器（源码运行、Docker、Linux 无桌面）直接用 `schedule` 命令，无需手写 crontab。
 
@@ -14,7 +14,7 @@
 
 ## 方式一：内置 `schedule` 命令（推荐，无启动器环境）
 
-与桌面启动器「定时领取」复用同一套系统任务：Windows 写任务计划程序、macOS 写 launchd、Linux 写当前用户 crontab；到点直接执行 `run --all`，不需要保持 Web UI 或终端开着。
+与桌面启动器「定时领取」复用同一套系统任务：Windows 写任务计划程序、macOS 写 launchd、Linux 写当前用户 crontab；到点直接执行 `run --all --catch-up`，不需要保持 Web UI 或终端开着。
 
 ```bash
 uv run python -m app.cli schedule set --time 08:00   # 设置每天 08:00 自动领取（默认 08:00）
@@ -25,7 +25,7 @@ uv run python -m app.cli schedule remove              # 取消定时领取
 注意：
 
 - 记录的是设置当天的程序路径；移动项目/虚拟环境后重新执行一次 `schedule set`；
-- 关机、睡眠或没开机导致错过的时间点不会补跑；
+- 关机、睡眠或没开机导致错过当天触发时间时：当天再次运行 `run --all --catch-up`（或在面板/托盘点「立即补跑」）会补跑今天；跨天无法补领昨天，同一天不会重复执行；
 - 改完可用 `uv run python -m app.cli doctor` 看「定时领取」一行确认；
 - 容器内不要用 `schedule`（cron 在容器里不持久），用下方「方式三：Docker + ofelia」。
 
@@ -40,13 +40,13 @@ uv run python -m app.cli schedule remove              # 取消定时领取
 crontab -e
 
 # 每天北京时间 08:00 执行（假设项目在 ~/projects/activate-helper）
-0 8 * * * cd ~/projects/activate-helper && NO_PROXY='*' uv run python -m app.cli run --all >> ~/dnf-helper.log 2>&1
+0 8 * * * cd ~/projects/activate-helper && NO_PROXY='*' uv run python -m app.cli run --all --catch-up >> ~/dnf-helper.log 2>&1
 ```
 
 **Windows（任务计划程序）**：
 
 - 程序：`C:\path\to\uv.exe`
-- 参数：`run python -m app.cli run --all`
+- 参数：`run python -m app.cli run --all --catch-up`
 - 起始位置（工作目录）：`D:\Workspace\Documents\projects\activate-helper`
 - 触发器：每天 08:00
 - 建议在「条件」里取消"只有在计算机使用交流电源时才启动"，否则笔记本可能不执行。
@@ -72,7 +72,7 @@ docker compose -f docker-compose.cron.yml --profile setup run --rm setup \
 docker compose -f docker-compose.cron.yml up -d
 ```
 
-`ofelia` 每天 UTC 00:00（北京时间 08:00）启动一次性 dnf-helper 容器执行 `run --all`，跑完自动退出。
+`ofelia` 每天 UTC 00:00（北京时间 08:00）启动一次性 dnf-helper 容器执行 `run --all --catch-up`，跑完自动退出。
 定时任务与准备步骤共用命名卷 `dnf-data`，登录态和运行记录是同一份；任务容器带 `--pull=always`，每次都跑 Docker Hub 上的最新镜像。
 
 调整时间：改 `docker-compose.cron.yml` 里的 `OFELIA_JOB_DAILY_SCHEDULE`（标准 5 段 cron，UTC 时区）。
@@ -105,7 +105,7 @@ crontab -e
 @reboot sleep 15 && cd ~/projects/activate-helper && .venv/bin/python -m app.cli ui --host 127.0.0.1 --port 8080 >> ~/dnf-helper.log 2>&1
 ```
 
-`schedule set` 在无桌面 Linux 写的是当前用户 crontab（到点执行 `run --all`），与 `@reboot` 拉起 Web UI 互不影响。出问题时先运行 `uv run python -m app.cli doctor` 看定时任务、数据目录、授权、内核与端口状态。
+`schedule set` 在无桌面 Linux 写的是当前用户 crontab（到点执行 `run --all --catch-up`），与 `@reboot` 拉起 Web UI 互不影响。出问题时先运行 `uv run python -m app.cli doctor` 看定时任务、数据目录、授权、内核与端口状态。
 
 ## 关于"完全无人值守"
 

@@ -37,6 +37,7 @@ from app.desktop import (
     license_view,
     service,
     system_tasks,
+    tray,
 )
 from app.download_progress import DownloadInfo
 
@@ -532,6 +533,8 @@ class Launcher:
         self._background_var = tk.BooleanVar(value=service.load_background_pref())
         # 退出停服务是异步的：等 service 队列回传后才结束主循环，避免卡住 UI。
         self._quit_on_stop = False
+        # 系统托盘驻留（Windows 纯 stdlib 实现；不可用时回退任务栏最小化）
+        self._tray: tray.TrayIcon | None = None
         self._browser_action_button: _RoundButton | None = None
         self._browser_progress: ttk.Progressbar | None = None
         self._browser_detail_frame: tk.Frame | None = None
@@ -1186,6 +1189,16 @@ class Launcher:
                                 disabled=False,
                             )
                         messagebox.showerror("重启主服务", message)
+                elif kind == "tray_catchup":
+                    count = int(payload)
+                    text = (
+                        f"当天补跑完成：执行 {count} 次活动"
+                        if count
+                        else "当天已执行过或无需补跑"
+                    )
+                    self._status.set(text)
+                    if self._tray is not None:
+                        self._tray.notify(text)
         except queue.Empty:
             pass
         self._refresh_service_state()
@@ -1199,6 +1212,48 @@ class Launcher:
                 self._queue.put((kind, service.ServiceStatus(False, str(exc))))
 
         threading.Thread(target=worker, daemon=True).start()
+
+    # ---- 系统托盘驻留 ----
+
+    def _restore_from_tray(self) -> None:
+        """托盘回调运行在托盘线程：切回 Tk 主线程恢复窗口。"""
+        self.root.after(0, self._show_window)
+
+    def _show_window(self) -> None:
+        try:
+            self.root.deiconify()
+            self.root.lift()
+            self.root.focus_force()
+        except tk.TclError:
+            pass
+        self._status.set("面板已恢复，后台服务继续运行")
+
+    def _tray_catchup(self) -> None:
+        """右键菜单「立即补跑」：今天尚未执行过时后台补跑当天活动。"""
+        def job() -> int:
+            from app.accounts import list_accounts
+            from app.config import get_settings
+            from app.services import daily_scheduler
+
+            settings = get_settings()
+            total = 0
+            for account in list_accounts():
+                total += daily_scheduler.run_daily_catchup(account.id, settings).executed
+            return total
+
+        self._run_in_thread(job, "tray_catchup")
+
+    def _enable_tray(self) -> bool:
+        callbacks = tray.TrayCallbacks(
+            on_open=self._restore_from_tray,
+            on_catchup=self._tray_catchup,
+            on_quit=lambda: self.root.after(0, self._stop_and_quit),
+        )
+        icon = tray.TrayIcon(callbacks, tooltip=f"{WINDOW_TITLE} · 后台运行中")
+        if icon.start():
+            self._tray = icon
+            return True
+        return False
 
     # ---- 按钮回调 ----
 
@@ -2468,6 +2523,10 @@ class Launcher:
 
     def _stop_and_quit(self) -> None:
         """异步关闭后台服务，完成后由 _poll_queue 结束主循环。"""
+        current_tray = getattr(self, "_tray", None)
+        if current_tray is not None:
+            current_tray.stop()
+            self._tray = None
         self._quit_on_stop = True
         self._run_in_thread(self._service.stop, "service")
 
@@ -2477,7 +2536,8 @@ class Launcher:
         - 服务未运行：直接退出；
         - 未勾选「后台运行」：直接停止服务并彻底退出，不弹窗；
         - 勾选「后台运行」：询问是否同时关闭后台服务；选「是」彻底退出，
-          选「否」最小化到任务栏（服务继续后台运行，点任务栏图标可恢复面板），
+          选「否」驻留系统托盘（Windows 不支持时回退任务栏最小化，服务继续后台运行，
+          双击托盘图标恢复面板，右键可立即补跑），
           选「取消」返回面板。
         """
         poll_job = getattr(self, "_kernel_poll_job", None)
@@ -2498,7 +2558,7 @@ class Launcher:
             "退出",
             "后台服务仍在运行，是否同时关闭后台服务？\n\n"
             "「是」：关闭后台服务并彻底退出\n"
-            "「否」：最小化到任务栏，服务继续后台运行\n"
+            "「否」：最小化到系统托盘（不支持时回退任务栏），服务继续后台运行\n"
             "「取消」：返回面板",
             icon=messagebox.QUESTION,
             default=messagebox.NO,
@@ -2509,8 +2569,12 @@ class Launcher:
             self._status.set("正在关闭主服务并退出…")
             self._stop_and_quit()
         else:
-            self.root.iconify()
-            self._status.set("已最小化到任务栏，后台服务继续运行")
+            if tray.tray_supported() and hasattr(self.root, "withdraw") and self._enable_tray():
+                self.root.withdraw()
+                self._status.set("已驻留系统托盘，后台服务继续运行（双击托盘图标恢复面板）")
+            else:
+                self.root.iconify()
+                self._status.set("已最小化到任务栏，后台服务继续运行")
 
     def run(self) -> None:
         """显示面板；主服务由面板自己管理，退出面板后返回。"""

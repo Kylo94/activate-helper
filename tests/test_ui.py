@@ -708,15 +708,16 @@ def test_activity_setting_item_group_is_exclusive() -> None:
 
 
 def test_login_channel_order_primary_qr_first() -> None:
-    """三个主码（QQ/道聚城/助手）排在前，论坛/心悦派生渠道后置。"""
+    """三个主码按必扫优先：道聚城、助手、QQ 主态；论坛/心悦派生渠道后置。"""
     order = list(services.LOGIN_CHANNELS)
-    assert order[:3] == ["qq", "djc", "helper"]
+    assert order[:3] == ["djc", "helper", "qq"]
     assert order.index("helper") < order.index("bbs")
-    assert order.index("helper") < order.index("xinyue")
+    assert order.index("qq") < order.index("bbs")
+    assert order.index("qq") < order.index("xinyue")
 
 
 def test_primary_qr_channels_without_step_numbers() -> None:
-    assert services.PRIMARY_QR_CHANNELS == ("qq", "djc", "helper")
+    assert services.PRIMARY_QR_CHANNELS == ("djc", "helper", "qq")
     # 登录渠道卡片不再在标题前加 ①②③ 数字序号
     assert not hasattr(services, "channel_step_no")
     from app.ui.pages import accounts_page
@@ -1265,15 +1266,15 @@ def test_bound_role_auto_shows_after_djc_login_and_verify() -> None:
 
 
 def test_login_channel_header_buttons_share_same_style() -> None:
-    """「登录渠道」标题行的 4 个按钮（查询绑定角色/登录态检测/登录说明/登录设置）版式一致。"""
+    """「登录渠道」标题行的按钮（自选大区/查询绑定角色/登录态检测/登录说明/登录设置）版式一致。"""
     from app.ui.pages import accounts_page
 
     source = Path(accounts_page.__file__).read_text(encoding="utf-8")
     start = source.index('_header("登录渠道", "🔑")')
     end = source.index('holder["cred_area"]', start)
     block = source[start:end]
-    assert block.count('props("outline size=sm")') == 4
-    for label in ("查询绑定角色", "登录态检测", "登录说明", "登录设置"):
+    assert block.count('props("outline size=sm")') == 5
+    for label in ("自选大区", "查询绑定角色", "登录态检测", "登录说明", "登录设置"):
         assert label in block
 
 

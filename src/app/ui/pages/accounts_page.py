@@ -250,32 +250,38 @@ LOGIN_GUIDE_INTRO = (
     "（登录本身需要访问各官方站点的接口，这是腾讯/道聚城的登录服务，与本软件的授权服务器无关。）"
 )
 # 每个扫码用途与「本机/联网」边界，逐条列清，避免新手分不清该扫哪个码。
+# 顺序按「必扫 → 按需 → 派生」排列：先讲最常用的道聚城/助手，再讲可选的 QQ 主态，
+# 最后是用才扫的 START 与自动补齐的派生渠道。
 LOGIN_GUIDE_SECTIONS: tuple[tuple[str, str, str], ...] = (
     (
-        "QQ 主态扫码",
-        "AMS/小酱油等活动的登录基础；失效只拦依赖 skey 的活动，不影响论坛/道聚城签到。",
+        "道聚城 QC 登录（必扫）",
+        "覆盖活动最多：聚豆签到、角色查询/绑定都依赖它；心悦凭证随此登录自动补齐。",
+        "本机扫码，凭证存本机",
+    ),
+    (
+        "助手扫码（必扫，跑编年史时）",
+        "编年史、栏目订阅等助手签名活动必需；同一二维码的 OAuth 票据会保存用于静默续期。",
+        "本机扫码，凭证存本机",
+    ),
+    (
+        "QQ 主态扫码（可选）",
+        "仅小酱油、聚豆签到 p_tk、论坛派生等少数用途；多数活动已不依赖 skey，失效不必急着重扫。",
         "本机生成二维码，凭证存本机",
     ),
     (
-        "道聚城 QC 登录",
-        "道聚城活动与角色查询必需；心悦凭证随此登录自动补齐。",
-        "本机扫码，凭证存本机",
+        "START 云游戏（按需）",
+        "云游戏活动专用，需要在 my.start.qq.com 取 Token 后回填。",
+        "Token 由用户粘贴回填",
     ),
-    ("助手扫码", "编年史、心悦周礼包等活动必需。", "本机扫码，凭证存本机"),
     (
-        "DNF 论坛",
+        "DNF 论坛（派生）",
         "论坛签到用；通常由 QQ 主态登录后自动补齐，一般无需手动扫。",
         "派生凭证，自动写入",
     ),
     (
-        "心悦",
+        "心悦（派生）",
         "心悦 VIP 礼包等活动用；通常由道聚城登录后自动补齐。",
         "派生凭证，自动写入",
-    ),
-    (
-        "START 云游戏",
-        "云游戏活动专用，需要在 my.start.qq.com 取 Token 后回填。",
-        "Token 由用户粘贴回填",
     ),
 )
 
@@ -669,7 +675,7 @@ def render(settings: Settings) -> None:
         sync_credentials_changed()
 
     def refresh_extra_credentials() -> None:
-        """「其他」区：DNF 论坛 / 心悦（派生渠道）与 START 云游戏凭证。"""
+        """「其他」区：START 云游戏（按需）与 DNF 论坛 / 心悦（派生渠道）。"""
         area = holder.get("extra_area")
         if not isinstance(area, ui.column):
             return
@@ -715,29 +721,7 @@ def render(settings: Settings) -> None:
                             "flat size=sm color=primary"
                         )
 
-        # 论坛/心悦为派生渠道：主态/道聚城登录后通常自动补齐，无需常驻主卡片。
-        for key, hint in (
-            ("bbs", "QQ 主态登录后自动补齐，一般无需手动扫"),
-            ("xinyue", "道聚城登录后自动补齐，一般无需手动扫"),
-        ):
-            st = statuses.get(key)
-            ready = bool(st and st.ready)
-            action_label, action_icon = services.channel_action(key)
-            if ready and "扫码" in action_label:
-                action_label = "重新扫码"
-            icon_name, icon_color, hint_text, hint_cls = channel_row_view(
-                key, ready, marks, "已就绪（派生渠道）", hint
-            )
-            render_row(
-                services.CHANNEL_LABELS[key],
-                ready,
-                hint_text,
-                [(action_label, action_icon, lambda k=key: open_channel(k))],
-                status_icon=icon_name,
-                status_color=icon_color,
-                hint_cls=hint_cls,
-            )
-
+        # 按需渠道在前：START 云游戏用才扫；派生渠道（论坛/心悦）自动补齐，放最后。
         start = statuses.get("start")
         start_ready = bool(start and start.ready)
         start_actions: list[tuple[str, str, Callable[..., Any]]] = [
@@ -763,6 +747,34 @@ def render(settings: Settings) -> None:
             status_color=icon_color,
             hint_cls=hint_cls,
         )
+
+        with area:
+            ui.label("派生渠道（随主态 / 道聚城登录自动补齐，一般无需手动扫）").classes(
+                "text-caption ah-muted q-mt-sm"
+            )
+
+        # 论坛/心悦为派生渠道：主态/道聚城登录后通常自动补齐，无需常驻主卡片。
+        for key, hint in (
+            ("bbs", "QQ 主态登录后自动补齐，一般无需手动扫"),
+            ("xinyue", "道聚城登录后自动补齐，一般无需手动扫"),
+        ):
+            st = statuses.get(key)
+            ready = bool(st and st.ready)
+            action_label, action_icon = services.channel_action(key)
+            if ready and "扫码" in action_label:
+                action_label = "重新扫码"
+            icon_name, icon_color, hint_text, hint_cls = channel_row_view(
+                key, ready, marks, "已就绪（派生渠道）", hint
+            )
+            render_row(
+                services.CHANNEL_LABELS[key],
+                ready,
+                hint_text,
+                [(action_label, action_icon, lambda k=key: open_channel(k))],
+                status_icon=icon_name,
+                status_color=icon_color,
+                hint_cls=hint_cls,
+            )
 
     # ---------- 弹窗：START 云游戏 start_token 导入 ----------
     def open_start_token_dialog() -> None:
@@ -2190,6 +2202,21 @@ def render(settings: Settings) -> None:
             if isinstance(query_btn, ui.button):
                 query_btn.props(remove="loading")
 
+    def _open_role_picker() -> None:
+        aid = selected["id"]
+        if not aid:
+            ui.notify("请先在左侧选择账号", type="warning")
+            return
+        from app.ui.role_picker_dialog import open_role_picker_dialog
+
+        open_role_picker_dialog(
+            aid,
+            settings,
+            on_saved=lambda: refresh_role_area(
+                services.BoundRoleView(False, "已更新账号默认大区/角色")
+            ),
+        )
+
     # ================= 页面结构 =================
     with ui.row().classes("w-full items-center gap-2 q-mb-md flex-wrap"):
         ui.label("👤 账号与登录态").classes("ah-title")
@@ -2207,9 +2234,9 @@ def render(settings: Settings) -> None:
                         "text-sm font-bold"
                     )
                     ui.label(
-                        "在下方「登录渠道」按需完成登录即可：只登录会用到的渠道"
-                        "（如 QQ 主态 / 道聚城 / 助手），已登录的渠道可到工作台"
-                        "点「一键检测」查看登录态。"
+                        "在下方「登录渠道」按需完成登录即可：先扫「道聚城 / 助手」"
+                        "（必扫），QQ 主态只剩小酱油等少数用途；已登录的渠道可到"
+                        "工作台点「一键检测」查看登录态。"
                     ).classes("text-caption ah-muted")
 
     if _in_container():
@@ -2246,6 +2273,14 @@ def render(settings: Settings) -> None:
                 ).classes("ah-btn").props("outline size=sm").tooltip(
                     "只读查询当前账号在道聚城绑定的 DNF 角色"
                 )
+                ui.button(
+                    "自选大区",
+                    icon="travel_explore",
+                    on_click=lambda: _open_role_picker(),
+                ).classes("ah-btn").props("outline size=sm").tooltip(
+                    "解析官方区服树、并发扫描全服角色，设为账号默认角色；"
+                    "活动绑角优先使用它，不依赖道聚城绑定"
+                )
                 holder["role_area"] = ui.column().classes("gap-0 flex-1 min-w-0")
             with ui.row().classes("items-center gap-2"):
                 holder["verify_btn"] = ui.button(
@@ -2264,9 +2299,10 @@ def render(settings: Settings) -> None:
                     "设置默认重登方式（含级联）、保存 QQ 密码、立即账密登录"
                 )
         ui.label(
-            "三个主登录态各有两个入口：「QQ 官方登录」走纯 HTTP 扫码；"
-            "「浏览器登录 / 扫码回填」为备用方式，其中浏览器登录需要浏览器内核。"
-            "论坛、心悦会随主态/道聚城登录自动补齐；START 云游戏需扫码获取，"
+            "登录优先级：先扫「道聚城」「助手」（必扫，覆盖多数活动）；「QQ 主态」降到可选，"
+            "只有小酱油、聚豆签到 p_tk、论坛派生等少数用途。各主码的「QQ 官方登录」走纯 HTTP "
+            "扫码，「浏览器登录 / 扫码回填」为备用方式（其中浏览器登录需要浏览器内核）。"
+            "START 云游戏需扫码获取，DNF 论坛、心悦会随主态/道聚城登录自动补齐，"
             "都已收进下方「其他登录」。"
         ).classes("text-caption ah-muted")
         # COLG 论坛作为第四张同版式卡片紧跟助手凭证，渲染在 cred_area 网格内
@@ -2276,10 +2312,10 @@ def render(settings: Settings) -> None:
         with ui.expansion("其他登录 / 导入方式", icon="more_horiz").classes(
             "ah-form-section w-full q-mt-sm"
         ):
-            _header("派生渠道 / 云游戏凭证", "🎮")
+            _header("按需 / 派生渠道", "🎮")
             ui.label(
-                "DNF 论坛、心悦通常由主态/道聚城登录后自动补齐；"
-                "START 云游戏需点「QQ 官方登录 / 浏览器登录」，也可手工导入 Token。"
+                "START 云游戏用才扫码，也可手工导入 Token；"
+                "DNF 论坛、心悦通常由 QQ 主态 / 道聚城登录后自动补齐，一般无需手动扫。"
             ).classes("ah-muted text-caption q-mb-sm")
             holder["extra_area"] = ui.column().classes("w-full q-mb-sm")
 

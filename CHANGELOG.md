@@ -2,6 +2,19 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [6.2.5] - 2026-12-29
+
+### 新增
+
+- **QC/AMS 托管登录态降级**：QQ 主态 skey 失效时，IDE / Milo / 官网 AMS 活动自动改用 QQ Connect 票据走托管通道（`acctype=qc`，`sAMSTrusteeship=1`、`g_tk` 用固定 `a1b2c3`），不再仅因主态过期被整体拦截；skey 有效时行为保持原样。
+- **助手票据静默续期**：助手活动报登录失效时，自动用已保存的 OAuth 票据换新 `userId/token` 并重试一次，无需重扫二维码。
+- **自选大区与全服角色扫描**：账号页新增「自选大区」，解析官方区服表并经 ACI 并发扫描角色后设为账号默认角色；角色绑定优先用默认角色，无 skey 时也可走托管查角。
+- **内置页面抓包采集器**：活动向导可在页面注入脚本拦截 fetch/XHR 生成 HAR 与 fixture，方便新建自定义活动。
+- **当天补跑与托盘驻留**：新增 `daily_run_marks` 记录账号×本地日期，托盘、维护对话框与定时任务支持「立即补跑（今天）」，`run --all --catch-up` 仅补当天且失败不记标记。
+- **编年搭档本地双账号互绑**：设置页可将本地两个账号互绑为编年搭档。
+- **登录优先级重排**：账号页与登录检查卡片按「道聚城 → 助手 → QQ 主态 → 按需（COLG/START）→ 派生（论坛/心悦）」排序与提示。
+- **CLI 补齐**：新增 `helper-login`、`start-login`、`helper-renew`、`scan-roles`、`role-set`、`role-show`、`daily-status`；`qc-import` / `import-cookie` 改走公共导入逻辑并自动派生（道聚城→心悦、主态→论坛）。
+
 ## [6.2.4] - 2026-12-28
 
 ### 修复

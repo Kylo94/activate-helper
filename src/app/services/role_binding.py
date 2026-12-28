@@ -10,16 +10,19 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from app.activities.base import ActivityContext
-from app.activities.errors import ActivityError
+from app.activities.errors import ActivityError, ErrorKind
 from app.activities.ide import IdeClient
 from app.activities.sign_errors import SIGNATURE_HINT, is_signature_error
 from app.crypto import make_djc_sign_v2
 from app.http.tencent import (
+    DNF_QQ_CONNECT_APPID,
     app_version,
+    build_aci_trusteeship_url,
     build_djc_headers,
     build_djc_role_list_url,
     build_game_role_list_url,
     build_headers,
+    build_qc_headers,
     calc_g_tk,
     triple_quote,
 )
@@ -72,6 +75,28 @@ class RoleBindingService:
         self.device_id = ctx.device_id or "role-binding"
 
     def resolve_role(self, details: list[str] | None = None) -> DnfRole | None:
+        # 自选大区/全服扫描保存的账号默认角色优先；未设置才回落道聚城绑定角色。
+        account_id = getattr(self.ctx.account, "id", None)
+        if account_id is not None:
+            from app.accounts import get_default_role
+
+            default_role = get_default_role(account_id)
+            if default_role and default_role.get("role_id") and default_role.get("service_id"):
+                if details is not None:
+                    details.append(
+                        f"使用账号默认角色：{default_role['service_name']}-{default_role['role_name']}"
+                    )
+                return DnfRole(
+                    role_id=default_role["role_id"],
+                    role_name=default_role["role_name"],
+                    service_id=default_role["service_id"],
+                    service_name=default_role["service_name"],
+                    area_id=default_role["area_id"],
+                    area_name=default_role["area_name"],
+                    force_id=default_role["role_job"],
+                    checkparam=default_role["checkparam"],
+                    md5str=default_role["md5str"],
+                )
         if not (self.ctx.openid and self.ctx.access_token):
             if details is not None:
                 details.append("道聚城 QC 登录态缺失，无法查询绑定角色")
@@ -130,15 +155,39 @@ class RoleBindingService:
         return None
 
     def _fetch_proof(self, role: DnfRole) -> DnfRole:
+        if role.checkparam and role.md5str and role.force_id:
+            return role
         callback = f"cb{int(time.time() * 1000)}"
-        url = build_game_role_list_url(
-            area_id=role.area_id,
-            area_name=role.area_name,
-            service_id=role.service_id,
-            service_name=role.service_name,
-            callback=callback,
-        )
-        headers = build_headers(self.ctx.uin, self.ctx.skey, self.device_id)
+        common = {
+            "area_id": role.area_id,
+            "area_name": role.area_name,
+            "service_id": role.service_id,
+            "service_name": role.service_name,
+            "callback": callback,
+        }
+        # skey 优先；skey 失效时用 QC/AMS 托管通道（sAMSTrusteeship=1）查角，
+        # 不再依赖 QQ 主态登录态。
+        if self.ctx.uin and self.ctx.skey:
+            url = build_game_role_list_url(**common)
+            headers = build_headers(self.ctx.uin, self.ctx.skey, self.device_id)
+        elif self.ctx.openid and self.ctx.access_token:
+            url = build_aci_trusteeship_url(
+                **common,
+                openid=self.ctx.openid,
+                access_token=self.ctx.access_token,
+                source_appid=DNF_QQ_CONNECT_APPID,
+            )
+            headers = build_qc_headers(
+                self.ctx.openid,
+                self.ctx.access_token,
+                self.device_id,
+                appid=DNF_QQ_CONNECT_APPID,
+            )
+        else:
+            raise ActivityError(
+                "缺少 QQ 主态 skey 或 QC 互联登录态，无法查询角色校验信息",
+                kind=ErrorKind.LOGIN_INVALID,
+            )
         text = self.ctx.http.get_text(url, headers=headers)
         data = _parse_role_response(text)
         checkparam = str(data.get("checkparam") or "")

@@ -192,8 +192,9 @@ class HttpClient:
         cookies: str = "",
         headers: dict[str, str] | None = None,
         params: dict[str, Any] | None = None,
+        encoding: str | None = None,
     ) -> str:
-        """GET 并返回原始文本（JSONP 等场景用）。"""
+        """GET 并返回原始文本（JSONP 等场景用）；``encoding`` 可覆盖响应编码。"""
 
         return self._do_text(
             lambda session: session.get(
@@ -202,7 +203,8 @@ class HttpClient:
                 cookies=_parse_cookies(cookies),
                 headers=headers,
                 timeout=self.timeout,
-            )
+            ),
+            encoding=encoding,
         )
 
     def get_redirect_cookies(
@@ -252,7 +254,12 @@ class HttpClient:
 
         raise HttpError(str(last_error) or "请求失败")
 
-    def _do_text(self, request_fn: Callable[[requests.Session], requests.Response]) -> str:
+    def _do_text(
+        self,
+        request_fn: Callable[[requests.Session], requests.Response],
+        *,
+        encoding: str | None = None,
+    ) -> str:
 
         last_error: Exception | None = None
 
@@ -272,6 +279,8 @@ class HttpClient:
 
                     raise HttpError(f"HTTP {resp.status_code}: {resp.text[:200]}")
 
+                if encoding:
+                    resp.encoding = encoding
                 return resp.text
 
             except requests.RequestException as exc:

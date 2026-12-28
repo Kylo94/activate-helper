@@ -969,6 +969,8 @@ class ConfiguredIdeActivity(Activity):
             act_url=config["url"],
             uin=ctx.uin,
             skey=ctx.skey,
+            openid=ctx.openid,
+            access_token=ctx.access_token,
             device_id=ctx.device_id or make_device_id(),
             details=details,
         )
@@ -1077,6 +1079,10 @@ def register_configured_activities() -> None:
                 # runner 的 is_available() 检查会在执行前拦截。
                 "unavailable_reason": reason,
                 "config": config,
+                # IDE 引擎已支持 skey 优先 / QC 托管降级；skey 失效不再连带拦截。
+                "required_sessions": tuple(
+                    str(item) for item in (config.get("required_sessions") or ("skey|qc",))
+                ),
             },
         )
         register(activity_class, configured=True)

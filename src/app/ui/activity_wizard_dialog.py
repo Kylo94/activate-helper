@@ -18,7 +18,7 @@ from nicegui import ui
 from app.activities import definition_store as store
 from app.activities.config_loader import validate_config_data
 from app.activities.platform import har as har_mod
-from app.activities.platform import wizard
+from app.activities.platform import inpage_capture, wizard
 from app.activities.platform.connectors import detect
 from app.activities.platform.replay import ReplayResult, replay_activity
 from app.ui.dialogs import root_dialog
@@ -167,10 +167,14 @@ def open_activity_wizard_dialog(
                     on_change=lambda e, r=row, p=path: toggle_path(r, p, bool(e.value)),
                 ).props("dense")
 
+    def copy_capture_js() -> None:
+        ui.clipboard.write(inpage_capture.build_capture_js())
+        ui.notify("已复制采集脚本，粘贴到活动页控制台执行即可", type="positive")
+
     def apply_har(text: str) -> None:
-        raw = text.strip()
+        raw = inpage_capture.extract_har_text(text).strip()
         if not raw:
-            ui.notify("请先导入或粘贴 HAR 内容", type="warning")
+            ui.notify("请先导入 HAR 文件或粘贴采集结果", type="warning")
             return
         try:
             imported = har_mod.parse_har(raw)
@@ -343,9 +347,23 @@ def open_activity_wizard_dialog(
             ui.space()
             ui.button(icon="close", on_click=dlg.close).props("flat dense round")
         ui.label(
-            "在浏览器「网络」面板操作一遍活动（查询 + 领取）后另存为 HAR 导入；"
+            "可用内置采集器在活动页控制台录制，或在「网络」面板另存 HAR 导入；"
             "勾选接口与抽取字段即可生成草稿，只读试跑使用录制响应离线回放，不发出真实请求。"
         ).classes("text-caption ah-muted")
+        with ui.expansion("内置采集器（无需另存 HAR）", icon="terminal").classes(
+            "w-full q-mt-xs"
+        ):
+            ui.label(inpage_capture.CAPTURE_GUIDE).classes(
+                "text-caption whitespace-pre-line"
+            )
+            ui.button(
+                "复制控制台采集脚本",
+                icon="content_copy",
+                on_click=copy_capture_js,
+            ).classes("ah-btn q-mt-xs").props("outline color=primary size=sm")
+            ui.label(
+                "脚本只在当前页面拦截 fetch / XMLHttpRequest 并在本地生成 HAR，不上传任何数据。"
+            ).classes("text-caption ah-muted")
         with ui.row().classes("w-full gap-2 q-mt-sm"):
             code_input = ui.input("活动 code", placeholder="har_activity").classes(
                 "flex-1"
@@ -360,12 +378,14 @@ def open_activity_wizard_dialog(
                 auto_upload=True,
             ).props('accept=".har,.json" flat dense').classes("ah-wizard-upload")
             ui.label("或在下方粘贴 HAR 文本后解析").classes("text-caption ah-muted")
-        paste_input = ui.textarea(placeholder="粘贴 HAR JSON…").classes("w-full").props(
-            "dense autogrow"
-        ).style("max-height:120px; overflow:auto")
+        paste_input = ui.textarea(
+            placeholder="粘贴 HAR JSON，或 __dnfDumpHar() 的控制台输出…"
+        ).classes("w-full").props("dense autogrow").style(
+            "max-height:120px; overflow:auto"
+        )
         with ui.row().classes("w-full gap-2 items-center"):
             ui.button(
-                "解析粘贴内容",
+                "导入采集结果",
                 icon="travel_explore",
                 on_click=lambda: apply_har(str(paste_input.value or "")),
             ).classes("ah-btn").props("outline size=sm")

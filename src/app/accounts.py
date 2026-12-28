@@ -174,6 +174,59 @@ def get_account(account_id: int) -> GameAccount | None:
         return db.get(GameAccount, account_id)
 
 
+DEFAULT_ROLE_KEYS = (
+    "role_id",
+    "role_name",
+    "service_id",
+    "service_name",
+    "area_id",
+    "area_name",
+    "role_job",
+    "role_level",
+    "checkparam",
+    "md5str",
+)
+
+
+def get_default_role(account_id: int) -> dict[str, str] | None:
+    """读取账号级默认 DNF 角色；未设置或数据损坏时返回 None。"""
+    with create_session() as db:
+        row = db.get(GameAccount, account_id)
+        raw = row.default_role_json if row is not None else None
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    return {key: str(data.get(key) or "") for key in DEFAULT_ROLE_KEYS}
+
+
+def save_default_role(account_id: int, role: dict[str, str]) -> None:
+    """保存账号级默认 DNF 角色（自选大区/全服扫描结果）。"""
+    cleaned = {key: str(role.get(key) or "").strip() for key in DEFAULT_ROLE_KEYS}
+    if not (cleaned["role_id"] and cleaned["service_id"]):
+        raise ValueError("默认角色必须提供 role_id 与 service_id")
+    with create_session() as db:
+        row = db.get(GameAccount, account_id)
+        if row is None:
+            raise ValueError(f"账号 #{account_id} 不存在")
+        row.default_role_json = json.dumps(cleaned, ensure_ascii=False)
+        db.commit()
+
+
+def clear_default_role(account_id: int) -> None:
+    """清除账号级默认角色，恢复从道聚城绑定角色读取。"""
+    with create_session() as db:
+        row = db.get(GameAccount, account_id)
+        if row is None:
+            raise ValueError(f"账号 #{account_id} 不存在")
+        row.default_role_json = None
+        db.commit()
+
+
 def _encrypt_cookies(cookies: dict[str, str], settings: Settings) -> dict[str, str | None]:
     key = settings.secret_key
     return {

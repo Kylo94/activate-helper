@@ -556,7 +556,8 @@ def test_schedule_help_explains_scheduling() -> None:
     assert "run --all" in help_text
     assert "不经过本面板" in help_text
     assert "不依赖" in help_text
-    assert "不会补跑" in help_text
+    assert "自动补跑" in help_text
+    assert "不会重复领取" in help_text
     assert "重新扫码" in help_text
     assert "records --limit" in help_text
 

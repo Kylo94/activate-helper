@@ -17,10 +17,16 @@
 | `credential-clear` | 删除一条扩展凭证 | `--account`、`--key` 必填 |
 | `login-mode` | 查看/设置登录方式与自动重登密码 | `--account` 必填；`--mode` / `--password` / `--clear-password` 可选 |
 | `helper-link-import` | 从助手分享链接导入 helper 三件套 | `--account`、`--url` 必填 |
+| `helper-login` | QQ 扫码登录 DNF 助手并写入 `helper_userId`/`helper_token`/`helper_roleId`（纯 HTTP，二维码存当前目录 `helper_qr.png`） | `--account` 必填，`--timeout` 默认 180 秒 |
+| `helper-renew` | 用已保存的 QQ Connect 票据静默续期助手 `userId/token`，无需重扫 | `--account` 必填 |
+| `scan-roles` | 自选大区：并发扫描 DNF 全区角色并可设为账号默认角色 | `--account` 必填；`--region` / `--role-id` / `--workers` 可选 |
+| `role-set` | 手动设置或清除账号默认大区/角色 | `--account` 必填；`--role-id`、`--service-id` 等或 `--clear` |
+| `role-show` | 查看账号默认大区/角色 | `--account` 必填 |
 | `helper-cdp-import` | 实验性：从助手 WebView 抓取票据（多数 release 版不可用） | `--account` 必填，`--timeout` 默认 120 秒，`--adb` 可选 |
 | `bbs-login` | 登录论坛并写入 `bbs_cookie`（复用已存 Cookie 与主态静默登录，失败才浏览器扫码） | `--account` 必填，`--timeout` 默认 300 秒；需浏览器内核时提示安装方式（启动器或 CLI） |
 | `colg-login` | QQ 扫码登录 COLG 并写入 `colg_cookie`（Web UI 账号页改为页面内投屏二维码，见 [登录流程速查](login-guide.md)） | `--account` 必填，`--timeout` 默认 300 秒；`--http` 走无头二维码投屏（`colg_qr.png`，不弹外部浏览器），均需浏览器内核 |
 | `xinyue-login` | 扫码心悦页面并写入票据（优先复用已有道聚城票据） | `--account` 必填，`--timeout` 默认 300 秒；需浏览器内核时提示安装方式（启动器或 CLI） |
+| `start-login` | QQ 扫码登录 START 云游戏并写入 `start_token`（纯 HTTP，二维码存当前目录 `start_qr.png`） | `--account` 必填，`--timeout` 默认 180 秒 |
 | `accounts` | 列出全部账号 | — |
 | `account-remove` | 删除账号及其登录态、凭证、开关、记录 | 位置参数 `account_id` |
 | `verify` | 探测 skey / 道聚城 QC / 助手三套登录态是否有效 | `--account` 必填 |
@@ -28,11 +34,13 @@
 | `activity-enable` | 为账号启用活动 | `--account`、`--activity` 必填 |
 | `activity-disable` | 为账号关闭活动 | `--account`、`--activity` 必填 |
 | `activity-extra` | 设置/查看账号某活动的额外参数 | `--account`、`--activity` 必填；`--json` 传 JSON 对象则写入，不传则查看 |
-| `run` | 执行活动 | `--account` 或 `--all` 二选一必填，`--activity` 可选 |
+| `run` | 执行活动 | `--account` 或 `--all` 二选一必填，`--activity` 可选；`--catch-up` 当天补跑（今天尚未成功执行过才执行一次，同一天去重） |
+| `daily-status` | 查看最近 3 天执行记录与今天是否待补跑 | `--account` 可选，不填则查看全部账号 |
+| `chronicle-partners` | 查看本机编年史搭档状态并按账号顺序两两互绑（写入 `activity_extra.partner_user_id`） | 默认只预览；`--apply` 才写入 |
 | `records` | 查看运行记录 | `--limit` 默认 20 |
 | `records-clear` | 清理运行记录 | `--account` 可选，不填清全部 |
 | `ui` | 启动 Web UI | `--host` 默认 `127.0.0.1`（`0.0.0.0` 等非回环监听自动启用访问口令鉴权），`--port` 默认 8080（被占用时自动向上找空闲端口，实际端口见启动日志），`--show` 自动开浏览器 |
-| `desktop` | 启动桌面设置面板（tkinter，与打包版双击一致） | —；窗口居中显示（700×580），圆角现代控件；面板「启动服务」在后台拉起 Web UI（不弹浏览器、不弹引导弹窗，按钮就地变绿并变「打开应用主页」），常驻版本与服务状态带 + 侧栏分级目录（常用：服务与更新；计划任务：定时领取 / 启动选项；诊断：运行环境 / 管理内核 / 数据目录）+ 最近更新时间摘要，导航项优先布局、不会被底部摘要挤出；「后台运行」勾选（显示「✓」对号）时退出会询问是否同时关闭后台服务（选「否」最小化到任务栏、服务继续跑；未勾选则直接关闭服务并彻底退出），重开可识别并停止；「更新」卡片带进度条与一行简短更新内容检测/下载客户端热更新与活动脚本包，下载完成后出现「重启客户端」按钮，显示「主服务：后台运行中 / 未启动」，环境检测显示服务端口状态（占用时提示将自动改用）；「管理内核」支持已安装系统浏览器切换与独立内核后台下载，显示进度并复核安装；「数据目录」显示占用、检查旧版本/重复数据并支持迁移与勾选清理 |
+| `desktop` | 启动桌面设置面板（tkinter，与打包版双击一致） | —；窗口居中显示（700×580），圆角现代控件；面板「启动服务」在后台拉起 Web UI（不弹浏览器、不弹引导弹窗，按钮就地变绿并变「打开应用主页」），常驻版本与服务状态带 + 侧栏分级目录（常用：服务与更新；计划任务：定时领取 / 启动选项；诊断：运行环境 / 管理内核 / 数据目录）+ 最近更新时间摘要，导航项优先布局、不会被底部摘要挤出；「后台运行」勾选（显示「✓」对号）时退出会询问是否同时关闭后台服务（选「否」驻留系统托盘（不支持时回退任务栏最小化，托盘右键可立即补跑）、服务继续跑；未勾选则直接关闭服务并彻底退出），重开可识别并停止；「更新」卡片带进度条与一行简短更新内容检测/下载客户端热更新与活动脚本包，下载完成后出现「重启客户端」按钮，显示「主服务：后台运行中 / 未启动」，环境检测显示服务端口状态（占用时提示将自动改用）；「管理内核」支持已安装系统浏览器切换与独立内核后台下载，显示进度并复核安装；「数据目录」显示占用、检查旧版本/重复数据并支持迁移与勾选清理 |
 | `license-activate` | 用激活码为本机激活授权（只绑定机器码，不需要 QQ） | `--code` 必填 |
 | `license-status` | 查看本机授权状态（优先机器码授权，兼容旧版按 QQ 保存的授权） | — |
 | `activities-sync` | 从授权服务器同步收费活动，逐阶段打印进度并清理已过期缓存（使用本机授权） | — |
@@ -42,7 +50,7 @@
 | `data-clean` | 清理数据目录冗余项；默认只预览 | `--key` 可重复指定清理项；`--apply` 才真正删除 |
 | `data-migrate` | 迁移数据目录：在 `--target` 文件夹下新建 `.dnf-helper` 子目录再复制校验并切换，不与目标文件夹原有文件混合；旧目录保留可回退；执行前先停后台服务 | `--target` 必填，存放位置的文件夹（实际数据目录为 `<target>/.dnf-helper`） |
 | `data-set-dir` | 只重新指定数据目录（不复制旧数据）：用于迁移时选错位置后修正；新目录为空则全新启动（账号/登录态需重新配置），已有 `.dnf-helper` 数据则直接沿用；旧目录数据不删除，重启服务后生效 | `--target` 必填，存放位置的文件夹（实际数据目录为 `<target>/.dnf-helper`） |
-| `schedule` | 定时领取：设置/取消/查看每日自动执行（与桌面启动器同一套系统任务：Windows 计划任务 / macOS launchd / Linux crontab，到点执行 `run --all`） | `schedule set --time HH:MM`（默认 `08:00`）、`schedule status`、`schedule remove` |
+| `schedule` | 定时领取：设置/取消/查看每日自动执行（与桌面启动器同一套系统任务：Windows 计划任务 / macOS launchd / Linux crontab，到点执行 `run --all --catch-up`，今天错过时当天可补跑） | `schedule set --time HH:MM`（默认 `08:00`）、`schedule status`、`schedule remove` |
 | `doctor` | 运行诊断（只读）：版本与运行形态、数据目录及其来源、数据库、浏览器内核、本机授权、客户端热更新、定时领取、开机自启、活动数量与服务端口 | — |
 
 ## 无启动器环境运维（源码 / Docker / Linux 无桌面）
@@ -112,6 +120,8 @@ uv run python -m app.cli activity-extra --account 1 --activity my_exchange  # �
 uv run python -m app.cli run --account 1 --activity dnf_luodiye  # 指定账号+活动
 uv run python -m app.cli run --account 1                          # 账号的全部已启用活动
 uv run python -m app.cli run --all                                # 所有账号的已启用活动
+uv run python -m app.cli run --all --catch-up                     # 当天补跑：今天未成功执行过才执行一次
+uv run python -m app.cli daily-status                             # 查看最近 3 天执行记录与今天是否待补跑
 
 uv run python -m app.cli records --limit 50
 uv run python -m app.cli records-clear --account 1

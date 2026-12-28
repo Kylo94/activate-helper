@@ -19,7 +19,7 @@ from typing import Any
 from app.activities.base import ActivityContext
 from app.activities.errors import ActivityError, ErrorKind
 from app.http.client import HttpError
-from app.http.tencent import calc_g_tk, triple_quote
+from app.http.tencent import triple_quote
 
 
 def _encode_proof(value: str) -> str:
@@ -98,19 +98,18 @@ def _serial_num(service_type: str, activity_id: str, flow_id: str) -> str:
 
 def _auth(ctx: ActivityContext) -> tuple[str, int]:
     """返回 (cookie 串, g_tk)。优先 QQ 主态 uin/skey，其次 QC 互联凭证。"""
-    if ctx.skey:
-        return (
-            f"uin={ctx.uin}; skey={ctx.skey};",
-            calc_g_tk(ctx.skey),
-        )
-    if ctx.openid and ctx.access_token:
-        # Milo SDK 在缺少 skey时用默认的 "a1b2c3" 算 g_tk，这里保持一致。
-        return (
-            f"acctype=qc; appid=101491592; openid={ctx.openid}; "
-            f"access_token={ctx.access_token};",
-            calc_g_tk("a1b2c3"),
-        )
-    raise ActivityError("缺少 QQ 主态 skey 或 QC 互联登录态", kind=ErrorKind.LOGIN_INVALID)
+    from app.http.qc_ams import resolve_ams_auth
+
+    auth = resolve_ams_auth(
+        uin=ctx.uin,
+        skey=ctx.skey,
+        device_id=getattr(ctx, "device_id", ""),
+        openid=ctx.openid,
+        access_token=ctx.access_token,
+    )
+    if not auth.ready:
+        raise ActivityError("缺少 QQ 主态 skey 或 QC 互联登录态", kind=ErrorKind.LOGIN_INVALID)
+    return auth.cookie, auth.g_tk
 
 
 def classify_error(response: dict[str, Any]) -> ErrorKind:

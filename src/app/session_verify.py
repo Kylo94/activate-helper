@@ -62,19 +62,21 @@ STATUS_UNKNOWN = "unknown"
 # 未登录（该渠道没有凭证）：不做网络探测，UI 显示灰色圆点
 STATUS_ABSENT = "absent"
 
-# 登录态项目与展示顺序：主态、道聚城、助手、心悦、COLG、DNF 论坛、云游戏
-LOGIN_STATE_ORDER = ("skey", "qc", "helper", "xinyue", "colg", "bbs", "start")
+# 登录态项目与展示顺序：按「必扫 → 按需 → 派生」排列。
+# 道聚城/助手覆盖活动最多且是查角/编年史的基础；QQ 主态只剩少数活动强依赖；
+# START/COLG 用才登录；论坛/心悦随主态/道聚城自动补齐，放最后。
+LOGIN_STATE_ORDER = ("qc", "helper", "skey", "start", "colg", "bbs", "xinyue")
 LOGIN_STATE_LABELS = {
-    "skey": "主态",
     "qc": "道聚城",
     "helper": "助手",
-    "xinyue": "心悦",
+    "skey": "主态",
+    "start": "云游戏",
     "colg": "COLG",
     "bbs": "DNF 论坛",
-    "start": "云游戏",
+    "xinyue": "心悦",
 }
 # 三个核心登录态始终展示（未登录显示灰点）；其余为可选登录态，按账号情况动态展示
-CORE_LOGIN_STATES = ("skey", "qc", "helper")
+CORE_LOGIN_STATES = ("qc", "helper", "skey")
 OPTIONAL_LOGIN_STATES = ("xinyue", "colg", "bbs", "start")
 LOGIN_STATE_ATTRS = {
     "skey": ("skey_status", "skey_detail"),

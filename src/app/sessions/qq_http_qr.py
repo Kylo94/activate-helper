@@ -72,11 +72,18 @@ class QrState:
 
 @dataclass(frozen=True)
 class HelperTickets:
-    """扫码拿到的助手凭证三件套 + 账号一致性校验用的 QQ 号。"""
+    """扫码拿到的助手凭证三件套 + 账号一致性校验用的 QQ 号。
+
+    ``oauth`` 保存同一扫码得到的助手 QQ Connect ``openid/access_token``，
+    持久化到账号的 ``helper_openid/helper_access_token/helper_appid`` 专用键，
+    仅用于助手票据静默续期；不会写入通用 ``openid/access_token``（那是
+    道聚城/官网的 QC 登录态，AppID 不同，混用会互相覆盖）。
+    """
 
     credentials: dict[str, str]
     uin: str
     nickname: str
+    oauth: dict[str, str] = field(default_factory=dict)
 
 
 class QrLoginError(RuntimeError):
@@ -418,6 +425,11 @@ def collect_helper_tickets(
                 },
                 uin=uin,
                 nickname=str(data.get("userName") or ""),
+                oauth={
+                    "openid": oauth["openid"],
+                    "access_token": oauth["access_token"],
+                    "appid": oauth.get("appid") or PT_3RD_AID,
+                },
             )
             check_uin_matches(tickets, expected_uin)
             return tickets

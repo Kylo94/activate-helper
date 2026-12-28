@@ -318,6 +318,7 @@ def open_activity_settings_dialog(
         # 控件注册表：field key → 读值/写值/启用函数
         getters: dict[str, Callable[[], Any]] = {}
         enablers: dict[str, Callable[[bool], None]] = {}
+        text_widgets: dict[str, Any] = {}
         change_widgets: list[Any] = []
         with ui.column().classes("w-full gap-2"):
             for field in schema:
@@ -368,6 +369,7 @@ def open_activity_settings_dialog(
                         "w-full"
                     )
                     getters[key], enablers[key] = _bind_text(input_widget)
+                    text_widgets[key] = input_widget
                     change_widgets.append(input_widget)
                 if str(field.get("hint") or ""):
                     ui.label(str(field["hint"])).classes("ah-muted text-caption")
@@ -410,6 +412,42 @@ def open_activity_settings_dialog(
                     on_saved()
             except Exception as exc:  # noqa: BLE001
                 ui.notify(f"保存失败：{exc}", type="negative")
+
+        if code == "dnf_chronicle" and "partner_user_id" in getters:
+            def bind_local_partners() -> None:
+                from app.services import chronicle_partner
+
+                pairs, written = chronicle_partner.bind_local_partners(
+                    settings, apply=True
+                )
+                if not pairs:
+                    ui.notify(
+                        "本机没有两个及以上导入助手 userId 的账号，无法自动互绑",
+                        type="warning",
+                    )
+                    return
+                widget = text_widgets.get("partner_user_id")
+                if widget is not None:
+                    status = {
+                        item.account_id: item
+                        for item in chronicle_partner.chronicle_partner_status(settings)
+                    }
+                    current = status.get(account_id)
+                    if current is not None:
+                        widget.set_value(current.partner_user_id)
+                ui.notify(
+                    f"已互绑 {len(pairs)} 对本地账号（写入 {written} 条）",
+                    type="positive",
+                )
+
+            ui.button(
+                "本地双账号互绑搭档",
+                icon="link",
+                on_click=bind_local_partners,
+            ).classes("ah-btn").props("outline color=primary size=sm")
+            ui.label(
+                "按顺序两两互填对方助手 userId；奇数个账号的最后一个保持原设置。"
+            ).classes("ah-muted text-caption")
 
         with ui.row().classes("w-full justify-end q-mt-md gap-2"):
             ui.button("取消", on_click=dlg.close).classes("ah-btn").props("flat")

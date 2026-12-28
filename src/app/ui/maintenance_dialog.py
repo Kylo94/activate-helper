@@ -161,6 +161,41 @@ def open_maintenance_dialog(settings: Settings) -> None:
             ).props("outline dense color=primary")
 
             ui.separator()
+            ui.label("当天补跑").classes("text-subtitle1 text-weight-medium")
+            catchup_msg = ui.label("").classes("text-caption ah-muted")
+
+            async def do_catchup() -> None:
+                from app.accounts import list_accounts
+                from app.services import daily_scheduler
+
+                catchup_btn.disable()
+                catchup_msg.text = "正在检查今天是否已执行并补跑…"
+                try:
+                    def job() -> str:
+                        total = 0
+                        days = 0
+                        for account in list_accounts():
+                            report = daily_scheduler.run_daily_catchup(account.id, settings)
+                            total += report.executed
+                            days += len(report.days_run)
+                        return f"补跑完成：{days} 个账号执行当天活动 {total} 次（同一天不重复）"
+
+                    text = await run.io_bound(job)
+                except Exception as exc:  # noqa: BLE001
+                    text = f"补跑失败：{exc}"
+                finally:
+                    catchup_btn.enable()
+                catchup_msg.text = text
+                ui.notify(text, type="positive" if "失败" not in text else "negative")
+
+            catchup_btn = ui.button(
+                "立即补跑（今天）", icon="replay", on_click=do_catchup
+            ).props("outline dense color=primary")
+            ui.label(
+                "定时任务当天错过触发时间时可在这里补跑今天；跨天无法补领，同一天不会重复执行。"
+            ).classes("ah-muted text-caption")
+
+            ui.separator()
             ui.label("活动包与客户端更新").classes("text-subtitle1 text-weight-medium")
             action_msg = ui.label("").classes("text-caption")
 

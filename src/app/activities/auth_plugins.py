@@ -62,22 +62,21 @@ def _milo(
     与 ``milo_common._auth`` 对齐：优先 QQ 主态 uin/skey，缺失时回退
     QC 互联票据（appid 101491592，g_tk 按固定 skey 计算）。
     """
-    from app.http.tencent import calc_g_tk
+    from app.http.qc_ams import resolve_ams_auth
 
-    if ctx.skey:
-        cookie = f"uin={ctx.uin}; skey={ctx.skey};"
-        g_tk = calc_g_tk(ctx.skey)
-    elif ctx.openid and ctx.access_token:
-        cookie = (
-            f"acctype=qc; appid=101491592; openid={ctx.openid}; "
-            f"access_token={ctx.access_token};"
-        )
-        g_tk = calc_g_tk("a1b2c3")
-    else:
+    auth = resolve_ams_auth(
+        uin=ctx.uin,
+        skey=ctx.skey,
+        device_id=getattr(ctx, "device_id", ""),
+        openid=ctx.openid,
+        access_token=ctx.access_token,
+    )
+    if not auth.ready:
         raise ActivityError(
             "缺少 QQ 主态 skey 或 QC 互联登录态，无法调用 Milo 活动接口",
             kind=ErrorKind.LOGIN_INVALID,
         )
+    cookie, g_tk = auth.cookie, auth.g_tk
 
     page_url = str(spec.get("page_url") or spec.get("referer") or "")
     merged_headers = {**headers, "Cookie": cookie}

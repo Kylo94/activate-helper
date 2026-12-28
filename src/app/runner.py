@@ -221,6 +221,27 @@ def preflight_session(
     reason = session_block_reason(result, requirements)
     if not reason:
         return ""
+    # 助手票据失效时先尝试复用 openid/access_token 静默续期，避免重扫二维码
+    if result.helper_status == STATUS_INVALID and any(
+        "helper" in item.split("|") for item in requirements
+    ):
+        try:
+            from app.sessions.helper_renew import renew_helper_tickets
+
+            ok, _detail, _ = renew_helper_tickets(account_id, settings)
+            if ok:
+                refreshed = check_account_session(
+                    account_id=account_id,
+                    settings=settings,
+                    channels=("helper",),
+                    baseline=result,
+                )
+                if not session_block_reason(refreshed, requirements):
+                    return ""
+                result = refreshed
+                reason = session_block_reason(result, requirements)
+        except Exception:  # noqa: BLE001  续期失败按原提示处理
+            pass
     # skey 失效且该活动需要它时，尝试一次后台账密重登（当前默认停用，立即返回 False）
     if result.skey_status == STATUS_INVALID and any(
         "skey" in item.split("|") for item in requirements
@@ -326,6 +347,7 @@ def build_activity_context(
     except Exception as exc:  # noqa: BLE001
         raise RunnerError("登录态解密失败，请重新导入登录态") from exc
     credentials = load_credentials_for_run(account_id, settings)
+    session_cookies = load_session_cookies(account_id, settings)
     if activity_code:
         for key, value in get_activity_extra(account_id, activity_code).items():
             # 转成字符串以兼容 credentials 的 dict[str, str] 契约
@@ -335,10 +357,12 @@ def build_activity_context(
         account=account,
         uin=account.uin,
         skey=skey,
-        openid=_decrypt_optional(login_session.openid_enc, settings.secret_key),
+        openid=_decrypt_optional(login_session.openid_enc, settings.secret_key)
+        or session_cookies.get("openid", ""),
         access_token=_decrypt_optional(
             login_session.access_token_enc, settings.secret_key
-        ),
+        )
+        or session_cookies.get("access_token", ""),
         cookies=_decrypt_optional(login_session.cookies_enc, settings.secret_key),
         djc_skey=_djc_skey_from_cookies(
             _decrypt_optional(login_session.cookies_enc, settings.secret_key), skey
@@ -407,7 +431,14 @@ def run_activity_for_account(
             # 活动级重试：仅对明确的 NETWORK 错误重跑（HTTP 层已有请求级重试，
             # 这里兜住"整轮活动在半途断网"的情况）；其他错误立即落库。
             retry_notes: list[str] = []
-            for attempt in range(settings.activity_retries):
+            network_limit = settings.activity_retries
+            requirements = activity_session_requirements(activity_code, type(activity))
+            allow_helper_renew = bool(ctx.credentials.get("helper_userId")) and any(
+                "helper" in item.split("|") for item in requirements
+            )
+            total_attempts = settings.activity_retries + (1 if allow_helper_renew else 0)
+            renewed_once = False
+            for attempt in range(total_attempts):
                 try:
                     result = activity.run(ctx)
                     if retry_notes:
@@ -424,12 +455,32 @@ def run_activity_for_account(
                 except ActivityError as exc:
                     if (
                         exc.kind == ErrorKind.NETWORK
-                        and attempt < settings.activity_retries - 1
+                        and attempt < network_limit - 1
                     ):
                         delay = settings.retry_backoff * (2**attempt)
                         time.sleep(delay)
                         retry_notes.append(f"网络异常，{delay:.1f}s 后重试（第 {attempt + 1} 次）")
                         continue
+                    if (
+                        exc.kind == ErrorKind.LOGIN_INVALID
+                        and allow_helper_renew
+                        and not renewed_once
+                    ):
+                        # 先提交当前事务释放 SQLite 写锁，续期模块会另开会话写凭证
+                        db.commit()
+                        try:
+                            from app.sessions.helper_renew import renew_helper_tickets
+
+                            ok, detail, updated = renew_helper_tickets(
+                                account_id, settings
+                            )
+                        except Exception:  # noqa: BLE001  续期失败按原错误落库
+                            ok, detail, updated = False, "", {}
+                        if ok:
+                            renewed_once = True
+                            ctx.credentials.update(updated)
+                            retry_notes.append(f"助手登录态失效，{detail}，自动重试")
+                            continue
                     record.status = (
                         STATUS_SKIPPED if exc.kind in _SKIP_KINDS else STATUS_FAILED
                     )

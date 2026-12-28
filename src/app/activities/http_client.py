@@ -43,6 +43,7 @@ from app.activities.sign_errors import is_signature_error, signature_message
 from app.activities.xinyue_wpe_common import WPE_APPIDS, is_appid_error, wpe_headers
 from app.core.timeutil import local_today
 from app.crypto import make_djc_sign, make_djc_sign_v2
+from app.http.qc_ams import resolve_ams_auth
 from app.http.tencent import (
     app_version,
     build_djc_headers,
@@ -274,7 +275,14 @@ class ConfiguredHttpClient:
     def _headers(self, auth: str, appid: str | None = None) -> dict[str, str]:
         ctx = self.ctx
         if auth == "skey":
-            return build_headers(ctx.uin, ctx.skey, self.device_id)
+            resolved = resolve_ams_auth(
+                uin=ctx.uin,
+                skey=ctx.skey,
+                device_id=self.device_id,
+                openid=ctx.openid,
+                access_token=ctx.access_token,
+            )
+            return resolved.headers or build_headers(ctx.uin, ctx.skey, self.device_id)
         if auth in ("qc", "skey_qc", "djc_sign"):
             return build_djc_headers(ctx.openid, ctx.access_token, self.device_id)
         if auth in WPE_AUTHS:

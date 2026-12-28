@@ -27,13 +27,15 @@ SCHEDULE_HELP = """定时领取怎么工作
 1. 点「设置定时任务」后，程序会向系统注册一个每天固定时间执行的任务：
    Windows 用任务计划程序，macOS 用 launchd，Linux 用 crontab。
 
-2. 到点系统直接运行命令 run --all：遍历所有账号，执行各账号已启用的活动，
-   结果写入运行记录数据库。
+2. 到点系统直接运行命令 run --all --catch-up：遍历所有账号，执行各账号已启用的
+   活动；若今天尚未成功执行过，则补跑今天，结果写入运行记录数据库。
 
 3. 这个任务不经过本面板，也不依赖「打开主服务」。软件可以完全关掉；
    只要电脑开机且处于唤醒状态，到点就会执行。
 
-4. 关机、睡眠或没开机导致错过的时间点不会补跑。
+4. 关机或睡眠错过当天触发时间时，当天再次运行 run --all --catch-up（或在
+   面板/托盘点「立即补跑」）会自动补跑今天，跨天无法补领昨天，同一天不会重复领取；
+   可用 daily-status 查看执行记录。
 
 5. 登录态过期时执行前预检按活动所需渠道分别跳过：skey 失效只拦依赖 QQ 主态
    的活动，道聚城签到、论坛签到、心悦/助手等活动照常执行。自动账密重登目前
@@ -130,8 +132,8 @@ def _exec_command() -> str:
     """计划任务/自启项里要执行的完整命令。"""
     exe = _executable()
     if getattr(sys, "frozen", False):
-        return f'"{exe}" run --all'
-    return f'"{exe}" -m app.cli run --all'
+        return f'"{exe}" run --all --catch-up'
+    return f'"{exe}" -m app.cli run --all --catch-up'
 
 
 # ---- 定时领取 ----

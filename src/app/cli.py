@@ -15,17 +15,13 @@ from app.accounts import (
     clear_qc_cookies,
     clear_records,
     delete_account,
-    enabled_activity_codes,
     get_account,
     get_activity_extra,
     list_accounts,
     list_credentials,
-    merge_qc_cookies,
-    parse_cookie_string,
     set_activity_enabled,
     set_activity_extra,
     set_credential,
-    upsert_account_with_cookies,
 )
 from app.activities.config_loader import ensure_definitions_dir
 from app.activities.registry import all_activities, get_activity
@@ -33,13 +29,8 @@ from app.config import Settings, get_settings, validate_for_runtime
 from app.core.logging import setup_logging
 from app.db import create_session, ensure_schema, init_db
 from app.models import RunRecord
-from app.notify import NotifyItem, notify_summary
-from app.runner import (
-    RunnerError,
-    check_account_session,
-    preflight_session,
-    run_activity_for_account,
-)
+from app.notify import notify_summary
+from app.runner import RunnerError, check_account_session
 from app.sessions.helper_cdp import (
     CDPTargetNotFound,
     CDPUnavailable,
@@ -135,6 +126,43 @@ def _build_parser() -> argparse.ArgumentParser:
     helper_link.add_argument("--account", type=int, required=True)
     helper_link.add_argument("--url", required=True, help="DNF 助手活动分享链接")
 
+    helper_login = sub.add_parser(
+        "helper-login", help="QQ 扫码登录 DNF 助手并写入 userId/token/roleId（纯 HTTP）"
+    )
+    helper_login.add_argument("--account", type=int, required=True)
+    helper_login.add_argument("--timeout", type=float, default=180, help="等待扫码的秒数")
+
+    helper_renew = sub.add_parser(
+        "helper-renew", help="用已保存的 QQ Connect 票据静默续期助手 userId/token"
+    )
+    helper_renew.add_argument("--account", type=int, required=True)
+
+    scan_roles = sub.add_parser(
+        "scan-roles", help="自选大区：扫描 DNF 全区角色并设置账号默认角色"
+    )
+    scan_roles.add_argument("--account", type=int, required=True)
+    scan_roles.add_argument("--region", default="", help="只扫指定大区组 id/名称")
+    scan_roles.add_argument(
+        "--role-id", default="", help="扫描后设为默认角色的 roleId（省略则只列出）"
+    )
+    scan_roles.add_argument("--workers", type=int, default=6)
+
+    role_set = sub.add_parser("role-set", help="手动设置账号默认大区/角色")
+    role_set.add_argument("--account", type=int, required=True)
+    for key in (
+        "role-id",
+        "role-name",
+        "service-id",
+        "service-name",
+        "area-id",
+        "area-name",
+    ):
+        role_set.add_argument(f"--{key}", default="")
+    role_set.add_argument("--clear", action="store_true", help="清除默认角色")
+
+    role_show = sub.add_parser("role-show", help="查看账号默认角色")
+    role_show.add_argument("--account", type=int, required=True)
+
     helper_cdp = sub.add_parser(
         "helper-cdp-import", help="实验性：从助手 WebView 抓取票据（多数 release 版不可用）"
     )
@@ -161,6 +189,12 @@ def _build_parser() -> argparse.ArgumentParser:
     xinyue.add_argument("--account", type=int, required=True)
     xinyue.add_argument("--timeout", type=float, default=300)
 
+    start_login = sub.add_parser(
+        "start-login", help="QQ 扫码登录 START 云游戏并写入 start_token（纯 HTTP）"
+    )
+    start_login.add_argument("--account", type=int, required=True)
+    start_login.add_argument("--timeout", type=float, default=180, help="等待扫码的秒数")
+
     sub.add_parser("activities", help="列出已注册活动")
 
     enable = sub.add_parser("activity-enable", help="启用账号的某个活动")
@@ -184,6 +218,19 @@ def _build_parser() -> argparse.ArgumentParser:
     target.add_argument("--account", type=int, help="指定账号 id")
     target.add_argument("--all", action="store_true", help="执行所有账号")
     run.add_argument("--activity", help="指定活动 code；不填则执行该账号已启用活动")
+    run.add_argument(
+        "--catch-up",
+        action="store_true",
+        help="当天补跑：今天尚未成功执行过才执行一次，今天已执行则跳过（常由定时任务使用）",
+    )
+
+    daily = sub.add_parser("daily-status", help="查看每日领取/补跑去重状态")
+    daily.add_argument("--account", type=int, help="指定账号 id；不填则查看所有账号")
+
+    partners = sub.add_parser("chronicle-partners", help="查看/互绑本地编年史搭档")
+    partners.add_argument(
+        "--apply", action="store_true", help="实际写入互绑配置；不填只预览"
+    )
 
     records = sub.add_parser("records", help="查看最近运行记录")
     records.add_argument("--limit", type=int, default=20)
@@ -447,7 +494,11 @@ def _cmd_schedule(args: argparse.Namespace) -> int:
         return 0 if result.ok else 1
     info = system_tasks.schedule_info()
     if info.enabled:
-        when = f"每天 {info.time_text} 执行 run --all" if info.time_text else info.detail
+        when = (
+            f"每天 {info.time_text} 执行 run --all --catch-up"
+            if info.time_text
+            else info.detail
+        )
         print(f"定时领取：已开启（{when}）")
     else:
         detail = f"（{info.detail}）" if info.detail else ""
@@ -510,6 +561,8 @@ def _cmd_activities() -> int:
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
+    from app.services import daily_scheduler
+
     account_ids = [account.id for account in list_accounts()] if args.all else [args.account]
     if not account_ids:
         print("暂无账号，请先导入登录态。")
@@ -517,54 +570,114 @@ def _cmd_run(args: argparse.Namespace) -> int:
 
     settings = get_settings()
     executed = 0
-    notifications: list[NotifyItem] = []
-    names = {a.id: a.name for a in list_accounts()}
+    notifications = []
+    catch_up = bool(getattr(args, "catch_up", False))
     for account_id in account_ids:
-        codes = [args.activity] if args.activity else enabled_activity_codes(account_id)
-        if not codes:
-            print(f"账号 #{account_id} 没有启用活动，请使用 activity-enable 添加。")
-            continue
-        # 每个账号只探测一次登录态，再按活动声明的 required_sessions 分别判定
-        try:
-            session_result = check_account_session(account_id=account_id, settings=settings)
-        except Exception as exc:  # noqa: BLE001  账号无登录态/解密失败按整体拦截
-            reason = f"登录态检查失败：{exc}"
-            print(f"账号 #{account_id} 跳过全部活动：{reason}")
-            notifications.append(
-                NotifyItem(names.get(account_id, f"#{account_id}"), "全部活动", "blocked", reason)
+        if catch_up:
+            report = daily_scheduler.run_daily_catchup(account_id, settings)
+            for line in report.lines:
+                print(line)
+            executed += report.executed
+            notifications.extend(report.notifications)
+        else:
+            count, lines, notes = daily_scheduler.run_account_activities(
+                account_id, settings, getattr(args, "activity", None)
             )
-            continue
-        for code in codes:
-            reason = preflight_session(
-                account_id=account_id,
-                settings=settings,
-                activity_code=code,
-                result=session_result,
-            )
-            if reason:
-                print(f"账号 #{account_id} 跳过 {code}：{reason}")
-                notifications.append(
-                    NotifyItem(names.get(account_id, f"#{account_id}"), code, "blocked", reason)
-                )
-                continue
-            record = run_activity_for_account(
-                account_id=account_id, activity_code=code, settings=get_settings()
-            )
-            executed += 1
-            detail = f"｜{record.message}" if record.message else ""
-            print(f"#{record.id}\t{code}\t{record.status}{detail}")
-            notifications.append(
-                NotifyItem(
-                    names.get(account_id, f"#{account_id}"),
-                    code,
-                    record.status,
-                    record.message or "",
-                )
-            )
+            for line in lines:
+                print(line)
+            executed += count
+            notifications.extend(notes)
     if executed == 0:
         print("没有执行任何活动。")
     if notify_summary(settings, notifications):
         print("已推送执行汇总到 Webhook。")
+    return 0
+
+
+def _cmd_chronicle_partners(args: argparse.Namespace, settings: Settings) -> int:
+    from app.services import chronicle_partner
+
+    for item in chronicle_partner.chronicle_partner_status(settings):
+        partner = (
+            f"账号 #{item.partner_account_id}（{item.helper_user_id}）"
+            if item.partner_account_id
+            else (item.partner_user_id or "未设置")
+        )
+        print(
+            f"账号 #{item.account_id} {item.name}｜助手 userId："
+            f"{item.helper_user_id or '未导入'}｜搭档：{partner}"
+        )
+    pairs, written = chronicle_partner.bind_local_partners(
+        settings, apply=bool(args.apply)
+    )
+    if pairs:
+        print(
+            f"建议互绑：{', '.join(f'#{a}↔#{b}' for a, b in pairs)}"
+            + (f"（已写入 {written} 条）" if args.apply else "（加 --apply 写入）")
+        )
+    else:
+        print("本机没有两个及以上具备 helper_userId 的账号，无法自动互绑。")
+    return 0
+
+
+def _cmd_daily_status(args: argparse.Namespace) -> int:
+    from app.services import daily_scheduler
+
+    ids = [args.account] if args.account else [a.id for a in list_accounts()]
+    if not ids:
+        print("暂无账号。")
+        return 0
+    for account_id in ids:
+        status = daily_scheduler.daily_status(account_id)
+        done = ", ".join(status["done"]) or "无"
+        pending = ", ".join(status["pending"]) or "无"
+        print(f"账号 #{account_id}｜已执行：{done}｜待补跑：{pending}")
+    return 0
+
+
+def _cmd_scan_roles(args: argparse.Namespace, settings: Settings) -> int:
+    from app.accounts import get_account, load_session_cookies, save_default_role
+    from app.services.role_scanner import scan_all_roles
+
+    account = get_account(args.account)
+    if account is None:
+        print(f"账号 #{args.account} 不存在")
+        return 1
+    cookies = load_session_cookies(args.account, settings)
+    uin = account.uin or cookies.get("uin", "")
+    skey = cookies.get("skey", "")
+    openid = cookies.get("openid", "")
+    access_token = cookies.get("access_token", "")
+    if not ((uin and skey) or (openid and access_token)):
+        print("未导入 QQ 主态 skey 或 QC 互联登录态，无法扫描角色")
+        return 1
+    print("正在读取官方区服列表并并发扫描角色…")
+    roles, notes = scan_all_roles(
+        uin=uin,
+        skey=skey,
+        openid=openid,
+        access_token=access_token,
+        region_id=args.region,
+        max_workers=args.workers,
+        timeout=settings.http_timeout,
+    )
+    if not roles:
+        print("未扫描到角色。")
+        for note in notes[:10]:
+            print(f"  · {note}")
+        return 1
+    for role in roles:
+        print(
+            f"  {role.role_id}\t{role.service_name}-{role.role_name}"
+            f"\t(大区 {role.area_id} / 服务器 {role.service_id})"
+        )
+    if args.role_id:
+        picked = next((r for r in roles if r.role_id == args.role_id), None)
+        if picked is None:
+            print(f"未找到 roleId={args.role_id} 的角色")
+            return 1
+        save_default_role(args.account, vars(picked))
+        print(f"已设为账号 #{args.account} 默认角色：{picked.service_name}-{picked.role_name}")
     return 0
 
 
@@ -645,19 +758,18 @@ def main(argv: Sequence[str] | None = None) -> int:
                 ui_services.do_qc_login(args.account, args.timeout, settings)
                 print(f"账号 #{args.account} 的 QC 登录态与道域 skey 已更新")
         elif args.command == "qc-import":
-            cookies = parse_cookie_string(args.cookie)
-            merge_qc_cookies(args.account, cookies, settings, include_skey=True)
+            from app.ui import services as ui_services
+
+            ui_services.do_qc_import(args.account, args.cookie, settings)
             print(f"账号 #{args.account} 的 QC 登录态与道域 skey 已更新")
         elif args.command == "qc-clear":
             clear_qc_cookies(args.account, settings)
             print(f"账号 #{args.account} 的 QC 登录态已清除")
         elif args.command == "import-cookie":
-            cookies = parse_cookie_string(args.cookie)
-            uin = args.uin or cookies.get("uin") or cookies.get("p_uin", "")
-            if not uin:
-                raise ValueError("cookie 中未找到 uin，请用 --uin 指定")
-            account_id = upsert_account_with_cookies(
-                name=args.name, uin=uin, cookies=cookies, settings=settings
+            from app.ui import services as ui_services
+
+            account_id = ui_services.do_import_cookie(
+                args.name, args.cookie, args.uin or "", settings
             )
             print(f"账号「{args.name}」已保存（#{account_id}）")
         elif args.command == "accounts":
@@ -710,6 +822,16 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"已从分享链接导入账号 #{args.account} 的凭证："
                 + ", ".join(sorted(imported))
             )
+        elif args.command == "helper-login":
+            from app.ui import services as ui_services
+
+            imported_keys = ui_services.do_helper_qr_login(
+                args.account, args.timeout, settings
+            )
+            print(
+                f"已扫码写入账号 #{args.account} 的助手凭证："
+                + ", ".join(imported_keys)
+            )
         elif args.command == "helper-cdp-import":
             account = get_account(args.account)
             if account is None:
@@ -753,6 +875,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
             ui_services.do_xinyue_login(args.account, args.timeout, settings)
             print(f"账号 #{args.account} 的心悦票据已就绪")
+        elif args.command == "start-login":
+            from app.ui import services as ui_services
+
+            ui_services.do_start_qr_login(args.account, args.timeout, settings)
+            print(f"账号 #{args.account} 的 START 云游戏 start_token 已就绪")
         elif args.command == "license-activate":
             return _cmd_license_activate(args, settings)
         elif args.command == "license-status":
@@ -783,10 +910,48 @@ def main(argv: Sequence[str] | None = None) -> int:
             else:
                 extra = get_activity_extra(args.account, args.activity)
                 print(json.dumps(extra, ensure_ascii=False, indent=2) if extra else "{}")
+        elif args.command == "helper-renew":
+            from app.sessions.helper_renew import renew_helper_tickets
+
+            ok, detail, _ = renew_helper_tickets(args.account, settings)
+            print(("成功：" if ok else "失败：") + detail)
+            return 0 if ok else 1
+        elif args.command == "scan-roles":
+            return _cmd_scan_roles(args, settings)
+        elif args.command == "role-set":
+            from app.accounts import clear_default_role, save_default_role
+
+            if args.clear:
+                clear_default_role(args.account)
+                print(f"已清除账号 #{args.account} 默认角色")
+            else:
+                save_default_role(
+                    args.account,
+                    {
+                        "role_id": args.role_id,
+                        "role_name": args.role_name,
+                        "service_id": args.service_id,
+                        "service_name": args.service_name,
+                        "area_id": args.area_id,
+                        "area_name": args.area_name,
+                    },
+                )
+                print(f"已保存账号 #{args.account} 默认角色")
+            return 0
+        elif args.command == "role-show":
+            from app.accounts import get_default_role
+
+            role = get_default_role(args.account)
+            print(json.dumps(role, ensure_ascii=False, indent=2) if role else "未设置默认角色")
+            return 0
         elif args.command == "verify":
             return _cmd_verify(args)
         elif args.command == "run":
             return _cmd_run(args)
+        elif args.command == "daily-status":
+            return _cmd_daily_status(args)
+        elif args.command == "chronicle-partners":
+            return _cmd_chronicle_partners(args, settings)
         elif args.command == "records":
             return _cmd_records(args)
         elif args.command == "records-clear":

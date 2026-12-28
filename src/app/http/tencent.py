@@ -12,8 +12,21 @@ _OS_VERSION = "Android-34"
 # 道聚城 igw 网关与 AMS 活动平台（旧仓 urls.py 同源）
 DJC_IGW_BASE = "https://djcapp.game.qq.com/daoju/igw/main/"
 AMS_BASE = "https://comm.ams.game.qq.com/ams/ame/amesvr"
+ACI_ROLE_URL = "https://comm.aci.game.qq.com/main"
 # 余额查询：只读接口，旧仓用它判断道聚城鉴权是否有效
 DJC_BALANCE_SERVICE = "app.bean.balance"
+
+# 腾讯 DNF 业务的公开 AppID（业务标识，非密钥，无需自行申请）：
+# - DNF 助手 App 的 QQ 互联 client_id，扫码 OAuth 换取 openid/access_token
+# - DNF 官网 QQ Connect AppID，AMS/IDE 活动 Cookie 与 sAMSSourceAppId
+# - AMS 托管目标 QQ AppID，用于 sAMSTrusteeship=1 换取游戏侧 openid
+DNF_HELPER_APPID = "1105742785"
+DNF_QQ_CONNECT_APPID = "101491592"
+DNF_AMS_TARGET_APPID = "1107991855"
+# Milo/AMS SDK 在缺少 skey 时用来派生 g_tk 的默认串
+MOCK_G_TK_SKEY = "a1b2c3"
+# 托管登录态需要镜像到的腾讯游戏域
+AMS_COOKIE_DOMAINS = (".dnf.qq.com", ".game.qq.com", ".dzhu.qq.com")
 
 
 def make_device_id() -> str:
@@ -87,6 +100,30 @@ def build_headers(uin: str, skey: str, device_id: str) -> dict[str, str]:
 def build_djc_headers(openid: str, access_token: str, device_id: str) -> dict[str, str]:
     """构造道聚城 igw/amesvr 请求头（QC 登录态）。"""
     return _base_headers(device_id, build_djc_cookie(openid, access_token))
+
+
+def build_qc_cookie(
+    openid: str,
+    access_token: str,
+    *,
+    appid: str = DNF_QQ_CONNECT_APPID,
+) -> str:
+    """构造官网/AMS 的 QQ Connect 托管 Cookie（区别于道聚城 appid=1101958653）。"""
+    return (
+        f"acctype=qc; appid={appid}; openid={openid}; "
+        f"access_token={access_token};"
+    )
+
+
+def build_qc_headers(
+    openid: str,
+    access_token: str,
+    device_id: str,
+    *,
+    appid: str = DNF_QQ_CONNECT_APPID,
+) -> dict[str, str]:
+    """构造腾讯 AMS/IDE/ACI 请求头（QC 托管登录态，无 skey）。"""
+    return _base_headers(device_id, build_qc_cookie(openid, access_token, appid=appid))
 
 
 def calc_g_tk(skey: str) -> int:
@@ -218,13 +255,57 @@ def build_game_role_list_url(
 ) -> str:
     """DNF 角色信息与校验串查询 URL（uin/skey）。"""
     return (
-        "https://comm.aci.game.qq.com/main?game=dnf"
+        f"{ACI_ROLE_URL}?game=dnf"
         "&sCloudApiName=ams.gameattr.role"
         f"&tempArea={area_id}&tempAreaname={quote_plus(area_name)}"
         f"&area={service_id}&sAreaName={triple_quote(service_name)}"
         f"&sAMSTargetAppId=&platid=&partition="
         f"&callback={callback}&_={callback}"
     )
+
+
+def build_aci_trusteeship_url(
+    *,
+    area_id: str,
+    area_name: str,
+    service_id: str,
+    service_name: str,
+    callback: str,
+    openid: str,
+    access_token: str,
+    source_appid: str = DNF_QQ_CONNECT_APPID,
+    target_appid: str = DNF_AMS_TARGET_APPID,
+) -> str:
+    """DNF 角色信息与校验串查询 URL（QC/AMS 托管模式，无需 skey）。
+
+    带 ``sAMSTrusteeship=1`` 时由 AMS 服务端校验 ``sAMSAccessToken`` /
+    ``sAMSAppOpenId`` 并映射出游戏侧 openid；``openid/uin`` 由服务端按
+    ``<sAMSGameOpenId>`` 占位符替换，不依赖本地 QQ 主态登录态。
+    """
+    base = build_game_role_list_url(
+        area_id=area_id,
+        area_name=area_name,
+        service_id=service_id,
+        service_name=service_name,
+        callback=callback,
+    ).replace("&sAMSTargetAppId=&", f"&sAMSTargetAppId={target_appid}&")
+    from urllib.parse import urlencode
+
+    extra = urlencode(
+        {
+            "needGopenid": "1",
+            "isPreengage": "1",
+            "sAMSTrusteeship": "1",
+            "sAMSAcctype": "qq",
+            "sAMSAccessToken": access_token,
+            "sAMSAppOpenId": openid,
+            "sAMSSourceAppId": source_appid,
+            "openid": "<sAMSGameOpenId>",
+            "iUin": "<sAMSGameOpenId>",
+            "uin": "<sAMSGameOpenId>",
+        }
+    )
+    return f"{base}&{extra}"
 
 
 def build_ams_probe_url(activity_id: str, flow_id: str, device_id: str) -> str:

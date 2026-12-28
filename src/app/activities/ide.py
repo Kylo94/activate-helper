@@ -7,8 +7,9 @@ import uuid
 from typing import Any
 from urllib.parse import quote_plus
 
-from app.activities.errors import ActivityError
+from app.activities.errors import ActivityError, ErrorKind
 from app.http.client import HttpClient
+from app.http.qc_ams import AmsAuth, ide_extra_params, resolve_ams_auth
 from app.http.tencent import build_headers
 
 _IDE_URL = "https://comm.ams.game.qq.com/ide/"
@@ -158,6 +159,8 @@ class IdeClient:
         details: list[str] | None = None,
         cache_seconds: int = 600,
         trace: list[dict[str, Any]] | None = None,
+        openid: str = "",
+        access_token: str = "",
     ) -> None:
         self.http = http
         self.trace = trace
@@ -165,11 +168,27 @@ class IdeClient:
         self.act_url = act_url
         self.uin = uin
         self.skey = skey
+        self.openid = openid
+        self.access_token = access_token
         self.device_id = device_id
         self.details = details if details is not None else []
         self.desc_url = f"https://comm.ams.game.qq.com/ide/page/{activity_id}"
         self.cache_seconds = cache_seconds
         self._desc_cache: tuple[float, dict[str, Any]] | None = None
+
+    def _auth(self) -> AmsAuth:
+        """按 skey 优先、QC 托管降级的口径解析当前登录态。
+
+        QC Cookie 固定使用 DNF 官网 QQ Connect AppID（101491592），不读取
+        道聚城/助手的 appid，避免不同业务的票据域混用。
+        """
+        return resolve_ams_auth(
+            uin=self.uin,
+            skey=self.skey,
+            device_id=self.device_id,
+            openid=self.openid,
+            access_token=self.access_token,
+        )
 
     def desc(self) -> dict[str, Any]:
         now = time.time()
@@ -207,9 +226,15 @@ class IdeClient:
             "eas_url": double_quote_plus(eas_url),
             "eas_refer": double_quote_plus(eas_refer),
         }
-        if extra:
-            data.update(extra)
-        headers = build_headers(self.uin, self.skey, self.device_id)
+        auth = self._auth()
+        if not auth.ready:
+            raise ActivityError(
+                "缺少 QQ 主态 skey 或 QC 互联登录态，无法调用 IDE 活动接口",
+                kind=ErrorKind.LOGIN_INVALID,
+                details=self.details,
+            )
+        data = ide_extra_params(auth, {**data, **(extra or {})})
+        headers = auth.headers
         entry: dict[str, Any] | None = None
         if self.trace is not None:
             entry = {

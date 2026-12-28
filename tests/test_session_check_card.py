@@ -38,10 +38,10 @@ def test_channel_rows_are_short_and_independently_colored() -> None:
     rows = session_check_card.channel_rows(
         _result(qc=STATUS_INVALID, skey=STATUS_OK, helper=STATUS_UNKNOWN)
     )
-    assert [row[0] for row in rows] == ["skey", "qc", "helper"]
-    assert [row[1] for row in rows] == ["✅ 有效", "❌ 失效", "⚪ 未检测"]
-    assert [row[2] for row in rows] == ["text-positive", "text-negative", "ah-muted"]
-    assert [row[3] for row in rows] == ["skey 详情", "道聚城详情", "助手详情"]
+    assert [row[0] for row in rows] == ["qc", "helper", "skey"]
+    assert [row[1] for row in rows] == ["❌ 失效", "⚪ 未检测", "✅ 有效"]
+    assert [row[2] for row in rows] == ["text-negative", "ah-muted", "text-positive"]
+    assert [row[3] for row in rows] == ["道聚城详情", "助手详情", "skey 详情"]
 
 
 def test_summary_text_does_not_repeat_channel_details() -> None:
@@ -349,13 +349,13 @@ def test_channel_dots_order_states_and_all_seven() -> None:
     """工作台圆点：顺序固定、灰/绿/红三态，七个圆点始终全部展示。"""
     dots = session_check_card.channel_dots(_health(1, qc=STATUS_INVALID))
     assert [d[0] for d in dots] == [
-        "skey", "qc", "helper", "xinyue", "colg", "bbs", "start",
+        "qc", "helper", "skey", "start", "colg", "bbs", "xinyue",
     ]
     assert [d[1] for d in dots] == [
-        "主态", "道聚城", "助手", "心悦", "COLG", "DNF 论坛", "云游戏",
+        "道聚城", "助手", "主态", "云游戏", "COLG", "DNF 论坛", "心悦",
     ]
     assert [d[2] for d in dots] == [
-        "is-ok", "is-bad", "is-ok", "is-off", "is-off", "is-off", "is-off",
+        "is-bad", "is-ok", "is-ok", "is-off", "is-off", "is-off", "is-off",
     ]
 
     # 已登录过的渠道按探测结果着色；未登录的 COLG 仍占一个灰点
@@ -370,10 +370,10 @@ def test_channel_dots_order_states_and_all_seven() -> None:
     health.session = session
     dots = session_check_card.channel_dots(health)
     assert [d[0] for d in dots] == [
-        "skey", "qc", "helper", "xinyue", "colg", "bbs", "start",
+        "qc", "helper", "skey", "start", "colg", "bbs", "xinyue",
     ]
     assert [d[2] for d in dots] == [
-        "is-ok", "is-ok", "is-ok", "is-ok", "is-off", "is-ok", "is-bad",
+        "is-ok", "is-ok", "is-ok", "is-bad", "is-off", "is-ok", "is-ok",
     ]
     assert "检测通过" in session_check_card.dot_tooltip("论坛", "is-ok", "论坛已登录")
     assert "登录失效" in session_check_card.dot_tooltip("云游戏", "is-bad", "Token 失效")
@@ -421,7 +421,7 @@ def test_cache_roundtrip_keeps_optional_channel_states() -> None:
     assert restored.session.status_for("start") == STATUS_UNKNOWN
     dots = session_check_card.channel_dots(restored)
     assert [d[0] for d in dots] == [
-        "skey", "qc", "helper", "xinyue", "colg", "bbs", "start",
+        "qc", "helper", "skey", "start", "colg", "bbs", "xinyue",
     ]
     assert {d[0]: d[2] for d in dots}["colg"] == "is-bad"
 
@@ -439,7 +439,7 @@ def test_old_cache_without_optional_fields_shows_gray_optional_dots() -> None:
     assert restored is not None and restored.session is not None
     dots = session_check_card.channel_dots(restored)
     assert [d[0] for d in dots] == [
-        "skey", "qc", "helper", "xinyue", "colg", "bbs", "start",
+        "qc", "helper", "skey", "start", "colg", "bbs", "xinyue",
     ]
     assert {d[0]: d[2] for d in dots}["colg"] == "is-off"
 

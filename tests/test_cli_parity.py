@@ -111,11 +111,19 @@ def test_login_commands_match_service_layer() -> None:
     for fn in (
         "ui_services.do_qr_login",
         "ui_services.do_qc_login",
+        "ui_services.do_qc_import",
+        "ui_services.do_import_cookie",
+        "ui_services.do_helper_qr_login",
         "ui_services.do_bbs_login",
         "ui_services.do_xinyue_login",
         "ui_services.do_colg_login",
+        "ui_services.do_start_qr_login",
     ):
         assert fn in source, f"CLI 未复用公共登录逻辑：{fn}"
     assert "_collect_colg_qr_cookie" in source
     args = cli._build_parser().parse_args(["colg-login", "--account", "1", "--http"])
     assert args.http is True
+    helper = cli._build_parser().parse_args(["helper-login", "--account", "1"])
+    assert helper.timeout == 180
+    start = cli._build_parser().parse_args(["start-login", "--account", "1"])
+    assert start.timeout == 180

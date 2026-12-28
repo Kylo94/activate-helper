@@ -7,6 +7,7 @@ AMS IDE flow 换成任意 HTTP 请求（见 ``http_client.py``）。
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from app.activities import configured_ide as engine
@@ -54,7 +55,10 @@ class ConfiguredHttpActivity(Activity):
                     auths.add(str(req["auth"]))
         reqs: list[str] = []
         if "skey" in auths:
-            reqs.append("skey")
+            # 配置显式引用 {skey} 占位符（URL/参数/正文）时仍强依赖主态；
+            # 仅用于请求头时可按 skey 优先、QC 托管降级。
+            uses_placeholder = "{skey}" in json.dumps(config, ensure_ascii=False)
+            reqs.append("skey" if uses_placeholder else "skey|qc")
         if "milo" in auths:
             reqs.append("skey|qc")
         if auths & {"qc", "skey_qc", "djc_sign"}:

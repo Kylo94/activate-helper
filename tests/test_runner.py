@@ -456,12 +456,11 @@ def test_preflight_per_activity_does_not_block_skey_independent_activities(
     )
     settings = _settings()
     assert preflight_session(
-        account_id=1, settings=settings, activity_code="dnf_bind_phone", result=result
-    )
-    assert preflight_session(
         account_id=1, settings=settings, activity_code="xiaojiangyou", result=result
     )
     for code in (
+        "dnf_bind_phone",
+        "dnf_recall_guide",
         "djc_daily_sign",
         "dnf_bbs_signin",
         "dnf_chronicle",

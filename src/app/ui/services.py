@@ -138,12 +138,12 @@ def is_primary_channel(key: str) -> bool:
 
 
 # 渠道 → 需要的凭证键（全部非空才算就绪）。
-# 顺序即新手上手顺序：三个主码在前（QQ 主态 / 道聚城 / 助手），论坛与心悦后置
-# ——它们会在主态/道聚城登录成功后由 auto_fill_derived() 自动补齐，通常无需手动扫。
+# 顺序即新手上手优先级：道聚城、助手（必扫）在前，QQ 主态只剩少数活动需要；
+# 论坛与心悦为派生渠道（随主态/道聚城登录自动补齐），后置。
 LOGIN_CHANNELS: dict[str, tuple[str, ...]] = {
-    "qq": ("uin", "skey"),
     "djc": ("openid", "access_token"),
     "helper": ("helper_userId", "helper_token", "helper_roleId"),
+    "qq": ("uin", "skey"),
     "bbs": ("bbs_cookie",),
     "xinyue": ("xy_openid", "xy_token"),
     "start": ("start_token",),
@@ -158,15 +158,15 @@ CHANNEL_LABELS = {
 }
 # 每个渠道的用途说明：新手据此判断该扫哪个码，而不是面对一列抽象凭证名。
 CHANNEL_PURPOSES = {
-    "qq": "基础登录态，论坛签到等多数活动都依赖",
-    "djc": "道聚城票据，心悦凭证会随此次登录自动补齐",
-    "helper": "编年史、心悦周礼包等活动必需",
-    "bbs": "主态登录后自动补齐，一般无需手动扫",
-    "xinyue": "道聚城登录后自动补齐，一般无需手动扫",
-    "start": "START 云游戏活动，点「QQ 官方登录」扫码获取",
+    "djc": "必扫：聚豆签到、角色查询/绑定都依赖它；心悦凭证随此登录自动补齐",
+    "helper": "必扫（跑编年史时）：编年史、栏目订阅等助手活动必需，同时保存续期票据",
+    "qq": "低优先：仅小酱油、聚豆签到 p_tk、论坛派生等少数用途；多数活动已不依赖 skey",
+    "bbs": "派生：QQ 主态登录后自动补齐，一般无需手动扫",
+    "xinyue": "派生：道聚城登录后自动补齐，一般无需手动扫",
+    "start": "按需：仅 START 云游戏活动用，点「QQ 官方登录」扫码获取",
 }
 # 需要手动扫码的主渠道（界面主卡片按此顺序展示），论坛/心悦为派生渠道不计入。
-PRIMARY_QR_CHANNELS = ("qq", "djc", "helper")
+PRIMARY_QR_CHANNELS = ("djc", "helper", "qq")
 # 渠道行右侧直接显示可执行动作，避免只放「…」图标让人以为没有登录入口。
 CHANNEL_ACTION_LABELS = {
     "qq": "QQ 官方登录",
@@ -1523,6 +1523,38 @@ def do_start_token_import(account_id: int, token: Any, settings: Settings) -> st
     return value
 
 
+def do_start_qr_login(account_id: int, timeout: float, settings: Settings) -> str:
+    """CLI 入口：纯 HTTP QQ 扫码换取 START ``start_token``，二维码存当前目录。"""
+    from pathlib import Path
+
+    from app.sessions.start_login import (
+        build_start_session,
+        collect_start_token_http,
+        start_qr,
+    )
+
+    account = get_account(account_id)
+    if account is None:
+        raise ValueError("账号不存在")
+    session = build_start_session(trust_env=settings.helper_qr_trust_env)
+    try:
+        state = start_qr(session)
+        qr_path = Path.cwd() / "start_qr.png"
+        qr_path.write_bytes(state.png)
+        print(f"二维码已保存：{qr_path}")
+        print("请用手机 QQ 扫码并在手机上确认…")
+        token = collect_start_token_http(
+            session,
+            state,
+            expected_uin=account.uin,
+            timeout=timeout,
+            on_progress=lambda msg: print(f"  {msg}"),
+        )
+    finally:
+        session.close()
+    return do_start_token_import(account_id, token, settings)
+
+
 def auto_fill_derived(account_id: int, settings: Settings) -> dict[str, bool]:
     """登录成功后自动补齐可派生的渠道凭证。
 
@@ -1608,7 +1640,9 @@ def do_import_cookie(name: str, cookie: str, uin: str, settings: Settings) -> in
     resolved = uin or cookies.get("uin") or cookies.get("p_uin", "")
     if not resolved:
         raise ValueError("cookie 中未找到 uin，请手动填写")
-    return upsert_account_with_cookies(name=name, uin=resolved, cookies=cookies, settings=settings)
+    aid = upsert_account_with_cookies(name=name, uin=resolved, cookies=cookies, settings=settings)
+    auto_fill_derived(aid, settings)
+    return aid
 
 
 def do_password_login(
@@ -1779,6 +1813,38 @@ def do_helper_link_import(account_id: int, url: str, settings: Settings) -> list
     return sorted(imported)
 
 
+def do_helper_qr_login(account_id: int, timeout: float, settings: Settings) -> list[str]:
+    """CLI 入口：纯 HTTP QQ 扫码换取助手三件套，二维码存当前目录。"""
+    from pathlib import Path
+
+    from app.sessions.qq_http_qr import (
+        build_session,
+        collect_helper_tickets,
+        start_qr,
+    )
+
+    account = get_account(account_id)
+    if account is None:
+        raise ValueError("账号不存在")
+    session = build_session(trust_env=settings.helper_qr_trust_env)
+    try:
+        state = start_qr(session)
+        qr_path = Path.cwd() / "helper_qr.png"
+        qr_path.write_bytes(state.png)
+        print(f"二维码已保存：{qr_path}")
+        print("请用手机 QQ 扫码并在手机上确认…")
+        tickets = collect_helper_tickets(
+            session,
+            state,
+            expected_uin=account.uin,
+            timeout=timeout,
+            on_progress=lambda msg: print(f"  {msg}"),
+        )
+    finally:
+        session.close()
+    return do_helper_http_qr_import(account_id, tickets, settings)
+
+
 def do_helper_http_qr_import(account_id: int, tickets: Any, settings: Settings) -> list[str]:
     """把 HTTP 扫码拿到的助手凭证三件套写入账号。"""
     from app.http.tencent import qq_plain
@@ -1794,6 +1860,22 @@ def do_helper_http_qr_import(account_id: int, tickets: Any, settings: Settings) 
         raise ValueError(f"扫码属于 QQ {tickets.uin}，与当前账号 {account.uin} 不一致")
     for key, value in tickets.credentials.items():
         set_credential(account_id, key, value, settings)
+    # 持久化同一扫码得到的 QQ Connect 票据（仅写入助手专属键）：用于助手票据
+    # 静默续期。不能写通用 openid/access_token/appid —— 那是道聚城/官网的 QC
+    # 登录态，混入助手 AppID 的票据会把原有 QC 渠道覆盖成错误 AppID。
+    if tickets.oauth.get("openid") and tickets.oauth.get("access_token"):
+        from app.accounts import merge_cookies
+        from app.http.tencent import DNF_HELPER_APPID
+
+        merge_cookies(
+            account_id,
+            {
+                "helper_openid": tickets.oauth["openid"],
+                "helper_access_token": tickets.oauth["access_token"],
+                "helper_appid": tickets.oauth.get("appid") or DNF_HELPER_APPID,
+            },
+            settings,
+        )
     return sorted(tickets.credentials)
 
 

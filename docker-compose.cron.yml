@@ -52,7 +52,7 @@ services:
         --pull=always
         -v dnf-data:/data
         kylo94c/activate_helper:latest
-        uv run --no-sync python -m app.cli run --all
+        uv run --no-sync python -m app.cli run --all --catch-up
       TZ: "Asia/Shanghai"
 
 # 定时任务容器与准备步骤共用的数据卷
