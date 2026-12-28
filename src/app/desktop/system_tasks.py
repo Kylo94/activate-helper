@@ -48,7 +48,9 @@ SCHEDULE_HELP = """定时领取怎么工作
    源码环境 uv run python -m app.cli records --limit 10；
    打包版从命令行带参数运行 dnf-helper.exe records --limit 10。
 
-8. 点「取消」会删除系统里的这个任务，之后不再自动执行。
+8. 同一时间只保留一个每日任务（任务名 DnfHelperDailyClaim）；重复点「设置定时任务」
+   会覆盖原时间，不会注册多个。在「定时领取」页下方可查看当前任务并取消；点「取消」
+   会删除系统里的这个任务，之后不再自动执行。
 
 9. 没有启动器（源码 / Docker / Linux 无桌面）用同一套任务的命令行入口：
    uv run python -m app.cli schedule set --time 08:00
@@ -67,12 +69,16 @@ class TaskResult:
 
 @dataclass(frozen=True)
 class ScheduleInfo:
-    """只读查询到的定时领取状态（供 CLI status、 doctor 与说明展示）。"""
+    """只读查询到的定时领取状态（供 CLI status、doctor 与启动器列表展示）。"""
 
     enabled: bool
     hour: int | None = None
     minute: int | None = None
     detail: str = ""
+    # 任务详情（跨平台尽力解析，解析不到留空，界面降级展示）
+    next_run: str = ""
+    command: str = ""
+    state: str = ""
 
     @property
     def time_text(self) -> str:
@@ -292,17 +298,63 @@ def _parse_hhmm_from_text(text: str) -> tuple[int, int] | None:
     return None
 
 
+def _parse_hhmm_value(value: str) -> tuple[int, int] | None:
+    """解析字段值里的第一个 ``HH:MM`` 或 ``HH:MM:SS``。"""
+    match = re.search(r"(\d{1,2}):(\d{2})(?::\d{2})?", value or "")
+    if match is None:
+        return None
+    hour, minute = int(match.group(1)), int(match.group(2))
+    if 0 <= hour <= 23 and 0 <= minute <= 59:
+        return hour, minute
+    return None
+
+
+def _field_value(text: str, *labels: str) -> str:
+    """从 schtasks LIST 输出里按字段名取一行值（中英文标签均可）。"""
+    for label in labels:
+        match = re.search(
+            rf"^\s*{re.escape(label)}\s*[:：]\s*(.+?)\s*$", text, re.M
+        )
+        if match is None:
+            continue
+        value = match.group(1).strip()
+        if value and value.upper() not in {"N/A", "NA"}:
+            return value
+    return ""
+
+
 def _schedule_info_windows() -> ScheduleInfo:
     try:
-        result = _run("schtasks", "/Query", "/TN", TASK_NAME, "/FO", "LIST")
+        # /V 详细输出带「开始时间」「要运行的任务」「下次运行时间」；
+        # 极少数环境不支持 /V 时回退到精简 LIST。
+        result = _run("schtasks", "/Query", "/TN", TASK_NAME, "/FO", "LIST", "/V")
+        if result.returncode != 0:
+            result = _run("schtasks", "/Query", "/TN", TASK_NAME, "/FO", "LIST")
     except (OSError, subprocess.TimeoutExpired) as exc:
         return ScheduleInfo(False, detail=f"查询计划任务失败：{exc}")
     if result.returncode != 0:
         return ScheduleInfo(False, detail="未设置计划任务")
-    parsed = _parse_hhmm_from_text(result.stdout)
+    text = result.stdout or ""
+    next_run = _field_value(text, "下次运行时间", "Next Run Time")
+    command = _field_value(text, "要运行的任务", "Task To Run")
+    state = _field_value(text, "计划任务状态", "Scheduled Task State") or _field_value(
+        text, "状态", "Status"
+    )
+    # 开始时间才是「设定时间」；禁用或等待中的任务下次运行时间可能是 N/A
+    parsed = (
+        _parse_hhmm_value(_field_value(text, "开始时间", "Start Time"))
+        or _parse_hhmm_value(next_run)
+        or _parse_hhmm_from_text(text)
+    )
     if parsed is None:
-        return ScheduleInfo(True, detail="已设置（具体时间请查看任务计划程序）")
-    return ScheduleInfo(True, hour=parsed[0], minute=parsed[1])
+        return ScheduleInfo(
+            True, detail="已设置（具体时间请查看任务计划程序）",
+            next_run=next_run, command=command, state=state,
+        )
+    return ScheduleInfo(
+        True, parsed[0], parsed[1],
+        next_run=next_run, command=command, state=state,
+    )
 
 
 def _read_plist_time(content: str) -> tuple[int, int] | None:

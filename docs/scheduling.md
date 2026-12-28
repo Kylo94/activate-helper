@@ -4,7 +4,7 @@
 按你的运行环境选一种即可。两者都基于同一个 CLI 命令 `run --all --catch-up`（执行所有账号的启用活动；今天尚未成功执行过才补跑一次，同一天去重），
 因此登录态、运行记录、活动开关的语义与手动执行完全一致。可用 `daily-status` 查看最近 3 天执行记录与今天是否待补跑。
 
-> GitHub Actions 定时形态已暂移除，后续会重新设计；当前保留桌面启动器「定时领取」、CLI 内置 `schedule`、宿主机 cron / systemd 与 Docker ofelia 几种。打包版双击启动器后在左侧「计划任务 → 定时领取 / 启动选项」可直接设置每日执行时间与开机自启；没有启动器（源码运行、Docker、Linux 无桌面）直接用 `schedule` 命令，无需手写 crontab。
+> GitHub Actions 定时形态已暂移除，后续会重新设计；当前保留桌面启动器「定时领取」、CLI 内置 `schedule`、宿主机 cron / systemd 与 Docker ofelia 几种。打包版双击启动器后在左侧「计划任务 → 定时领取 / 启动选项」可直接设置每日执行时间与开机自启；定时领取页会显示当前是否已设置、下次执行时间与已设置的任务列表，并可在列表中取消；同一时间只保留一个每日任务（任务名 `DnfHelperDailyClaim`），重复设置会覆盖原时间。没有启动器（源码运行、Docker、Linux 无桌面）直接用 `schedule` 命令，无需手写 crontab。
 
 > 无论哪种方式，都先确认两件事：
 > 1. 已用 `qr-login` / `import-cookie` 导入登录态，且 `activity-enable` 启用了目标活动；

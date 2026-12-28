@@ -520,6 +520,10 @@ class Launcher:
         self._status = tk.StringVar(value="就绪")
         self._hour = tk.StringVar(value=str(system_tasks.DEFAULT_HOUR))
         self._minute = tk.StringVar(value=str(system_tasks.DEFAULT_MINUTE))
+        # 定时领取页：状态行 + 当前系统任务列表（支持取消）
+        self._schedule_state = tk.StringVar(value="当前状态：正在查询定时任务…")
+        self._schedule_list_area: tk.Frame | None = None
+        self._schedule_info: system_tasks.ScheduleInfo | None = None
         self._autostart = tk.BooleanVar(value=system_tasks.autostart_enabled())
         self._info = tk.StringVar(value="")
         self._browser_action_text = tk.StringVar(value="")
@@ -599,6 +603,7 @@ class Launcher:
         self._build_widgets()
         self._poll_queue()
         self._refresh_environment_async()
+        self._refresh_schedule_async()
         self._check_updates_async()
         self._refresh_license_async()
 
@@ -886,10 +891,26 @@ class Launcher:
             time_row, text="取消", command=self._remove_schedule,
             variant="secondary", width=72,
         ).pack(side=tk.RIGHT)
-        hint_row = tk.Frame(schedule, background=_COLOR_CARD)
-        hint_row.pack(fill=tk.X, pady=(12, 0))
         tk.Label(
-            hint_row, text="由系统计划任务执行，不依赖本面板；详细说明见「说明」。",
+            schedule, textvariable=self._schedule_state, background=_COLOR_CARD,
+            foreground=_COLOR_TEXT, font=_font(10, "bold"), anchor=tk.W,
+        ).pack(fill=tk.X, pady=(12, 0))
+        list_head = tk.Frame(schedule, background=_COLOR_CARD)
+        list_head.pack(fill=tk.X, pady=(8, 2))
+        tk.Label(
+            list_head, text="已设置的定时任务（只保留一个每日任务）",
+            background=_COLOR_CARD, foreground=_COLOR_MUTED, font=_font(8), anchor=tk.W,
+        ).pack(side=tk.LEFT)
+        _RoundButton(
+            list_head, text="刷新", command=self._refresh_schedule_async,
+            variant="ghost", width=56,
+        ).pack(side=tk.RIGHT)
+        self._schedule_list_area = tk.Frame(schedule, background=_COLOR_CARD)
+        self._schedule_list_area.pack(fill=tk.X)
+        hint_row = tk.Frame(schedule, background=_COLOR_CARD)
+        hint_row.pack(fill=tk.X, pady=(10, 0))
+        tk.Label(
+            hint_row, text="由系统计划任务执行，不依赖本面板；重复设置会覆盖原时间。",
             background=_COLOR_CARD, foreground=_COLOR_MUTED, font=_font(9), anchor=tk.W,
         ).pack(side=tk.LEFT, fill=tk.X, expand=True)
         _RoundButton(
@@ -1054,6 +1075,9 @@ class Launcher:
         # 授权状态可能已被 Web 端或其它进程更新，进入授权页时重新读取。
         if key == "license":
             self._refresh_license_async()
+        # 定时任务可能在任务计划程序里被外部改动，进入定时领取页时重新查询。
+        if key == "schedule":
+            self._refresh_schedule_async()
 
     # ---- 队列与线程 ----
 
@@ -1127,7 +1151,20 @@ class Launcher:
                     self._refresh_environment_async()
                 elif kind == "task":
                     self._status.set(payload.message)
-                    messagebox.showinfo("定时任务", payload.message)
+                    # 设置/取消后立刻重查系统任务，刷新状态行与下方任务列表
+                    self._refresh_schedule_async()
+                    if payload.ok:
+                        messagebox.showinfo("定时任务", payload.message)
+                    else:
+                        messagebox.showerror("定时任务", payload.message)
+                elif kind == "schedule":
+                    if isinstance(payload, system_tasks.ScheduleInfo):
+                        self._schedule_info = payload
+                    else:
+                        self._schedule_info = system_tasks.ScheduleInfo(
+                            False, detail=getattr(payload, "message", "查询定时任务失败")
+                        )
+                    self._render_schedule(self._schedule_info)
                 elif kind == "service":
                     self._service_starting = False
                     self._status.set(payload.message)
@@ -1627,7 +1664,69 @@ class Launcher:
         self._run_in_thread(lambda: system_tasks.schedule_daily(hour, minute), "task")
 
     def _remove_schedule(self) -> None:
+        info = self._schedule_info
+        if info is not None and not info.enabled:
+            messagebox.showinfo("定时任务", "当前没有设置定时任务")
+            return
         self._run_in_thread(system_tasks.remove_schedule, "task")
+
+    def _refresh_schedule_async(self) -> None:
+        """后台查询系统定时任务，结果回到主线程绘制定时领取页状态与列表。"""
+        self._run_in_thread(system_tasks.schedule_info, "schedule")
+
+    def _render_schedule(self, info: system_tasks.ScheduleInfo) -> None:
+        """将系统查询结果绘制为状态行 + 已设置任务列表（行内可取消）。"""
+        if info.enabled:
+            when = f"每天 {info.time_text}" if info.time_text else (info.detail or "已设置")
+            suffix = f"，下次执行 {info.next_run}" if info.next_run else ""
+            self._schedule_state.set(f"● 当前状态：已开启（{when}{suffix}）")
+        else:
+            self._schedule_state.set("○ 当前状态：未设置（到点不会自动领取）")
+        area = self._schedule_list_area
+        if area is None:
+            return
+        try:
+            children = area.winfo_children()
+        except tk.TclError:
+            return
+        for child in children:
+            child.destroy()
+        if not info.enabled:
+            tk.Label(
+                area, text="尚未设置定时任务，设置后会在这里显示。",
+                background=_COLOR_CARD, foreground=_COLOR_MUTED, font=_font(9), anchor=tk.W,
+            ).pack(fill=tk.X, pady=(2, 0))
+            return
+        row = tk.Frame(
+            area, background=_COLOR_CARD,
+            highlightbackground=_COLOR_BORDER, highlightthickness=1, bd=0,
+        )
+        row.pack(fill=tk.X, pady=(2, 0))
+        texts = tk.Frame(row, background=_COLOR_CARD)
+        texts.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(10, 6), pady=7)
+        when = f"每天 {info.time_text}" if info.time_text else (info.detail or "已设置")
+        title = f"{system_tasks.TASK_NAME} · {when}"
+        if info.state:
+            title += f" · {info.state}"
+        tk.Label(
+            texts, text=title, background=_COLOR_CARD, foreground=_COLOR_TEXT,
+            font=_font(9, "bold"), anchor=tk.W,
+        ).pack(fill=tk.X)
+        if info.next_run:
+            tk.Label(
+                texts, text=f"下次执行：{info.next_run}", background=_COLOR_CARD,
+                foreground=_COLOR_MUTED, font=_font(8), anchor=tk.W,
+            ).pack(fill=tk.X, pady=(2, 0))
+        command = info.command or system_tasks.schedule_command()
+        tk.Label(
+            texts, text=f"执行命令：{command}", background=_COLOR_CARD,
+            foreground=_COLOR_MUTED, font=_font(8), anchor=tk.W, justify=tk.LEFT,
+            wraplength=360,
+        ).pack(fill=tk.X, pady=(2, 0))
+        _RoundButton(
+            row, text="取消任务", command=self._remove_schedule,
+            variant="secondary", width=78,
+        ).pack(side=tk.RIGHT, padx=(0, 8))
 
     # ---- 统一弹窗与更新历史 ----
 

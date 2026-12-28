@@ -458,6 +458,7 @@ def test_window_size_tall_enough_and_resize_disabled() -> None:
 def test_all_sidebar_nav_items_visible(monkeypatch: pytest.MonkeyPatch) -> None:
     """侧栏底部「最近更新」卡片不能把「浏览器内核」等导航入口挤出可视区。"""
     monkeypatch.setattr(launcher.Launcher, "_refresh_environment_async", lambda self: None)
+    monkeypatch.setattr(launcher.Launcher, "_refresh_schedule_async", lambda self: None)
     monkeypatch.setattr(launcher.Launcher, "_check_updates_async", lambda self: None)
     win = launcher.Launcher()
     try:
@@ -571,6 +572,48 @@ def test_schedule_command_contains_run_all(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(system_tasks, "_executable", lambda: Path("/exe/dnf-helper.exe"))
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     assert "run --all" in system_tasks.schedule_command()
+
+
+def test_launcher_schedule_page_lists_current_task_with_cancel() -> None:
+    """定时领取页要显示当前是否已设置以及任务列表，并允许在列表内取消。"""
+    import inspect
+
+    build = inspect.getsource(launcher.Launcher._build_widgets)
+    assert "_schedule_state" in build
+    assert "_schedule_list_area" in build
+    assert "已设置的定时任务" in build
+
+    render = inspect.getsource(launcher.Launcher._render_schedule)
+    assert "system_tasks.TASK_NAME" in render
+    assert "下次执行" in render
+    assert "执行命令" in render
+    assert "取消任务" in render
+    assert "self._remove_schedule" in render
+    assert "尚未设置定时任务" in render
+
+    # 进入定时领取页重新查询系统任务；设置/取消完成后同样刷新列表
+    select = inspect.getsource(launcher.Launcher._select_page)
+    assert 'if key == "schedule":' in select
+    assert "_refresh_schedule_async()" in select
+    poll = inspect.getsource(launcher.Launcher._poll_queue)
+    assert 'kind == "schedule"' in poll
+    assert poll.count("self._refresh_schedule_async()") >= 1
+    assert "self._refresh_schedule_async()" in inspect.getsource(launcher.Launcher.__init__)
+
+
+def test_launcher_remove_schedule_noop_when_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    """未设置时点取消只提示，不再调用系统删除命令弹失败框。"""
+    obj = object.__new__(launcher.Launcher)
+    obj._schedule_info = system_tasks.ScheduleInfo(False, detail="未设置")
+    infos: list[str] = []
+    started: list[tuple[object, str]] = []
+    monkeypatch.setattr(
+        launcher.messagebox, "showinfo", lambda _title, msg: infos.append(msg)
+    )
+    obj._run_in_thread = lambda action, kind: started.append((action, kind))
+    launcher.Launcher._remove_schedule(obj)
+    assert started == []
+    assert infos and "没有设置定时任务" in infos[0]
 
 
 # ---- 开机自启 ----

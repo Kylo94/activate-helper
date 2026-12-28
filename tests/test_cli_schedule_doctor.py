@@ -86,6 +86,46 @@ def test_schedule_info_windows_parses_schtasks(monkeypatch: pytest.MonkeyPatch) 
     assert info.time_text == "08:30"
 
 
+def test_schedule_info_windows_parses_task_details(monkeypatch: pytest.MonkeyPatch) -> None:
+    """详细查询要能拿到任务名里的下次执行、命令与启用状态，供启动器任务列表展示。"""
+    monkeypatch.setattr(sys, "platform", "win32")
+    output = (
+        "文件夹: \\\n主机名: PC\n任务名: DnfHelperDailyClaim\n"
+        "下次运行时间: 2026/12/29 23:00:00\n状态: 就绪\n"
+        '要运行的任务: "D:////dnf-helper.exe" run --all --catch-up\n'
+        "计划任务状态: 已启用\n\n计划: 每天\n开始时间: 23:00:00\n"
+    )
+    commands: list[list[str]] = []
+
+    def fake_run(*args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        commands.append([str(arg) for arg in args])
+        return subprocess.CompletedProcess(list(args), 0, output, "")
+
+    monkeypatch.setattr(system_tasks, "_run", fake_run)
+    info = system_tasks.schedule_info()
+    assert info.enabled is True
+    assert info.time_text == "23:00"
+    assert info.next_run == "2026/12/29 23:00:00"
+    assert "run --all --catch-up" in info.command
+    assert info.state == "已启用"
+    assert "/V" in commands[0]
+
+    # 任务被禁用且没有下次运行时间时，仍应解析出设定时间与状态
+    disabled = output.replace("下次运行时间: 2026/12/29 23:00:00", "下次运行时间: N/A").replace(
+        "计划任务状态: 已启用", "计划任务状态: 已禁用"
+    )
+    monkeypatch.setattr(
+        system_tasks,
+        "_run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(list(args), 0, disabled, ""),
+    )
+    info = system_tasks.schedule_info()
+    assert info.enabled is True
+    assert info.time_text == "23:00"
+    assert info.next_run == ""
+    assert info.state == "已禁用"
+
+
 # ---- CLI schedule / doctor ----
 
 

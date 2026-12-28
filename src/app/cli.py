@@ -499,7 +499,10 @@ def _cmd_schedule(args: argparse.Namespace) -> int:
             if info.time_text
             else info.detail
         )
-        print(f"定时领取：已开启（{when}）")
+        line = f"定时领取：已开启（{when}）"
+        if info.next_run:
+            line += f"，下次执行：{info.next_run}"
+        print(line)
     else:
         detail = f"（{info.detail}）" if info.detail else ""
         print(
