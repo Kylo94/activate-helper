@@ -9,7 +9,7 @@
 | 标签 | 用途 |
 | --- | --- |
 | `kylo94c/activate_helper:latest` | Compose 默认拉取，始终指向最近一次成功构建 |
-| `kylo94c/activate_helper:X.Y.Z` | 固定版本，回滚或复现时改用此标签（如 `6.1.0`） |
+| `kylo94c/activate_helper:X.Y.Z` | 固定版本，回滚或复现时改用此标签（如 `6.2.0`） |
 
 前置条件：仓库 Settings → Secrets and variables → Actions 配置 `DOCKERHUB_USERNAME`（用户名）与 `DOCKERHUB_TOKEN`（Access Token，勿用账号密码）。tag 版本必须与 `pyproject.toml` 的 `version` 一致，否则 workflow 主动失败；手动触发（workflow_dispatch）按当前 pyproject 版本构建推送。
 
@@ -32,7 +32,7 @@ docker compose up -d
 | Linux x64 | `ubuntu-22.04` | `dnf-helper-<版本>-linux-x64` |
 | macOS arm64 | `macos-15` | `dnf-helper-<版本>-macos-arm64.zip`（内含 `.app`） |
 
-产物文件名会带上版本号（如 `dnf-helper-6.1.0-windows-x64.exe`），下载后能直接分辨版本；包内可执行文件仍叫 `dnf-helper` / `dnf-helper.exe` / `dnf-helper.app`，不随版本变化。构建前会由 `packaging/render_icon.py` 重新生成图标资源。
+产物文件名会带上版本号（如 `dnf-helper-6.2.0-windows-x64.exe`），下载后能直接分辨版本；包内可执行文件仍叫 `dnf-helper` / `dnf-helper.exe` / `dnf-helper.app`，不随版本变化。构建前会由 `packaging/render_icon.py` 重新生成图标资源。
 
 - **全部精简打包**：Windows / Linux 是 PyInstaller 单文件，macOS 是 `.app` 应用包（均为 `packaging/dnf-helper.spec` 产出，macOS 再由 `packaging/build_app.py` 压成 zip）。所有包都**不含 Playwright 驱动与浏览器内核**；需要浏览器能力时，在客户端启动器的「诊断 → 管理内核」页**手动点击「下载独立内核」**：从授权服务器免费拉取对应平台的 Playwright 驱动（Python 包 + 同步 API 所需的 greenlet 扩展 + node + cli.js，约 40–52MB）到 `~/.dnf-helper/playwright-runtime/`，随后优先复用系统已装的 Google Chrome / Microsoft Edge（Playwright 通过 `channel` 驱动，无需再下内核）；没有系统浏览器才下载 Chromium（约 136–184MB，不再附带 Headless Shell，无头扫码使用 Chromium 新无头模式）。
 - 下载的内核统一放在用户数据目录 `~/.dnf-helper/browsers/`；旧版 `.local-browsers` 或 exe 同级旧 `browsers/` 中已有的内核会自动迁移复用，启动时只在真正下载内核时才按需创建目录，不再在 exe 同级自动生成 `browsers/`。日常扫码领取完全不需要内核。
@@ -56,16 +56,16 @@ Release 还附带 `SHA256SUMS.txt`，下载后可核对完整性。tag 版本必
 打包版无需 Python 或 uv，下载后直接运行：
 
 ```bash
-# 以下以 6.1.0 为例，实际文件名中的版本号与下载的 Release 版本一致。
+# 以下以 6.2.0 为例，实际文件名中的版本号与下载的 Release 版本一致。
 
 # Linux（裸可执行文件）
-chmod +x dnf-helper-6.1.0-linux-x64
-./dnf-helper-6.1.0-linux-x64 --help
-./dnf-helper-6.1.0-linux-x64 ui
+chmod +x dnf-helper-6.2.0-linux-x64
+./dnf-helper-6.2.0-linux-x64 --help
+./dnf-helper-6.2.0-linux-x64 ui
 
 # Windows（PowerShell）
-.\dnf-helper-6.1.0-windows-x64.exe --help
-.\dnf-helper-6.1.0-windows-x64.exe ui
+.\dnf-helper-6.2.0-windows-x64.exe --help
+.\dnf-helper-6.2.0-windows-x64.exe ui
 
 # macOS（zip 解压得到 dnf-helper.app，双击即可；命令行走包内可执行文件）
 ./dnf-helper.app/Contents/MacOS/dnf-helper --help
@@ -203,7 +203,7 @@ uv run pyinstaller --noconfirm --clean \
 
 **每次改动后的固定动作（2026-12-27 约定）**：改代码 → 按规则递增版本并用 `make version-sync` 同步声明与 CHANGELOG → 提交推送 `master` → 补丁版本直接发布热更新包；整包版本打 `vX.Y.0` tag 推送触发打包与镜像。发布动作无需再向用户确认。
 
-发布 workflow 在 `.github/workflows/release.yml`，Docker workflow 在 `.github/workflows/docker.yml`，两者都只由整包 tag（`v[0-9]+.[0-9]+.0`，如 `v6.1.0`）触发，补丁版本 tag 不会触发整包打包或镜像构建；也都支持在 Actions 页面手动触发（`workflow_dispatch`，按 `pyproject.toml` 当前版本构建并发布，用于需要临时重打整包的场景）；日常 push 不会发 Release 或推镜像。
+发布 workflow 在 `.github/workflows/release.yml`，Docker workflow 在 `.github/workflows/docker.yml`，两者都只由整包 tag（`v[0-9]+.[0-9]+.0`，如 `v6.2.0`）触发，补丁版本 tag 不会触发整包打包或镜像构建；也都支持在 Actions 页面手动触发（`workflow_dispatch`，按 `pyproject.toml` 当前版本构建并发布，用于需要临时重打整包的场景）；日常 push 不会发 Release 或推镜像。
 
 ## 版本号同步
 

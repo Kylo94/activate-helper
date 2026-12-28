@@ -62,6 +62,8 @@ def test_release_version_is_refused() -> None:
 
 def test_dry_run_does_not_touch_network(monkeypatch: pytest.MonkeyPatch) -> None:
     mod = _load()
+    # 与当前项目版本解耦：整包基线版本（补丁位为 0）会被发布脚本拒绝
+    monkeypatch.setattr(mod, "read_version", lambda: "6.1.23")  # type: ignore[assignment]
 
     def fail(*_args: object, **_kwargs: object) -> None:
         raise AssertionError("dry-run 不应调用 ssh/scp")
