@@ -116,6 +116,92 @@ def test_notify_credential_updated_refreshes_and_notifies(
     assert notices == [("助手凭证已回填", "positive")]
 
 
+def test_notify_credential_updated_marshals_lan_thread_to_ui_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """局域网回填线程调用通知时必须切回主 UI 循环并补齐请求上下文。"""
+    import asyncio
+    import threading
+    import time
+
+    from nicegui import storage, ui
+
+    from app.ui import state
+
+    loop = asyncio.new_event_loop()
+    ready = threading.Event()
+    thread_ids: dict[str, int] = {}
+
+    def run_loop() -> None:
+        asyncio.set_event_loop(loop)
+        thread_ids["loop"] = threading.get_ident()
+        ready.set()
+        loop.run_forever()
+
+    worker = threading.Thread(target=run_loop, daemon=True)
+    worker.start()
+    assert ready.wait(2)
+
+    invoked: list[tuple[int, object]] = []
+
+    def fake_safe_invoke(fn: object) -> None:
+        invoked.append((threading.get_ident(), storage.request_contextvar.get()))
+        fn()  # type: ignore[operator]
+
+    client = SimpleNamespace(
+        is_deleted=False, request="req-context", safe_invoke=fake_safe_invoke
+    )
+    refreshes: list[int] = []
+    monkeypatch.setattr(state.Client, "instances", {"cid": client})
+    monkeypatch.setattr(state, "_LISTENERS", {"cid": [lambda: None]})
+    monkeypatch.setattr(
+        state, "notify_account_changed", lambda: refreshes.append(threading.get_ident())
+    )
+    monkeypatch.setattr(ui, "notify", lambda msg, **kwargs: None)
+    state.set_ui_loop(loop)
+    try:
+        state.notify_credential_updated("助手凭证已回填")
+        deadline = time.time() + 2
+        while time.time() < deadline and not invoked:
+            time.sleep(0.01)
+        assert invoked, "跨线程通知未送达主 UI 循环"
+        assert refreshes == [thread_ids["loop"]]
+        assert invoked[0][0] == thread_ids["loop"]
+        assert invoked[0][1] == "req-context"
+    finally:
+        state.set_ui_loop(None)
+        loop.call_soon_threadsafe(loop.stop)
+        worker.join(2)
+        loop.close()
+
+
+def test_notify_relay_submitted_dispatches_account_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """回填成功事件把账号 id 投递给已订阅的回填弹窗。"""
+    from app.ui import state
+
+    received: list[int] = []
+    client = SimpleNamespace(is_deleted=False, request=None, safe_invoke=lambda fn: fn())
+    monkeypatch.setattr(state.Client, "instances", {"cid": client})
+    monkeypatch.setattr(state, "_RELAY_LISTENERS", {"cid": [received.append]})
+    state.notify_relay_submitted(7)
+    assert received == [7]
+
+
+def test_relay_dialog_closes_on_relay_done_event() -> None:
+    """扫码回填弹窗必须订阅回填成功事件并自动关闭（无需手动刷新页面）。"""
+    from app.ui.pages import accounts_page
+
+    source = Path(accounts_page.__file__).read_text(encoding="utf-8")
+    start = source.index("def open_relay_dialog")
+    end = source.index("# ---------- 二维码投屏 ----------", start)
+    block = source[start:end]
+    assert "state.subscribe_relay_done(on_relay_done)" in block
+    assert "dlg.close()" in block
+    assert "state.unsubscribe_relay_done" in block
+
+
 def test_qr_session_initial_state() -> None:
     session = services.QrSession(timeout=1)
     image, age = session.get_qr()

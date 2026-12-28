@@ -46,6 +46,8 @@ from app.http.tencent import (
     app_version,
     build_balance_url,
     build_djc_headers,
+    build_game_role_list_url,
+    build_headers,
     calc_g_tk,
     is_valid_device_id,
     make_device_id,
@@ -421,7 +423,59 @@ def _check_skey(
     # 探测活动本身结束/维护，不能用来判断 skey —— 归为无法判定而非失效。
     if ret in ("300", "301", "302") or "结束" in msg or "维护" in msg:
         return STATUS_UNKNOWN, f"探测活动不可用（ret={ret} {msg}），需更换探测桩", cookie_names
+    # 探测桩（绑定手机活动）要求账号绑定大区：未绑定大区/角色的账号会返回
+    # 99998「请刷新页面，先绑定大区」，但 skey 本身可能是有效的。改用 ACI
+    # 角色查询接口（只读、无绑定大区前提）二次确认，避免界面永久卡「待验证」。
+    if ret in ("99998", "-9998") or "绑定大区" in msg or "绑定角色" in msg:
+        aci_status, aci_detail = _check_skey_via_aci(http, uin, skey, device_id)
+        if aci_status != STATUS_UNKNOWN:
+            return aci_status, aci_detail, cookie_names
     return STATUS_UNKNOWN, f"无法判定（ret={ret} {msg}）".strip(), cookie_names
+
+
+def _check_skey_via_aci(
+    http: HttpClient,
+    uin: str,
+    skey: str,
+    device_id: str,
+) -> tuple[str, str]:
+    """用 ACI 角色查询接口确认 skey 是否有效（只读；不要求账号已绑定大区）。
+
+    固定查询「广东 / 广东一区」：有效 skey 返回 retCode=0（无角色也是成功），
+    无效 skey 返回 retCode=-1001/「查询失败或未登录」。响应正文是 GBK，
+    需显式按 GBK 解码才能识别「未登录」等中文文案。
+    """
+    from app.services.role_scanner import _parse_js_object
+
+    callback = f"cb{int(time.time() * 1000)}{random.randint(0, 9999)}"
+    url = build_game_role_list_url(
+        area_id="21",
+        area_name="广东",
+        service_id="1",
+        service_name="广东一区",
+        callback=callback,
+    )
+    try:
+        text = http.get_text(
+            url,
+            headers=build_headers(uin, skey, device_id),
+            encoding="gbk",
+        )
+    except HttpError as exc:
+        return STATUS_UNKNOWN, f"无法判定（ACI 角色查询网络异常：{exc}）"
+    obj = _parse_js_object(text)
+    if not obj:
+        return STATUS_UNKNOWN, "无法判定（ACI 角色查询响应无法解析）"
+    ret_code = str(obj.get("retCode", "")).strip()
+    msg = str(obj.get("msg") or "").strip()
+    if ret_code == "0":
+        return STATUS_OK, "登录态有效（ACI 角色查询通过）"
+    if ret_code in ("-1001", "-1019") and ("未登录" in msg or "登录" in msg):
+        return (
+            STATUS_INVALID,
+            "登录态已失效（ACI 角色查询未登录），请重新获取 skey",
+        )
+    return STATUS_UNKNOWN, f"无法判定（ACI 角色查询 retCode={ret_code} {msg}）".strip()
 
 
 def _check_helper(

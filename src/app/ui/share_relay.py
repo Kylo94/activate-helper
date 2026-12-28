@@ -360,7 +360,8 @@ def submit_relay_payload(body: Any, settings: Settings) -> tuple[dict[str, Any],
         return {"ok": False, "error": str(exc)}, 400
     for key, value in imported.items():
         services.set_credential_value(account_id, key, value, settings)
-    # 手机端提交后，PC 端无需手动刷新即可看到渠道状态变化
+    # 手机端提交后，电脑端回填弹窗自动关闭、页面自动刷新登录态并提示
+    state.notify_relay_submitted(account_id)
     state.notify_credential_updated("助手凭证已回填，页面已自动刷新")
     return {"ok": True, "keys": sorted(imported)}, 200
 

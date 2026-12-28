@@ -1819,12 +1819,26 @@ def render(settings: Settings) -> None:
             return
         account = next((a.name for a in list_accounts() if a.id == aid), f"#{aid}")
         url = share_relay.build_relay_url(aid, settings)
+        client_id = context.client.id
+        closed = {"done": False}
+
+        def on_relay_done(done_account: int) -> None:
+            # 手机端提交成功后自动收起弹窗（页面刷新与提示由全局通知完成）
+            if done_account != aid or closed["done"]:
+                return
+            closed["done"] = True
+            dlg.close()
+
+        def on_close() -> None:
+            closed["done"] = True
+            state.unsubscribe_relay_done(client_id, on_relay_done)
+
         with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:420px"):
             ui.label("扫码回填助手凭证").classes("ah-title q-mb-sm")
             ui.label(f"账号：{account}").classes("ah-muted text-caption")
             ui.label(
                 "手机扫码打开页面 → 第 1 步打开助手分享链接 → 第 2 步粘贴链接提交，"
-                "凭证自动写入当前账号。二维码 30 分钟内有效。"
+                "凭证自动写入当前账号并刷新登录态，本弹窗会自动关闭。二维码 30 分钟内有效。"
             ).classes("ah-muted text-caption")
             ui.html(share_relay.qrcode_svg(url)).classes("self-center q-my-sm").style(
                 "width:240px;height:240px"
@@ -1843,6 +1857,8 @@ def render(settings: Settings) -> None:
                 ).classes("text-caption text-warning")
             with ui.row().classes("w-full justify-end q-mt-md"):
                 ui.button("关闭", on_click=dlg.close).classes("ah-btn").props("flat")
+        dlg.on("close", on_close)
+        state.subscribe_relay_done(on_relay_done)
         dlg.open()
 
     # ---------- 二维码投屏 ----------

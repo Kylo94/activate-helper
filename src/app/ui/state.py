@@ -14,12 +14,15 @@ NiceGUI 每个客户端连接都会重建页面，因此账号选择存 ``app.st
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import Callable, Iterable
+from typing import Any
 
 from nicegui import app, context
 from nicegui.client import Client
+from nicegui.storage import request_contextvar
 
 from app.accounts import (
     default_config_account_id,
@@ -38,6 +41,18 @@ _LISTENERS: dict[str, list[Callable[[], None]]] = {}
 # 登录态专用订阅：检测结果变化时只刷新显示（工作台总览/顶部状态灯/账号页标记），
 # 不触发账号页完整的 sync_selected（那会重新拉凭证并自动复检，形成循环）。
 _SESSION_LISTENERS: dict[str, list[Callable[[], None]]] = {}
+# 扫码回填成功订阅（签名为 (account_id) -> None）：账号页回填弹窗据此自动关闭。
+_RELAY_LISTENERS: dict[str, list[Callable[[int], None]]] = {}
+# 主 UI 事件循环：由 Web UI 启动钩子写入。局域网回填小监听运行在独立线程，
+# 跨线程通知必须先切回该循环，并在每个客户端上下文补齐请求上下文，
+# 否则 NiceGUI 的 app.storage.user 会报 "can only be used within a UI context"。
+_UI_LOOP: asyncio.AbstractEventLoop | None = None
+
+
+def set_ui_loop(loop: asyncio.AbstractEventLoop | None) -> None:
+    """记录主 UI 事件循环（测试传 None 可恢复同步直调）。"""
+    global _UI_LOOP
+    _UI_LOOP = loop
 
 
 def selected_account_id() -> int | None:
@@ -152,23 +167,75 @@ def unsubscribe(client_id: str, listener: Callable[[], None]) -> None:
         _LISTENERS.pop(client_id, None)
 
 
+def subscribe_relay_done(listener: Callable[[int], None]) -> None:
+    """注册当前客户端的「手机回填成功」回调。"""
+    client = context.client
+    listeners = _RELAY_LISTENERS.setdefault(client.id, [])
+    if listener in listeners:
+        return
+    listeners.append(listener)
+    client.on_delete(lambda: unsubscribe_relay_done(client.id, listener))
+
+
+def unsubscribe_relay_done(client_id: str, listener: Callable[[int], None]) -> None:
+    """移除指定客户端的回填成功订阅。"""
+    listeners = _RELAY_LISTENERS.get(client_id)
+    if listeners is None:
+        return
+    if listener in listeners:
+        listeners.remove(listener)
+    if not listeners:
+        _RELAY_LISTENERS.pop(client_id, None)
+
+
 def reset_client_subscriptions() -> None:
     """清空当前客户端的旧订阅，供页面重建时避免重复注册。"""
     client_id = context.client.id
     _LISTENERS.pop(client_id, None)
     _SESSION_LISTENERS.pop(client_id, None)
+    _RELAY_LISTENERS.pop(client_id, None)
+
+
+def _on_ui_loop(deliver: Callable[[], None]) -> bool:
+    """当前不在主 UI 事件循环线程时，把 ``deliver`` 投递回该循环并返回 True。"""
+    loop = _UI_LOOP
+    if loop is None or not loop.is_running():
+        return False
+    try:
+        current = asyncio.get_running_loop()
+    except RuntimeError:
+        current = None
+    if current is loop:
+        return False
+    loop.call_soon_threadsafe(deliver)
+    return True
+
+
+def _invoke_in_client(client: Any, callback: Callable[[], None]) -> None:
+    """在单个客户端上下文里执行回调，并补齐请求上下文供 app.storage.user 使用。"""
+    token = request_contextvar.set(getattr(client, "request", None))
+    try:
+        client.safe_invoke(callback)
+    finally:
+        request_contextvar.reset(token)
 
 
 def _dispatch(listeners_by_client: dict[str, list[Callable[[], None]]]) -> None:
     """向存活客户端投递回调；跳过已删除客户端，单个回调异常不影响其他页。"""
-    for client_id, listeners in list(listeners_by_client.items()):
-        client = Client.instances.get(client_id)
-        if client is None or client.is_deleted:
-            listeners_by_client.pop(client_id, None)
-            continue
-        for listener in list(listeners):
-            # safe_invoke 会在该 client 上下文中执行并兜住异常
-            client.safe_invoke(listener)
+
+    def deliver() -> None:
+        for client_id, listeners in list(listeners_by_client.items()):
+            client = Client.instances.get(client_id)
+            if client is None or client.is_deleted:
+                listeners_by_client.pop(client_id, None)
+                continue
+            for listener in list(listeners):
+                # safe_invoke 会在该 client 上下文中执行并兜住异常
+                _invoke_in_client(client, listener)
+
+    if _on_ui_loop(deliver):
+        return
+    deliver()
 
 
 def notify_account_changed() -> None:
@@ -181,25 +248,47 @@ def notify_session_health_changed() -> None:
     _dispatch(_SESSION_LISTENERS)
 
 
+def notify_relay_submitted(account_id: int) -> None:
+    """手机回填提交成功：通知页面订阅者（如让电脑端回填弹窗自动关闭）。"""
+
+    def deliver() -> None:
+        for client_id, listeners in list(_RELAY_LISTENERS.items()):
+            client = Client.instances.get(client_id)
+            if client is None or client.is_deleted:
+                _RELAY_LISTENERS.pop(client_id, None)
+                continue
+            for listener in list(listeners):
+                _invoke_in_client(client, lambda cb=listener: cb(account_id))
+
+    if _on_ui_loop(deliver):
+        return
+    deliver()
+
+
 def notify_credential_updated(message: str) -> None:
     """凭证在 PC 之外被写入时，刷新所有页面并在各客户端弹出提示。
 
-    手机扫码回填走的是 FastAPI 路由，没有 NiceGUI 客户端上下文，
-    因此通过 ``Client.safe_invoke`` 把刷新与通知投递到每个已连接页面。
+    手机扫码回填可能来自独立局域网监听线程（无 NiceGUI 请求上下文），
+    因此先切回主 UI 事件循环，再逐个客户端补齐请求上下文后投递刷新与提示。
     """
     from nicegui import ui
 
-    notify_account_changed()
+    def deliver() -> None:
+        notify_account_changed()
 
-    def show_notice() -> None:
-        ui.notify(message, type="positive")
+        def show_notice() -> None:
+            ui.notify(message, type="positive")
 
-    for client_id in list(_LISTENERS):
-        client = Client.instances.get(client_id)
-        if client is None or client.is_deleted:
-            _LISTENERS.pop(client_id, None)
-            continue
-        client.safe_invoke(show_notice)
+        for client_id in list(_LISTENERS):
+            client = Client.instances.get(client_id)
+            if client is None or client.is_deleted:
+                _LISTENERS.pop(client_id, None)
+                continue
+            _invoke_in_client(client, show_notice)
+
+    if _on_ui_loop(deliver):
+        return
+    deliver()
 
 
 def account_options(allowed_ids: Iterable[int] | None = None) -> dict[int, str]:

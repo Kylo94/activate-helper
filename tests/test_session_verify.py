@@ -195,6 +195,63 @@ def test_skey_rejected_is_invalid() -> None:
     assert result.overall_ok is False
 
 
+SKEY_PROBE_BIND_REQUIRED = {
+    "ret": "99998",
+    "iRet": 99998,
+    "sMsg": "请刷新页面，先绑定大区！谢谢！",
+}
+ACI_PROBE_OK = "var query_role_result={retCode:0,msg:'ok',data:'result=0&msg='};"
+ACI_PROBE_NOT_LOGIN = (
+    "var query_role_result={retCode:-1001,msg:'查询失败或未登录，请稍后重试',data:''};"
+)
+
+
+def test_skey_probe_bind_required_falls_back_to_aci_ok() -> None:
+    """探测桩要求绑定大区（99998）时，用 ACI 查角确认 skey 实际有效。"""
+    http = FakeHttp(
+        _responses(
+            **{
+                "comm.ams.game.qq.com/ide/": SKEY_PROBE_BIND_REQUIRED,
+                "comm.aci.game.qq.com": ACI_PROBE_OK,
+            }
+        )
+    )
+    result = _verify(http_client=http)
+    assert result.skey_status == STATUS_OK
+    assert "ACI" in result.skey_detail
+    assert any("comm.aci.game.qq.com" in url for url in http.urls)
+
+
+def test_skey_probe_bind_required_falls_back_to_aci_invalid() -> None:
+    """探测桩要求绑定大区且 ACI 查角提示未登录时，判定 skey 失效。"""
+    http = FakeHttp(
+        _responses(
+            **{
+                "comm.ams.game.qq.com/ide/": SKEY_PROBE_BIND_REQUIRED,
+                "comm.aci.game.qq.com": ACI_PROBE_NOT_LOGIN,
+            }
+        )
+    )
+    result = _verify(http_client=http)
+    assert result.skey_status == STATUS_INVALID
+    assert "ACI" in result.skey_detail
+
+
+def test_skey_probe_bind_required_with_aci_unknown_stays_unknown() -> None:
+    """ACI 响应无法解析时保留「无法判定」，不误报失效。"""
+    http = FakeHttp(
+        _responses(
+            **{
+                "comm.ams.game.qq.com/ide/": SKEY_PROBE_BIND_REQUIRED,
+                "comm.aci.game.qq.com": "unexpected",
+            }
+        )
+    )
+    result = _verify(http_client=http)
+    assert result.skey_status == STATUS_UNKNOWN
+    assert "99998" in result.skey_detail
+
+
 def test_network_error_is_unknown_not_invalid() -> None:
     """网络异常不能判定为登录态失效，否则会误导用户重新导入。"""
     timeout = HttpError("连接超时")

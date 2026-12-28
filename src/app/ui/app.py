@@ -9,6 +9,7 @@ Web 页面为无启动器环境保留右上角「维护」弹窗作为显式入�
 
 from __future__ import annotations
 
+import asyncio
 import os
 
 from nicegui import app, ui
@@ -207,6 +208,11 @@ def build(settings: Settings | None = None) -> None:
     @app.get("/health")
     def _health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.on_startup
+    async def _capture_ui_loop() -> None:
+        # 扫码回填小监听跑在独立线程，通知页面时必须切回主 UI 事件循环
+        state.set_ui_loop(asyncio.get_running_loop())
 
     share_relay.register_routes(settings)
 
