@@ -23,7 +23,6 @@ def test_python_activities_have_expected_homepage() -> None:
     }
     assert by_code["dnf_column_subscribe"].homepage.startswith("https://dzhu.qq.com/")
     assert by_code["start_dnf_cloud_welfare"].homepage.startswith("https://my.start.qq.com/")
-    assert by_code["djc_balance"].homepage.startswith("https://daoju.qq.com/")
     assert by_code["djc_daily_sign"].homepage.startswith("https://daoju.qq.com/")
 
 
@@ -36,7 +35,7 @@ def test_activity_cards_homepage_from_python_and_json() -> None:
     assert cards["dnf_column_subscribe"].homepage.startswith("https://dzhu.qq.com/")
     assert cards["dnf_bind_phone"].homepage == "https://dnf.qq.com/cp/a20230817info/"
     assert cards["dnf_recall_guide"].homepage.startswith("https://dnf.qq.com/")
-    assert cards["djc_balance"].homepage.startswith("https://daoju.qq.com/")
+    assert cards["djc_daily_sign"].homepage.startswith("https://daoju.qq.com/")
 
 
 def test_dashboard_renders_external_link() -> None:

@@ -38,7 +38,6 @@ src/
     │   ├── auth_plugins.py        # milo / start / ceiba / helper_hmac 认证插件
     │   ├── http_client.py         # 通用 HTTP 请求客户端（认证/渲染/JSONP）
     │   ├── xinyue_wpe_common.py   # 心悦 WPE 公共鉴权、appid 回退、解析与文案
-    │   ├── kazan_common.py        # 卡赞后台公共两段式鉴权、端游角色自动绑定、写接口节流/限频退避
     │   ├── sign_errors.py         # sDjcSign 签名失效的公共识别与提示
     │   ├── milo_common.py         # Milo/AMS 短 token、flowId、jData 解析公共层
     │   ├── config_loader.py       # JSON 配置加载与校验（ide / http）

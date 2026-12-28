@@ -23,7 +23,7 @@
 | 声明式引擎 | `configured_ide.py`（~680 行）、`configured_http.py`（~190 行） | 两种引擎共用步骤机：`op/query/skip/set/branch/repeat/foreach`，`when`、`extract`、`on_error`、`delay` |
 | 通用 HTTP 客户端 | `activities/http_client.py`（~400 行） | 请求定义 `url/method/auth/params/body/headers`，`text_mode=json/jsonp/regex/raw`，`ok_field/bad_field/done_tokens` |
 | 认证插件 | `activities/auth_plugins.py` | `milo / ceiba / start / helper_hmac` 按名字注册，配置写 `auth` 即可 |
-| 平台公共层 | `milo_common`、`kazan_common`、`xinyue_wpe_common`、`start_common`、`wechat_acs_common` | 各平台特有鉴权/解析的已有沉淀（但目前只在 Python 活动里用） |
+| 平台公共层 | `milo_common`、`xinyue_wpe_common`、`start_common` | 各平台特有鉴权/解析的已有沉淀（但目前只在 Python 活动里用） |
 | 调试 | `activities/debugger.py`、UI `activities_page.py` | 单步执行、查看请求/响应、热重载 |
 | 编辑器 | UI 表单编辑器 + JSON 源码 | 表单/源码互转、校验、保存即生效 |
 | 文档/技能 | `docs/activity-config.md`、`docs/activity-editor.md`、`docs/activity-generation/*.md` | DSL 参考、操作教程、复杂活动逆向记录 |
@@ -119,7 +119,7 @@
 ### 3.1 关键设计决定
 
 1. **把五个 `*_common.py` 上收成连接器。**
-   `milo_common`/`kazan_common`/`xinyue_wpe_common`/`start_common`/`wechat_acs_common` 里的鉴权、headers、解析、appid 回退，统一包装成连接器能力；活动定义只需写 `connector: milo` + 业务参数。认证插件从「只有 4 个」扩充为完整平台能力表。
+   `milo_common`/`xinyue_wpe_common`/`start_common` 里的鉴权、headers、解析、appid 回退，统一包装成连接器能力；活动定义只需写 `connector: milo` + 业务参数。认证插件从「只有 4 个」扩充为完整平台能力表。
 2. **保留顺序步骤机，不引入 DAG/BPMN。**
    活动本质是「查 → 判断 → 领 → 循环」，顺序 steps + `when/branch/foreach/repeat` 已足够；过早做流程图编排只会增加理解成本。需要补的是 `assert`、`while`/动态列表遍历、请求级计算与更细粒度的成功判定。
 3. **活动定义双层：模板 + 差异。**
@@ -248,7 +248,7 @@ A 识别入口  →  B 判定平台  →  C 选定接口  →  D 生成 & 只读
 - `src/app/activities/http_client.py`：请求定义、auth、文本解析、成功判定
 - `src/app/activities/config_loader.py`：定义校验与热重载
 - `src/app/activities/auth_plugins.py`：现有认证插件（仅 4 个）
-- `src/app/activities/milo_common.py` / `kazan_common.py` / `xinyue_wpe_common.py` / `start_common.py` / `wechat_acs_common.py`：待上收的平台逻辑
+- `src/app/activities/milo_common.py` / `xinyue_wpe_common.py` / `start_common.py`：待上收的平台逻辑
 - `src/app/ui/pages/activities_page.py`、`src/app/ui/form_editor.py`、`src/app/ui/script_guide.py`：现有编辑/调试/指南
 - `docs/activity-generation/*.md`：手工生成活动的真实成本样本
 

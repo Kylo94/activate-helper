@@ -125,7 +125,6 @@ _CHANNEL_STATUS_ATTR = {
 # 服务端下发的收费活动可能缓存的是旧版插件（尚未声明 required_sessions），
 # 这里按 code 兜底，保证热更新后老插件也能立即按新口径放行不依赖 skey 的活动。
 _LEGACY_SESSION_REQUIREMENTS: dict[str, tuple[str, ...]] = {
-    "djc_balance": ("qc",),
     "djc_daily_sign": ("qc",),
     "dnf_bbs_signin": (),
     "dnf_chronicle": ("helper", "qc"),

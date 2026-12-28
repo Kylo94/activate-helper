@@ -433,7 +433,6 @@ def test_preflight_per_activity_does_not_block_skey_independent_activities(
     )
     for code in (
         "djc_daily_sign",
-        "djc_balance",
         "dnf_bbs_signin",
         "dnf_chronicle",
         "xinyue_battle_ground",

@@ -54,6 +54,7 @@ def _run(mall_html: str) -> tuple[Any, FakeHttp]:
         account=GameAccount(id=1, name="测试", uin="o1", platform="qq"),
         uin="o1",
         skey="skey",
+        djc_skey="",
         openid="",
         access_token="",
         cookies="",
@@ -69,7 +70,9 @@ def _run(mall_html: str) -> tuple[Any, FakeHttp]:
 def test_mall_expired_is_reported() -> None:
     result, fake = _run(_MALL_EXPIRED)
     assert result.success, result.message
-    assert any("全部到期" in d for d in result.details)  # type: ignore[union-attr]
+    details = "\n".join(result.details)  # type: ignore[union-attr,arg-type]
+    assert "积分商城状态：已结束" in details
+    assert "黑钻30天" in details
     urls = [url for url, _ in fake.calls]
     assert any("plugin.php" in url for url in urls)
     assert any(

@@ -188,6 +188,7 @@ def make_client(fake: FakeHttp, **credentials: str) -> ConfiguredHttpClient:
     ctx = SimpleNamespace(
         uin="o123456",
         skey="fake_skey",
+        djc_skey="",
         openid="openid",
         access_token="token",
         credentials=credentials,

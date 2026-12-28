@@ -1,8 +1,8 @@
 {
   "code": "djc_daily_sign",
   "name": "道聚城每日签到",
-  "description": "AI 生成：道聚城每日签到并领取签到聚豆（新版 IGW app.sign.query/checkin/receive 链路），自动识别今日是否已签到并幂等跳过。",
-  "manual_notes": "活动原名：道聚城每日签到。需要道聚城 QC 登录态与 QQ 主态 skey（派生 p_tk）；签到与领取聚豆均由脚本自动完成。",
+  "description": "道聚城每日签到并领取签到聚豆（新版 IGW app.sign.query/checkin/receive 链路），自动识别今日是否已签到并幂等跳过；完成后查询当前聚豆余额与历史累计获取量（原「道聚城聚豆余额」已合并到本活动）。",
+  "manual_notes": "活动原名：道聚城每日签到（已合并原道聚城聚豆余额查询）。需要道聚城 QC 登录态与 QQ 主态 skey（派生 p_tk）；签到、领取聚豆与聚豆余额查询均由脚本自动完成。",
   "engine": "http",
   "url": "https://daoju.qq.com/index.shtml",
   "required_sessions": [
@@ -190,6 +190,50 @@
         "flowRet.sMsg",
         "msg"
       ]
+    },
+    "balance": {
+      "url": "https://djcapp.game.qq.com/daoju/igw/main/",
+      "method": "GET",
+      "auth": "qc",
+      "readonly": true,
+      "params": {
+        "_service": "app.bean.balance",
+        "iAppId": "1001",
+        "_app_id": "1001",
+        "appSource": "android",
+        "appVersion": "{app_version}",
+        "ch": "10000",
+        "sDeviceID": "{device_id}",
+        "osVersion": "Android-34",
+        "sVersionName": "v5.0.7.38",
+        "djcFrom": "kuikly",
+        "pageName": "bean_view",
+        "djcRequestId": "{djc_request_id}",
+        "p_tk": "{p_tk}",
+        "sDjcSign": "{djc_sign_v2}",
+        "method": "balance",
+        "page": "0"
+      },
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Referer": "https://daoju.qq.com/index.shtml"
+      },
+      "ok_field": "ret",
+      "ok_values": [
+        0
+      ],
+      "code_fields": [
+        "ret"
+      ],
+      "login_invalid_codes": [
+        -990301,
+        -9908
+      ],
+      "login_invalid_words": [
+        "登录态",
+        "登录信息已失效",
+        "请先登录"
+      ]
     }
   },
   "steps": [
@@ -290,6 +334,27 @@
       "delay": 1.0,
       "done_detail": "已领取签到聚豆",
       "already_detail": "签到聚豆已领取过或今日已满足领取条件，跳过"
+    },
+    {
+      "kind": "query",
+      "flow_id": "balance",
+      "label": "查询聚豆余额",
+      "extract": {
+        "balance": {
+          "path": "data.balance",
+          "type": "any",
+          "default": "—"
+        },
+        "allin": {
+          "path": "data.allin",
+          "type": "any",
+          "default": "—"
+        }
+      },
+      "detail": "当前聚豆余额：{balance}；历史累计获取：{allin}",
+      "soft_error": true,
+      "soft_error_exclude": [],
+      "soft_error_detail": "聚豆余额查询失败：{error}"
     }
   ]
 }

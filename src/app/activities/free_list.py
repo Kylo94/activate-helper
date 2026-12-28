@@ -10,8 +10,7 @@ from __future__ import annotations
 
 FREE_CODES: frozenset[str] = frozenset(
     {
-        "djc_balance",  # 道聚城聚豆余额
-        "djc_daily_sign",  # 道聚城每日签到
+        "djc_daily_sign",  # 道聚城每日签到（含聚豆余额查询）
         "dnf_bbs_signin",  # DNF 论坛签到
         "dnf_bind_phone",  # 论坛绑定手机活动
         "dnf_chronicle",  # DNF 助手编年史

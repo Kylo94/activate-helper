@@ -28,6 +28,7 @@ KINDS = {
     "assert": "断言 assert",
     "while": "条件循环 while",
     "browser": "浏览器 browser",
+    "emit": "事件 emit",
 }
 BROWSER_STEP_ACTIONS = {
     "goto": "打开页面 goto",

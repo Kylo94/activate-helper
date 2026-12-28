@@ -32,11 +32,13 @@ def test_release_notes_strips_markdown_markup() -> None:
     assert len(notes) <= 81
 
 
-def test_release_notes_full_keeps_multiline_entries() -> None:
+def test_release_notes_full_keeps_multiline_entries(monkeypatch: pytest.MonkeyPatch) -> None:
     mod = _load()
-    full = mod.release_notes_full(mod.read_version())
-    assert full
-    assert "\n- " in full  # 完整说明保留多条更新条目
+    monkeypatch.setattr(
+        mod, "_changelog_lines", lambda _version: ["**修复** `A` 问题", "第二条更新"]
+    )
+    full = mod.release_notes_full("9.9.9")
+    assert full == "- 修复 A 问题\n- 第二条更新"
     assert "**" not in full and "`" not in full
     assert len(full) <= 4000
 

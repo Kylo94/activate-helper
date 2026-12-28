@@ -349,7 +349,8 @@ def migrate_data_dir(
 
     try:
         progress(f"正在创建数据子目录 {dest.name}…")
-        dest.mkdir(exist_ok=True)
+        if not dest.exists():
+            dest.mkdir()
     except OSError as exc:
         return False, f"无法创建数据子目录 {dest}：{exc}"
 
@@ -414,7 +415,8 @@ def set_data_dir(target: Path) -> tuple[bool, str]:
         probe = parent / ".write-test"
         probe.write_bytes(b"ok")
         probe.unlink()
-        dest.mkdir(exist_ok=True)
+        if not dest.exists():
+            dest.mkdir()
     except OSError as exc:
         return False, f"目标文件夹不可写：{exc}"
 

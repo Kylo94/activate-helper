@@ -386,6 +386,7 @@ def test_helper_hmac_uses_normalized_qq_number() -> None:
     ctx = SimpleNamespace(
         uin="o123456",
         skey="skey",
+        djc_skey="",
         openid="openid",
         access_token="token",
         credentials={"helper_token": "tok", "helper_userId": "42"},
@@ -418,6 +419,7 @@ def test_http_error_classification() -> None:
         ctx = SimpleNamespace(
             uin="o123456",
             skey="skey",
+            djc_skey="",
             openid="openid",
             access_token="token",
             credentials={},

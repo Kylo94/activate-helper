@@ -67,6 +67,7 @@ def make_context(
         account=SimpleNamespace(id=1),
         uin="o123456",
         skey="fake_skey",
+        djc_skey="",
         openid="fake_openid",
         access_token="fake_token",
         cookies="",

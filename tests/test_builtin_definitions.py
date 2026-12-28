@@ -1,7 +1,7 @@
 """内置免费活动定义（definitions/*.json）与免费清单的一致性测试。
 
-17 个重写后的活动脚本：11 个免费常驻客户端 definitions/*.json，
-其余 6 个付费活动由服务端活动包下发（见 helper-server/activities）。
+免费常驻活动以客户端内置 definitions/*.json 提供；需要授权更新的收费活动
+由服务端活动包下发（见 helper-server/activities）。
 """
 
 from __future__ import annotations
@@ -32,7 +32,8 @@ def test_builtin_definitions_match_free_codes() -> None:
         assert config["code"] == stem
         assert config["name"] and "AI生成" not in config["name"].replace(" ", "")
         assert len(config.get("steps") or []) > 0
-        assert len(config.get("requests") or []) > 0
+        if config.get("engine") == "http":
+            assert len(config.get("requests") or []) > 0
 
 
 def test_builtin_definitions_are_registered() -> None:
