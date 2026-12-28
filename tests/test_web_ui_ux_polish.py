@@ -86,3 +86,12 @@ def test_records_message_column_cannot_push_detail_button_offscreen() -> None:
     assert '"style": "width:64px"' in detail_section
     assert '"headerStyle": "width:64px"' in detail_section
 
+
+
+def test_dashboard_persists_shared_selection_to_activity_settings() -> None:
+    """工作台勾选同时写数据库启用表，避免定时任务读不到活动而空跑。"""
+    src = _src(dashboard_page)
+    assert "services.sync_enabled_activities(codes)" in src
+    assert "services.sync_enabled_activities(" in src
+    # 打开工作台时也要把已保存的共享勾选回填给数据库
+    assert "if run_ids and has_selection:" in src

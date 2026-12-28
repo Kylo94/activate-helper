@@ -472,7 +472,10 @@ def render(settings: Settings) -> None:
     def persist_selection() -> None:
         if restoring["active"]:
             return
-        state.remember_activities_shared(checked_codes())
+        codes = checked_codes()
+        state.remember_activities_shared(codes)
+        # 共享勾选同时写回数据库启用表，定时任务/CLI 与工作台读同一份活动清单
+        services.sync_enabled_activities(codes)
         update_activity_drawer_label()
         update_start_btn()
         schedule_regroup()
@@ -684,6 +687,16 @@ def render(settings: Settings) -> None:
 
         remembered = state.remembered_activities_shared()
         has_selection = state.has_shared_selection()
+        if run_ids and has_selection:
+            # 已保存的共享勾选回填到数据库：老用户升级后无需重新勾选，
+            # 定时任务/CLI 也能立即拿到与工作台一致的启用活动。
+            services.sync_enabled_activities(
+                [
+                    c.code
+                    for c in active
+                    if c.available and c.code in remembered
+                ]
+            )
         # 分组与勾选严格同源：勾选即启用，取消勾选即归入未启用；
         # 用户主动全不选时 remembered=[] 必须尊重，只有首次进入才用活动默认启用状态。
         checked_map = {

@@ -20,6 +20,7 @@ from app.accounts import (
     parse_cookie_string,
     save_cookies_for_account,
     set_activity_enabled,
+    sync_enabled_activities,
     upsert_account_with_cookies,
 )
 from app.config import Settings
@@ -332,3 +333,25 @@ def test_activity_extra_roundtrip(tmp_path: Path) -> None:
     assert get_activity_extra(aid, "dnf_bind_phone") == {"goods_id": "753", "count": 2}
     # 额外参数更新不应改动启用状态
     assert enabled_activity_codes(aid) == ["dnf_bind_phone"]
+
+
+def test_sync_enabled_activities_aligns_all_accounts(tmp_path: Path) -> None:
+    """工作台共享勾选同步到数据库后，所有账号与 CLI/定时任务看到同一份启用清单。"""
+    init_db(f"sqlite:///{tmp_path / 'sync-enabled.db'}")
+    ensure_schema()
+    first = create_account(name="甲")
+    second = create_account(name="乙")
+    set_activity_enabled(first, "dnf_bind_phone", True)
+    set_activity_enabled(second, "djc_daily_sign", True)
+
+    sync_enabled_activities(["dnf_bind_phone", "djc_daily_sign"])
+    assert set(enabled_activity_codes(first)) == {"dnf_bind_phone", "djc_daily_sign"}
+    assert set(enabled_activity_codes(second)) == {"dnf_bind_phone", "djc_daily_sign"}
+
+    sync_enabled_activities(["djc_daily_sign"])
+    assert enabled_activity_codes(first) == ["djc_daily_sign"]
+    assert enabled_activity_codes(second) == ["djc_daily_sign"]
+
+    sync_enabled_activities([])
+    assert enabled_activity_codes(first) == []
+    assert enabled_activity_codes(second) == []

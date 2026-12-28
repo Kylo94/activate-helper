@@ -619,6 +619,39 @@ def set_activity_enabled(account_id: int, activity_code: str, enabled: bool) -> 
         db.commit()
 
 
+def sync_enabled_activities(codes: Iterable[str]) -> None:
+    """把工作台的共享勾选同步到所有账号的启用活动表。
+
+    工作台一次勾选对所有运行账号生效，但 CLI ``run`` / 每日补跑读的是
+    ``activity_settings.enabled``；若勾选只存在 UI 会话里，定时任务会看到
+    空启用清单而什么都不执行。这里把两份状态对齐，内容一致时不写库。
+    """
+    wanted = {str(code) for code in codes if code}
+    with create_session() as db:
+        account_ids = list(db.execute(select(GameAccount.id)).scalars())
+        rows = list(db.execute(select(ActivitySetting)).scalars())
+        existing = {(row.game_account_id, row.activity_code) for row in rows}
+        changed = False
+        for row in rows:
+            want = row.activity_code in wanted
+            if bool(row.enabled) != want:
+                row.enabled = want
+                changed = True
+        for account_id in account_ids:
+            for code in wanted:
+                if (account_id, code) not in existing:
+                    db.add(
+                        ActivitySetting(
+                            game_account_id=account_id,
+                            activity_code=code,
+                            enabled=True,
+                        )
+                    )
+                    changed = True
+        if changed:
+            db.commit()
+
+
 def set_activity_extra(account_id: int, activity_code: str, extra: dict[str, Any]) -> None:
     """写入「账号 × 活动」的额外配置（JSON 对象），供活动执行时读取。
 

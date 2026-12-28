@@ -695,6 +695,13 @@ def set_enabled(account_id: int, code: str, enabled: bool) -> None:
     set_activity_enabled(account_id, code, enabled)
 
 
+def sync_enabled_activities(codes: Collection[str]) -> None:
+    """把工作台共享勾选同步到所有账号的启用活动表（CLI/定时任务同源）。"""
+    from app.accounts import sync_enabled_activities as _sync_enabled
+
+    _sync_enabled(codes)
+
+
 # ---- 运行记录 ----
 
 

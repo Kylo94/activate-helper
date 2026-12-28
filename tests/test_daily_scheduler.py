@@ -126,6 +126,8 @@ def test_cli_catch_up_and_daily_status(tmp_path: Path, monkeypatch) -> None:  # 
         ),
     )
     assert cli.main(["run", "--all", "--catch-up"]) == 0
+    log_text = (tmp_path / "cli-run.log").read_text(encoding="utf-8")
+    assert "开始执行" in log_text and "执行结束" in log_text
     assert cli.main(["daily-status"]) == 0
 
 

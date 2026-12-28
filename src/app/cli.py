@@ -561,22 +561,43 @@ def _cmd_activities() -> int:
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
+    from datetime import datetime
+
+    from app.paths import secret_key_path
     from app.services import daily_scheduler
 
     account_ids = [account.id for account in list_accounts()] if args.all else [args.account]
+    settings = get_settings()
+    log_path = secret_key_path(settings.database_url).parent / "cli-run.log"
+    try:
+        # 打包版是 GUI 子系统，没有控制台输出；写入数据目录日志便于核对定时任务结果
+        if log_path.is_file() and log_path.stat().st_size > 512 * 1024:
+            log_path.replace(log_path.with_name(log_path.name + ".old"))
+    except OSError:
+        pass
+
+    def log(line: str) -> None:
+        print(line)
+        try:
+            with log_path.open("a", encoding="utf-8") as fh:
+                fh.write(f"{datetime.now():%Y-%m-%d %H:%M:%S} {line}\n")
+        except OSError:
+            pass
+
     if not account_ids:
-        print("暂无账号，请先导入登录态。")
+        log("暂无账号，请先导入登录态。")
         return 0
 
-    settings = get_settings()
     executed = 0
     notifications = []
     catch_up = bool(getattr(args, "catch_up", False))
+    target = "全部账号" if args.all else f"账号 #{args.account}"
+    log(f"开始执行：{target}{'（当天补跑）' if catch_up else ''}")
     for account_id in account_ids:
         if catch_up:
             report = daily_scheduler.run_daily_catchup(account_id, settings)
             for line in report.lines:
-                print(line)
+                log(line)
             executed += report.executed
             notifications.extend(report.notifications)
         else:
@@ -584,13 +605,14 @@ def _cmd_run(args: argparse.Namespace) -> int:
                 account_id, settings, getattr(args, "activity", None)
             )
             for line in lines:
-                print(line)
+                log(line)
             executed += count
             notifications.extend(notes)
     if executed == 0:
-        print("没有执行任何活动。")
+        log("没有执行任何活动。")
+    log(f"执行结束：共执行 {executed} 个活动")
     if notify_summary(settings, notifications):
-        print("已推送执行汇总到 Webhook。")
+        log("已推送执行汇总到 Webhook。")
     return 0
 
 
