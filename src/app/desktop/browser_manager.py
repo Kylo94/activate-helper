@@ -53,11 +53,13 @@ BROWSER_HELP = """浏览器内核（Chromium）说明
 【容量与精简方案】
 - 优先复用系统浏览器：本机装有 Google Chrome 或 Microsoft Edge（Windows 10/11
   自带 Edge）时，只需补一个小体积的 Playwright 驱动（约 40–52MB），不再下载
-  Chromium 内核；「下载浏览器」检测到系统浏览器后会自动跳过内核下载。
+  Chromium 内核；「管理内核」页可直接在已安装的系统浏览器之间切换，
+  也可单独下载独立 Chromium 内核后切换。
 - 没有系统浏览器时才下载 Chromium（Chrome for Testing，约 136–184MB，解压后
   约 300–380MB）。不再额外下载约 90MB 的 Headless Shell——无头扫码改用
   Chromium 自带的新无头模式，功能不变、体积更小。
-- 所有发布包都不附带内核，需要时在「浏览器内核」页手动点击「下载浏览器」。
+- 所有发布包都不附带内核，需要时在启动器「诊断 → 管理内核」页或 Web UI
+  顶栏「管理内核」手动点击下载独立内核，或选择已安装的系统浏览器并补齐驱动。
 - 下载的浏览器统一放在用户数据目录下的 browsers/（例如
   ~/.dnf-helper/browsers/），不再写到启动器（exe）同级目录。下载页显示下载源、实时速度与精确进度。
 
@@ -584,17 +586,45 @@ def _failure_detail(result: subprocess.CompletedProcess[str]) -> str:
     return " | ".join(lines[-4:]) if lines else f"exit={result.returncode}"
 
 
+def ensure_driver(
+    *,
+    on_progress: Callable[[str], None] | None = None,
+    on_status: Callable[[DownloadInfo], None] | None = None,
+) -> InstallResult:
+    """只补齐 Playwright 驱动（约 40–52MB），不下载 Chromium 内核。
+
+    切换到系统 Chrome/Edge 时如果没有驱动，Playwright 无法启动；由此入口
+    在后台补齐，驱动就绪后所选系统浏览器即可生效。
+    """
+    if _driver_paths() is not None:
+        return InstallResult(True, "Playwright 驱动已就绪")
+    from app import playwright_runtime
+
+    if on_progress is not None:
+        on_progress("首次使用：正在下载 Playwright 驱动…")
+    ok, message = playwright_runtime.download_runtime(
+        on_progress=on_progress, on_status=on_status
+    )
+    if not ok:
+        return InstallResult(False, message)
+    if _driver_paths() is None:
+        return InstallResult(False, "Playwright 驱动未就绪，请重试下载")
+    return InstallResult(True, "Playwright 驱动已就绪")
+
+
 def install_chromium(
     *,
     timeout: int | None = None,
     on_progress: Callable[[str], None] | None = None,
     on_status: Callable[[DownloadInfo], None] | None = None,
+    force_bundled: bool = False,
 ) -> InstallResult:
     """下载并安装 Chromium 内核：默认国内镜像，失败回退官方源。
 
     供桌面启动器在后台线程调用；``on_progress`` 汇报单行状态文案，
     ``on_status`` 汇报结构化的下载源、百分比、已下载大小与实时速度。
-    结束后复核可执行文件确实存在，并在失败时给出具体原因与路径。
+    ``force_bundled=True`` 时忽略系统浏览器、强制下载独立 Chromium 内核
+    （用于「管理内核」里的独立内核下载），并复核独立内核可执行文件确实存在。
     """
 
     def progress(text: str) -> None:
@@ -606,14 +636,9 @@ def install_chromium(
     ensure_browsers_path()
     paths = _driver_paths()
     if paths is None:
-        from app import playwright_runtime
-
-        progress("首次使用：正在下载 Playwright 驱动…")
-        ok, message = playwright_runtime.download_runtime(
-            on_progress=on_progress, on_status=on_status
-        )
-        if not ok:
-            return InstallResult(False, message)
+        driver = ensure_driver(on_progress=on_progress, on_status=on_status)
+        if not driver.ok:
+            return InstallResult(False, driver.message)
         paths = _driver_paths()
         if paths is None:
             return InstallResult(False, "Playwright 驱动未就绪，请重试下载内核")
@@ -622,11 +647,12 @@ def install_chromium(
     # 精简方案：本机已有系统 Chrome/Edge 时直接复用它（Playwright 通过
     # channel 驱动），只需补齐上面的小型驱动，不再下载约 136~184MB 的
     # Chromium 内核。真正缺失浏览器时才进入下载流程。
-    system_browser = _system_browser_target()
-    if system_browser is not None:
-        label = getattr(system_browser, "label", "系统浏览器")
-        progress(f"已检测到系统浏览器（{label}），无需下载 Chromium 内核")
-        return InstallResult(True, f"已检测到系统浏览器（{label}），无需下载 Chromium 内核")
+    if not force_bundled:
+        system_browser = _system_browser_target()
+        if system_browser is not None:
+            label = getattr(system_browser, "label", "系统浏览器")
+            progress(f"已检测到系统浏览器（{label}），无需下载 Chromium 内核")
+            return InstallResult(True, f"已检测到系统浏览器（{label}），无需下载 Chromium 内核")
 
     # 官方 CDN 下载 Chromium 在国内常需十几分钟甚至超时；镜像优先可把等待
     # 压到 30 秒左右，也避免官方源超时残留导致「下载完成但未检测到」。
@@ -658,7 +684,11 @@ def install_chromium(
             last_error = f"{label}下载失败：{exc}"
             continue
         if result.returncode == 0:
-            if chromium_installed():
+            if force_bundled:
+                ready = _installed_chromium_executable() is not None
+            else:
+                ready = chromium_installed()
+            if ready:
                 return InstallResult(True, f"浏览器内核已安装（{label}）")
             executable = _chromium_executable()
             last_error = (
@@ -668,6 +698,21 @@ def install_chromium(
             continue
         last_error = f"{label}下载失败：{_failure_detail(result)}"
     return InstallResult(False, last_error)
+
+
+def install_bundled_chromium(
+    *,
+    timeout: int | None = None,
+    on_progress: Callable[[str], None] | None = None,
+    on_status: Callable[[DownloadInfo], None] | None = None,
+) -> InstallResult:
+    """强制下载独立 Chromium 内核（即使本机已有系统 Chrome/Edge）。"""
+    return install_chromium(
+        timeout=timeout,
+        on_progress=on_progress,
+        on_status=on_status,
+        force_bundled=True,
+    )
 
 
 def browser_ready_text() -> str:

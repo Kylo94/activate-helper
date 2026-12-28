@@ -1199,7 +1199,7 @@ def test_launcher_uses_hierarchical_sidebar_navigation() -> None:
     labels = [label for _group, items in launcher._NAV_GROUPS for label, _key in items]
     assert labels == [
         "主服务", "更新", "授权", "定时领取", "启动选项",
-        "运行环境", "浏览器内核", "数据目录",
+        "运行环境", "管理内核", "数据目录",
     ]
     assert launcher.WINDOW_SIZE == "720x660"
     # 常驻版本徽章与最近更新时间摘要，无需切换页面即可看到
@@ -1513,11 +1513,11 @@ def test_launcher_browser_status_mentions_driver_only(
     assert "Microsoft Edge" in text
     assert "驱动" in text
     assert "无需下载 Chromium" in text
-    assert packed and packed[-1][0] == "pack"
+    assert packed == []
 
     obj._render_browser_action(True)
     assert "已安装" in str(obj._browser_action_text.value)
-    assert packed[-1][0] == "hide"
+    assert packed == []
 
 
 def test_launcher_restart_service_clears_update_apply_button(

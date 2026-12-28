@@ -19,6 +19,7 @@ from app.ui.pages import (
     accounts_page,
     activities_page,
     dashboard_page,
+    kernel_page,
     onboarding_page,
     records_page,
 )
@@ -98,12 +99,16 @@ def _build_main_page(settings: Settings, dark: ui.dark_mode | None = None) -> No
                     if _detect_container():
                         ui.label("🐳 容器模式").classes("ah-header-chip")
                     ui.button(
+                        icon="dns",
+                        on_click=lambda: kernel_page.open_kernel_dialog(settings),
+                    ).props("flat dense round").tooltip("管理内核（切换系统浏览器 / 下载独立内核）")
+                    ui.button(
                         "维护",
                         icon="build_circle",
                         on_click=lambda: maintenance_dialog.open_maintenance_dialog(settings),
                     ).classes("ah-header-chip ah-header-health").props(
                         "flat dense no-caps"
-                    ).tooltip("版本、授权、更新与数据目录")
+                    ).tooltip("版本、授权、更新、内核与数据目录")
                     ui.button(
                         icon="dark_mode", on_click=lambda: _toggle_theme(dark)
                     ).props("flat dense round").tooltip("切换亮/暗主题（会记住选择）")

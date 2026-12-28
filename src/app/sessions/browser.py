@@ -16,7 +16,7 @@ from typing import Any
 from app.sessions.login_cancel import LoginCancel
 
 KERNEL_MISSING_HINT = (
-    "未检测到浏览器内核：桌面版请回到启动窗口（登录器）的「诊断 → 浏览器内核」下载安装；"
+    "未检测到浏览器内核：桌面版请回到启动窗口（登录器）的「管理内核」页下载安装；"
     "命令行 / 无启动器环境请执行 `python -m app.cli browser-kernel --install`。"
 )
 
@@ -67,13 +67,15 @@ def _first_existing(paths: list[Path]) -> Path | None:
     return None
 
 
-def detect_system_browser() -> BrowserTarget | None:
-    """检测本机已有的 Chrome / Edge / Chromium，用于免下载复用系统浏览器。
+def detect_all_system_browsers() -> list[BrowserTarget]:
+    """检测本机全部已安装的 Chrome / Edge / Chromium，供「管理内核」切换使用。
 
     精简版不再强迫用户下载近 400MB 的 Chromium：Windows 10/11 自带 Edge、
     多数 macOS/Linux 用户装有 Chrome，Playwright 可通过 ``channel`` 直接
-    驱动它们（含持久化 profile 与无头模式）。
+    驱动它们（含持久化 profile 与无头模式）。返回顺序固定为
+    Chrome → Edge → Chromium，与旧版 ``detect_system_browser`` 的首选优先级一致。
     """
+    targets: list[BrowserTarget] = []
     if sys.platform == "win32":
         local = os.environ.get("LOCALAPPDATA", "")
         pf = os.environ.get("ProgramFiles", "")
@@ -94,8 +96,8 @@ def detect_system_browser() -> BrowserTarget | None:
             ("Microsoft Edge", "msedge", edge),
         ):
             if _first_existing(paths) is not None:
-                return BrowserTarget(label=label, channel=channel)
-        return None
+                targets.append(BrowserTarget(label=label, channel=channel))
+        return targets
 
     if sys.platform == "darwin":
         home = Path.home() / "Applications"
@@ -118,7 +120,7 @@ def detect_system_browser() -> BrowserTarget | None:
             ),
         ):
             if _first_existing(paths) is not None:
-                return BrowserTarget(label=label, channel=channel)
+                targets.append(BrowserTarget(label=label, channel=channel))
         chromium = _first_existing(
             [
                 Path("/Applications/Chromium.app/Contents/MacOS/Chromium"),
@@ -126,22 +128,29 @@ def detect_system_browser() -> BrowserTarget | None:
             ]
         )
         if chromium is not None:
-            return BrowserTarget(label="Chromium", executable_path=str(chromium))
-        return None
+            targets.append(BrowserTarget(label="Chromium", executable_path=str(chromium)))
+        return targets
 
     for label, channel, names in (
         ("Google Chrome", "chrome", ("google-chrome", "google-chrome-stable")),
         ("Microsoft Edge", "msedge", ("microsoft-edge", "microsoft-edge-stable")),
     ):
         for name in names:
-            found = shutil.which(name)
-            if found:
-                return BrowserTarget(label=label, channel=channel)
+            if shutil.which(name):
+                targets.append(BrowserTarget(label=label, channel=channel))
+                break
     for name in ("chromium", "chromium-browser"):
         found = shutil.which(name)
         if found:
-            return BrowserTarget(label="Chromium", executable_path=found)
-    return None
+            targets.append(BrowserTarget(label="Chromium", executable_path=found))
+            break
+    return targets
+
+
+def detect_system_browser() -> BrowserTarget | None:
+    """返回首选的系统浏览器（兼容旧调用）。"""
+    targets = detect_all_system_browsers()
+    return targets[0] if targets else None
 
 
 def _bundled_browser_ready(playwright: Any) -> bool:
@@ -153,17 +162,16 @@ def _bundled_browser_ready(playwright: Any) -> bool:
 
 
 def _launch_target(playwright: Any, *, headless: bool) -> dict[str, Any]:
-    """选择启动目标：优先已安装的 Chromium；否则复用系统 Chrome/Edge。
+    """选择启动目标：优先用户「管理内核」的选择；未选择时沿用内置优先级。
 
     headless 时对 Playwright Chromium 显式走 ``channel="chromium"``（新无头
     模式），因此不再需要额外下载约 200MB 的 chromium-headless-shell。
     """
-    if _bundled_browser_ready(playwright):
-        return {"channel": "chromium"} if headless else {}
-    target = detect_system_browser()
-    if target is None:
-        raise BrowserKernelMissing()
-    return target.launch_kwargs()
+    from app.browser_kernel import resolve_launch_kwargs
+
+    return resolve_launch_kwargs(
+        playwright, headless=headless, bundled_ready=_bundled_browser_ready(playwright)
+    )
 
 
 def launch_headless(playwright: Any) -> Any:
@@ -477,7 +485,7 @@ def ensure_browser(playwright: Any) -> None:
 
     Web / CLI 中所有需要内核的登录路径（QQ 主态备用浏览器扫码、道聚城备用
     浏览器扫码、论坛/心悦/COLG 等）共用这一份检测，统一给出可执行的引导。
-    内核安装统一由桌面启动器「诊断 → 浏览器内核」负责，那里才有下载源、
+    内核安装统一由桌面启动器「管理内核」页负责，那里才有下载源、
     速度与进度显示。
     """
     if Path(playwright.chromium.executable_path).is_file():

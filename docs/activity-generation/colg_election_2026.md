@@ -147,7 +147,7 @@
 
 - 全部业务请求只依赖 `colg_cookie`（COLG 论坛 Cookie），与 QQ 主态 `skey`、道聚城 `qc`、助手 `helper` 均无关，因此声明 `required_sessions = ("colg",)`（`app/activities/base.py` 的渠道注释已列出 `colg` 为合法渠道名）。
 - 客户端 `session_block_reason` 只探测 `skey/qc/helper` 三个渠道，`colg` 不在探测集合内，不会因为 skey 过期误拦本活动；凭证缺失由插件自身短路（无 `colg_cookie` 时返回 `success=False`、`category=login_invalid`、提示去账号页扫码登录 COLG 论坛 Cookie）。
-- 浏览器内核缺失（Playwright 运行时未就绪、`BrowserKernelMissing`）在发任何业务请求前捕获，返回 `category=not_eligible`，提示回启动器「诊断 → 浏览器内核」安装内核。
+- 浏览器内核缺失（Playwright 运行时未就绪、`BrowserKernelMissing`）在发任何业务请求前捕获，返回 `category=not_eligible`，提示回启动器「诊断 → 管理内核」页或 Web 顶栏「管理内核」安装内核。
 
 ## 7. 实现形态与落盘通道决策
 

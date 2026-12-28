@@ -223,7 +223,7 @@ uv run python -m app.cli bbs-login --account 1        # 打开论坛签到页扫
 uv run python -m app.cli xinyue-login --account 1     # 打开心悦特权专区扫码，写入 xy_openid/xy_token
 ```
 
-兜底命令与 Web 共用检测逻辑：内核未安装时提示回启动窗口的「诊断 → 浏览器内核」下载，不会自动装 Chromium（需要先显式安装时可执行 `browser-kernel --install`）；心悦登录会校验页面 QQ 与账号一致，避免串号。论坛扫码后 QQ 登录 iframe 会先消失、登录 Cookie 稍后才写入，工具会自动刷新页面最多 3 次，无需手动按 F5。
+兜底命令与 Web 共用检测逻辑：内核未安装时提示回启动窗口的「诊断 → 管理内核」页或 Web 顶栏「管理内核」下载，不会自动装 Chromium（需要先显式安装时可执行 `browser-kernel --install`）；心悦登录会校验页面 QQ 与账号一致，避免串号。论坛扫码后 QQ 登录 iframe 会先消失、登录 Cookie 稍后才写入，工具会自动刷新页面最多 3 次，无需手动按 F5。
 
 论坛静默登录的协议实现在 `app/sessions/bbs_silent_login.py`，心悦票据复用的纯函数在 `app/sessions/credential_reuse.py`；服务层 `auto_fill_derived()` 在登录成功后串联两者。
 

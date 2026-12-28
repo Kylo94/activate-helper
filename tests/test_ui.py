@@ -1127,7 +1127,7 @@ def test_browser_kernel_ready_hints_driver_when_system_browser_exists(
     assert "browser-kernel --install" in joined
     assert "不需要下载 Chromium" in joined
 
-    # 打包桌面版仍指向启动器「浏览器内核」页
+    # 打包桌面版指向启动器「管理内核」页
     import app.paths as paths_mod
 
     texts.clear()
@@ -1135,7 +1135,7 @@ def test_browser_kernel_ready_hints_driver_when_system_browser_exists(
     assert accounts_page.browser_kernel_ready() is False
     joined_frozen = "\n".join(texts)
     assert "启动窗口" in joined_frozen
-    assert "下载浏览器" in joined_frozen
+    assert "管理内核" in joined_frozen and "安装驱动" in joined_frozen
 
 
 def test_primary_channels_have_official_and_backup_buttons() -> None:

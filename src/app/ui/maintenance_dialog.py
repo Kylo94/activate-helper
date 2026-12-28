@@ -14,6 +14,7 @@ from app.config import Settings
 from app.desktop import diagnostics, license_view
 from app.ui import services, state
 from app.ui.dialogs import root_dialog
+from app.ui.pages import kernel_page
 
 _CONTAINER_RESTART_HINT = "重启容器后生效：docker compose restart"
 _CLIENT_RESTART_HINT = "重启客户端后生效"
@@ -146,6 +147,17 @@ def open_maintenance_dialog(settings: Settings) -> None:
                 .classes("ah-btn")
                 .props("color=primary")
             )
+
+            ui.separator()
+            ui.label("浏览器内核").classes("text-subtitle1 text-weight-medium")
+            ui.button(
+                "管理内核",
+                icon="dns",
+                on_click=lambda: (
+                    dlg.close(),
+                    kernel_page.open_kernel_dialog(settings),
+                ),
+            ).props("outline dense color=primary")
 
             ui.separator()
             ui.label("活动包与客户端更新").classes("text-subtitle1 text-weight-medium")

@@ -75,7 +75,7 @@ def test_kernel_install_hint_adapts_to_runtime(monkeypatch) -> None:
 
     monkeypatch.setattr(paths_mod, "is_frozen", lambda: True)
     assert "启动窗口" in accounts_page.kernel_install_hint()
-    assert "下载浏览器" in accounts_page.kernel_install_hint("Microsoft Edge")
+    assert "管理内核" in accounts_page.kernel_install_hint("Microsoft Edge")
 
 
 def test_cli_main_applies_data_dir_pref_before_settings(monkeypatch) -> None:

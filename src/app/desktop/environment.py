@@ -80,7 +80,7 @@ def _browser_status_text(installed: bool, system_browser: str) -> str:
     if system_browser:
         return (
             f"未安装（已检测到系统 {system_browser}，仅缺 Playwright 驱动；"
-            "点「下载浏览器」自动补齐，无需下载 Chromium）"
+            "在「管理内核」页点「安装驱动」补齐，无需下载 Chromium）"
         )
     return "未安装（可选下载）"
 

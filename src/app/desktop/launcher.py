@@ -27,6 +27,7 @@ from pathlib import Path
 from tkinter import messagebox, ttk
 from typing import Any
 
+from app import browser_kernel
 from app.core.constants import APP_VERSION, SUPPORT_QQ_GROUP, USAGE_NOTICE_PARAGRAPHS
 from app.desktop import (
     browser_manager,
@@ -499,7 +500,7 @@ _NAV_GROUPS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     ("计划任务", (("定时领取", "schedule"), ("启动选项", "options"))),
     (
         "诊断",
-        (("运行环境", "environment"), ("浏览器内核", "browser"), ("数据目录", "data")),
+        (("运行环境", "environment"), ("管理内核", "browser"), ("数据目录", "data")),
     ),
 )
 
@@ -536,6 +537,12 @@ class Launcher:
         self._browser_source_text = tk.StringVar(value="")
         self._browser_percent_text = tk.StringVar(value="")
         self._browser_speed_text = tk.StringVar(value="")
+        # 管理内核：已安装内核列表 + 独立内核下载/切换区
+        self._kernel_installed_area: tk.Frame | None = None
+        self._kernel_bundled_status = tk.StringVar(value="未下载")
+        self._kernel_bundled_button: _RoundButton | None = None
+        self._kernel_render_sig: tuple[Any, ...] = ()
+        self._kernel_poll_job: str | None = None
         self._data_path_text = tk.StringVar(value="")
         self._data_usage_text = tk.StringVar(value="")
         self._data_issues_frame: tk.Frame | None = None
@@ -909,22 +916,40 @@ class Launcher:
             variant="secondary", width=120,
         ).pack(anchor=tk.E, pady=(PAD, 0))
 
-        # ---- 页面 5：浏览器内核（按需诊断/下载）----
+        # ---- 页面 5：管理内核（系统浏览器切换 + 独立内核下载）----
         browser_page = self._pages["browser"]
-        browser_frame = _card(browser_page, "浏览器内核", fill=tk.X)
+        browser_frame = _card(browser_page, "管理内核", fill=tk.X)
         tk.Label(
             browser_frame,
             text="日常领取不需要下载；仅扫码登录、验证码等特殊场景才需要。",
             background=_COLOR_CARD, foreground=_COLOR_MUTED, font=_font(9), anchor=tk.W,
-        ).pack(anchor=tk.W, pady=(0, 10))
+        ).pack(anchor=tk.W, pady=(0, 8))
+        tk.Label(
+            browser_frame, text="已安装内核（系统浏览器）",
+            background=_COLOR_CARD, foreground=_COLOR_TEXT, font=_font(10, "bold"), anchor=tk.W,
+        ).pack(anchor=tk.W, pady=(0, 4))
+        self._kernel_installed_area = tk.Frame(browser_frame, background=_COLOR_CARD)
+        self._kernel_installed_area.pack(fill=tk.X, pady=(0, 10))
+
+        tk.Label(
+            browser_frame, text="独立内核（Playwright Chromium）",
+            background=_COLOR_CARD, foreground=_COLOR_TEXT, font=_font(10, "bold"), anchor=tk.W,
+        ).pack(anchor=tk.W, pady=(0, 4))
+        tk.Label(
+            browser_frame, textvariable=self._kernel_bundled_status,
+            background=_COLOR_CARD, foreground=_COLOR_MUTED, font=_font(9), anchor=tk.W,
+        ).pack(fill=tk.X, pady=(0, 6))
+        self._kernel_bundled_button = _RoundButton(
+            browser_frame, text="下载独立内核", command=self._download_browser_async,
+            variant="primary", width=118,
+        )
         browser_action = tk.Frame(browser_frame, background=_COLOR_CARD)
         browser_action.pack(fill=tk.X)
-        # 状态文案与操作按钮分行，避免窄窗口/高 DPI 下文案挤压或遮住下载按钮
         tk.Label(
             browser_action, textvariable=self._browser_action_text,
-            background=_COLOR_CARD, foreground=_COLOR_TEXT, font=_font(10),
+            background=_COLOR_CARD, foreground=_COLOR_TEXT, font=_font(9),
             anchor=tk.W,
-        ).pack(fill=tk.X, pady=(0, 8))
+        ).pack(fill=tk.X)
         self._browser_detail_frame = tk.Frame(browser_action, background=_COLOR_CARD)
         for var in (
             self._browser_source_text,
@@ -1181,91 +1206,234 @@ class Launcher:
         self._run_in_thread(environment.detect_environment, "env")
 
     def _render_browser_action(self, installed: bool, system_browser: str = "") -> None:
-        """按检测结果切换浏览器动作区：就绪文案或下载按钮。"""
+        """按检测结果重绘「管理内核」页面：已安装内核列表 + 独立内核区。"""
+        if installed:
+            self._browser_action_text.set("浏览器内核：已安装")
+        elif system_browser:
+            self._browser_action_text.set(
+                f"浏览器内核：未安装（已检测到系统 {system_browser}，"
+                "在「管理内核」页补齐约 50MB 驱动即可，无需下载 Chromium 内核）"
+            )
+        else:
+            self._browser_action_text.set("浏览器内核：未安装（可选下载独立内核）")
+        self._render_kernel_management()
+
+    def _render_kernel_management(self) -> None:
+        """重绘已安装内核切换区与独立内核下载/切换区（状态不变则不重绘）。"""
+        area = getattr(self, "_kernel_installed_area", None)
+        if area is None:
+            return
+        kernels = browser_kernel.list_kernels()
+        selected = browser_kernel.get_selected_key()
+        state = browser_kernel.download_state()
+        driver_ready = any(opt.driver_ready for opt in kernels)
+        bundled = next((opt for opt in kernels if opt.kind == "bundled"), None)
+        sig = (
+            tuple((o.key, o.installed, o.driver_ready) for o in kernels),
+            selected,
+            state.stage,
+            state.target,
+            state.error,
+        )
+        if sig == self._kernel_render_sig:
+            return
+        self._kernel_render_sig = sig
+
+        if self._kernel_bundled_button is not None:
+            try:
+                if self._kernel_bundled_button.winfo_exists():
+                    self._kernel_bundled_button.destroy()
+            except tk.TclError:
+                pass
+            self._kernel_bundled_button = None
+
+        for child in area.winfo_children():
+            child.destroy()
+        systems = [opt for opt in kernels if opt.kind == "system"]
+        if not systems:
+            tk.Label(
+                area, text="未检测到系统已安装浏览器，可下载下方独立内核使用",
+                background=_COLOR_CARD, foreground=_COLOR_MUTED, font=_font(9), anchor=tk.W,
+            ).pack(anchor=tk.W)
+        for opt in systems:
+            row = tk.Frame(area, background=_COLOR_CARD)
+            row.pack(fill=tk.X, pady=2)
+            tk.Label(
+                row, text=f"{opt.label} · {opt.detail}",
+                background=_COLOR_CARD, foreground=_COLOR_TEXT, font=_font(9), anchor=tk.W,
+            ).pack(side=tk.LEFT, fill=tk.X, expand=True)
+            if selected == opt.key:
+                tk.Label(
+                    row, text="使用中",
+                    background=_COLOR_CARD, foreground=_COLOR_SUCCESS,
+                    font=_font(9, "bold"),
+                ).pack(side=tk.RIGHT, padx=(6, 0))
+            elif not driver_ready:
+                _RoundButton(
+                    row, text="安装驱动", command=self._download_driver_async,
+                    variant="secondary", width=76,
+                ).pack(side=tk.RIGHT)
+            else:
+                _RoundButton(
+                    row, text="切换",
+                    command=lambda k=opt.key, n=opt.label: self._select_kernel(k, n),
+                    variant="secondary", width=56,
+                ).pack(side=tk.RIGHT)
+
+        if state.active:
+            self._kernel_bundled_status.set(
+                "正在安装 Playwright 驱动…"
+                if state.target == browser_kernel.DRIVER_TARGET
+                else "正在下载独立内核…"
+            )
+            self._kernel_bundled_button = None
+        elif state.stage == "error" and state.error:
+            self._kernel_bundled_status.set(f"下载失败：{state.error}")
+            self._kernel_bundled_button = _RoundButton(
+                self._kernel_installed_area.master,
+                text="重试下载", command=self._download_browser_async,
+                variant="primary", width=118,
+            )
+            self._kernel_bundled_button.pack(anchor=tk.W, pady=(0, 6))
+        elif bundled is not None and bundled.installed:
+            self._kernel_bundled_status.set(
+                "已安装 · 使用中" if selected == bundled.key else "已安装 · 可切换"
+            )
+            self._kernel_bundled_button = (
+                None
+                if selected == bundled.key
+                else _RoundButton(
+                    self._kernel_installed_area.master,
+                    text="切换到此内核",
+                    command=lambda: self._select_kernel(bundled.key, bundled.label),
+                    variant="primary", width=118,
+                )
+            )
+            if self._kernel_bundled_button is not None:
+                self._kernel_bundled_button.pack(anchor=tk.W, pady=(0, 6))
+        else:
+            self._kernel_bundled_status.set("未下载 · 下载成功后方可切换")
+            self._kernel_bundled_button = _RoundButton(
+                self._kernel_installed_area.master,
+                text="下载独立内核", command=self._download_browser_async,
+                variant="primary", width=118,
+            )
+            self._kernel_bundled_button.pack(anchor=tk.W, pady=(0, 6))
+
+        if state.active:
+            self._render_state_progress(state)
+        else:
+            self._hide_kernel_progress()
+
+    def _hide_kernel_progress(self) -> None:
         if self._browser_progress is not None:
             self._browser_progress.stop()
             self._browser_progress.pack_forget()
         if self._browser_detail_frame is not None:
             self._browser_detail_frame.pack_forget()
-        if self._browser_action_button is None:
-            return
-        if installed:
-            self._browser_action_text.set("浏览器内核：已安装")
-            self._browser_action_button.pack_forget()
-        else:
-            if system_browser:
-                # 系统浏览器存在但驱动未补齐：点「下载浏览器」只需下载约 50MB 驱动
-                self._browser_action_text.set(
-                    f"浏览器内核：未安装（已检测到系统 {system_browser}，"
-                    "点「下载浏览器」只补约 50MB 驱动，无需下载 Chromium）"
-                )
-            else:
-                self._browser_action_text.set("浏览器内核：未安装（可选下载）")
-            # 下载按钮放在说明按钮左侧（before），保证两者相邻且顺序稳定。
-            self._browser_action_button.pack(side=tk.LEFT, before=self._browser_help_button)
 
-    def _render_download_status(self, info: DownloadInfo) -> None:
-        """把下载源、下载进度（含大小）与实时速度分行显示在浏览器内核页。"""
+    def _render_state_progress(self, state: browser_kernel.DownloadState) -> None:
+        """下载源、进度、速度分行展示，并切换进度条eterminately/indeterminately。"""
         if (
             self._browser_detail_frame is not None
             and not self._browser_detail_frame.winfo_manager()
         ):
             self._browser_detail_frame.pack(fill=tk.X, pady=(0, 8))
-        pct = info.percent
+        self._browser_source_text.set(f"下载源：{state.source or '检测中…'}")
+        self._browser_percent_text.set(f"下载进度：{state.text or '准备中…'}")
+        self._browser_speed_text.set(
+            f"下载速度：{state.speed_text or '—'}"
+        )
+        self._browser_action_text.set(
+            "正在安装 Playwright 驱动…"
+            if state.target == browser_kernel.DRIVER_TARGET
+            else "正在下载独立内核…"
+        )
+        if self._browser_progress is not None:
+            if state.percent is not None:
+                self._browser_progress.configure(mode="determinate", value=state.percent)
+            else:
+                self._browser_progress.configure(mode="indeterminate", value=0)
+                self._browser_progress.start(12)
+            if (
+                hasattr(self._browser_progress, "winfo_manager")
+                and not self._browser_progress.winfo_manager()
+            ):
+                self._browser_progress.pack(fill=tk.X, pady=(0, 8))
+
+    def _render_download_status(self, info: DownloadInfo) -> None:
+        """兼容旧队列的 DownloadInfo 进度渲染。"""
         if info.state == "extracting":
             progress_text = "下载完成，正在解压安装…"
         elif info.state == "done":
             progress_text = "100% · 安装完成"
-        elif pct is not None:
-            progress_text = f"{pct}%（{info.size_text}）"
+        elif info.percent is not None:
+            progress_text = f"{info.percent}%（{info.size_text}）"
         else:
             progress_text = info.size_text
-        self._browser_source_text.set(f"下载源：{info.source}")
-        self._browser_percent_text.set(f"下载进度：{progress_text}")
-        self._browser_speed_text.set(f"下载速度：{info.speed_text}")
-        if info.state == "downloading":
-            self._browser_action_text.set(f"正在下载 {info.stage}…")
-        else:
-            self._browser_action_text.set(f"{info.stage}：{progress_text}")
-        if self._browser_progress is not None:
-            if pct is not None:
-                self._browser_progress.configure(mode="determinate", value=pct)
-            else:
-                self._browser_progress.start(12)
+        self._render_state_progress(
+            browser_kernel.DownloadState(
+                stage=info.state,
+                source=info.source,
+                percent=info.percent,
+                size_text=info.size_text,
+                speed_text=info.speed_text,
+                text=progress_text,
+            )
+        )
+
+    def _select_kernel(self, key: str, label: str) -> None:
+        try:
+            browser_kernel.set_selected_key(key)
+        except ValueError as exc:
+            messagebox.showwarning("管理内核", str(exc))
+            return
+        self._kernel_render_sig = ()
+        self._render_kernel_management()
+        self._status.set(f"已切换到内核：{label}（立即生效）")
+        messagebox.showinfo("管理内核", f"已切换到 {label}，后续浏览器登录将使用该内核")
+        self._refresh_environment_async()
 
     def _download_browser_async(self) -> None:
-        if browser_manager.chromium_installed():
-            messagebox.showinfo("下载浏览器", "浏览器内核已安装，无需重复下载")
+        """后台下载独立 Chromium 内核；切页/关闭本页不影响下载线程。"""
+        if not browser_kernel.start_download(browser_kernel.BUNDLED_KEY):
+            self._status.set("已有下载任务进行中")
             return
-        self._browser_action_text.set("正在准备下载浏览器内核…")
-        self._browser_source_text.set("下载源：检测中…")
-        self._browser_percent_text.set("下载进度：—")
-        self._browser_speed_text.set("下载速度：—")
-        if self._browser_detail_frame is not None:
-            self._browser_detail_frame.pack(fill=tk.X, pady=(0, 8))
-        if self._browser_action_button is not None:
-            self._browser_action_button.pack_forget()
-        if self._browser_progress is not None:
-            self._browser_progress.configure(mode="indeterminate", value=0)
-            self._browser_progress.pack(fill=tk.X, pady=(0, 8))
-            self._browser_progress.start(12)
-        self._status.set(
-            "正在准备浏览器：优先复用系统 Chrome/Edge（仅补约 50MB 驱动）；"
-            "没有系统浏览器才下载 Chromium 内核（约 136–184MB）…"
-        )
+        self._status.set("正在后台下载独立内核，切换页面不会中断…")
+        self._kernel_render_sig = ()
+        self._render_kernel_management()
+        self._poll_kernel_download()
 
-        def report(text: str) -> None:
-            self._queue.put(("download_progress", text))
+    def _download_driver_async(self) -> None:
+        """后台补齐 Playwright 驱动，使已安装的系统浏览器可被切换使用。"""
+        if not browser_kernel.start_download(browser_kernel.DRIVER_TARGET):
+            self._status.set("已有下载任务进行中")
+            return
+        self._status.set("正在后台安装 Playwright 驱动，切换页面不会中断…")
+        self._kernel_render_sig = ()
+        self._render_kernel_management()
+        self._poll_kernel_download()
 
-        def report_status(info: DownloadInfo) -> None:
-            self._queue.put(("download_status", info))
-
-        self._run_in_thread(
-            lambda: browser_manager.install_chromium(
-                on_progress=report, on_status=report_status
-            ),
-            "download",
-        )
+    def _poll_kernel_download(self) -> None:
+        """主线程定时轮询共享下载状态；关闭页面不中断下载，重进仍可见进度。"""
+        state = browser_kernel.download_state()
+        prev_sig = getattr(self, "_kernel_render_sig", ())
+        self._render_kernel_management()
+        if state.active:
+            self._render_state_progress(state)
+        if state.stage in ("done", "error"):
+            self._status.set(state.text)
+            self._hide_kernel_progress()
+            if prev_sig and prev_sig[2] in ("downloading", "extracting"):
+                if state.stage == "done":
+                    messagebox.showinfo("管理内核", state.text)
+                    self._refresh_environment_async()
+                else:
+                    messagebox.showerror("管理内核", state.error or state.text)
+            self._kernel_poll_job = None
+            return
+        after = getattr(self.root, "after", None)
+        self._kernel_poll_job = after(400, self._poll_kernel_download) if after else None
 
     # ---- 数据目录管理 ----
 
@@ -2311,6 +2479,12 @@ class Launcher:
           选「否」最小化到任务栏（服务继续后台运行，点任务栏图标可恢复面板），
           选「取消」返回面板。
         """
+        if getattr(self, "_kernel_poll_job", None) is not None:
+            try:
+                self.root.after_cancel(self._kernel_poll_job)
+            except tk.TclError:
+                pass
+            self._kernel_poll_job = None
         if not self._service.is_running():
             self.root.quit()
             return
@@ -2339,6 +2513,9 @@ class Launcher:
     def run(self) -> None:
         """显示面板；主服务由面板自己管理，退出面板后返回。"""
         self._refresh_data_async()
+        self._render_kernel_management()
+        if hasattr(self.root, "after"):
+            self._poll_kernel_download()
         # 不自动拉起主服务：启动服务必须由用户手动点击（重启客户端也不默认启动）
         os.environ.pop("DNF_LAUNCHER_AUTOSTART", None)
         self.root.mainloop()

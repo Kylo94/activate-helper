@@ -322,9 +322,9 @@ def kernel_install_hint(system_browser: str = "") -> str:
             return (
                 f"已检测到系统浏览器（{system_browser}），但还缺少 Playwright 驱动"
                 "（约 50MB），所以扫码窗口暂时打不开。请回到启动窗口（登录器）的"
-                "「浏览器内核」页点「下载浏览器」补齐驱动即可，不需要下载 Chromium 内核。"
+                "「管理内核」页点「安装驱动」补齐驱动即可，不需要下载 Chromium 内核。"
             )
-        return "请回到启动窗口（登录器）的「诊断 → 浏览器内核」下载安装内核。"
+        return "请回到启动窗口（登录器）的「管理内核」页下载安装内核。"
 
     cmd = kernel_install_command()
     if system_browser:
@@ -379,6 +379,13 @@ def browser_kernel_ready() -> bool:
             ui.button(
                 "复制安装命令", icon="content_copy", on_click=copy_install_command
             ).classes("ah-btn q-mt-md").props("outline color=primary")
+        from app.ui.pages import kernel_page
+
+        ui.button(
+            "管理内核",
+            icon="dns",
+            on_click=lambda: (dlg.close(), kernel_page.open_kernel_dialog()),
+        ).classes("ah-btn q-mt-md").props("outline color=primary")
         ui.button("知道了", on_click=dlg.close).classes("ah-btn q-mt-md").props("color=primary")
     dlg.open()
     return False
