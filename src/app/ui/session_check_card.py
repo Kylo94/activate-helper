@@ -271,15 +271,18 @@ def stale_channels(
 ) -> list[str] | None:
     """按渠道指纹找出凭证已变化、需要增量复检的渠道。
 
-    返回 ``None`` 表示缓存是旧格式或读取失败，需要全量复检；返回空列表表示
-    没有渠道凭证变化。
+    返回 ``None`` 表示缓存是旧格式，需要全量复检；返回空列表表示没有渠道
+    凭证变化（含账号没有任何已配置凭证、无可探测渠道的情况）。
     """
     saved = _cache_channel_fingerprints(_raw_cache()).get(str(account_id))
     if not isinstance(saved, dict):
         return None
     current = channel_fingerprints(account_id, settings)
     if not current:
-        return None
+        # 账号没有任何已配置凭证（或凭证读取失败）：没有可探测渠道，不算凭证变化。
+        # 返回 [] 而不是 None，避免新增空账号后每次刷新都被当成「需全量复检」，
+        # 反复触发探测与页面重建（表现为按钮悬停提示不停闪烁）。
+        return []
     return [key for key in LOGIN_STATE_ORDER if saved.get(key) != current.get(key)]
 
 

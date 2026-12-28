@@ -305,6 +305,18 @@ def test_merge_cached_healths_incremental_keeps_other_channels(cache_env: Any) -
     assert session_check_card.stale_channels(1) == []
 
 
+def test_stale_channels_empty_credentials_needs_no_reverify(cache_env: Any) -> None:
+    """空账号（无任何凭证）不能被判定为「需全量复检」，否则会反复触发探测死循环。"""
+    _, creds = cache_env
+    creds[2] = {}
+    session_check_card.merge_cached_healths([_health(2)], "12-23 10:00:00")
+    assert session_check_card.stale_channels(2) == []
+    # 旧格式缓存（无逐渠道指纹）仍要求一次全量复检
+    storage = cache_env[0]
+    storage["session_health_overview"].pop("channel_fingerprints", None)
+    assert session_check_card.stale_channels(2) is None
+
+
 def test_invalidate_cached_healths_marks_stale(cache_env: Any) -> None:
     session_check_card.merge_cached_healths([_health(1), _health(2)], "12-23 10:00:00")
     session_check_card.invalidate_cached_healths([2])

@@ -127,6 +127,17 @@ def test_accounts_verify_sync_avoids_duplicate_inflight_probes() -> None:
     assert "merged = merge_cached_healths(healths, checked_at, settings)" in card_source
 
 
+def test_shared_health_refresh_never_reenters_auto_verify() -> None:
+    """共享缓存刷新只重建显示，不得再触发 auto_verify，否则空账号会陷入探测死循环。"""
+    source = Path(accounts_page.__file__).read_text(encoding="utf-8")
+    assert "def refresh_credentials(*, trigger_verify: bool = True) -> None:" in source
+    assert "refresh_credentials(trigger_verify=False)" in source
+    assert "refresh_accounts_meta()\n        refresh_credentials()" not in source
+    assert "if trigger_verify:\n            sync_credentials_changed()" in source
+    # sync_credentials_changed 仍只在凭证变化/进页刷新路径触发一次探测
+    assert "def sync_credentials_changed() -> None:" in source
+
+
 def test_run_follows_active_card_via_frontend_observer() -> None:
     """执行跟随当前活动卡片走前端 MutationObserver，不依赖服务端 client 上下文。"""
     from app.ui import theme

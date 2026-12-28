@@ -1103,7 +1103,11 @@ def test_login_success_auto_refreshes_and_rechecks() -> None:
     assert "verify_session" in block
     assert "apply_verify_result" in block
     # 收尾里未复检前先刷新账号与凭证，让页面立刻有反馈
-    for call in ("refresh_accounts()", "refresh_credentials()", "ui.notify(message"):
+    for call in (
+        "refresh_accounts()",
+        "refresh_credentials(trigger_verify=False)",
+        "ui.notify(message",
+    ):
         assert call in block
     # 浏览器扫码成功后也立即通知徽章/凭证刷新
     qr_start = source.rindex("    async def do_qr_browser()")

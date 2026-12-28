@@ -499,7 +499,7 @@ def render(settings: Settings) -> None:
     def refresh_from_shared() -> None:
         """共享缓存更新后只刷新显示，不触发新的探测（避免循环）。"""
         refresh_accounts_meta()
-        refresh_credentials()
+        refresh_credentials(trigger_verify=False)
 
     def sync_credentials_changed() -> None:
         """凭证变更后自动复检受影响的渠道，结果回写共享缓存。"""
@@ -564,8 +564,13 @@ def render(settings: Settings) -> None:
             return buttons[:-1]
         return buttons
 
-    def refresh_credentials() -> None:
-        """主渠道就绪度卡片：三个主码各含官方登录与备用入口；论坛/心悦/云游戏在折叠区。"""
+    def refresh_credentials(*, trigger_verify: bool = True) -> None:
+        """主渠道就绪度卡片：三个主码各含官方登录与备用入口；论坛/心悦/云游戏在折叠区。
+
+        ``trigger_verify=False`` 用于响应共享缓存更新后的纯显示刷新：此时结果本身
+        来自一次刚完成的探测，不能再反向触发 auto_verify，否则会形成
+        「探测 → 通知 → 重建 → 再探测」死循环，界面按钮被反复销毁重建导致悬停提示闪烁。
+        """
         area = holder.get("cred_area")
         if not isinstance(area, ui.column):
             return
@@ -672,7 +677,8 @@ def render(settings: Settings) -> None:
                     state_cls=c_state,
                 )
         refresh_extra_credentials()
-        sync_credentials_changed()
+        if trigger_verify:
+            sync_credentials_changed()
 
     def refresh_extra_credentials() -> None:
         """「其他」区：START 云游戏（按需）与 DNF 论坛 / 心悦（派生渠道）。"""
@@ -2025,7 +2031,7 @@ def render(settings: Settings) -> None:
             state.set_selected_account_id(aid)
             refresh_accounts()
             refresh_accounts_meta()
-            refresh_credentials()
+            refresh_credentials(trigger_verify=False)
             ui.notify(message, type="positive")
             if selected["id"] != aid:
                 return
