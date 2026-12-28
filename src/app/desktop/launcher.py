@@ -23,6 +23,7 @@ import sys
 import threading
 import tkinter as tk
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from tkinter import messagebox, ttk
 from typing import Any
@@ -1276,7 +1277,7 @@ class Launcher:
             else:
                 _RoundButton(
                     row, text="切换",
-                    command=lambda k=opt.key, n=opt.label: self._select_kernel(k, n),
+                    command=partial(self._select_kernel, opt.key, opt.label),
                     variant="secondary", width=56,
                 ).pack(side=tk.RIGHT)
 
@@ -1290,7 +1291,7 @@ class Launcher:
         elif state.stage == "error" and state.error:
             self._kernel_bundled_status.set(f"下载失败：{state.error}")
             self._kernel_bundled_button = _RoundButton(
-                self._kernel_installed_area.master,
+                area.master,
                 text="重试下载", command=self._download_browser_async,
                 variant="primary", width=118,
             )
@@ -1303,7 +1304,7 @@ class Launcher:
                 None
                 if selected == bundled.key
                 else _RoundButton(
-                    self._kernel_installed_area.master,
+                    area.master,
                     text="切换到此内核",
                     command=lambda: self._select_kernel(bundled.key, bundled.label),
                     variant="primary", width=118,
@@ -1314,7 +1315,7 @@ class Launcher:
         else:
             self._kernel_bundled_status.set("未下载 · 下载成功后方可切换")
             self._kernel_bundled_button = _RoundButton(
-                self._kernel_installed_area.master,
+                area.master,
                 text="下载独立内核", command=self._download_browser_async,
                 variant="primary", width=118,
             )
@@ -2479,9 +2480,10 @@ class Launcher:
           选「否」最小化到任务栏（服务继续后台运行，点任务栏图标可恢复面板），
           选「取消」返回面板。
         """
-        if getattr(self, "_kernel_poll_job", None) is not None:
+        poll_job = getattr(self, "_kernel_poll_job", None)
+        if poll_job is not None:
             try:
-                self.root.after_cancel(self._kernel_poll_job)
+                self.root.after_cancel(poll_job)
             except tk.TclError:
                 pass
             self._kernel_poll_job = None

@@ -320,14 +320,17 @@ class KernelDownloadManager:
         from app.desktop import browser_manager
 
         try:
-            callbacks = {
-                "on_progress": lambda text: self._update(text=text),
-                "on_status": self._on_status,
-            }
+            def on_progress(text: str) -> None:
+                self._update(text=text)
+
             if target == DRIVER_TARGET:
-                result = browser_manager.ensure_driver(**callbacks)
+                result = browser_manager.ensure_driver(
+                    on_progress=on_progress, on_status=self._on_status
+                )
             else:
-                result = browser_manager.install_bundled_chromium(**callbacks)
+                result = browser_manager.install_bundled_chromium(
+                    on_progress=on_progress, on_status=self._on_status
+                )
             if result.ok:
                 self._update(
                     stage="done",

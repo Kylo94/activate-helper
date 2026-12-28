@@ -668,8 +668,9 @@ def render(settings: Settings) -> None:
         select_definition(filename)
 
     def show_create_dialog() -> None:
-        dialog = root_dialog()
-        with dialog, ui.card().classes("ah-card q-pa-lg").style("min-width:min(440px, 92vw)"):
+        with root_dialog() as dialog, ui.card().classes("ah-card q-pa-lg").style(
+            "min-width:min(440px, 92vw)"
+        ):
             ui.label("新建脚本").classes("ah-title q-mb-xs")
             ui.label(
                 "先填两个名字，会按模板生成一份最小可运行的 HTTP 脚本；"
@@ -866,7 +867,7 @@ def render(settings: Settings) -> None:
         if state["busy"]:
             return
         state["busy"] = True
-        events: queue.Queue = queue.Queue()
+        events: queue.Queue[tuple[str, Any, Any]] = queue.Queue()
         debugger.on_start = lambda label, kind: events.put(("start", label, None))
         debugger.on_trace = lambda trace: events.put(("trace", trace, None))
 

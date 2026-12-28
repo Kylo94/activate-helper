@@ -2,6 +2,13 @@
 
 本项目所有重要变更都会记录在此文件中。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [6.2.2] - 2026-12-28
+
+### 修复
+
+- 修复活动设置页「新建脚本」弹窗误把 `root_dialog()` 上下文管理器当作弹窗实例使用的问题（`dialog.open()` 会报错），改为 `with root_dialog() as dialog` 绑定真实弹窗。
+- 清理 10 个源码文件中遗留的 21 个 mypy 类型错误（含启动器内核切换回调、下载回调参数、批量领取事件队列等），质量控制全线通过。
+
 ## [6.2.1] - 2026-12-28
 
 ### 安全

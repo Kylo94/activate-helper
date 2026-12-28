@@ -65,7 +65,11 @@ def collect_entities(fixture: dict[str, Any]) -> list[dict[str, Any]]:
                     if "status" in item:
                         status = item.get("status")
                         entry["status"] = status
-                        entry["status_text"] = _TASK_STATUS.get(status, str(status))
+                        entry["status_text"] = (
+                            _TASK_STATUS.get(status, str(status))
+                            if isinstance(status, int)
+                            else str(status)
+                        )
                         if str(key) == "taskList" or "task" in str(key).lower():
                             entry["actionable"] = status in (0, 1)
                         else:

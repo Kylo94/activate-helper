@@ -16,9 +16,10 @@ import copy
 import json
 from dataclasses import dataclass, field
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 from app.activities import configured_ide as engine
+from app.activities.base import ActivityContext
 from app.activities.config_loader import validate_config_data
 from app.activities.errors import ActivityError
 from app.activities.http_client import ConfiguredHttpClient, context_variables
@@ -192,7 +193,7 @@ def replay_activity(
         platform="qq",
         timezone="Asia/Shanghai",
     )
-    variables_map = context_variables(ctx, "replay")
+    variables_map = context_variables(cast(ActivityContext, ctx), "replay")
     # 配置声明的专属设置默认值先注入，fixture / 调用方 variables 可再覆盖（便于测不同设置分支）
     from app.activities.config_settings import setting_variables
 

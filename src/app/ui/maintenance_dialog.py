@@ -150,13 +150,14 @@ def open_maintenance_dialog(settings: Settings) -> None:
 
             ui.separator()
             ui.label("浏览器内核").classes("text-subtitle1 text-weight-medium")
+            def open_kernel() -> None:
+                dlg.close()
+                kernel_page.open_kernel_dialog(settings)
+
             ui.button(
                 "管理内核",
                 icon="dns",
-                on_click=lambda: (
-                    dlg.close(),
-                    kernel_page.open_kernel_dialog(settings),
-                ),
+                on_click=open_kernel,
             ).props("outline dense color=primary")
 
             ui.separator()

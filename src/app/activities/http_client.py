@@ -32,7 +32,7 @@ import json
 import random
 import re
 import time
-from typing import Any
+from typing import Any, cast
 from urllib.parse import unquote_plus
 
 from app.activities import auth_plugins, templating
@@ -441,15 +441,18 @@ class ConfiguredHttpClient:
         """按 method 发出一次请求；心悦 appid 回退由 ``op`` 在外层控制。"""
         http = self._transport_for(spec)
         if method == "GET":
-            return http.get_json(url, params=params, headers=headers)
+            return cast(dict[str, Any], http.get_json(url, params=params, headers=headers))
         if method == "GET_TEXT":
             text = http.get_text(url, params=params, headers=headers)
             return self._parse_text(text, spec)
         if method == "POST_FORM":
-            return http.post_form(
-                url,
-                data={str(k): str(v) for k, v in params.items()},
-                headers=headers,
+            return cast(
+                dict[str, Any],
+                http.post_form(
+                    url,
+                    data={str(k): str(v) for k, v in params.items()},
+                    headers=headers,
+                ),
             )
         if method == "POST_FORM_TEXT":
             text = http.post_form_text(
@@ -459,11 +462,14 @@ class ConfiguredHttpClient:
             )
             return self._parse_text(text, spec)
         if method == "POST_JSON":
-            return http.post_json(
-                url,
-                json=body if body is not None else params,
-                params=params,
-                headers=headers,
+            return cast(
+                dict[str, Any],
+                http.post_json(
+                    url,
+                    json=body if body is not None else params,
+                    params=params,
+                    headers=headers,
+                ),
             )
         if method == "GET_COOKIES":
             if not hasattr(http, "get_redirect_cookies"):
@@ -513,16 +519,14 @@ class ConfiguredHttpClient:
         appids: tuple[str | None, ...] = WPE_APPIDS if auth in WPE_AUTHS else (None,)
         entry: dict[str, Any] | None = None
         response: dict[str, Any] = {}
-        retry_words = [
-            str(word).lower()
-            for word in (
-                spec.get("retry_on_words")
-                if isinstance(spec.get("retry_on_words"), list)
-                else [spec.get("retry_on_words")]
-                if spec.get("retry_on_words")
-                else []
-            )
-        ]
+        raw_words = spec.get("retry_on_words")
+        if isinstance(raw_words, list):
+            words: list[Any] = raw_words
+        elif raw_words:
+            words = [raw_words]
+        else:
+            words = []
+        retry_words = [str(word).lower() for word in words]
         retry_max = int(self._as_code(spec.get("retry_max", 0)) or 0)
         retry_base = float(spec.get("retry_base_delay") or 0)
         code = ""

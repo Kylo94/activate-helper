@@ -380,13 +380,17 @@ def browser_kernel_ready() -> bool:
             ui.button(
                 "复制安装命令", icon="content_copy", on_click=copy_install_command
             ).classes("ah-btn q-mt-md").props("outline color=primary")
-        from app.ui.pages import kernel_page
+            from app.ui.pages import kernel_page
 
-        ui.button(
-            "管理内核",
-            icon="dns",
-            on_click=lambda: (dlg.close(), kernel_page.open_kernel_dialog()),
-        ).classes("ah-btn q-mt-md").props("outline color=primary")
+            def open_kernel() -> None:
+                dlg.close()
+                kernel_page.open_kernel_dialog()
+
+            ui.button(
+                "管理内核",
+                icon="dns",
+                on_click=open_kernel,
+            ).classes("ah-btn q-mt-md").props("outline color=primary")
         ui.button("知道了", on_click=dlg.close).classes("ah-btn q-mt-md").props("color=primary")
     dlg.open()
     return False
@@ -537,6 +541,7 @@ def render(settings: Settings) -> None:
         if spec is None:
             return []
         first, second = spec
+        buttons: list[tuple[str, str, Callable[[], Any]]]
         if key == "qq":
             buttons = [(*first, lambda: open_channel("qq")), (*second, do_qr_browser)]
         elif key == "djc":

@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -357,11 +358,12 @@ class BrowserTransport:
         return self
 
     def close(self) -> None:
-        for closer in (
+        closers: tuple[Callable[[], Any], ...] = (
             lambda: self._context.close() if self._context is not None else None,
             lambda: self._browser.close() if self._browser is not None else None,
             lambda: self._pw.stop() if self._pw is not None else None,
-        ):
+        )
+        for closer in closers:
             try:
                 closer()
             except Exception:  # noqa: BLE001

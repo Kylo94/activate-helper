@@ -1331,3 +1331,14 @@ def test_brand_name_is_consistent_across_entrypoints() -> None:
         assert "阿拉德小管家" in text, path.name
         assert "蚊子腿助手" not in text and "DNF Helper" not in text, path.name
     assert launcher.WINDOW_TITLE == "阿拉德小管家"
+
+
+def test_create_dialog_uses_dialog_instance_not_context_manager() -> None:
+    """新建脚本弹窗必须绑定 ui.dialog 实例，误用上下文管理器会导致 .open() 报错。"""
+    from app.ui.pages import activities_page
+
+    src = Path(activities_page.__file__).read_text(encoding="utf-8")
+    block = src.split("def show_create_dialog() -> None:", 1)[1]
+    assert "with root_dialog() as dialog," in block
+    assert "dialog = root_dialog()" not in block
+    assert "dialog.open()" in block

@@ -70,7 +70,7 @@ def _cookie_header(cookies: Any) -> str:
         try:
             cookies = json.loads(cookies)
         except (ValueError, TypeError):
-            return cookies
+            return str(cookies)
     if not isinstance(cookies, dict):
         return ""
     return "; ".join(f"{key}={value}" for key, value in cookies.items() if value is not None)
