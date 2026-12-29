@@ -34,6 +34,16 @@ def test_card_run_html_carries_status_and_follow_anchor() -> None:
     assert 'data-active="0"' in idle
     assert "ah-card-fill" not in idle
 
+    waiting = dashboard_page.card_run_html(
+        "dnf_sword_campaign", "idle", 0, False, waiting=True
+    )
+    assert "ah-card-wait" in waiting
+    assert "ah-card-spinner" in waiting
+    assert "等待领取" in waiting
+    assert "ah-card-wait" not in dashboard_page.card_run_html(
+        "dnf_sword_campaign", "running", 40, True
+    )
+
 
 def test_scroll_to_card_js_targets_card_and_escapes_code() -> None:
     js = dashboard_page.scroll_to_card_js('a"b')
@@ -70,21 +80,36 @@ def test_theme_styles_card_progress_and_status_colors() -> None:
         ".ah-activity-card.is-run-blurred > "
         ":not(.ah-card-run-host):not(.ah-activity-head)"
     ) in theme._CSS
+    # 未领取卡片的等待动画、登录态/设置标签与设置按钮区分色
+    for cls in (
+        ".ah-card-wait",
+        ".ah-card-spinner",
+        ".ah-card-run-host.is-waiting",
+        ".ah-badge-session",
+        ".ah-badge-session-critical",
+        ".ah-badge-settings",
+        ".ah-activity-settings",
+    ):
+        assert cls in theme._CSS, cls
 
 
-def test_batch_blur_clears_as_each_activity_finishes() -> None:
-    """领取开始时全部本轮卡片模糊，跑完的逐张亮起，结束后无残留模糊。"""
+def test_batch_blur_only_marks_unclaimed_cards_waiting() -> None:
+    """只有本轮「未领取（排队等待）」的卡片模糊；领取中与已结束的卡片保持清晰。"""
     assert dashboard_page.should_blur_card("idle", active=True, in_batch=True)
-    assert dashboard_page.should_blur_card("running", active=True, in_batch=True)
+    assert not dashboard_page.should_blur_card("running", active=True, in_batch=True)
     for status in ("success", "skipped", "failed", "error", "blocked", "stopped"):
         assert not dashboard_page.should_blur_card(status, active=True, in_batch=True)
+    assert not dashboard_page.should_blur_card("idle", active=False, in_batch=True)
     assert not dashboard_page.should_blur_card("idle", active=False, in_batch=False)
     assert not dashboard_page.should_blur_card("running", active=True, in_batch=False)
+    assert not dashboard_page.should_blur_card("idle", active=True, in_batch=False)
 
     src = Path(dashboard_page.__file__).read_text(encoding="utf-8")
     assert "batch_codes.clear()" in src
     assert "batch_codes.update(selected)" in src
     assert "is-run-blurred" in src
+    assert "is-waiting" in src
+    assert "waiting=blurred" in src
 
 
 def test_detail_rendering_still_reuses_task_card_html() -> None:

@@ -48,6 +48,7 @@ from app.db import create_session, ensure_schema, init_db
 from app.models import RunRecord
 from app.notify import NotifyItem, notify_summary
 from app.runner import (
+    activity_session_requirements,
     build_activity_context,
     check_account_session,
     preflight_session,
@@ -452,6 +453,143 @@ def group_setting_items(
     ]
 
 
+# 服务端下发的旧活动包尚未声明 manual_required 时按 code 兜底：
+# 只有「核心领取必须用户先动手」的活动才打「需手动」标签（短信绑定/预约、网吧行为）。
+# manual_notes 里的设置说明、凭证要求等只是补充说明，不再据此打标签。
+_MANUAL_REQUIRED_CODES = frozenset(
+    {
+        "dnf_bind_phone",  # 手机绑定需游戏内短信验证
+        "kazan_milestone",  # 预约需手机号 + 短信验证码
+        "dnf_netbar_privilege",  # 网吧/游戏内行为需真人先完成
+    }
+)
+
+
+def activity_requires_manual(code: str, cls: type | None = None) -> bool:
+    """活动是否需要在卡片上标注「需手动」（显式声明优先，旧活动包按兜底表）。"""
+    if cls is not None and bool(getattr(cls, "manual_required", False)):
+        return True
+    return code in _MANUAL_REQUIRED_CODES
+
+
+def setting_badge_text(code: str) -> str:
+    """卡片上的设置简短标签（取自设置弹窗 label，去掉尾部「设置」）。"""
+    spec = activity_settings_spec(code)
+    if spec is None:
+        return ""
+    short = spec.label[:-2] if spec.label.endswith("设置") else spec.label
+    return f"⚙ {short.strip() or '设置'}"
+
+
+def activity_session_badge(
+    code: str, cls: type | None = None
+) -> tuple[str, str, bool]:
+    """活动卡片上的登录态标签：(文案, 悬浮说明, 是否强依赖 QQ 主态 skey)。
+
+    标签按 ``activity_session_requirements`` 与实际声明的凭证/角色依赖推导：
+    - 必须 skey（如小酱油完整 QQ Cookie）→ 标「需 skey」，醒目提示；
+    - skey 可降级 QC → 标「skey/QC」；
+    - 单 QC / 助手+QC / 心悦+QC / 论坛 / START / COLG 分别标注。
+    """
+    if cls is None:
+        try:
+            from app.activities.registry import get_activity
+
+            cls = type(get_activity(code))
+        except ValueError:
+            cls = None
+    try:
+        requirements = (
+            activity_session_requirements(code, cls)
+            if cls is not None
+            else ("skey",)
+        )
+    except Exception:  # noqa: BLE001  与 runner 同口径兜底
+        requirements = ("skey",)
+    config = getattr(cls, "config", None) if cls is not None else None
+    config = config if isinstance(config, dict) else {}
+    credentials = [str(key) for key in (config.get("required_credentials") or [])]
+    hard_role = bool(config.get("role_binding") or config.get("require_role"))
+
+    must_skey = False
+    skey_or_qc = False
+    has_qc = False
+    has_helper = False
+    has_colg = False
+    has_bbs = "bbs_cookie" in credentials
+    has_start = "start_token" in credentials
+    has_xinyue = any(k in credentials for k in ("xy_openid", "xy_token", "xy_ticket"))
+    for item in requirements:
+        options = {str(part).strip() for part in str(item).split("|") if str(part).strip()}
+        if options == {"skey"}:
+            must_skey = True
+        elif "skey" in options and "qc" in options:
+            skey_or_qc = True
+        elif "qc" in options:
+            has_qc = True
+        elif "helper" in options:
+            has_helper = True
+        elif "colg" in options:
+            has_colg = True
+        elif "bbs" in options:
+            has_bbs = True
+        elif "start" in options:
+            has_start = True
+        elif "xinyue" in options:
+            has_xinyue = True
+    if any(key.startswith("helper_") for key in credentials):
+        has_helper = True
+    if hard_role:
+        has_qc = True
+    role_note = "；需道聚城 QC 查询绑定角色" if hard_role else ""
+
+    if must_skey:
+        if hard_role:
+            return (
+                "需 skey+QC",
+                "必须导入完整 QQ 主态 Cookie（含 p_skey 等），skey 失效即判游客态无法领取"
+                + role_note,
+                True,
+            )
+        return (
+            "需 skey",
+            "必须使用 QQ 主态 skey（失效后无法领取）" + role_note,
+            True,
+        )
+
+    parts: list[str] = []
+    tips: list[str] = []
+    if skey_or_qc and not hard_role:
+        parts.append("skey/QC")
+        tips.append("优先 QQ 主态 skey，失效自动降级 QC 托管")
+    if has_xinyue:
+        parts.append("心悦")
+        tips.append("心悦票据（xy_openid/xy_token，可复用道聚城 QC）")
+    if has_helper:
+        parts.append("助手")
+        tips.append("DNF 助手凭证（helper_userId/helper_token）")
+    if has_colg:
+        parts.append("COLG")
+        tips.append("COLG 论坛 Cookie（colg_cookie）")
+    if has_bbs:
+        parts.append("论坛 Cookie")
+        tips.append("DNF 官方论坛 Cookie（bbs_cookie）")
+    if has_start:
+        parts.append("START Token")
+        tips.append("START 云游戏 start_token")
+    if has_qc:
+        parts.append("QC")
+        if skey_or_qc:
+            tips.append("道聚城 QC 登录态（skey 有效时优先 skey，失效自动降级 QC）")
+        else:
+            tips.append("道聚城 QC 登录态（openid/access_token）")
+    if not parts:
+        return ("独立凭证", "使用账号页配置的独立凭证或活动专用 Token", False)
+    label = "+".join(parts)
+    tooltip = "需要" + "、".join(tips) + role_note
+    return (label, tooltip, False)
+
+
 @dataclass
 class ActivityCard:
     code: str
@@ -467,10 +605,14 @@ class ActivityCard:
     last_message: str
     last_time: str
     archived: bool = False  # 到期/不可用/手动禁用 → 归入看板下方折叠区
-    one_time: bool = False  # 一次性奖励：卡片标注「一次完成」
-    manual_notes: str = ""  # 脚本无法代替用户完成的前置条件
+    one_time: bool = False  # 历史元数据：不再在卡片上打「一次完成」标签
+    manual_notes: str = ""  # 补充说明与手动前提（详情弹窗展示）
+    requires_manual: bool = False  # 是否在卡片上标注「需手动」
     tier: str = "free"  # paid=服务端下发的收费活动，卡片标注「PRO」
     has_settings: bool = False  # 有设置入口（静态专属设置或活动插件声明的 settings_schema）
+    session_label: str = ""  # 登录态标签（如 skey/QC、QC、助手+QC、需 skey）
+    session_tooltip: str = ""  # 登录态标签的悬浮说明
+    session_critical: bool = False  # 强依赖 QQ 主态 skey（标红提醒）
     run_summary: str = ""  # 多账号聚合时的结果统计（如「成功 3 · 失败 1」），单账号为空
 
 
@@ -594,6 +736,7 @@ def activity_cards(
             if account_id
             else None
         )
+        session_label, session_tip, session_critical = activity_session_badge(code, cls)
         cards.append(
             ActivityCard(
                 code=code,
@@ -612,8 +755,12 @@ def activity_cards(
                 archived=_is_archived(config, cls.is_available(), settings, code=code),
                 one_time=bool(getattr(cls, "one_time", False)),
                 manual_notes=str(getattr(cls, "manual_notes", "") or ""),
+                requires_manual=activity_requires_manual(code, cls),
                 tier=str(getattr(cls, "tier", "free")),
                 has_settings=has_own_settings(code),
+                session_label=session_label,
+                session_tooltip=session_tip,
+                session_critical=session_critical,
             )
         )
     return cards
@@ -683,8 +830,12 @@ def activity_cards_merged(
                 archived=base.archived,
                 one_time=base.one_time,
                 manual_notes=base.manual_notes,
+                requires_manual=base.requires_manual,
                 tier=base.tier,
                 has_settings=base.has_settings,
+                session_label=base.session_label,
+                session_tooltip=base.session_tooltip,
+                session_critical=base.session_critical,
                 run_summary=run_summary,
             )
         )

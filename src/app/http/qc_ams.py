@@ -5,6 +5,7 @@
 - 传统 QQ 网站登录态 ``uin + skey``（用 skey 派生 g_tk）；
 - QQ Connect 托管登录态 ``openid + access_token``（``acctype=qc``，
   由 AMS 服务端代验票并映射游戏侧身份，``sAMSTrusteeship=1``）。
+  票据由道聚城扫码按 appid ``1101958653`` 发放，Cookie 必须带同一 appid。
 
 本模块只负责按统一口径构造请求头 / g_tk / 参数，不做网络请求，也不抛活动层异常；
 调用方拿到 ``mode="none"`` 时自行按业务语义短路或报错。
@@ -16,7 +17,7 @@ from dataclasses import dataclass
 
 from app.http.tencent import (
     AMS_COOKIE_DOMAINS,
-    DNF_QQ_CONNECT_APPID,
+    DNF_DJC_APPID,
     MOCK_G_TK_SKEY,
     build_headers,
     build_qc_cookie,
@@ -31,11 +32,11 @@ AUTH_NONE = "none"
 
 @dataclass(frozen=True)
 class QCAuth:
-    """QQ Connect 互联票据（DNF 官网 QQ Connect appid）。"""
+    """QQ Connect 互联票据（道聚城扫码发放，appid 1101958653）。"""
 
     openid: str
     access_token: str
-    appid: str = DNF_QQ_CONNECT_APPID
+    appid: str = DNF_DJC_APPID
 
     @property
     def ready(self) -> bool:
@@ -74,7 +75,7 @@ def resolve_ams_auth(
     device_id: str,
     openid: str = "",
     access_token: str = "",
-    appid: str = DNF_QQ_CONNECT_APPID,
+    appid: str = DNF_DJC_APPID,
 ) -> AmsAuth:
     """按 skey 优先、QC 兜底的顺序构造 AMS 鉴权。
 
@@ -91,7 +92,7 @@ def resolve_ams_auth(
     qc = QCAuth(
         openid=openid,
         access_token=access_token,
-        appid=appid or DNF_QQ_CONNECT_APPID,
+        appid=appid or DNF_DJC_APPID,
     )
     if qc.ready:
         return AmsAuth(
@@ -118,7 +119,7 @@ def ide_extra_params(
 
 
 def mirror_cookie_domains(
-    openid: str, access_token: str, *, appid: str = DNF_QQ_CONNECT_APPID
+    openid: str, access_token: str, *, appid: str = DNF_DJC_APPID
 ) -> dict[str, str]:
     """构造多域镜像 Cookie（供内置浏览器 / WebView 注入使用）。"""
     return QCAuth(openid, access_token, appid).mirror_cookies()

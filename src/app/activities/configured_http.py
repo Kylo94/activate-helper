@@ -249,6 +249,7 @@ def register_configured_http_activities() -> None:
                 "description": config.get("description", ""),
                 "one_time": bool(config.get("one_time")),
                 "manual_notes": str(config.get("manual_notes") or ""),
+                "manual_required": bool(config.get("manual_required")),
                 "settings_schema": list(config.get("settings_schema") or []),
                 "settings_meta": (
                     config.get("settings_meta")

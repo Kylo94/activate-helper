@@ -960,6 +960,19 @@ class ConfiguredIdeActivity(Activity):
 
     config: dict[str, Any] = {}
 
+    @classmethod
+    def session_requirements(cls) -> tuple[str, ...]:
+        """IDE 引擎支持 skey 优先 / QC 托管降级；未显式声明时默认为 skey|qc。
+
+        服务端下发的收费 IDE 活动（如 dnf_luodiye）由 remote 动态生成类、
+        不经过 register_configured_activities，之前落到基类默认的 ("skey",)，
+        导致 skey 失效时被预检直接拦截、永远走不到 QC 降级。
+        """
+        configured = cls.config.get("required_sessions")
+        if isinstance(configured, (list, tuple)) and configured:
+            return tuple(str(item) for item in configured)
+        return ("skey|qc",)
+
     def run(self, ctx: ActivityContext) -> ActivityResult:
         config = self.config
         details: list[str] = []
@@ -1069,6 +1082,7 @@ def register_configured_activities() -> None:
                 "description": config.get("description", ""),
                 "one_time": bool(config.get("one_time")),
                 "manual_notes": str(config.get("manual_notes") or ""),
+                "manual_required": bool(config.get("manual_required")),
                 "settings_schema": list(config.get("settings_schema") or []),
                 "settings_meta": (
                     config.get("settings_meta")

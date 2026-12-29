@@ -151,6 +151,7 @@ _LEGACY_SESSION_REQUIREMENTS: dict[str, tuple[str, ...]] = {
     "dnf_miracle_gift": ("skey|qc",),
     "dnf_cover_challenge": ("skey|qc",),
     "dnf_dengxianlu": ("skey|qc",),
+    "dnf_luodiye": ("skey|qc",),
     "dnf_wegame_carnival": ("skey|qc",),
     "start_dnf_cloud_welfare": (),
 }

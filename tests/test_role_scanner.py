@@ -83,9 +83,9 @@ def test_build_aci_role_request_qc_mode() -> None:
         access_token="TOKEN",
     )
     assert "sAMSTrusteeship=1" in url
-    # QC 托管固定使用 DNF 官网 QQ Connect AppID，不混用道聚城/助手 AppID
-    assert "sAMSSourceAppId=101491592" in url
-    assert "appid=101491592" in headers["Cookie"]
+    # QC 托管必须使用发放票据的道聚城 appid（1101958653）；实测官网 101491592 会报未登录
+    assert "sAMSSourceAppId=1101958653" in url
+    assert "appid=1101958653" in headers["Cookie"]
     assert "Referer" in headers
 
 

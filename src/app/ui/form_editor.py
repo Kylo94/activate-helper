@@ -887,11 +887,17 @@ def render_form(host: ui.element, config: dict[str, Any], changed: Change) -> No
                 lambda e: put(config, "description", e.value, changed)
             )
             ui.switch(
-                "一次完成（奖励只需领一次，工作台卡片标注）",
+                "一次完成（奖励只需领一次；仅作元数据，不在卡片打标签）",
                 value=config.get("one_time") is True,
             ).on_value_change(lambda e: put(config, "one_time", bool(e.value), changed))
+            ui.switch(
+                "需手动条件（核心领取必须用户先动手，如短信绑定/预约；卡片显示「需手动」标签）",
+                value=config.get("manual_required") is True,
+            ).on_value_change(
+                lambda e: put(config, "manual_required", bool(e.value), changed)
+            )
             ui.input(
-                "需手动条件（脚本无法代替的前置条件，显示在工作台卡片上）",
+                "补充说明与前置条件（手动前提、设置说明、凭证要求等，详情弹窗展示）",
                 value=as_text(config.get("manual_notes", "")),
             ).on_value_change(lambda e: put(config, "manual_notes", e.value, changed))
             holder["engine"] = ui.element("div").classes("w-full")

@@ -490,6 +490,8 @@ def test_preflight_per_activity_does_not_block_skey_independent_activities(
     for code in (
         "dnf_bind_phone",
         "dnf_recall_guide",
+        "dnf_luodiye",
+        "dnf_dengxianlu",
         "djc_daily_sign",
         "dnf_bbs_signin",
         "dnf_chronicle",

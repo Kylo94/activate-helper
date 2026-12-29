@@ -269,14 +269,30 @@ body {
 .ah-activity-card > .ah-activity-head,
 .ah-activity-card > .ah-activity-meta,
 .ah-activity-card > .ah-activity-actions { position: relative; z-index: 1; }
-/* 批量领取：未跑完的卡片内容高斯模糊，跑完一张亮起一张；进度覆盖层保持清晰。
-   标题区（活动名称、标签、状态徽章、明细按钮）保持在模糊层之上，执行中也能知道
-   当前领取的是哪个活动；仅说明行与底部操作按钮模糊且不可点。 */
+/* 批量领取：仅「未领取（排队等待）」的卡片内容高斯模糊并叠加等待动画；
+   当前正在领取与已经领取结束的卡片保持清晰，一眼区分未领取/领取中/已结束。
+   标题区（活动名称、标签、状态徽章、明细按钮）始终留在模糊层之上；
+   等待动画通过 is-waiting 提到最上层，遮罩透明不挡标题。 */
 .ah-activity-card > :not(.ah-card-run-host) { transition: filter .32s ease; }
 .ah-activity-card.is-run-blurred > :not(.ah-card-run-host):not(.ah-activity-head) {
   filter: blur(2.5px);
   pointer-events: none;
 }
+.ah-card-run-host.is-waiting { z-index: 2; }
+.ah-card-wait {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 6px; pointer-events: none;
+  color: var(--ah-primary); font-size: .74rem; font-weight: 700;
+  text-shadow: 0 1px 2px var(--ah-surface);
+}
+.ah-card-spinner {
+  width: 22px; height: 22px; border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--ah-primary) 22%, transparent);
+  border-top-color: var(--ah-primary);
+  animation: ah-card-spin .8s linear infinite;
+}
+@keyframes ah-card-spin { to { transform: rotate(360deg); } }
 .ah-activity-head-right {
   flex: 0 0 auto; align-items: flex-end; gap: 4px; margin-left: auto;
 }
@@ -303,8 +319,19 @@ body {
 .ah-activity-name { flex: 1 1 100%; }
 .ah-badge-paid { font-size: .68rem !important; padding: 1px 7px !important; }
 .ah-activity-status { flex: 0 0 auto; margin-left: auto; }
-.ah-badge-onetime {
-  background: var(--ah-primary-soft); color: var(--ah-primary); border-color: transparent;
+.ah-badge-session {
+  background: color-mix(in srgb, var(--ah-info) 14%, transparent);
+  color: var(--ah-info); border-color: transparent;
+}
+.ah-badge-session-critical {
+  background: color-mix(in srgb, var(--ah-warning) 18%, transparent);
+  color: var(--ah-warning); border-color: transparent;
+  font-weight: 700;
+}
+.ah-badge-settings {
+  background: color-mix(in srgb, var(--ah-secondary) 14%, transparent);
+  color: var(--ah-secondary);
+  border-color: color-mix(in srgb, var(--ah-secondary) 36%, transparent);
 }
 .ah-badge-paid {
   background: rgba(168,85,247,.16); color: #c084fc; border-color: transparent;
@@ -323,6 +350,15 @@ body {
 }
 .ah-activity-actions .ah-btn { min-height: 28px; }
 .ah-activity-run { background: var(--ah-primary-soft) !important; }
+/* 设置按钮与运行按钮（主色蓝）区分：青色描边 + 浅青底，一眼看出该活动有专属设置 */
+.ah-activity-settings {
+  color: var(--ah-secondary) !important;
+  background: color-mix(in srgb, var(--ah-secondary) 12%, transparent) !important;
+  border: 1px solid color-mix(in srgb, var(--ah-secondary) 45%, transparent) !important;
+}
+.ah-activity-settings:hover {
+  background: color-mix(in srgb, var(--ah-secondary) 20%, transparent) !important;
+}
 .ah-activity-detail-btn { color: var(--ah-primary) !important; }
 
 /* 活动详情弹窗：卡面省略的内容在这里完整展示 */

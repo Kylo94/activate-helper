@@ -18,9 +18,12 @@ DJC_BALANCE_SERVICE = "app.bean.balance"
 
 # 腾讯 DNF 业务的公开 AppID（业务标识，非密钥，无需自行申请）：
 # - DNF 助手 App 的 QQ 互联 client_id，扫码 OAuth 换取 openid/access_token
-# - DNF 官网 QQ Connect AppID，AMS/IDE 活动 Cookie 与 sAMSSourceAppId
+# - 道聚城 QQ 互联 client_id，道聚城扫码（qc-login）发放的 openid/access_token 属于该 appid
+# - DNF 官网 QQ Connect AppID（历史常量；实测 AMS/IDE/ACI 的 QC 托管通道会
+#   校验票据 appid 与来源是否一致，用 101491592 会返回 101 请先登录）
 # - AMS 托管目标 QQ AppID，用于 sAMSTrusteeship=1 换取游戏侧 openid
 DNF_HELPER_APPID = "1105742785"
+DNF_DJC_APPID = "1101958653"
 DNF_QQ_CONNECT_APPID = "101491592"
 DNF_AMS_TARGET_APPID = "1107991855"
 # Milo/AMS SDK 在缺少 skey 时用来派生 g_tk 的默认串
@@ -68,7 +71,7 @@ def build_djc_cookie(openid: str, access_token: str) -> str:
     """构造道聚城 igw 接口所需的 QC 登录 cookie 串。"""
     return (
         f"djc_appSource=android; djc_appVersion={_APP_VERSION}; "
-        f"acctype=qc; appid=1101958653; openid={openid}; access_token={access_token}"
+        f"acctype=qc; appid={DNF_DJC_APPID}; openid={openid}; access_token={access_token}"
     )
 
 
@@ -106,9 +109,13 @@ def build_qc_cookie(
     openid: str,
     access_token: str,
     *,
-    appid: str = DNF_QQ_CONNECT_APPID,
+    appid: str = DNF_DJC_APPID,
 ) -> str:
-    """构造官网/AMS 的 QQ Connect 托管 Cookie（区别于道聚城 appid=1101958653）。"""
+    """构造 AMS/IDE/ACI 的 QC 托管 Cookie。
+
+    票据由道聚城扫码按 appid=1101958653 发放；实测托管通道必须携带同一
+    appid，否则服务端按「未登录」拒绝（101 / retCode=-1001）。
+    """
     return (
         f"acctype=qc; appid={appid}; openid={openid}; "
         f"access_token={access_token};"
@@ -120,7 +127,7 @@ def build_qc_headers(
     access_token: str,
     device_id: str,
     *,
-    appid: str = DNF_QQ_CONNECT_APPID,
+    appid: str = DNF_DJC_APPID,
 ) -> dict[str, str]:
     """构造腾讯 AMS/IDE/ACI 请求头（QC 托管登录态，无 skey）。"""
     return _base_headers(device_id, build_qc_cookie(openid, access_token, appid=appid))
@@ -273,7 +280,7 @@ def build_aci_trusteeship_url(
     callback: str,
     openid: str,
     access_token: str,
-    source_appid: str = DNF_QQ_CONNECT_APPID,
+    source_appid: str = DNF_DJC_APPID,
     target_appid: str = DNF_AMS_TARGET_APPID,
 ) -> str:
     """DNF 角色信息与校验串查询 URL（QC/AMS 托管模式，无需 skey）。

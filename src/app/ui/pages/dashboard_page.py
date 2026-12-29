@@ -68,8 +68,12 @@ def run_progress(status: str, steps: list[dict[str, Any]]) -> int:
 
 
 def should_blur_card(status: str, *, active: bool, in_batch: bool) -> bool:
-    """批量领取期间，本轮尚未跑完的活动卡片高斯模糊；跑完即亮起。"""
-    return active and in_batch and status not in _SETTLED_RUN_STATUSES
+    """仅「未领取（排队等待）」的卡片高斯模糊。
+
+    批量领取期间：本轮涉及但尚未开始的活动（idle）模糊并显示等待动画；
+    当前正在领取（running）与已经领取结束（终态）的卡片保持清晰，便于区分三者。
+    """
+    return bool(active and in_batch and status == "idle")
 
 
 def grid_signature(
@@ -88,7 +92,8 @@ def grid_signature(
                 c.code, c.name, c.engine, c.available, c.unavailable_reason,
                 c.description, c.homepage, c.window_status, c.enabled,
                 c.last_status, c.last_message, c.last_time, c.archived,
-                c.one_time, c.manual_notes, c.tier, c.has_settings, c.run_summary,
+                c.manual_notes, c.tier, c.has_settings, c.run_summary,
+                c.requires_manual, c.session_label, c.session_tooltip, c.session_critical,
             )
             for c in cards_all
         ),
@@ -116,8 +121,14 @@ def scroll_to_card_js(code: str) -> str:
     )
 
 
-def card_run_html(code: str, status: str, progress: int, active: bool) -> str:
-    """卡片内进度覆盖层：浅色填充层 + 底部进度条，供前端跟随滚动读取。"""
+def card_run_html(
+    code: str, status: str, progress: int, active: bool, *, waiting: bool = False
+) -> str:
+    """卡片内进度覆盖层：浅色填充层 + 底部进度条，供前端跟随滚动读取。
+
+    ``waiting=True``（本轮尚未领取、卡片被高斯模糊）时叠加等待动画，
+    让用户一眼区分「未领取 / 正在领取 / 已结束」。
+    """
     safe_code = html.escape(code, quote=True)
     inner = (
         f'<div class="ah-card-fill" style="width:{progress}%"></div>'
@@ -125,6 +136,11 @@ def card_run_html(code: str, status: str, progress: int, active: bool) -> str:
         if status != "idle"
         else ""
     )
+    if waiting:
+        inner += (
+            '<div class="ah-card-wait"><span class="ah-card-spinner"></span>'
+            "<span>等待领取…</span></div>"
+        )
     return (
         f'<div class="ah-card-run" data-run-code="{safe_code}" '
         f'data-status="{html.escape(status)}" data-active="{1 if active else 0}" '
@@ -294,11 +310,16 @@ def render(settings: Settings) -> None:
         last_steps = runs[-1].get("steps", []) if runs else []
         progress = run_progress(status, last_steps)
         active = bool(st and status == "running" and code == active_code)
-        refs["run"].content = card_run_html(code, status, progress, active)
-        state_cls = _RUN_STATE_CLS.get(status, "is-off")
         blurred = should_blur_card(
             status, active=running["active"], in_batch=code in batch_codes
         )
+        refs["run"].classes(
+            replace="ah-card-run-host" + (" is-waiting" if blurred else "")
+        )
+        refs["run"].content = card_run_html(
+            code, status, progress, active, waiting=blurred
+        )
+        state_cls = _RUN_STATE_CLS.get(status, "is-off")
         refs["card"].classes(
             replace=f"{refs['base']} {state_cls}"
             + (" is-run-blurred" if blurred else "")
@@ -550,7 +571,8 @@ def render(settings: Settings) -> None:
         active_code = ""
         running["active"] = False
         batch_codes.clear()
-        for code in list(run_state):
+        # 本轮所有勾选活动都要重绘一次，确保异常/无事件的活动不残留模糊
+        for code in set(run_state) | set(selected):
             _sync_card(code)
         if regroup_pending["value"]:
             regroup_pending["value"] = False
@@ -602,8 +624,24 @@ def render(settings: Settings) -> None:
                     ui.label("PRO").classes("ah-badge ah-badge-paid").tooltip(
                         "收费活动：授权后可拉取，已下载可用到活动结束"
                     )
-                if card.one_time:
-                    ui.label("一次完成").classes("ah-badge ah-badge-onetime")
+                if card.session_label:
+                    session_cls = (
+                        "ah-badge-session-critical"
+                        if card.session_critical
+                        else "ah-badge-session"
+                    )
+                    ui.label(card.session_label).classes(
+                        f"ah-badge {session_cls}"
+                    ).tooltip(card.session_tooltip or card.session_label)
+                settings_badge = services.setting_badge_text(card.code)
+                if settings_badge:
+                    ui.label(settings_badge).classes("ah-badge ah-badge-settings").tooltip(
+                        "卡片下方「设置」可调整活动专属选项"
+                    )
+                if card.requires_manual:
+                    ui.label("需手动").classes("ah-badge ah-badge-warning").tooltip(
+                        card.manual_notes or "部分步骤需用户手动完成"
+                    )
                 if not card.available:
                     ui.label("不可用").classes("ah-badge ah-badge-negative")
                 if card.archived and card.available:
@@ -623,7 +661,7 @@ def render(settings: Settings) -> None:
 
             if card.manual_notes:
                 with ui.column().classes("ah-detail-section ah-detail-warning"):
-                    ui.label("需手动完成的前置条件").classes("ah-detail-label")
+                    ui.label("补充说明与前置条件").classes("ah-detail-label")
                     ui.label(card.manual_notes).classes("ah-detail-text")
 
             if card.unavailable_reason:
@@ -662,7 +700,7 @@ def render(settings: Settings) -> None:
                     ui.button(
                         "设置", icon="settings",
                         on_click=lambda _, c=card.code: open_settings(c),
-                    ).classes("ah-btn").props("flat dense").tooltip(
+                    ).classes("ah-btn ah-activity-settings").props("flat dense").tooltip(
                         f"打开「{services.own_setting_label(card.code)}」"
                     )
                 ui.space()
@@ -774,14 +812,30 @@ def render(settings: Settings) -> None:
                                     ui.label("PRO").classes(
                                         "ah-badge ah-badge-paid"
                                     ).tooltip("收费活动：授权后可拉取，已下载可用到活动结束")
-                                if card.one_time:
-                                    ui.label("一次完成").classes(
-                                        "ah-badge ah-badge-onetime"
-                                    ).tooltip("奖励只需领取一次，重复运行只会跳过已领项")
-                                if card.manual_notes:
+                                if card.session_label:
+                                    session_cls = (
+                                        "ah-badge-session-critical"
+                                        if card.session_critical
+                                        else "ah-badge-session"
+                                    )
+                                    ui.label(card.session_label).classes(
+                                        f"ah-badge {session_cls}"
+                                    ).tooltip(
+                                        card.session_tooltip or card.session_label
+                                    )
+                                settings_badge = services.setting_badge_text(card.code)
+                                if settings_badge:
+                                    ui.label(settings_badge).classes(
+                                        "ah-badge ah-badge-settings"
+                                    ).tooltip(
+                                        "活动有专属设置，点击下方「设置」调整"
+                                    )
+                                if card.requires_manual:
                                     ui.label("需手动").classes(
                                         "ah-badge ah-badge-warning"
-                                    ).tooltip(card.manual_notes)
+                                    ).tooltip(
+                                        card.manual_notes or "部分步骤需用户手动完成"
+                                    )
                                 if not card.available:
                                     ui.label("不可用").classes("ah-badge ah-badge-negative")
                                 if card.archived and card.available:
@@ -828,7 +882,7 @@ def render(settings: Settings) -> None:
                         ui.button(
                             "设置", icon="settings",
                             on_click=lambda _, c=card.code: open_settings(c),
-                        ).classes("ah-btn").props("flat dense").tooltip(
+                        ).classes("ah-btn ah-activity-settings").props("flat dense").tooltip(
                             f"打开「{services.own_setting_label(card.code)}」"
                         )
                 card_els[card.code] = {

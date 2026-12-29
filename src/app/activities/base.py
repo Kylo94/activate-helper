@@ -136,12 +136,15 @@ class Activity(ABC):
     settings_schema: list[dict[str, Any]] = []
     # 设置弹窗文案：{"label","description","hint"}；缺省按活动名自动生成。
     settings_meta: dict[str, str] = {}
-    # 奖励只需领一次的活动（见面礼/里程碑/预约礼包等），工作台卡片标注「一次完成」。
-    # 混合型活动（首次奖励 + 每月任务）不要设 True，避免误导用户不必再跑。
+    # 历史元数据：奖励只需领一次的活动。工作台卡片已不再展示「一次完成」标签
+    # （部分活动难以准确判定），字段保留用于设置表单与后续兼容。
     one_time: bool = False
     # 脚本无法代替用户完成的前置条件：游戏内行为、活动页手动绑定/预约、短信验证、微信内授权等。
     # 只写真正需要用户动手的部分；可扫码导入的凭证要求写在 description 里即可。
     manual_notes: str = ""
+    # 卡片是否打「需手动」标签：仅当活动核心领取必须用户先动手（短信绑定/预约、网吧行为等）。
+    # manual_notes 只是补充说明时不要置 True；未声明的服务端旧活动由 services 兜底表判定。
+    manual_required: bool = False
     # 执行前登录态预检所需的渠道；默认 ("skey",) 表示必须 QQ 主态有效。
     # 元素间为 AND；元素内用 "|" 表示任一渠道有效即可，如 "skey|qc"。
     # 渠道名取 "skey" / "qc" / "helper" / "bbs" / "xinyue" / "start" / "wechat" / "colg"。

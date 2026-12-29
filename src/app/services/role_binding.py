@@ -15,7 +15,7 @@ from app.activities.ide import IdeClient
 from app.activities.sign_errors import SIGNATURE_HINT, is_signature_error
 from app.crypto import make_djc_sign_v2
 from app.http.tencent import (
-    DNF_QQ_CONNECT_APPID,
+    DNF_DJC_APPID,
     app_version,
     build_aci_trusteeship_url,
     build_djc_headers,
@@ -175,13 +175,13 @@ class RoleBindingService:
                 **common,
                 openid=self.ctx.openid,
                 access_token=self.ctx.access_token,
-                source_appid=DNF_QQ_CONNECT_APPID,
+                source_appid=DNF_DJC_APPID,
             )
             headers = build_qc_headers(
                 self.ctx.openid,
                 self.ctx.access_token,
                 self.device_id,
-                appid=DNF_QQ_CONNECT_APPID,
+                appid=DNF_DJC_APPID,
             )
         else:
             raise ActivityError(

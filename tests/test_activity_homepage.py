@@ -86,7 +86,10 @@ def test_dashboard_card_hides_engine_code_and_log() -> None:
     assert "card.last_message[:150]" not in src
     assert "ah-activity-manual" not in src
     assert "card.description" in src
-    assert "card.one_time" in src
+    # 卡片不再打「一次完成」标签；改用登录态标签与需手动标记
+    assert "一次完成" not in src
+    assert "card.session_label" in src
+    assert "card.requires_manual" in src
     assert "card.manual_notes" in src
     assert "ah-activity-card" in src
 
@@ -101,8 +104,9 @@ def test_dashboard_card_details_open_on_click() -> None:
     assert 'ui.element("div").classes("ah-activity-open")' in src
     assert 'on_click=lambda _, c=card: open_detail(c)' in src
     assert "dialog.open()" in src
-    for text in ("需手动完成的前置条件", "不可用原因", "有效期与上次结果", "ah-detail-message"):
+    for text in ("补充说明与前置条件", "不可用原因", "有效期与上次结果", "ah-detail-message"):
         assert text in src
+    assert "需手动完成的前置条件" not in src
 
 
 def test_form_editor_exposes_card_metadata() -> None:
@@ -110,6 +114,7 @@ def test_form_editor_exposes_card_metadata() -> None:
     src = Path("src/app/ui/form_editor.py").read_text(encoding="utf-8")
     assert '"one_time"' in src
     assert '"manual_notes"' in src
+    assert '"manual_required"' in src
     assert "一次完成" in src
     assert "需手动条件" in src
 
@@ -121,7 +126,9 @@ def test_theme_has_activity_card_styles() -> None:
         ".ah-activity-open",
         ".ah-activity-meta",
         ".ah-activity-actions",
-        ".ah-badge-onetime",
+        ".ah-activity-settings",
+        ".ah-badge-session",
+        ".ah-badge-settings",
         ".ah-detail-card",
         ".ah-detail-message",
     ):
@@ -132,3 +139,42 @@ def test_theme_has_activity_card_styles() -> None:
 def test_theme_has_home_link_style() -> None:
     theme = Path("src/app/ui/theme.py").read_text(encoding="utf-8")
     assert ".ah-home-link" in theme
+
+
+def test_activity_cards_session_and_manual_badges() -> None:
+    """每张卡片标明所需登录态；只有真正需用户动手的活动才标「需手动」。"""
+    settings = SimpleNamespace(timezone="Asia/Shanghai", secret_key="x")  # type: ignore[arg-type]
+    cards = {c.code: c for c in services.activity_cards(None, settings)}  # type: ignore[arg-type]
+    for code, card in cards.items():
+        assert card.session_label, code
+
+    assert cards["xiaojiangyou"].session_label.startswith("需 skey")
+    assert cards["xiaojiangyou"].session_critical is True
+    assert cards["dnf_bind_phone"].session_label == "skey/QC"
+    assert cards["dnf_bind_phone"].session_critical is False
+    assert cards["dnf_bbs_signin"].session_label == "论坛 Cookie"
+    assert cards["start_dnf_cloud_welfare"].session_label == "START Token"
+    assert cards["djc_daily_sign"].session_label == "QC"
+    assert cards["dnf_chronicle"].session_label == "助手+QC"
+    assert cards["xinyue_battle_ground"].session_label == "心悦+QC"
+    assert cards["xinyue_escort"].session_label == "心悦+QC"
+    # 旧版卡片把所有 manual_notes 都当「需手动」；现在仅真正手动前提才标
+    assert cards["dnf_bind_phone"].requires_manual is True
+    for code in (
+        "djc_daily_sign",
+        "dnf_chronicle",
+        "dnf_bbs_signin",
+        "xiaojiangyou",
+        "xinyue_battle_ground",
+        "xinyue_escort",
+        "start_dnf_cloud_welfare",
+    ):
+        assert cards[code].manual_notes, code
+        assert cards[code].requires_manual is False, code
+
+
+def test_setting_badge_text_short_label() -> None:
+    assert services.setting_badge_text("dnf_chronicle").startswith("⚙ ")
+    assert "设置" not in services.setting_badge_text("dnf_chronicle")
+    assert services.setting_badge_text("dnf_bind_phone") == "⚙ 百宝库兑换"
+    assert services.setting_badge_text("djc_daily_sign") == ""

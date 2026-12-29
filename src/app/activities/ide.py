@@ -179,8 +179,8 @@ class IdeClient:
     def _auth(self) -> AmsAuth:
         """按 skey 优先、QC 托管降级的口径解析当前登录态。
 
-        QC Cookie 固定使用 DNF 官网 QQ Connect AppID（101491592），不读取
-        道聚城/助手的 appid，避免不同业务的票据域混用。
+        QC Cookie 使用发放票据的道聚城 appid（1101958653）：实测 AMS/IDE/ACI
+        托管通道会用票据签发时的 appid 校验登录态，传官网 101491592 会返回 101。
         """
         return resolve_ams_auth(
             uin=self.uin,

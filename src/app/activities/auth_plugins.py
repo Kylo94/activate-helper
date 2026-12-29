@@ -60,7 +60,7 @@ def _milo(
     """Milo/AMS 白模板：补登录 Cookie、g_tk、Referer/eas_url。
 
     与 ``milo_common._auth`` 对齐：优先 QQ 主态 uin/skey，缺失时回退
-    QC 互联票据（appid 101491592，g_tk 按固定 skey 计算）。
+    QC 互联票据（道聚城 appid 1101958653，g_tk 按固定 skey 计算）。
     """
     from app.http.qc_ams import resolve_ams_auth
 

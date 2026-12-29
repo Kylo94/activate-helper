@@ -20,7 +20,7 @@ from app.http.qc_ams import (
 from app.http.tencent import (
     AMS_COOKIE_DOMAINS,
     DNF_AMS_TARGET_APPID,
-    DNF_QQ_CONNECT_APPID,
+    DNF_DJC_APPID,
     MOCK_G_TK_SKEY,
     build_aci_trusteeship_url,
     build_headers,
@@ -81,7 +81,8 @@ def test_resolve_ams_auth_falls_back_to_qc() -> None:
     )
     assert auth.mode == AUTH_QC
     assert auth.g_tk == calc_g_tk(MOCK_G_TK_SKEY)
-    assert f"acctype=qc; appid={DNF_QQ_CONNECT_APPID}" in auth.cookie
+    assert DNF_DJC_APPID == "1101958653"
+    assert f"acctype=qc; appid={DNF_DJC_APPID}" in auth.cookie
     assert f"openid={OPENID}; access_token={TOKEN}" in auth.cookie
     assert auth.headers["Cookie"] == auth.cookie
     assert auth.qc is not None and auth.qc.ready
@@ -126,7 +127,7 @@ def test_ide_client_op_uses_qc_when_skey_missing() -> None:
     _, data, headers = fake.form_calls[0]
     assert data["needGopenid"] == "1"
     assert data["isPreengage"] == "1"
-    assert f"acctype=qc; appid={DNF_QQ_CONNECT_APPID}" in headers["Cookie"]
+    assert f"acctype=qc; appid={DNF_DJC_APPID}" in headers["Cookie"]
     assert f"access_token={TOKEN}" in headers["Cookie"]
 
 
@@ -162,7 +163,7 @@ def test_aci_trusteeship_url_has_required_params() -> None:
     params = parse_qs(parsed.query)
     assert parsed.netloc == "comm.aci.game.qq.com"
     assert params["sAMSTrusteeship"] == ["1"]
-    assert params["sAMSSourceAppId"] == [DNF_QQ_CONNECT_APPID]
+    assert params["sAMSSourceAppId"] == [DNF_DJC_APPID]
     assert params["sAMSTargetAppId"] == [DNF_AMS_TARGET_APPID]
     assert params["sAMSAppOpenId"] == [OPENID]
     assert params["sAMSAccessToken"] == [TOKEN]
@@ -189,7 +190,7 @@ def test_role_binding_proof_uses_trusteeship_without_skey() -> None:
     assert proven.force_id == "1252"
     url, headers = fake.text_calls[0]
     assert "sAMSTrusteeship=1" in url
-    assert f"appid={DNF_QQ_CONNECT_APPID}" in headers["Cookie"]
+    assert f"appid={DNF_DJC_APPID}" in headers["Cookie"]
 
 
 def test_configured_ide_activity_declares_skey_or_qc() -> None:
@@ -198,3 +199,12 @@ def test_configured_ide_activity_declares_skey_or_qc() -> None:
     by_code = {a.code: a for a in all_activities()}
     for code in ("dnf_bind_phone", "dnf_recall_guide"):
         assert by_code[code].session_requirements() == ("skey|qc",)
+    # 远程缓存的收费 IDE 活动未声明 required_sessions 时同样默认 skey|qc，
+    # 不能再落到基类默认的 ("skey",) 被预检直接拦截（dnf_luodiye）。
+    from app.activities.configured_ide import ConfiguredIdeActivity
+
+    class _CachedIde(ConfiguredIdeActivity):
+        code = "fake_cached_ide"
+        config = {"engine": "ide", "activity_id": "x", "url": "https://x/"}
+
+    assert _CachedIde.session_requirements() == ("skey|qc",)

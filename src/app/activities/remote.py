@@ -140,6 +140,7 @@ def register_cached_activities() -> int:
             "tier": str(config.get("tier", "paid")),
             "one_time": bool(config.get("one_time")),
             "manual_notes": str(config.get("manual_notes") or ""),
+            "manual_required": bool(config.get("manual_required")),
             "start_time": start,
             "end_time": end,
             "unavailable_reason": str(config.get("unavailable_reason") or ""),
