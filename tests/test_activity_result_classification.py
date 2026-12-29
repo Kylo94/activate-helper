@@ -173,6 +173,52 @@ def test_pure_query_activity_without_actions_stays_success() -> None:
     assert result.success is True
 
 
+def test_hidden_write_success_does_not_count_as_reward() -> None:
+    """隐藏写接口成功只是内部实现细节，不能单凭它判成功。"""
+    steps = [
+        {
+            "kind": "query",
+            "label": "累计签到奖励",
+            "flow_id": "cumulative",
+            "write": True,
+            "hidden": True,
+        },
+        {
+            "kind": "emit",
+            "label": "签到",
+            "detail": "已签到过跳过",
+            "status": "skipped",
+            "reward": True,
+        },
+    ]
+    result = _finish("DNF助手编年史", steps)
+    assert result.skipped is True
+    assert "没有可领取的奖励" in result.message
+
+
+def test_visible_reward_emit_success_counts_as_reward() -> None:
+    """编年史这类全隐藏写接口的活动由可见结论行表达真实结果。"""
+    steps = [
+        {
+            "kind": "query",
+            "label": "执行签到任务",
+            "flow_id": "sign_action",
+            "write": True,
+            "hidden": True,
+        },
+        {
+            "kind": "emit",
+            "label": "签到",
+            "detail": "签到成功并领取 2 份礼物",
+            "status": "success",
+            "reward": True,
+        },
+    ]
+    result = _finish("DNF助手编年史", steps)
+    assert result.success is True
+    assert result.skipped is False
+
+
 def test_real_configs_declare_reward_actions() -> None:
     """内置与付费活动都会声明奖励动作，避免没领到还显示成功。"""
     import json

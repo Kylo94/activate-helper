@@ -3311,7 +3311,8 @@
       "kind": "emit",
       "label": "签到",
       "detail": "{sign_detail}",
-      "status": "{sign_status}"
+      "status": "{sign_status}",
+      "reward": true
     },
     {
       "kind": "set",
@@ -5272,7 +5273,8 @@
       "kind": "emit",
       "label": "浏览一篇内容",
       "detail": "{detail_043_out}",
-      "status": "{status_043_out}"
+      "status": "{status_043_out}",
+      "reward": true
     },
     {
       "kind": "set",
@@ -5522,7 +5524,8 @@
       "kind": "emit",
       "label": "圈子详情页",
       "detail": "{detail_045_out}",
-      "status": "{status_045_out}"
+      "status": "{status_045_out}",
+      "reward": true
     },
     {
       "kind": "set",
@@ -5772,7 +5775,8 @@
       "kind": "emit",
       "label": "推荐通关地下城3次",
       "detail": "{detail_009_out}",
-      "status": "{status_009_out}"
+      "status": "{status_009_out}",
+      "reward": true
     },
     {
       "kind": "set",
@@ -6022,7 +6026,8 @@
       "kind": "emit",
       "label": "登录游戏",
       "detail": "{detail_005_out}",
-      "status": "{status_005_out}"
+      "status": "{status_005_out}",
+      "reward": true
     },
     {
       "kind": "set",
@@ -6160,7 +6165,8 @@
       "kind": "emit",
       "label": "查看地区排行榜",
       "detail": "{detail_049_out}",
-      "status": "{status_049_out}"
+      "status": "{status_049_out}",
+      "reward": true
     },
     {
       "kind": "set",
@@ -6410,7 +6416,8 @@
       "kind": "emit",
       "label": "分享助手周报",
       "detail": "{detail_008_out}",
-      "status": "{status_008_out}"
+      "status": "{status_008_out}",
+      "reward": true
     },
     {
       "kind": "query",

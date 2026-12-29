@@ -260,7 +260,16 @@ _REWARD_HINT_WORDS = (
 
 
 def _is_action_step(step: dict[str, Any], kind: str) -> bool:
-    """步骤是否会产生写操作/领取动作（hidden 仅是不播报，仍是真实动作）。"""
+    """步骤是否计入「实际领取」证据。
+
+    隐藏步骤只是内部实现细节（后台写接口成功 ≠ 用户真的领到东西，例如编年史
+    所有写接口都隐藏、结果由可见结论行表达），不单独作为成功证据；可见的
+    emit 结论行需显式 ``reward: true`` 才计入（状态由配置按真实结果计算）。
+    """
+    if step.get("hidden") is True:
+        return False
+    if kind == "emit":
+        return step.get("reward") is True
     if kind == "op":
         return True
     if kind == "query":

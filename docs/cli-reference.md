@@ -142,4 +142,4 @@ uv run python -m app.cli records-clear --account 1
 - **短路返回** `ActivityResult(False, ...)`：一个业务请求都没发、因配置/账号状态不该继续，算失败。
 - **抛出** `ActivityError`：请求已发出、服务端明确拒绝，由 runner 按 `kind` 分类落库。
 
-一个容易踩的点：**配置里的「跳过」场景（未导入 QC、未绑定角色、不在活动时间窗）当前按 `success=True` 返回**，所以在运行记录里算成功。要统计「真实领取成功数」时需注意区分 `message`。
+一个容易踩的点：配置里的「跳过」场景（未导入 QC、未绑定角色、不在活动时间窗、本次没有可领取奖励）从 v6.2.17 起返回 `ActivityResult.skip(...)`（`success=True, skipped=True`），运行记录与界面统一显示为「跳过」，不再计入真实领取成功；登录态失效归为「警告」（`blocked`），能领但失败归为「失败」。配置活动的判定按可见动作轨迹：隐藏（`hidden`）写接口只是内部实现，不单独作为成功证据；编年史这类全隐藏写接口的活动由可见 `emit` 结论行加 `"reward": true` 表达真实结果。
