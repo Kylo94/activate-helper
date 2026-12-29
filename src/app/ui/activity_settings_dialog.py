@@ -9,7 +9,8 @@
 
 - ``select``：下拉单选，``options=[{"value","label"}]``，``default`` 为默认值；
 - ``switch``：开关，保存为 ``"1"`` / ``"0"``；
-- ``checkboxes``：多选，保存为逗号分隔的选中值（按 options 顺序），全不选清除凭证；
+- ``checkboxes``：多选，可拖动选项调整顺序；保存为逗号分隔的选中值（按当前列表顺序，
+  即自动兑换/处理的优先级），全不选清除凭证；
 - ``number``：整数输入；
 - ``text``：单行文本。
 
@@ -164,12 +165,12 @@ def values_to_fields(
         elif kind == "switch":
             fields[credential_key(key)] = "1" if bool(value) else "0"
         elif kind == "checkboxes":
-            chosen = {str(v) for v in (value or [])}
-            ordered = [
-                str(o["value"])
-                for o in field["options"]
-                if str(o["value"]) in chosen
-            ]
+            known = {str(o["value"]) for o in field["options"]}
+            ordered: list[str] = []
+            for raw in value or []:
+                item = str(raw)
+                if item in known and item not in ordered:
+                    ordered.append(item)
             fields[credential_key(key)] = ",".join(ordered) or None
         elif kind == "number":
             try:
@@ -254,17 +255,131 @@ def _bind_switch(widget: Any) -> tuple[Callable[[], Any], Callable[[bool], None]
     return (lambda: bool(widget.value)), (lambda ok: widget.set_enabled(ok))
 
 
+def _attr_escape(raw: str) -> str:
+    """HTML 属性转义，避免选项值里的引号/反斜杠破坏拖拽载荷。"""
+    return (
+        raw.replace("&", "&amp;")
+        .replace('"', "&quot;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\\", "&#92;")
+    )
+
+
+def ordered_options(
+    field: dict[str, Any], picked: list[str]
+) -> list[dict[str, str]]:
+    """多选字段展示顺序：已勾选项按保存顺序在前，其余项按 schema 顺序在后。"""
+    by_value = {str(o["value"]): o for o in field["options"]}
+    ordered: list[dict[str, str]] = []
+    seen: set[str] = set()
+    candidates = [str(v) for v in picked] + [str(o["value"]) for o in field["options"]]
+    for value in candidates:
+        if value in by_value and value not in seen:
+            ordered.append(by_value[value])
+            seen.add(value)
+    return ordered
+
+
 def _bind_boxes(
-    boxes: list[tuple[str, Any]],
+    boxes: dict[str, Any],
+    handles: dict[str, Any],
+    order: list[str],
 ) -> tuple[Callable[[], Any], Callable[[bool], None]]:
     def getter() -> Any:
-        return [value for value, box in boxes if box.value]
+        return [value for value in order if value in boxes and boxes[value].value]
 
     def enabler(ok: bool) -> None:
-        for _, box in boxes:
+        for box in boxes.values():
             box.set_enabled(ok)
+        for handle in handles.values():
+            if ok:
+                handle.classes(remove="is-disabled")
+            else:
+                handle.classes(add="is-disabled")
 
     return getter, enabler
+
+
+# ---- 多选排序拖拽（HTML5 DnD）：拖动左侧手柄调整优先级 ----
+def _sort_drag_start_js() -> str:
+    return (
+        "(e) => {"
+        " const item = e.target && e.target.closest"
+        " ? e.target.closest('.ah-sort-item') : null;"
+        " if (!item) return;"
+        " if (e.dataTransfer) {"
+        " e.dataTransfer.effectAllowed = 'move';"
+        " e.dataTransfer.setData('text/plain', item.getAttribute('data-sort-value') || '');"
+        " try { e.dataTransfer.setDragImage(item, 24, 16); } catch (err) {}"
+        " }"
+        " item.classList.add('is-dragging');"
+        " }"
+    )
+
+
+def _sort_drag_end_js() -> str:
+    return (
+        "(e) => {"
+        " const item = e.target && e.target.closest"
+        " ? e.target.closest('.ah-sort-item') : null;"
+        " const list = item ? item.closest('.ah-sort-list') : null;"
+        " if (item) item.classList.remove('is-dragging');"
+        " if (list) list.querySelectorAll('.ah-sort-item').forEach(function (el) {"
+        " el.classList.remove('is-dragging'); el.classList.remove('is-drop-target'); });"
+        " }"
+    )
+
+
+def _sort_drag_over_js() -> str:
+    return (
+        "(e) => {"
+        " const item = e.target && e.target.closest"
+        " ? e.target.closest('.ah-sort-item') : null;"
+        " if (!item || item.classList.contains('is-dragging')) return;"
+        " e.preventDefault();"
+        " if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';"
+        " item.classList.add('is-drop-target');"
+        " }"
+    )
+
+
+def _sort_drag_leave_js() -> str:
+    return (
+        "(e) => {"
+        " const item = e.target && e.target.closest"
+        " ? e.target.closest('.ah-sort-item') : null;"
+        " if (item && !(e.relatedTarget && item.contains(e.relatedTarget)))"
+        " item.classList.remove('is-drop-target');"
+        " }"
+    )
+
+
+def _sort_drop_js() -> str:
+    return (
+        "(e) => {"
+        " e.preventDefault();"
+        " const target = e.target && e.target.closest"
+        " ? e.target.closest('.ah-sort-item') : null;"
+        " if (!target) return;"
+        " const list = target.closest('.ah-sort-list');"
+        " if (!list) return;"
+        " const raw = e.dataTransfer ? e.dataTransfer.getData('text/plain') : '';"
+        " let dragged = null;"
+        " list.querySelectorAll('.ah-sort-item').forEach(function (el) {"
+        " if (el.getAttribute('data-sort-value') === raw) dragged = el; });"
+        " if (dragged && dragged !== target) {"
+        " const rect = target.getBoundingClientRect();"
+        " const after = e.clientY > rect.top + rect.height / 2;"
+        " target.parentNode.insertBefore(dragged, after ? target.nextSibling : target);"
+        " }"
+        " const order = [];"
+        " list.querySelectorAll('.ah-sort-item').forEach(function (el) {"
+        " el.classList.remove('is-dragging'); el.classList.remove('is-drop-target');"
+        " const v = el.getAttribute('data-sort-value'); if (v) order.push(v); });"
+        " emit({ order: order });"
+        " }"
+    )
 
 
 def _bind_number(widget: Any) -> tuple[Callable[[], Any], Callable[[bool], None]]:
@@ -340,24 +455,74 @@ def open_activity_settings_dialog(
                     change_widgets.append(switch_widget)
                 elif kind == "checkboxes":
                     ui.label(label).classes("text-caption ah-muted q-mt-sm")
-                    chosen = set(values[key])
-                    boxes: list[tuple[str, Any]] = []
+                    picked = [str(v) for v in values[key]]
+                    ordered = ordered_options(field, picked)
+                    order_state = [str(o["value"]) for o in ordered]
+                    boxes: dict[str, Any] = {}
+                    handles: dict[str, Any] = {}
+
+                    def make_drop_handler(
+                        state: list[str] = order_state,
+                    ) -> Callable[[Any], None]:
+                        def on_drop(evt: Any) -> None:
+                            args = getattr(evt, "args", None)
+                            order = args.get("order") if isinstance(args, dict) else None
+                            if not isinstance(order, list):
+                                return
+                            known = set(state)
+                            reordered: list[str] = []
+                            for raw in order:
+                                item_value = str(raw)
+                                if (
+                                    item_value in known
+                                    and item_value not in reordered
+                                ):
+                                    reordered.append(item_value)
+                            if len(reordered) == len(state):
+                                state[:] = reordered
+
+                        return on_drop
+
                     # 必须显式 overflow-y:auto：只设 max-height 时列会按 220px 占位，
                     # 但选项内容仍向下溢出，叠住后面的输入框/开关，看起来像「被遮挡」
-                    with ui.column().classes("w-full ah-scroll-area").style(
-                        "max-height:220px; overflow-y:auto; overflow-x:hidden; "
-                        "padding-right:4px"
-                    ):
-                        for opt in field["options"]:
+                    with ui.element("div").classes("w-full ah-sort-list"):
+                        for opt in ordered:
                             opt_value = str(opt["value"])
-                            box = ui.checkbox(
-                                str(opt["label"]), value=opt_value in chosen
-                            ).classes("text-caption w-full").style(
-                                "white-space:normal; align-items:flex-start"
+                            item = ui.element("div").classes("ah-sort-item")
+                            item.props(
+                                f'data-sort-value="{_attr_escape(opt_value)}"'
                             )
-                            boxes.append((opt_value, box))
-                    getters[key], enablers[key] = _bind_boxes(boxes)
-                    change_widgets.extend(box for _, box in boxes)
+                            item.on("dragover", js_handler=_sort_drag_over_js())
+                            item.on("dragleave", js_handler=_sort_drag_leave_js())
+                            item.on(
+                                "drop",
+                                make_drop_handler(),
+                                js_handler=_sort_drop_js(),
+                            )
+                            with item:
+                                handle = ui.element("div").classes(
+                                    "ah-sort-handle"
+                                ).props('draggable="true"')
+                                handle.tooltip("按住拖动调整优先级")
+                                handle.on("dragstart", js_handler=_sort_drag_start_js())
+                                handle.on("dragend", js_handler=_sort_drag_end_js())
+                                with handle:
+                                    ui.icon("drag_indicator", size="18px")
+                                box = ui.checkbox(
+                                    str(opt["label"]), value=opt_value in picked
+                                ).classes("text-caption").style(
+                                    "white-space:normal; align-items:flex-start; "
+                                    "flex:1; min-width:0"
+                                )
+                            boxes[opt_value] = box
+                            handles[opt_value] = handle
+                    ui.label(
+                        "拖动左侧手柄调整顺序：已勾选的选项按从上到下依次兑换，越靠上优先级越高"
+                    ).classes("ah-muted text-caption")
+                    getters[key], enablers[key] = _bind_boxes(
+                        boxes, handles, order_state
+                    )
+                    change_widgets.extend(boxes.values())
                 elif kind == "number":
                     number_widget = ui.number(
                         label, value=values[key], precision=0

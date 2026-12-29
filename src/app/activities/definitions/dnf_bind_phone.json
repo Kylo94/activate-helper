@@ -227,6 +227,21 @@
       "else_detail": "未开启自动兑换，保留积分请到活动页手动兑换",
       "then": [
         {
+          "kind": "set",
+          "label": "按优先级排序兑换档位",
+          "hidden": true,
+          "set": {
+            "exchange_slots": {
+              "func": "sort_by_ids",
+              "args": [
+                "{exchange_slots}",
+                "id",
+                "{activity_extra.exchange_ids}"
+              ]
+            }
+          }
+        },
+        {
           "kind": "foreach",
           "label": "遍历勾选兑换档位",
           "list_var": "exchange_slots",

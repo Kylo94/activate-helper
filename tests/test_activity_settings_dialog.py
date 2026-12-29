@@ -114,18 +114,23 @@ def test_values_to_fields_and_roundtrip() -> None:
     fields = dlg.values_to_fields(schema, values)
     assert fields == {
         "activity_extra.exchange_mode": "picked",
-        # 按 options 顺序输出，不按勾选顺序
-        "activity_extra.exchange_ids": "item_a,item_b",
+        # 保持当前排列顺序（拖拽后的优先级），不按 options 重排
+        "activity_extra.exchange_ids": "item_b,item_a",
         "activity_extra.auto_lottery": "0",
         "activity_extra.max_times": "5",
         "activity_extra.note": "hello",
     }
+    # 未知值与重复项被过滤，顺序仍按传入值
+    filtered = dlg.values_to_fields(
+        schema, {"exchange_ids": ["item_b", "unknown", "item_b", "item_a"]}
+    )
+    assert filtered["activity_extra.exchange_ids"] == "item_b,item_a"
     restored = dlg.initial_values(
         schema, {k: v for k, v in fields.items() if v is not None}
     )
     assert restored == {
         "exchange_mode": "picked",
-        "exchange_ids": ["item_a", "item_b"],
+        "exchange_ids": ["item_b", "item_a"],
         "auto_lottery": False,
         "max_times": 5,
         "note": "hello",
@@ -144,6 +149,22 @@ def test_values_to_fields_and_roundtrip() -> None:
     assert cleared["activity_extra.exchange_ids"] is None
     assert cleared["activity_extra.note"] is None
     assert cleared["activity_extra.auto_lottery"] == "1"
+
+
+def test_ordered_options_puts_picked_first_in_priority_order() -> None:
+    field = {f["key"]: f for f in _schema()}["exchange_ids"]
+    assert [o["value"] for o in dlg.ordered_options(field, ["item_b"])] == [
+        "item_b",
+        "item_a",
+    ]
+    assert [o["value"] for o in dlg.ordered_options(field, [])] == [
+        "item_a",
+        "item_b",
+    ]
+    assert dlg.ordered_options(field, ["item_b", "unknown"]) == [
+        {"value": "item_b", "label": "道具 B"},
+        {"value": "item_a", "label": "道具 A"},
+    ]
 
 
 def test_field_enabled_and_validate() -> None:

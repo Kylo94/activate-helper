@@ -97,6 +97,16 @@ def test_expression_helpers() -> None:
     assert expressions.call("json_get_default", ["", "code", "默认"]) == "默认"
     assert expressions.call("json_get_default", ["not-json", "code", "默认"]) == "默认"
     assert expressions.call("json_get_default", ['{"code":"DNF1"}', "code", ""]) == "DNF1"
+    # 按优先级列表排序：列出的项按 ids 顺序在前，其余保持原顺序
+    slots = [{"id": "1"}, {"id": "2"}, {"id": "3"}, {"id": "4"}]
+    assert [s["id"] for s in expressions.call("sort_by_ids", [slots, "id", "4,2"])] == [
+        "4",
+        "2",
+        "1",
+        "3",
+    ]
+    assert expressions.call("sort_by_ids", [slots, "id", ""]) == slots
+    assert expressions.call("sort_by_ids", ["bad", "id", "1"]) == []
 
 
 def test_set_preserves_container_types_and_nested_funcs() -> None:

@@ -59,6 +59,26 @@ def _list_fields(items: Any, key: Any) -> list[str]:
     ]
 
 
+def _sort_by_ids(items: Any, key: Any, ids: Any) -> list[Any]:
+    """按 ids 中的顺序重排字典列表（稳定）；未列出的项保持原顺序排在后面。"""
+    if not isinstance(items, list):
+        return []
+    order: list[str] = []
+    for part in str(ids or "").replace("，", ",").split(","):
+        value = part.strip()
+        if value and value not in order:
+            order.append(value)
+    rank = {value: index for index, value in enumerate(order)}
+    fallback = len(order)
+
+    def rank_of(item: Any) -> int:
+        if isinstance(item, dict):
+            return rank.get(str(item.get(str(key), "")), fallback)
+        return fallback
+
+    return sorted(items, key=rank_of)
+
+
 def _list_append(items: Any, item: Any) -> list[Any]:
     base = list(items) if isinstance(items, list) else []
     base.append(item)
@@ -295,6 +315,7 @@ FUNCTIONS: dict[str, Callable[..., Any]] = {
         int(_num(value)) // int(_num(divisor)) if int(_num(divisor)) else 0
     ),
     "find_item": _find_item,
+    "sort_by_ids": _sort_by_ids,
     "list_fields": _list_fields,
     "list_append": _list_append,
     "join_text": lambda sep, items: str(sep).join(str(item) for item in (items or [])),

@@ -151,6 +151,28 @@ body {
 }
 .ah-muted { color: var(--ah-text-dim); }
 .ah-scroll-area { overflow-y: auto; overflow-x: hidden; min-height: 0; }
+/* 通用设置弹窗：多选排序（拖动左侧手柄调整兑换优先级） */
+.ah-sort-list {
+  display: flex; flex-direction: column; gap: 4px;
+  max-height: 260px; overflow-y: auto; overflow-x: hidden; padding-right: 4px;
+}
+.ah-sort-item {
+  display: flex; align-items: flex-start; gap: 2px; width: 100%;
+  border: 1px solid transparent; border-radius: 10px; padding: 2px 4px;
+  background: var(--ah-surface-2);
+  transition: background .15s ease, border-color .15s ease;
+}
+.ah-sort-item:hover { background: var(--ah-primary-soft); }
+.ah-sort-item.is-dragging { opacity: .45; border-style: dashed; border-color: var(--ah-border); }
+.ah-sort-item.is-drop-target { border-color: var(--ah-primary); background: var(--ah-primary-soft); }
+.ah-sort-handle {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 22px; height: 28px; color: var(--ah-text-dim); cursor: grab;
+  border-radius: 6px; transition: color .15s ease, background .15s ease;
+}
+.ah-sort-handle:hover { color: var(--ah-text); background: var(--ah-surface); }
+.ah-sort-handle:active { cursor: grabbing; }
+.ah-sort-handle.is-disabled { pointer-events: none; opacity: .35; }
 .ah-divider { border-color: var(--ah-border) !important; }
 
 /* 统计小卡 */
