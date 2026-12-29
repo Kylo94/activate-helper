@@ -16,9 +16,11 @@ from app.ui.pages.dashboard_page import task_card_html
 def render(settings: Settings) -> None:
     accounts = list_accounts()
     selected: dict[str, object] = {
-        "account": ui_state.selected_account_id(), "status": "全部"
+        # 独立记忆运行记录页最后查看的账号筛选（含「全部账号」= None），
+        # 不跟随全局配置账号，避免每次打开都落在最后使用的账号上。
+        "account": ui_state.records_account_filter(), "status": "全部"
     }
-    account_select: ui.select | None = None
+
     rows_by_id: dict[int, services.RecordRow] = {}
 
     def _show_detail_dialog(row: services.RecordRow) -> None:
@@ -74,9 +76,9 @@ def render(settings: Settings) -> None:
         ).classes("text-caption ah-muted")
         ui.space()
         ui.label("账号").classes("text-caption ah-muted")
-        account_select = ui.select(
+        ui.select(
             {None: "全部账号", **{a.id: f"#{a.id} {a.name}" for a in accounts}},
-            value=ui_state.selected_account_id(),
+            value=selected["account"],
             on_change=lambda e: on_account_change(e),
         ).classes("w-44")
         ui.label("状态").classes("text-caption ah-muted")
@@ -204,15 +206,13 @@ def render(settings: Settings) -> None:
         ]
 
     def on_account_change(event: Any) -> None:
-        selected["account"] = event.value
+        # 记住本次选择：账号 id 或「全部账号」（None），下次打开运行记录仍停在这里。
+        ui_state.set_records_account_filter(event.value)
+        selected["account"] = ui_state.records_account_filter()
         refresh()
 
     def on_global_account_change() -> None:
-        # 顶部切换账号 → 本页筛选跟随（不设"全部账号"）
-        aid = ui_state.selected_account_id()
-        selected["account"] = aid
-        if account_select is not None:
-            account_select.value = aid
+        # 运行记录筛选有独立记忆，不跟随顶部/其它页面的账号切换覆盖。
         refresh()
 
     def on_status_change(event: Any) -> None:

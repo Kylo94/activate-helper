@@ -329,17 +329,24 @@ def test_run_batch_preflight_cached_and_blocks(monkeypatch) -> None:
         name: str
 
     calls: list[int] = []
+    session_results: dict[int, object] = {}
 
     def fake_check(*, account_id: int, settings) -> object:
         calls.append(account_id)
-        return object()
+        result = object()
+        session_results[account_id] = result
+        return result
 
     def fake_preflight(*, account_id: int, settings, **_kw) -> str:
         return "登录态已失效，请先重新登录" if account_id == 1 else ""
 
     executed: list[str] = []
 
-    def fake_run(*, account_id: int, activity_code: str, settings, on_step=None) -> _FakeRecord:
+    def fake_run(
+        *, account_id: int, activity_code: str, settings, on_step=None, session_result=None
+    ) -> _FakeRecord:
+        # 已探测的登录态结论必须透传给执行层，失效 skey 才能降级到 QC
+        assert session_result is session_results[account_id]
         executed.append(f"{account_id}:{activity_code}")
         if on_step:
             on_step("步骤A", "running", "")
@@ -406,7 +413,9 @@ def test_run_batch_accounts_parallel_within_account_serial(monkeypatch) -> None:
     def fake_preflight(*, account_id: int, settings, **_kw) -> str:
         return ""
 
-    def fake_run(*, account_id: int, activity_code: str, settings, on_step=None) -> _Record:
+    def fake_run(
+        *, account_id: int, activity_code: str, settings, on_step=None, session_result=None
+    ) -> _Record:
         # 记录同账号并发峰值：正确实现下恒为 1
         with active_lock:
             active_per_account[account_id] = active_per_account.get(account_id, 0) + 1

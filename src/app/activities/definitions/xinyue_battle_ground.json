@@ -779,6 +779,11 @@
           "set": {
             "gift_group": "special"
           }
+        },
+        {
+          "kind": "emit",
+          "label": "判定特邀会员档位",
+          "detail": "心悦会员类型 {level} → 特邀会员档位"
         }
       ],
       "else": []
@@ -800,6 +805,11 @@
           "set": {
             "gift_group": "special"
           }
+        },
+        {
+          "kind": "emit",
+          "label": "判定特邀会员档位",
+          "detail": "心悦会员类型 {level} → 特邀会员档位"
         }
       ],
       "else": []
@@ -821,6 +831,11 @@
           "set": {
             "gift_group": "vip1"
           }
+        },
+        {
+          "kind": "emit",
+          "label": "判定心悦VIP1档位",
+          "detail": "心悦会员类型 {level} → 心悦 VIP1 档位"
         }
       ],
       "else": []
@@ -845,6 +860,11 @@
           "set": {
             "gift_group": "vip23"
           }
+        },
+        {
+          "kind": "emit",
+          "label": "判定心悦VIP2-3档位",
+          "detail": "心悦会员类型 {level} → 心悦 VIP2-3 档位"
         }
       ],
       "else": []
@@ -869,6 +889,11 @@
           "set": {
             "gift_group": "vip45"
           }
+        },
+        {
+          "kind": "emit",
+          "label": "判定心悦VIP4-5档位",
+          "detail": "心悦会员类型 {level} → 心悦 VIP4-5 档位"
         }
       ],
       "else": []
@@ -883,7 +908,6 @@
           "value": "special"
         }
       ],
-      "else_detail": "当前心悦会员类型 {level} 非特邀会员档位，跳过特邀礼包",
       "then": [
         {
           "flow_id": "gift_special",
@@ -911,7 +935,8 @@
           ],
           "soft_error_detail": "月礼包-特邀会员跳过：{error}"
         }
-      ]
+      ],
+      "silent": true
     },
     {
       "kind": "branch",
@@ -923,7 +948,6 @@
           "value": "vip1"
         }
       ],
-      "else_detail": "当前心悦会员类型 {level} 非VIP1档位，跳过VIP1礼包",
       "then": [
         {
           "flow_id": "gift_vip1",
@@ -951,7 +975,8 @@
           ],
           "soft_error_detail": "月礼包-心悦VIP1跳过：{error}"
         }
-      ]
+      ],
+      "silent": true
     },
     {
       "kind": "branch",
@@ -963,7 +988,6 @@
           "value": "vip23"
         }
       ],
-      "else_detail": "当前心悦会员类型 {level} 非VIP2-3档位，跳过VIP2-3礼包",
       "then": [
         {
           "flow_id": "gift_vip23",
@@ -991,7 +1015,8 @@
           ],
           "soft_error_detail": "月礼包-心悦VIP2-3跳过：{error}"
         }
-      ]
+      ],
+      "silent": true
     },
     {
       "kind": "branch",
@@ -1003,7 +1028,6 @@
           "value": "vip45"
         }
       ],
-      "else_detail": "当前心悦会员类型 {level} 非VIP4-5档位，跳过VIP4-5礼包",
       "then": [
         {
           "flow_id": "gift_vip45",
@@ -1031,7 +1055,8 @@
           ],
           "soft_error_detail": "月礼包-心悦VIP4-5跳过：{error}"
         }
-      ]
+      ],
+      "silent": true
     },
     {
       "kind": "branch",
@@ -1043,7 +1068,6 @@
           "value": ""
         }
       ],
-      "detail": "未知心悦会员类型 {level}，不盲领周/月礼包",
       "then": [
         {
           "kind": "set",
@@ -1051,6 +1075,11 @@
           "set": {
             "gift_none": 1
           }
+        },
+        {
+          "kind": "emit",
+          "label": "等级未匹配档位提示",
+          "detail": "未知心悦会员类型 {level}，不盲领周/月礼包"
         }
       ],
       "else": []

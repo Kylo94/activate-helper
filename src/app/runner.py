@@ -332,12 +332,18 @@ def build_activity_context(
     *,
     activity_code: str = "",
     on_step: Callable[[str, str, str], None] | None = None,
+    session_result: SessionCheckResult | None = None,
 ) -> ActivityContext:
     """构造一次活动执行（或调试）所需的上下文；调用方负责关闭 ctx。
 
     ``activity_code`` 非空时会把该账号为此活动配置的额外参数
     （``extra_json``）以 ``activity_extra.<key>`` 的形式合并进 credentials，
     供需要活动级参数的自定义活动读取。
+
+    ``session_result`` 为最近一次登录态探测结果：若已明确判定 ``skey`` 失效，
+    不再把旧 skey 传给认证层。AMS/IDE/Milo 的 ``resolve_ams_auth`` 只看 skey
+    是否非空就会优先使用它，失效 skey 会让声明了 ``skey|qc`` 降级的活动仍走
+    失效主态并返回 101 请先登录，QC 托管永远不生效（登仙路、绑定手机即此问题）。
     """
     account, login_session = _load_account_and_session(db, account_id)
     if login_session is None:
@@ -346,6 +352,8 @@ def build_activity_context(
         skey = decrypt_secret(login_session.skey_enc, settings.secret_key)
     except Exception as exc:  # noqa: BLE001
         raise RunnerError("登录态解密失败，请重新导入登录态") from exc
+    if session_result is not None and session_result.skey_status == STATUS_INVALID:
+        skey = ""
     credentials = load_credentials_for_run(account_id, settings)
     session_cookies = load_session_cookies(account_id, settings)
     if activity_code:
@@ -386,6 +394,7 @@ def run_activity_for_account(
     activity_code: str,
     settings: Settings,
     on_step: Callable[[str, str, str], None] | None = None,
+    session_result: SessionCheckResult | None = None,
 ) -> RunRecord:
     """执行一次领取并落库运行记录（独立数据库会话）。"""
     db = create_session()
@@ -401,7 +410,12 @@ def run_activity_for_account(
     try:
         # 先校验账号/登录态，再创建运行记录，避免失败时留下脏记录
         ctx = build_activity_context(
-            db, account_id, settings, activity_code=activity_code, on_step=capture_step
+            db,
+            account_id,
+            settings,
+            activity_code=activity_code,
+            on_step=capture_step,
+            session_result=session_result,
         )
         try:
             activity = get_activity(activity_code)

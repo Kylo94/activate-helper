@@ -244,6 +244,53 @@ def test_shared_activities_roundtrip(user_storage: _FakeUserStorage) -> None:
     assert state.remembered_activities_shared() == []
 
 
+def test_records_account_filter_defaults_to_all(
+    user_storage: _FakeUserStorage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(state, "list_accounts", lambda: [_Account(1, "A"), _Account(2, "B")])
+    assert state.records_account_filter() is None
+
+
+def test_records_account_filter_remembers_choice_and_all(
+    user_storage: _FakeUserStorage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """运行记录页记忆最后一次筛选：账号停留该账号，「全部」停留全部。"""
+    monkeypatch.setattr(state, "list_accounts", lambda: [_Account(1, "A"), _Account(2, "B")])
+    monkeypatch.setattr(state, "notify_account_changed", lambda: None)
+    state.set_selected_account_id(1)
+    state.set_records_account_filter("2")
+    assert user_storage["records_account_filter"] == 2
+    assert state.records_account_filter() == 2
+    # 全局配置账号切换不影响运行记录页的筛选记忆
+    state.set_selected_account_id(1)
+    assert state.records_account_filter() == 2
+    state.set_records_account_filter(None)
+    assert user_storage["records_account_filter"] is None
+    assert state.records_account_filter() is None
+
+
+def test_records_account_filter_drops_deleted_account(
+    user_storage: _FakeUserStorage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(state, "list_accounts", lambda: [_Account(1, "A")])
+    user_storage["records_account_filter"] = 9
+    assert state.records_account_filter() is None
+    user_storage["records_account_filter"] = "bad"
+    assert state.records_account_filter() is None
+
+
+def test_records_page_uses_independent_filter_memory() -> None:
+    """运行记录页不得再跟随全局账号 selected_account_id。"""
+    from pathlib import Path
+
+    from app.ui.pages import records_page
+
+    src = Path(records_page.__file__).read_text(encoding="utf-8")
+    assert "ui_state.records_account_filter()" in src
+    assert "ui_state.set_records_account_filter" in src
+    assert "selected_account_id" not in src
+
+
 def test_has_shared_selection_distinguishes_empty_from_never(
     user_storage: _FakeUserStorage,
 ) -> None:

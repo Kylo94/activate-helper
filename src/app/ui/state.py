@@ -78,6 +78,42 @@ def set_selected_account_id(account_id: int | str | None) -> None:
     notify_account_changed()
 
 
+# ---------- 运行记录页的账号筛选记忆 ----------
+# 与全局配置账号 selected_account_id 独立：运行记录页最后点的是哪个账号（或「全部」），
+# 下次打开仍停留在那里，不随其它页面切换账号而改变。
+_RECORDS_ACCOUNT_KEY = "records_account_filter"
+
+
+def records_account_filter() -> int | None:
+    """运行记录页最后查看的账号筛选；``None`` 表示「全部账号」。
+
+    从未选择过时默认「全部账号」；记忆中的账号已删除时也回退「全部账号」。
+    """
+    raw = app.storage.user.get(_RECORDS_ACCOUNT_KEY)
+    if raw is None or raw == "":
+        return None
+    try:
+        account_id = int(raw)
+    except (TypeError, ValueError):
+        return None
+    if any(a.id == account_id for a in list_accounts()):
+        return account_id
+    return None
+
+
+def set_records_account_filter(account_id: int | str | None) -> None:
+    """保存运行记录页的账号筛选（``None`` 表示「全部账号」）。"""
+    try:
+        normalized = (
+            int(account_id)
+            if account_id is not None and account_id != ""
+            else None
+        )
+    except (TypeError, ValueError):
+        normalized = None
+    app.storage.user[_RECORDS_ACCOUNT_KEY] = normalized
+
+
 # ---------- 运行账号范围（工作台执行用） ----------
 
 _RUN_ACCOUNTS_KEY = "run_account_ids"

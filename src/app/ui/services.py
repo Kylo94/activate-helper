@@ -1018,6 +1018,7 @@ def run_batch(
                     activity_code=code,
                     settings=settings,
                     on_step=emit_step,
+                    session_result=session_result,
                 )
                 on_event(
                     RunEvent(

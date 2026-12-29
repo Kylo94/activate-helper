@@ -133,7 +133,10 @@ def run_account_activities(
             notifications.append(NotifyItem(name, code, "blocked", reason))
             continue
         record = run_activity_for_account(
-            account_id=account_id, activity_code=code, settings=settings
+            account_id=account_id,
+            activity_code=code,
+            settings=settings,
+            session_result=session_result,
         )
         executed += 1
         detail = f"｜{record.message}" if record.message else ""

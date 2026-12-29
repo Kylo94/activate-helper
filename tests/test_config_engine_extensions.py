@@ -248,3 +248,52 @@ def test_start_auth_plugin_reads_credential() -> None:
     client.requests = {"one": spec}
     client.op("one", "查询")
     assert fake.last["headers"]["start_token"] == "abc"
+
+
+def test_xinyue_battle_ground_logs_only_matched_tier() -> None:
+    """心悦类型 3 命中 VIP1 时不得再播报「未知类型」或其它档位的跳过日志。"""
+    from pathlib import Path
+
+    from app.activities import config_loader
+
+    path = Path(config_loader.BUILTIN_DEFINITIONS_DIR) / "xinyue_battle_ground.json"
+    config = config_loader.parse_config_text(
+        path.read_text(encoding="utf-8"), path.name
+    )
+    wanted = {
+        "判定特邀会员档位",
+        "判定心悦VIP1档位",
+        "判定心悦VIP2-3档位",
+        "判定心悦VIP4-5档位",
+        "领取特邀会员周/月礼包",
+        "领取心悦VIP1周/月礼包",
+        "领取心悦VIP2-3周/月礼包",
+        "领取心悦VIP4-5周/月礼包",
+        "等级未匹配档位提示",
+    }
+    branch_steps = [s for s in config["steps"] if s.get("label") in wanted]
+    assert branch_steps
+
+    variables = {"level": 3, "gift_group": ""}
+    details: list[str] = []
+    emitted: list[tuple[str, str, str]] = []
+    client = RecordingClient()
+    engine._execute_steps(
+        branch_steps,
+        variables,
+        client,
+        details,
+        on_step=lambda label, status, detail: emitted.append((label, status, detail)),
+    )
+    assert variables["gift_group"] == "vip1"
+    assert "心悦会员类型 3 → 心悦 VIP1 档位" in details
+    assert any("周礼包-心悦VIP1已领取" == text for text in client.details)
+    joined = "\n".join(
+        details
+        + client.details
+        + [f"{e[0]}|{e[1]}|{e[2]}" for e in emitted]
+    )
+    assert "未知心悦会员类型" not in joined
+    assert "非VIP" not in joined
+    assert "跳过VIP" not in joined
+    assert not any(status == "skipped" for _, status, _ in emitted)

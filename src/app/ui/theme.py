@@ -269,9 +269,11 @@ body {
 .ah-activity-card > .ah-activity-head,
 .ah-activity-card > .ah-activity-meta,
 .ah-activity-card > .ah-activity-actions { position: relative; z-index: 1; }
-/* 批量领取：未跑完的卡片内容高斯模糊，跑完一张亮起一张；进度覆盖层保持清晰 */
+/* 批量领取：未跑完的卡片内容高斯模糊，跑完一张亮起一张；进度覆盖层保持清晰。
+   标题区（活动名称、标签、状态徽章、明细按钮）保持在模糊层之上，执行中也能知道
+   当前领取的是哪个活动；仅说明行与底部操作按钮模糊且不可点。 */
 .ah-activity-card > :not(.ah-card-run-host) { transition: filter .32s ease; }
-.ah-activity-card.is-run-blurred > :not(.ah-card-run-host) {
+.ah-activity-card.is-run-blurred > :not(.ah-card-run-host):not(.ah-activity-head) {
   filter: blur(2.5px);
   pointer-events: none;
 }

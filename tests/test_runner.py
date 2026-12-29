@@ -535,3 +535,67 @@ def test_preflight_per_activity_blocks_helper_when_helper_invalid(
         )
         == ""
     )
+
+
+def test_build_activity_context_clears_invalid_skey_for_qc_fallback(seeded: int) -> None:
+    """已知 skey 失效时不再传给认证层，让 skey|qc 活动走 QC 托管而不是报 101。"""
+    from app.runner import build_activity_context
+    from app.session_verify import STATUS_INVALID, STATUS_OK, SessionCheckResult
+
+    invalid = SessionCheckResult(
+        qc_status=STATUS_OK,
+        qc_detail="有效",
+        skey_status=STATUS_INVALID,
+        skey_detail="登录态已失效",
+    )
+    with create_session() as db:
+        ctx = build_activity_context(db, seeded, _settings(), session_result=invalid)
+        assert ctx.skey == ""
+        assert ctx.openid == "openid-1"
+        assert ctx.access_token == "token-1"
+        ctx.close()
+
+    ok = SessionCheckResult(
+        qc_status=STATUS_OK,
+        qc_detail="有效",
+        skey_status=STATUS_OK,
+        skey_detail="有效",
+    )
+    with create_session() as db:
+        ctx = build_activity_context(db, seeded, _settings(), session_result=ok)
+        assert ctx.skey == "@skey123"
+        ctx.close()
+
+
+def test_run_activity_for_account_forwards_session_result(
+    seeded: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.activities.base import Activity, ActivityContext, ActivityResult
+    from app.runner import run_activity_for_account
+    from app.session_verify import STATUS_INVALID, STATUS_OK, SessionCheckResult
+
+    seen: list[str] = []
+
+    class _CaptureActivity(Activity):
+        code = "fake_capture_skey"
+        name = "捕获 skey"
+
+        def run(self, ctx: ActivityContext) -> ActivityResult:
+            seen.append(ctx.skey)
+            return ActivityResult(True, "ok")
+
+    monkeypatch.setitem(_REGISTRY, _CaptureActivity.code, _CaptureActivity)
+    invalid = SessionCheckResult(
+        qc_status=STATUS_OK,
+        qc_detail="有效",
+        skey_status=STATUS_INVALID,
+        skey_detail="登录态已失效",
+    )
+    record = run_activity_for_account(
+        account_id=seeded,
+        activity_code=_CaptureActivity.code,
+        settings=_settings(),
+        session_result=invalid,
+    )
+    assert record.status == "success"
+    assert seen == [""]

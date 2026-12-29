@@ -65,6 +65,11 @@ def test_theme_styles_card_progress_and_status_colors() -> None:
     assert ".ah-activity-card.is-running" in theme._CSS
     assert ".ah-activity-card.is-run-blurred" in theme._CSS
     assert ":not(.ah-card-run-host)" in theme._CSS
+    # 标题区（活动名称/状态/明细）必须留在模糊层之上，执行中也能看清当前活动
+    assert (
+        ".ah-activity-card.is-run-blurred > "
+        ":not(.ah-card-run-host):not(.ah-activity-head)"
+    ) in theme._CSS
 
 
 def test_batch_blur_clears_as_each_activity_finishes() -> None:
