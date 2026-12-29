@@ -2183,6 +2183,151 @@
     },
     {
       "kind": "query",
+      "flow_id": "top_info",
+      "label": "查询编年史等级",
+      "hidden": true,
+      "extract": {
+        "clv_raw": {
+          "path": "data",
+          "type": "any",
+          "default": {}
+        }
+      },
+      "success_set": {
+        "clv_ok": 1
+      },
+      "error_set": {
+        "clv_ok": 0,
+        "clv_raw": {}
+      },
+      "soft_error": true,
+      "soft_error_kinds": [
+        "server",
+        "not_eligible",
+        "already_done",
+        "risk_control"
+      ],
+      "soft_error_detail": "查询编年史等级失败（{error}）"
+    },
+    {
+      "kind": "set",
+      "label": "解析编年史等级",
+      "hidden": true,
+      "set": {
+        "clv_level": {
+          "func": "safe_int",
+          "args": [
+            {
+              "func": "json_get_default",
+              "args": [
+                "{clv_raw}",
+                "level",
+                0
+              ]
+            },
+            0
+          ]
+        },
+        "clv_name": {
+          "func": "json_get_default",
+          "args": [
+            "{clv_raw}",
+            "levelName",
+            ""
+          ]
+        },
+        "clv_exp": {
+          "func": "safe_int",
+          "args": [
+            {
+              "func": "json_get_default",
+              "args": [
+                "{clv_raw}",
+                "currentExp",
+                0
+              ]
+            },
+            0
+          ]
+        },
+        "clv_exp_max": {
+          "func": "safe_int",
+          "args": [
+            {
+              "func": "json_get_default",
+              "args": [
+                "{clv_raw}",
+                "levelExp",
+                0
+              ]
+            },
+            0
+          ]
+        },
+        "clv_total_exp": {
+          "func": "safe_int",
+          "args": [
+            {
+              "func": "json_get_default",
+              "args": [
+                "{clv_raw}",
+                "totalExp",
+                0
+              ]
+            },
+            0
+          ]
+        },
+        "clv_point": {
+          "func": "safe_int",
+          "args": [
+            {
+              "func": "json_get_default",
+              "args": [
+                "{clv_raw}",
+                "point",
+                0
+              ]
+            },
+            0
+          ]
+        },
+        "clv_text": {
+          "func": "concat",
+          "args": [
+            "编年史等级 Lv",
+            "{clv_level}",
+            " ",
+            "{clv_name}",
+            "（经验 ",
+            "{clv_exp}",
+            "/",
+            "{clv_exp_max}",
+            "，总经验 ",
+            "{clv_total_exp}",
+            "，年史碎片 ",
+            "{clv_point}",
+            "）"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "emit",
+      "label": "编年史等级",
+      "detail": "{clv_text}",
+      "status": "success",
+      "when": [
+        {
+          "var": "clv_ok",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "silent": true
+    },
+    {
+      "kind": "query",
       "flow_id": "bind_check",
       "label": "查询编年史 QQ 绑定",
       "hidden": true,
