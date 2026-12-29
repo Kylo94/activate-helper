@@ -200,13 +200,28 @@ def _escort_remember_team(
     return code
 
 
-def _has_path(value: Any, path: str) -> bool:
-    """路径是否存在；复用 get_path 以支持数组下标与逐层 JSON 字符串。"""
+def _json_value(value: Any) -> Any:
+    """尽量把 JSON 字符串解析成对象；空串/非法 JSON 原样返回，绝不抛异常。
+
+    服务端很多接口在「无数据」时会返回 ``data: ""``，直接 ``json.loads``
+    会抛 ``JSONDecodeError: Expecting value: line 1 column 1`` 打穿成脚本错误；
+    这里统一兜底，让 ``json_get_default`` 等表达式按默认值继续走业务判断。
+    """
+    if isinstance(value, str):
+        try:
+            return json.loads(value)
+        except (ValueError, TypeError):
+            return value
+    return value
+
+
+def _json_get(value: Any, path: str, default: Any = None, *, has_default: bool = False) -> Any:
     try:
-        get_path(value, path)
+        return get_path(_json_value(value), path)
     except (KeyError, ValueError, TypeError):
-        return False
-    return True
+        if has_default:
+            return default
+        raise ValueError(f"JSON 路径不存在: {path}") from None
 
 
 FUNCTIONS: dict[str, Callable[..., Any]] = {
@@ -221,16 +236,10 @@ FUNCTIONS: dict[str, Callable[..., Any]] = {
     "json_encode": lambda value: json.dumps(
         value, ensure_ascii=False, separators=(",", ":")
     ),
-    "json_decode": lambda value: (
-        json.loads(value) if isinstance(value, str) else value
-    ),
-    "json_get": lambda value, path: get_path(
-        json.loads(value) if isinstance(value, str) else value, str(path)
-    ),
-    "json_get_default": lambda value, path, default: (
-        get_path(json.loads(value) if isinstance(value, str) else value, str(path))
-        if _has_path(json.loads(value) if isinstance(value, str) else value, str(path))
-        else default
+    "json_decode": _json_value,
+    "json_get": lambda value, path: _json_get(value, str(path)),
+    "json_get_default": lambda value, path, default: _json_get(
+        value, str(path), default, has_default=True
     ),
     "coalesce": lambda *values: next((value for value in values if value), ""),
     "is_digit": lambda value: 1 if str(value).strip().isdigit() else 0,

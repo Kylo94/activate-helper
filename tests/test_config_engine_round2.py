@@ -93,6 +93,10 @@ def test_expression_helpers() -> None:
         assert 1 <= value <= 19
     assert expressions.call("in_list", ["3", "1,3,5"]) is True
     assert expressions.call("in_list", ["4", [str(i) for i in range(1, 5)]]) is True
+    # 空/非法 JSON 按默认值兜底，不能因服务端 data="" 抛 JSONDecodeError
+    assert expressions.call("json_get_default", ["", "code", "默认"]) == "默认"
+    assert expressions.call("json_get_default", ["not-json", "code", "默认"]) == "默认"
+    assert expressions.call("json_get_default", ['{"code":"DNF1"}', "code", ""]) == "DNF1"
 
 
 def test_set_preserves_container_types_and_nested_funcs() -> None:

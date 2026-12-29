@@ -334,3 +334,104 @@ def test_readiness_requires_qc_and_tickets_but_not_skey(
     creds.clear()
     ok, reason = svc._readiness(1, settings)
     assert ok is False and "心悦票据" in reason
+
+
+class _FlowHttp:
+    """按 flow_id 返回 WPE 响应的 HTTP 替身，供配置化心悦战场整链测试。"""
+
+    def __init__(self, responses: dict[int, dict[str, Any]]) -> None:
+        self.responses = responses
+        self.flows: list[int] = []
+
+    def post_json(
+        self,
+        url: str,
+        *,
+        json: dict[str, Any],
+        headers: dict[str, str],
+        params: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        flow = int(json.get("flow_id") or 0)
+        self.flows.append(flow)
+        value = self.responses.get(flow)
+        if isinstance(value, list):
+            return value.pop(0) if len(value) > 1 else value[0]
+        if value is not None:
+            return value
+        return {"ret": 0, "msg": "", "data": '{"ret":0,"remain":0}'}
+
+    def close(self) -> None:
+        pass
+
+
+def test_configured_xinyue_escort_no_team_reports_hint_not_crash(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """未组队时 my_team 返回 ret=50003 / data=""，应给出可读提示且不报脚本错误。"""
+    import json as _json
+    from types import SimpleNamespace
+
+    from app.activities import configured_http
+    from app.activities.configured_http import ConfiguredHttpActivity
+
+    config = _json.loads(
+        Path("src/app/activities/definitions/xinyue_escort.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    no_team_inner = _json.dumps({"ret": 40006, "msg": "请先组队再来参与"}, ensure_ascii=False)
+    no_team_op = {"ret": 0, "msg": "", "data": no_team_inner}
+    http = _FlowHttp(
+        {
+            131104: {"ret": 50003, "msg": "网络繁忙，请稍后再试", "data": ""},
+            131323: no_team_op,
+            131322: no_team_op,
+            131305: no_team_op,
+            131432: no_team_op,
+            131051: {"ret": 0, "msg": "", "data": _json.dumps({"ret": 0, "remain": 0})},
+        }
+    )
+
+    class FakeRole:
+        role_id = "R1"
+        role_name = "测试角色"
+        service_id = "9"
+        service_name = "东北一区"
+        area_id = "1"
+        area_name = "东北"
+        md5str = ""
+        checkparam = ""
+        force_id = ""
+
+    fake_service = SimpleNamespace(resolve_role=lambda: FakeRole())
+    monkeypatch.setattr(configured_http, "RoleBindingService", lambda *a, **k: fake_service)
+
+    ctx = SimpleNamespace(
+        account=SimpleNamespace(id=2, name="老康"),
+        uin="o1223003303",
+        skey="",
+        djc_skey="",
+        openid="openid",
+        access_token="token",
+        cookies="",
+        credentials={"xy_openid": "oid", "xy_token": "tok"},
+        device_id="dev",
+        http=http,
+        platform="qq",
+        timezone="Asia/Shanghai",
+        on_step=None,
+    )
+    activity = ConfiguredHttpActivity()
+    activity.config = config
+    result = activity.run(ctx)  # type: ignore[arg-type]
+
+    assert result.success is True
+    details = "；".join(result.details)
+    assert "JSONDecodeError" not in details
+    assert "当前未组队" in details
+    assert "设置 → 心悦战场设置" in details
+    # 未组队的「请先组队」不能被误报成「今日已完成/次数已用完」
+    assert "请先组队再来参与" in details
+    assert "高级运镖今日已完成" not in details
+    assert "中级运镖今日已完成" not in details
+    assert "初级运镖今日已完成" not in details
