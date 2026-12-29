@@ -977,15 +977,8 @@ def render(settings: Settings) -> None:
         state.set_run_account_ids(chosen)
 
     def render_actions() -> None:
-        """操作区底部动作栏：活动全选 / 全不选 / 终止 / 开始领取。"""
-        with ui.row().classes("w-full items-center gap-2 flex-wrap"):
-            ui.button("全选", icon="select_all", on_click=lambda: set_all(True)).classes(
-                "ah-btn"
-            ).props("flat size=sm")
-            ui.button(
-                "全不选", icon="check_box_outline_blank", on_click=lambda: set_all(False)
-            ).classes("ah-btn").props("flat size=sm")
-            ui.space()
+        """操作区底部动作栏：终止 / 开始领取（活动批量勾选在活动列表内）。"""
+        with ui.row().classes("w-full items-center justify-end gap-2 flex-wrap"):
             holder["stop_btn"] = ui.button("终止", icon="stop", on_click=stop).classes(
                 "ah-btn"
             ).props("color=negative outline disable")
@@ -1013,6 +1006,20 @@ def render(settings: Settings) -> None:
     ) as activity_drawer:
         holder["activity_drawer"] = activity_drawer
         with ui.column().classes("w-full q-pa-sm gap-3"):
+            # 活动全选属于活动列表而非账号操作区，单独放在列表顶部工具条
+            with ui.row().classes("w-full items-center gap-3 flex-wrap ah-activity-toolbar"):
+                ui.label("活动勾选").classes("ah-toolbar-title")
+                with ui.row().classes("items-center ah-select-group no-wrap"):
+                    ui.button(
+                        "全选", icon="done_all", on_click=lambda: set_all(True)
+                    ).classes("ah-select-btn").props("flat dense no-caps size=sm").tooltip(
+                        "勾选所有可运行活动"
+                    )
+                    ui.button(
+                        "全不选", icon="remove_done", on_click=lambda: set_all(False)
+                    ).classes("ah-select-btn").props("flat dense no-caps size=sm").tooltip(
+                        "取消勾选所有活动"
+                    )
             holder["stats"] = ui.row().classes("w-full gap-3 flex-wrap")
             # 活动卡片按「已启用」（上）与「未启用」（下）纵向分区，中间横线分隔
             holder["area"] = ui.element("div").classes("ah-activity-columns w-full")

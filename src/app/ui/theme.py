@@ -93,13 +93,13 @@ body {
   color: #fff !important;
   border-bottom: 1px solid rgba(255,255,255,.18);
   box-shadow: 0 12px 32px -14px rgba(79,70,229,.55), 0 2px 0 rgba(255,255,255,.08) inset !important;
-  padding: 8px clamp(14px, 2.4vw, 28px) 10px !important;
-  margin-bottom: 14px !important;
+  padding: 12px clamp(14px, 2.4vw, 28px) 14px !important;
+  margin-bottom: 16px !important;
 }
 /* 单行顶栏：品牌 / 页签 / 工具区垂直居中，同一水平线 */
 .ah-header-bar {
   flex-wrap: nowrap !important;
-  min-height: 48px;
+  min-height: 60px;
   align-items: center;
 }
 .ah-header-brand { flex: 0 0 auto; }
@@ -158,10 +158,10 @@ body {
 .ah-tabs .q-tab--active { color: var(--ah-primary) !important; }
 .ah-tabs .q-tab__indicator { height: 3px; border-radius: 3px 3px 0 0; background: var(--ah-primary) !important; }
 /* 页签：紧凑药丸，选中白底收窄并拉开间距，切换时不会视觉粘连 */
-.ah-header .ah-tabs { gap: 12px; }
+.ah-header .ah-tabs { gap: 22px; }
 .ah-header .ah-tabs .q-tab {
-  min-height: 32px; min-width: 82px; padding: 0 14px;
-  justify-content: center; border-radius: 9px;
+  min-height: 38px; min-width: 88px; padding: 0 16px;
+  justify-content: center; border-radius: 10px;
   color: rgba(255,255,255,.8) !important;
   transition: background .18s ease, color .18s ease, box-shadow .18s ease, transform .18s ease;
 }
@@ -299,6 +299,39 @@ body {
   font-size: .98rem; letter-spacing: -.01em;
 }
 .ah-activity-drawer .q-expansion-item__content { padding-top: 2px; }
+
+/* 活动列表内的勾选工具条：分段胶囊按钮，替代原先简陋的纯文字按钮 */
+.ah-activity-toolbar { padding: 2px 2px 0; }
+.ah-toolbar-title {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: .74rem; font-weight: 700; letter-spacing: .08em;
+  color: var(--ah-text-dim);
+}
+.ah-toolbar-title::before {
+  content: ""; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--ah-primary); box-shadow: 0 0 0 3px var(--ah-primary-soft);
+}
+.ah-select-group {
+  display: inline-flex; align-items: center; gap: 2px;
+  padding: 3px; border-radius: 999px;
+  background: var(--ah-surface-2);
+  border: 1px solid color-mix(in srgb, var(--ah-border) 90%, transparent);
+  box-shadow: inset 0 1px 2px rgba(15,23,42,.05);
+}
+.ah-select-group .ah-select-btn {
+  min-height: 28px !important; padding: 0 12px !important;
+  border-radius: 999px !important;
+  font-size: .74rem !important; font-weight: 600 !important;
+  color: var(--ah-text-dim) !important;
+  background: transparent !important; box-shadow: none !important;
+  transition: background .16s ease, color .16s ease, transform .12s ease;
+}
+.ah-select-group .ah-select-btn .q-icon { font-size: 15px; }
+.ah-select-group .ah-select-btn:hover {
+  color: var(--ah-primary) !important;
+  background: var(--ah-primary-soft) !important;
+}
+.ah-select-group .ah-select-btn:active { transform: scale(.96); }
 
 /* 工作台活动分区：已启用在上、未启用在下，中间一条横向分隔线；标记极淡，不抢卡片视觉 */
 .ah-activity-columns { display: flex; flex-direction: column; align-items: stretch; gap: 16px; }
