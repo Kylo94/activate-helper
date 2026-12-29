@@ -17,7 +17,7 @@
   ],
   "settings_meta": {
     "label": "百宝库兑换设置",
-    "description": "默认不自动兑换（保留积分，请到活动网页手动兑换）；选择「只兑换勾选的档位」并勾选道具后，脚本才会按勾选兑换。",
+    "description": "默认不自动兑换；勾选道具后按顺序兑换。",
     "hint": "设置百宝库兑换道具（默认不自动兑换）"
   },
   "settings_schema": [
@@ -26,11 +26,11 @@
       "type": "select",
       "label": "百宝库兑换模式",
       "default": "off",
-      "hint": "默认不自动兑换，避免脚本替你花掉积分",
+      "hint": "",
       "options": [
         {
           "value": "off",
-          "label": "不自动兑换（默认，保留积分去活动页手动兑换）"
+          "label": "不自动兑换（默认）"
         },
         {
           "value": "picked",
@@ -41,7 +41,7 @@
     {
       "key": "exchange_ids",
       "type": "checkboxes",
-      "label": "可兑换道具（选择「只兑换勾选的档位」后生效）",
+      "label": "可兑换道具",
       "default": [],
       "enabled_when": {
         "key": "exchange_mode",

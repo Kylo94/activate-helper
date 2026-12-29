@@ -255,7 +255,7 @@ def open_escort_dialog(
                             ui.select(
                                 {a.id: a.name for a in other_accounts},
                                 value=default_partner,
-                                label="队友账号（当前账号为队长）",
+                                label="队友账号（你当队长）",
                             ).props("outlined dense").classes("col-grow")
                         )
                         local_btn = register(
@@ -319,7 +319,7 @@ def open_escort_dialog(
                     join_input = register(
                         ui.input(
                             label="队伍 ID", value=team_code_value,
-                            placeholder="粘贴或输入队伍 ID",
+                            placeholder="粘贴队伍 ID",
                         ).props("outlined dense clearable").classes("col-grow")
                     )
                     join_btn = register(
@@ -427,20 +427,18 @@ def open_escort_dialog(
                 with ui.row().classes("w-full items-center gap-2"):
                     ui.label("4").classes("ah-badge ah-badge-primary")
                     ui.label("批量加入").style("font-weight:700")
-                    ui.label("预留 · 实验性").classes("ah-badge ah-badge-warning")
-                ui.label("预留：后续支持批量队伍 ID 自动尝试加入").classes(
+                    ui.label("预留").classes("ah-badge ah-badge-warning")
+                ui.label("后续支持批量队伍 ID 加入").classes(
                     "ah-muted text-caption"
                 )
 
         # ---- 底部 ----
         with ui.row().classes("w-full items-center justify-between q-mt-md"):
-            with ui.row().classes("items-center gap-2"):
-                ui.label("不自动组队时：").classes("ah-muted text-caption")
-                personal_btn = register(
-                    ui.button("关闭组队", icon="link_off").props(
-                        "flat dense color=primary"
-                    )
+            personal_btn = register(
+                ui.button("关闭组队（默认不组队）", icon="link_off").props(
+                    "flat dense color=primary"
                 )
+            )
             ui.button("关闭", on_click=dlg.close).props("flat")
 
         async def save_personal() -> None:

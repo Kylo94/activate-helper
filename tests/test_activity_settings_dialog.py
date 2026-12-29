@@ -167,6 +167,23 @@ def test_ordered_options_puts_picked_first_in_priority_order() -> None:
     ]
 
 
+def test_partition_checked_moves_checked_first_stably() -> None:
+    order = ["a", "b", "c", "d"]
+    assert dlg.partition_checked(order, {"c"}) == ["c", "a", "b", "d"]
+    # 已勾选之间、未勾选之间都保持原相对顺序
+    assert dlg.partition_checked(order, {"d", "b"}) == ["b", "d", "a", "c"]
+    assert dlg.partition_checked(order, set(order)) == order
+    assert dlg.partition_checked(order, set()) == order
+    # 新勾选（原在末尾）自动跳到已勾选区末尾
+    assert dlg.partition_checked(order, {"b", "d"}) == ["b", "d", "a", "c"]
+    assert dlg.partition_checked(order, {"b", "c", "d"}) == [
+        "b",
+        "c",
+        "d",
+        "a",
+    ]
+
+
 def test_field_enabled_and_validate() -> None:
     schema = {f["key"]: f for f in _schema()}
     ids_field = schema["exchange_ids"]

@@ -22,6 +22,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from typing import Any
 
@@ -281,6 +282,47 @@ def ordered_options(
     return ordered
 
 
+def partition_checked(order: list[str], checked: set[str]) -> list[str]:
+    """已勾选项稳定前置，未勾选项保持原相对顺序在后。"""
+    return [v for v in order if v in checked] + [
+        v for v in order if v not in checked
+    ]
+
+
+def _sort_reorder_js(list_key: str, order: list[str]) -> str:
+    """按给定顺序把前端多选列表的节点重新排好（DOM 与后端状态保持一致）。"""
+    return (
+        "(() => {"
+        f" const key = {json.dumps(list_key)};"
+        f" const order = {json.dumps(order)};"
+        " let list = null;"
+        " document.querySelectorAll('.ah-sort-list').forEach(function (el) {"
+        " if (el.getAttribute('data-sort-key') === key) list = el; });"
+        " if (!list) return;"
+        " const items = {};"
+        " list.querySelectorAll('.ah-sort-item').forEach(function (el) {"
+        " items[el.getAttribute('data-sort-value')] = el; });"
+        " order.forEach(function (v) { if (items[v]) list.appendChild(items[v]); });"
+        " })()"
+    )
+
+
+def _bind_auto_sort(
+    state: list[str], boxes: dict[str, Any], list_key: str
+) -> Callable[[Any], None]:
+    """勾选/取消时自动把已勾选项聚到前面（免去勾选后再手动往上拖）。"""
+
+    def on_change(_evt: Any) -> None:
+        checked = {value for value, box in boxes.items() if box.value}
+        reordered = partition_checked(state, checked)
+        if reordered == list(state):
+            return
+        state[:] = reordered
+        ui.run_javascript(_sort_reorder_js(list_key, list(state)))
+
+    return on_change
+
+
 def _bind_boxes(
     boxes: dict[str, Any],
     handles: dict[str, Any],
@@ -410,7 +452,8 @@ def open_activity_settings_dialog(
     values = initial_values(schema, creds)
 
     with root_dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style(
-        "width:min(680px,94vw); max-width:94vw; max-height:88vh; overflow-y:auto"
+        "width:min(680px,94vw); max-width:94vw; max-height:88vh;"
+        " display:flex; flex-direction:column; overflow:hidden"
     ):
         ui.label(f"{meta['activity_name']} · {meta['label']}").classes("ah-title q-mb-sm")
         if account_options and len(account_options) > 1:
@@ -435,7 +478,9 @@ def open_activity_settings_dialog(
         enablers: dict[str, Callable[[bool], None]] = {}
         text_widgets: dict[str, Any] = {}
         change_widgets: list[Any] = []
-        with ui.column().classes("w-full gap-2"):
+        with ui.column().classes("w-full gap-2").style(
+            "flex:1 1 auto; min-height:0; overflow-y:auto; padding-right:4px"
+        ):
             for field in schema:
                 key = str(field["key"])
                 kind = str(field["type"])
@@ -485,7 +530,9 @@ def open_activity_settings_dialog(
 
                     # 必须显式 overflow-y:auto：只设 max-height 时列会按 220px 占位，
                     # 但选项内容仍向下溢出，叠住后面的输入框/开关，看起来像「被遮挡」
-                    with ui.element("div").classes("w-full ah-sort-list"):
+                    sort_list = ui.element("div").classes("w-full ah-sort-list")
+                    sort_list.props(f'data-sort-key="{_attr_escape(key)}"')
+                    with sort_list:
                         for opt in ordered:
                             opt_value = str(opt["value"])
                             item = ui.element("div").classes("ah-sort-item")
@@ -517,11 +564,15 @@ def open_activity_settings_dialog(
                             boxes[opt_value] = box
                             handles[opt_value] = handle
                     ui.label(
-                        "拖动左侧手柄调整顺序：已勾选的选项按从上到下依次兑换，越靠上优先级越高"
+                        "拖动左侧手柄排序，越靠上优先级越高"
                     ).classes("ah-muted text-caption")
                     getters[key], enablers[key] = _bind_boxes(
                         boxes, handles, order_state
                     )
+                    for box in boxes.values():
+                        box.on_value_change(
+                            _bind_auto_sort(order_state, boxes, key)
+                        )
                     change_widgets.extend(boxes.values())
                 elif kind == "number":
                     number_widget = ui.number(
@@ -611,10 +662,12 @@ def open_activity_settings_dialog(
                 on_click=bind_local_partners,
             ).classes("ah-btn").props("outline color=primary size=sm")
             ui.label(
-                "按顺序两两互填对方助手 userId；奇数个账号的最后一个保持原设置。"
+                "两两互填对方 userId"
             ).classes("ah-muted text-caption")
 
-        with ui.row().classes("w-full justify-end q-mt-md gap-2"):
+        with ui.row().classes("w-full justify-end q-mt-md gap-2").style(
+            "flex:0 0 auto"
+        ):
             ui.button("取消", on_click=dlg.close).classes("ah-btn").props("flat")
             ui.button("保存", icon="save", on_click=do_save).classes("ah-btn").props(
                 "color=primary"
