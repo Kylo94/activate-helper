@@ -200,37 +200,6 @@
     .qq-box .number { font-size: 1.35rem; font-weight: 850; color: var(--primary-dark); letter-spacing: .04em; font-variant-numeric: tabular-nums; }
     .qq-box .tip { width: 100%; font-size: .78rem; color: var(--muted); margin-top: -6px; }
 
-    /* Pricing / purchase */
-    .pricing-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; max-width: 1080px; margin: 0 auto; }
-    .plan {
-      background: var(--card); border: 1px solid var(--border); border-radius: 22px;
-      padding: 30px 28px; box-shadow: var(--shadow-sm); display: flex; flex-direction: column;
-    }
-    .plan.highlight { border-color: #bfdbfe; box-shadow: var(--shadow-md); position: relative; }
-    .plan .tag {
-      align-self: flex-start; font-size: .74rem; font-weight: 800; letter-spacing: .04em;
-      color: var(--primary-dark); background: var(--primary-soft); padding: 4px 10px; border-radius: 999px;
-      margin-bottom: 14px;
-    }
-    .plan h3 { margin: 0 0 6px; font-size: 1.24rem; font-weight: 850; }
-    .plan .price { margin: 12px 0 4px; display: flex; align-items: baseline; gap: 4px; }
-    .plan .price .currency { font-size: 1.1rem; font-weight: 800; color: var(--primary); }
-    .plan .price .amount { font-size: 2.6rem; font-weight: 850; line-height: 1; color: var(--primary); letter-spacing: -.02em; }
-    .plan .price .unit { font-size: .86rem; color: var(--muted); }
-    .plan .desc { margin: 0 0 18px; color: var(--ink-dim); font-size: .9rem; }
-    .plan ul { list-style: none; margin: 0 0 24px; padding: 0; display: grid; gap: 10px; color: var(--ink-dim); font-size: .89rem; }
-    .plan li { display: flex; align-items: flex-start; gap: 9px; }
-    .plan li::before { content: "✓"; color: var(--green); font-weight: 900; flex: none; }
-    .plan .btn { width: 100%; margin-top: auto; }
-    .plan .btn[disabled] { opacity: .62; cursor: not-allowed; transform: none; box-shadow: none; }
-    .purchase-note {
-      max-width: 1080px; margin: 24px auto 0; padding: 18px 22px; background: var(--card);
-      border: 1px solid var(--border); border-radius: 14px; color: var(--ink-dim); font-size: .86rem;
-    }
-    .purchase-note strong { color: var(--ink); }
-    .purchase-note p { margin: 0 0 8px; }
-    .purchase-note p:last-child { margin-bottom: 0; }
-
     footer { border-top: 1px solid var(--border); padding: 28px 0 36px; color: var(--muted); font-size: .84rem; }
     .footer-inner { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
     .footer-links { display: flex; gap: 20px; }
@@ -247,14 +216,13 @@
 
     @media (max-width: 980px) {
       .feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .pricing-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 760px; }
       .update-strip { grid-template-columns: 1fr; padding: 32px 26px; }
     }
     @media (max-width: 720px) {
       .nav-links { display: none; }
       .nav .btn { margin-left: auto; }
       .hero { padding: 44px 0 36px; }
-      .gallery, .feature-grid, .pricing-grid { grid-template-columns: 1fr; }
+      .gallery, .feature-grid { grid-template-columns: 1fr; }
       section { padding: 52px 0; }
       .cta { padding: 38px 20px; }
       .browser-url { display: none; }
@@ -269,7 +237,6 @@
         <a href="#features">核心亮点</a>
         <a href="#showcase">界面示意</a>
         <a href="#updates">更新机制</a>
-        <a href="#pricing">授权与购买</a>
         <a href="#download">下载与加群</a>
       </nav>
       <a class="btn btn-primary btn-sm" href="https://github.com/Kylo94/activate-helper/releases/latest" target="_blank" rel="noopener">立即下载</a>
@@ -407,70 +374,10 @@
             <p>客户端与活动包分离更新：程序改进走热更新，新活动由活动包实时下发。启动即检测，确认后一键更新并重启生效。</p>
           </div>
           <div class="update-steps">
-            <div class="step"><span class="step-num">1</span><div><strong>启动自动检测</strong><span>发现新版本或新活动包时提示，不打扰免费用户</span></div></div>
+            <div class="step"><span class="step-num">1</span><div><strong>启动自动检测</strong><span>发现新版本或新活动包时提示，不打扰日常使用</span></div></div>
             <div class="step"><span class="step-num">2</span><div><strong>签名校验后增量下发</strong><span>Ed25519 验签 + 逐文件 SHA256，只拉变化文件</span></div></div>
             <div class="step"><span class="step-num">3</span><div><strong>一键更新并重启</strong><span>过期活动自动归档，新活动即刻出现在工作台</span></div></div>
           </div>
-        </div>
-      </div>
-    </section>
-
-    <section id="pricing" style="padding-top: 16px;">
-      <div class="wrap">
-        <div class="section-head">
-          <div class="kicker">License &amp; Pricing</div>
-          <h2>商品与授权说明</h2>
-          <p>基础免费活动开箱即用；付费授权提供月度、年度与永久三种规格，按需选择、一次购买、自助激活。</p>
-        </div>
-        <div class="pricing-grid">
-          <article class="plan">
-            <span class="tag">灵活体验</span>
-            <h3>月度激活码</h3>
-            <div class="price"><span class="currency">¥</span><span class="amount">3</span><span class="unit">/ 1 个月</span></div>
-            <p class="desc">按月开通完整活动包拉取权限，适合先体验或短期使用。</p>
-            <ul>
-              <li>有效期 1 个月，自首次激活起算</li>
-              <li>一枚激活码最多绑定 2 台设备</li>
-              <li>在线激活：客户端「维护」弹窗或 CLI 输入激活码</li>
-              <li>授权期内持续获取新增活动包与客户端更新</li>
-              <li>到期不影响已领取结果，仅停止拉取新活动</li>
-            </ul>
-            <a class="btn btn-ghost js-buy" href="#download" data-buy="month">购买激活码</a>
-          </article>
-          <article class="plan highlight">
-            <span class="tag">推荐 · 更划算</span>
-            <h3>年度激活码</h3>
-            <div class="price"><span class="currency">¥</span><span class="amount">30</span><span class="unit">/ 1 年（12 个月）</span></div>
-            <p class="desc">一次开通 12 个月，折合每月约 ¥2.5，适合长期日常领取。</p>
-            <ul>
-              <li>有效期 12 个月，自首次激活起算</li>
-              <li>一枚激活码最多绑定 2 台设备</li>
-              <li>在线激活：客户端「维护」弹窗或 CLI 输入激活码</li>
-              <li>授权期内持续获取新增活动包与客户端更新</li>
-              <li>到期不影响已领取结果，仅停止拉取新活动</li>
-            </ul>
-            <a class="btn btn-primary js-buy" href="#download" data-buy="year">购买激活码</a>
-          </article>
-          <article class="plan">
-            <span class="tag">一次买断</span>
-            <h3>永久激活码</h3>
-            <div class="price"><span class="currency">¥</span><span class="amount">499</span><span class="unit">/ 永久</span></div>
-            <p class="desc">一次购买长期有效，无需续费，适合长期固定使用。</p>
-            <ul>
-              <li>永久有效，无到期时间</li>
-              <li>一枚激活码最多绑定 2 台设备</li>
-              <li>在线激活：客户端「维护」弹窗或 CLI 输入激活码</li>
-              <li>持续获取新增活动包与客户端更新</li>
-              <li>长期保留已领取记录与运行台账</li>
-            </ul>
-            <a class="btn btn-ghost js-buy" href="#download" data-buy="forever">购买激活码</a>
-          </article>
-        </div>
-        <div class="purchase-note">
-          <p><strong>规格说明：</strong>付费授权分为月度（1 个月）、年度（12 个月）、永久三种规格，有效期均自首次激活起算；一枚激活码最多绑定 2 台设备。</p>
-          <p><strong>交付与激活：</strong>支付与自动发卡由爱发卡提供，付款后请在购买页「订单与取卡」凭取卡凭据获取激活码，再打开客户端「维护」弹窗输入激活码完成本机激活（或使用 <code>license-activate --code</code> 命令）。</p>
-          <p><strong>售后与退款：</strong>激活码为软件授权凭证，付款后由商家通过原支付宝交易处理退款与售后；遇到问题可加用户群 QQ <strong>1109838425</strong> 联系群主。</p>
-          <p><strong>商品性质说明：</strong>本商品仅为「阿拉德小管家」软件授权码，用于自动领取游戏官方公开活动权益；不售卖游戏账号、游戏币或点卡，不修改游戏客户端程序，不涉及代练或第三方外挂。</p>
         </div>
       </div>
     </section>
@@ -479,7 +386,7 @@
       <div class="wrap">
         <div class="cta">
           <h2>开始把日常领取交给它</h2>
-          <p>下载对应平台的客户端即可使用；需要更多活动拉取方式或遇到问题，欢迎加入用户群交流。</p>
+          <p>下载对应平台的客户端即可使用；遇到问题、想反馈活动失效或交流使用心得，欢迎加入用户群。</p>
           <div class="cta-actions">
             <a class="btn btn-primary" href="https://github.com/Kylo94/activate-helper/releases/latest" target="_blank" rel="noopener">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -491,7 +398,7 @@
             <span class="label">官方用户群 QQ</span>
             <span class="number" id="qq-number">1109838425</span>
             <button class="btn btn-primary btn-sm" id="copy-qq" type="button">复制群号</button>
-            <span class="tip">加群后私聊群主可获取额外活动包的拉取方式</span>
+            <span class="tip">加群后可在群内反馈问题、获取活动更新提醒</span>
           </div>
         </div>
       </div>
@@ -518,21 +425,6 @@
 
   <script>
     (function () {
-      // 爱发卡各规格商品上架后，把对应短链接填入下方即可生效（month=月度 / year=年度 / forever=永久）
-      var BUY_URLS = { month: "", year: "", forever: "" };
-      document.querySelectorAll('[data-buy]').forEach(function (a) {
-        var url = BUY_URLS[a.getAttribute('data-buy')] || "";
-        if (url) {
-          a.href = url;
-          a.target = '_blank';
-          a.rel = 'noopener';
-        } else {
-          a.textContent = '购买通道筹备中';
-          a.setAttribute('aria-disabled', 'true');
-          a.addEventListener('click', function (e) { e.preventDefault(); });
-        }
-      });
-
       var box = document.getElementById('lightbox');
       var img = document.getElementById('lightbox-img');
       document.querySelectorAll('[data-zoom]').forEach(function (frame) {
