@@ -71,6 +71,7 @@ from app.sessions.login_cancel import LoginCancel
 from app.ui import escort_team_service
 from app.ui.escort_team_service import (
     EscortPartnerCandidate,
+    EscortTeamCreateResult,
     EscortTeamStatus,
 )
 
@@ -2260,6 +2261,29 @@ def bind_local_escort_team(
         settings,
         team_code_override=team_code_override,
         on_progress=on_progress,
+    )
+
+
+def join_escort_team(
+    account_id: int,
+    team_code: str,
+    settings: Settings,
+    *,
+    on_progress: Callable[[str], None] | None = None,
+) -> str:
+    return escort_team_service.join_escort_team(
+        account_id, team_code, settings, on_progress=on_progress
+    )
+
+
+def create_escort_team(
+    account_id: int,
+    settings: Settings,
+    *,
+    on_progress: Callable[[str], None] | None = None,
+) -> EscortTeamCreateResult:
+    return escort_team_service.create_escort_team(
+        account_id, settings, on_progress=on_progress
     )
 
 

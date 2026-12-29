@@ -7011,7 +7011,8 @@
             },
             "ex_done": 0,
             "ex_list_ok": 0,
-            "ex_top_ok": 0
+            "ex_top_ok": 0,
+            "ex_done_items": []
           },
           "hidden": true
         },
@@ -7508,11 +7509,45 @@
             },
             {
               "kind": "emit",
-              "label": "兑换说明",
-              "detail": "兑换 {ex_name} {ex_done_item} 次",
+              "label": "兑换道具",
+              "detail": "已兑换 {ex_name} ×{ex_done_item} 次",
               "status": "success",
-              "details_only": true,
-              "hidden": true
+              "when": [
+                {
+                  "var": "ex_done_item",
+                  "op": "gt",
+                  "value": 0
+                }
+              ],
+              "silent": true
+            },
+            {
+              "kind": "set",
+              "label": "记录已兑换道具",
+              "hidden": true,
+              "when": [
+                {
+                  "var": "ex_done_item",
+                  "op": "gt",
+                  "value": 0
+                }
+              ],
+              "set": {
+                "ex_done_items": {
+                  "func": "list_append",
+                  "args": [
+                    "{ex_done_items}",
+                    {
+                      "func": "concat",
+                      "args": [
+                        "{ex_name}",
+                        "×",
+                        "{ex_done_item}"
+                      ]
+                    }
+                  ]
+                }
+              }
             },
             {
               "kind": "emit",
@@ -7533,11 +7568,60 @@
           ]
         },
         {
+          "kind": "set",
+          "label": "汇总兑换结果",
+          "hidden": true,
+          "set": {
+            "ex_result_text": {
+              "func": "if_else",
+              "args": [
+                {
+                  "func": "gt",
+                  "args": [
+                    "{ex_done}",
+                    0
+                  ]
+                },
+                {
+                  "func": "concat",
+                  "args": [
+                    "已兑换：",
+                    {
+                      "func": "join_text",
+                      "args": [
+                        "、",
+                        "{ex_done_items}"
+                      ]
+                    },
+                    "（共 ",
+                    "{ex_done}",
+                    " 次）"
+                  ]
+                },
+                "未兑换道具（未满足条件或碎片不足）"
+              ]
+            },
+            "ex_result_status": {
+              "func": "if_else",
+              "args": [
+                {
+                  "func": "gt",
+                  "args": [
+                    "{ex_done}",
+                    0
+                  ]
+                },
+                "success",
+                "skipped"
+              ]
+            }
+          }
+        },
+        {
           "kind": "emit",
           "label": "兑换道具",
-          "detail": "兑换道具 {ex_done} 次",
-          "status": "success",
-          "details_only": true
+          "detail": "{ex_result_text}",
+          "status": "{ex_result_status}"
         }
       ],
       "else": [

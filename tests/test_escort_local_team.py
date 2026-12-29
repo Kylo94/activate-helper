@@ -437,3 +437,58 @@ def test_configured_xinyue_escort_no_team_reports_hint_not_crash(
     assert "高级运镖今日已完成" not in details
     assert "中级运镖今日已完成" not in details
     assert "初级运镖今日已完成" not in details
+
+
+def test_join_escort_team_by_id_saves_manual_config(env: dict[str, Any]) -> None:
+    settings = env["settings"]
+    env["http"][1]._responses.update(
+        {
+            131104: [_no_team(), _ok(code="DNFJOIN")],
+            131114: _ok(teamInfo={"teamCode": "DNFJOIN"}),
+            131113: _ok(teamInfo={"teamCode": "DNFJOIN"}),
+        }
+    )
+    code = svc.join_escort_team(1, " DNFJOIN ", settings)
+    assert code == "DNFJOIN"
+    assert env["creds"][1]["xy_team_mode"] == "manual"
+    assert env["creds"][1]["xy_team_code"] == "DNFJOIN"
+    assert "xy_team_partner" not in env["creds"][1]
+
+
+def test_join_escort_team_reports_full_team(env: dict[str, Any]) -> None:
+    settings = env["settings"]
+    env["http"][1]._responses.update(
+        {
+            131104: _no_team(),
+            131114: _ok(teamInfo={"teamCode": "DNFJOIN"}),
+            131113: {"ret": 0, "msg": "", "data": json.dumps({"ret": 1, "msg": "队伍已满"})},
+        }
+    )
+    with pytest.raises(svc.EscortTeamActionError, match="队伍已满"):
+        svc.join_escort_team(1, "DNFJOIN", settings)
+    assert "xy_team_mode" not in env["creds"][1]
+
+
+def test_create_escort_team_returns_new_id_and_clears_fixed_code(
+    env: dict[str, Any],
+) -> None:
+    settings = env["settings"]
+    env["http"][1]._responses[131104] = [_no_team(), _ok(code="DNFCREATE")]
+    result = svc.create_escort_team(1, settings)
+    assert result.created is True
+    assert result.team_code == "DNFCREATE"
+    assert 131103 in env["http"][1].calls
+    assert env["creds"][1]["xy_team_mode"] == "manual"
+    assert "xy_team_code" not in env["creds"][1]
+
+
+def test_create_escort_team_returns_existing_without_overwriting_config(
+    env: dict[str, Any],
+) -> None:
+    settings = env["settings"]
+    env["http"][1]._responses[131104] = _ok(code="DNFEXIST")
+    result = svc.create_escort_team(1, settings)
+    assert result.created is False
+    assert result.team_code == "DNFEXIST"
+    assert 131103 not in env["http"][1].calls
+    assert "xy_team_mode" not in env["creds"][1]

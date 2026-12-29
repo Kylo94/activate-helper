@@ -55,6 +55,19 @@ class EscortTeamBindError(Exception):
     """本地组队绑定失败，携带用户可读原因。"""
 
 
+class EscortTeamActionError(Exception):
+    """单账号加入/创建队伍失败，携带用户可读原因。"""
+
+
+@dataclass
+class EscortTeamCreateResult:
+    """创建队伍的结果。"""
+
+    team_code: str
+    created: bool
+    message: str = ""
+
+
 def _escort_context(account_id: int, settings: Settings) -> ActivityContext:
     """构造活动上下文；调用方负责在 finally 里 close()。"""
     with create_session() as db:
@@ -360,3 +373,169 @@ def bind_local_escort_team(
         set_credential(acc_id, escort_team.KEY_PARTNER, str(partner_id), settings)
         clear_credential(acc_id, escort_team.KEY_TEAM_CODE)
     return team_code
+
+
+def _friendly_join_error(text: str) -> str:
+    """把活动层错误文案整理成设置页可读的失败原因。"""
+    cleaned = (text or "").strip()
+    for prefix in ("加入队伍失败:", "加入队伍失败："):
+        if cleaned.startswith(prefix):
+            cleaned = cleaned[len(prefix):].strip()
+    return cleaned or "加入失败（队伍可能已满或已失效）"
+
+
+def _save_manual_team_config(
+    account_id: int, team_code: str, settings: Settings
+) -> None:
+    """把账号切到手动方案并写入/清空队伍 ID。"""
+    set_credential(account_id, escort_team.KEY_MODE, escort_team.MODE_MANUAL, settings)
+    if team_code:
+        set_credential(account_id, escort_team.KEY_TEAM_CODE, team_code, settings)
+    else:
+        clear_credential(account_id, escort_team.KEY_TEAM_CODE)
+    clear_credential(account_id, escort_team.KEY_PARTNER)
+    clear_credential(account_id, "xy_match_server")
+
+
+def join_escort_team(
+    account_id: int,
+    team_code: str,
+    settings: Settings,
+    *,
+    on_progress: Callable[[str], None] | None = None,
+) -> str:
+    """输入队伍 ID 尝试加入：校验/加入成功后保存为手动队伍方案。
+
+    失败抛 :class:`EscortTeamActionError`，常见原因包括队伍已满、已解散、
+    当前账号已在其他队伍等；成功返回实际加入的队伍 ID。
+    """
+    def report(message: str) -> None:
+        if on_progress:
+            on_progress(message)
+
+    code = (team_code or "").strip()
+    if not code:
+        raise EscortTeamActionError("请输入队伍 ID")
+    account = get_account(account_id)
+    if account is None:
+        raise EscortTeamActionError("账号不存在，请刷新后重试")
+
+    report("正在检测心悦票据与登录态…")
+    ok, reason = _readiness(account_id, settings)
+    if not ok:
+        raise EscortTeamActionError(reason)
+
+    report("正在解析绑定的 DNF 角色…")
+    ctx = _escort_context(account_id, settings)
+    try:
+        role = _resolve_role(ctx)
+        if role is None:
+            raise EscortTeamActionError(f"{account.name}：道聚城未绑定 DNF 角色")
+        client = escort_team.EscortTeamClient(ctx, role)
+
+        report("正在查询当前队伍…")
+        mine = client.my_team_id()
+        if mine == code:
+            matched = code
+        elif mine:
+            raise EscortTeamActionError(f"当前已在其他队伍 {mine}，请先退出该队伍")
+        else:
+            report(f"正在校验队伍 ID {code}…")
+            valid, query_error = client.query_team_or_error(code)
+            if not valid:
+                raise EscortTeamActionError(
+                    _friendly_join_error(query_error)
+                    if query_error
+                    else f"队伍 {code} 不存在或已解散"
+                )
+            report(f"正在尝试加入队伍 {valid}…")
+            joined, join_error = client.try_join_team(valid)
+            if not joined:
+                raise EscortTeamActionError(_friendly_join_error(join_error))
+            report("正在确认加入结果…")
+            mine = client.my_team_id()
+            if mine != valid:
+                raise EscortTeamActionError(
+                    f"加入 {valid} 未生效（队伍可能已满或已解散）"
+                )
+            matched = valid
+    finally:
+        ctx.close()
+
+    report("正在保存组队方案…")
+    try:
+        _save_manual_team_config(account_id, matched, settings)
+    except Exception as exc:  # noqa: BLE001
+        raise EscortTeamActionError(
+            f"已加入队伍 {matched}，但保存设置失败：{exc}"
+        ) from exc
+    return matched
+
+
+def create_escort_team(
+    account_id: int,
+    settings: Settings,
+    *,
+    on_progress: Callable[[str], None] | None = None,
+) -> EscortTeamCreateResult:
+    """创建队伍并返回队伍 ID；已存在队伍时直接返回现有 ID。
+
+    新建成功后保存为手动方案且不固定队伍 ID（每周解散后运行脚本会自动重建）。
+    """
+    def report(message: str) -> None:
+        if on_progress:
+            on_progress(message)
+
+    account = get_account(account_id)
+    if account is None:
+        raise EscortTeamActionError("账号不存在，请刷新后重试")
+
+    report("正在检测心悦票据与登录态…")
+    ok, reason = _readiness(account_id, settings)
+    if not ok:
+        raise EscortTeamActionError(reason)
+
+    report("正在解析绑定的 DNF 角色…")
+    ctx = _escort_context(account_id, settings)
+    try:
+        role = _resolve_role(ctx)
+        if role is None:
+            raise EscortTeamActionError(f"{account.name}：道聚城未绑定 DNF 角色")
+        client = escort_team.EscortTeamClient(ctx, role)
+
+        report("正在查询当前队伍…")
+        existing = client.my_team_id()
+        if existing:
+            return EscortTeamCreateResult(
+                existing, False, f"当前已在队伍 {existing}"
+            )
+
+        report("正在创建队伍…")
+        try:
+            client.create_team(role.role_name)
+        except Exception as exc:  # noqa: BLE001
+            raise EscortTeamActionError(f"创建队伍失败：{exc}") from exc
+
+        team_code = ""
+        for attempt in range(3):
+            report("正在读取新建队伍 ID…")
+            team_code = client.my_team_id()
+            if team_code:
+                break
+            if attempt < 2:
+                escort_team.time.sleep(1.5)
+        if not team_code:
+            raise EscortTeamActionError(
+                "已发起创建队伍，但暂未查询到队伍 ID，请稍后点「查询队伍状态」"
+            )
+    finally:
+        ctx.close()
+
+    report("正在保存组队方案…")
+    try:
+        _save_manual_team_config(account_id, "", settings)
+    except Exception as exc:  # noqa: BLE001
+        raise EscortTeamActionError(
+            f"队伍 {team_code} 已创建，但保存设置失败：{exc}"
+        ) from exc
+    return EscortTeamCreateResult(team_code, True, f"已创建队伍 {team_code}")

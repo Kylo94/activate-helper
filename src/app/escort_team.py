@@ -197,24 +197,41 @@ class EscortTeamClient:
 
     def query_team_by_id(self, team_code: str) -> str:
         """验证队伍 ID 仍有效，返回远端 teamCode；失效返回空串。"""
+        code, _ = self.query_team_or_error(team_code)
+        return code
+
+    def query_team_or_error(self, team_code: str) -> tuple[str, str]:
+        """校验队伍 ID，返回 (teamCode, 失败原因)；失效时 teamCode 为空。"""
         try:
             res = self._wpe(
                 FLOW_TEAM_BY_ID, "查询目标队伍", extra={"teamCode": team_code}
             )
-        except ActivityError:
-            return ""
-        team = parse_wpe_data(res.get("data")).get("teamInfo") or {}
-        return str(team.get("teamCode") or "").strip()
+        except ActivityError as exc:
+            return "", str(exc)
+        data = parse_wpe_data(res.get("data"))
+        team = data.get("teamInfo") or {}
+        code = str(team.get("teamCode") or "").strip()
+        if not code:
+            return "", str(data.get("msg") or "").strip() or "队伍不存在或已解散"
+        return code, ""
 
     def join_team(self, team_code: str) -> bool:
         """用本账号登录态加入指定队伍。"""
+        ok, _ = self.try_join_team(team_code)
+        return ok
+
+    def try_join_team(self, team_code: str) -> tuple[bool, str]:
+        """尝试加入队伍，返回 (是否成功, 失败原因)。"""
         try:
             res = self._wpe(
                 FLOW_JOIN_TEAM, "加入队伍", extra={"invitationCode": team_code}
             )
-        except ActivityError:
-            return False
-        return bool(parse_wpe_data(res.get("data")).get("teamInfo"))
+        except ActivityError as exc:
+            return False, str(exc)
+        data = parse_wpe_data(res.get("data"))
+        if data.get("teamInfo"):
+            return True, ""
+        return False, str(data.get("msg") or "").strip() or "加入队伍失败（可能队伍已满或已解散）"
 
     def create_team(self, team_name: str = "DNF") -> None:
         """用本账号绑定角色名创建队伍。"""
