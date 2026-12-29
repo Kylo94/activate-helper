@@ -87,11 +87,12 @@ body {
 /* 顶部渐变导航 */
 .ah-header {
   background:
-    radial-gradient(720px 220px at 88% 0%, rgba(125,211,252,.32), transparent 70%),
-    linear-gradient(118deg, #172554 0%, #1D4ED8 40%, #2563EB 72%, #3B82F6 100%) !important;
+    radial-gradient(760px 240px at 88% -10%, rgba(196,181,253,.38), transparent 72%),
+    radial-gradient(520px 210px at 6% 120%, rgba(125,211,252,.32), transparent 70%),
+    linear-gradient(118deg, #0EA5E9 0%, #3B82F6 40%, #6366F1 76%, #8B5CF6 100%) !important;
   color: #fff !important;
-  border-bottom: 1px solid rgba(255,255,255,.14);
-  box-shadow: 0 10px 34px -12px rgba(29,78,216,.55), 0 2px 0 rgba(255,255,255,.06) inset !important;
+  border-bottom: 1px solid rgba(255,255,255,.18);
+  box-shadow: 0 12px 32px -14px rgba(79,70,229,.55), 0 2px 0 rgba(255,255,255,.08) inset !important;
   padding: 8px clamp(14px, 2.4vw, 28px) 10px !important;
   margin-bottom: 14px !important;
 }
@@ -102,11 +103,12 @@ body {
   align-items: center;
 }
 .ah-header-brand { flex: 0 0 auto; }
-.ah-header-tabs { align-self: center; flex: 0 0 auto; }
-.ah-header-tools { flex: 0 0 auto; margin-left: auto; }
+/* 页签占满品牌与工具区之间的空间并水平居中，不再贴左 */
+.ah-header-tabs { align-self: center; flex: 1 1 auto; justify-content: center !important; }
+.ah-header-tools { flex: 0 0 auto; }
 @media (max-width: 1180px) {
   .ah-header-bar { flex-wrap: wrap !important; row-gap: 8px; }
-  .ah-header-tabs { order: 3; width: 100%; justify-content: center; }
+  .ah-header-tabs { order: 3; width: 100%; flex: 1 1 100%; justify-content: center !important; }
   .ah-header-tools { margin-left: auto; }
 }
 .ah-brand-mark {
@@ -155,22 +157,23 @@ body {
 .ah-tabs .q-tab:hover { background: var(--ah-primary-soft); }
 .ah-tabs .q-tab--active { color: var(--ah-primary) !important; }
 .ah-tabs .q-tab__indicator { height: 3px; border-radius: 3px 3px 0 0; background: var(--ah-primary) !important; }
-/* 页签收进蓝色固定导航：等宽药丸，字数不同也保持均匀间距 */
-.ah-header .ah-tabs { gap: 6px; }
+/* 页签：紧凑药丸，选中白底收窄并拉开间距，切换时不会视觉粘连 */
+.ah-header .ah-tabs { gap: 12px; }
 .ah-header .ah-tabs .q-tab {
-  min-height: 36px; min-width: 112px; padding: 0 18px;
-  justify-content: center; border-radius: 10px;
-  color: rgba(255,255,255,.78) !important;
+  min-height: 32px; min-width: 82px; padding: 0 14px;
+  justify-content: center; border-radius: 9px;
+  color: rgba(255,255,255,.8) !important;
   transition: background .18s ease, color .18s ease, box-shadow .18s ease, transform .18s ease;
 }
+.ah-header .ah-tabs .q-tab .q-tab__content { min-width: 0; }
 .ah-header .ah-tabs .q-tab:hover {
-  background: rgba(255,255,255,.14) !important; color: #fff !important;
+  background: rgba(255,255,255,.16) !important; color: #fff !important;
 }
 .ah-header .ah-tabs .q-tab--active {
-  background: #fff !important; color: #1D4ED8 !important;
-  box-shadow: 0 6px 18px -6px rgba(2,6,23,.45), inset 0 1px 0 #fff;
+  background: rgba(255,255,255,.95) !important; color: #4338CA !important;
+  box-shadow: 0 5px 14px -7px rgba(30,27,75,.55), inset 0 1px 0 #fff;
 }
-.ah-header .ah-tabs .q-tab--active .q-icon { color: #2563EB !important; }
+.ah-header .ah-tabs .q-tab--active .q-icon { color: #4F46E5 !important; }
 .ah-header .ah-tabs .q-tab__indicator { display: none; }
 
 /* 通用卡片 */
@@ -463,7 +466,7 @@ body {
   flex-wrap: nowrap !important; margin-top: auto;
 }
 .ah-activity-actions .ah-btn {
-  flex: 1 1 0; min-height: 34px; border-radius: 10px !important;
+  flex: 0 0 calc(50% - 4px); min-height: 34px; border-radius: 10px !important;
   font-size: .8rem; font-weight: 600; letter-spacing: .2px;
   transition: transform .16s ease, box-shadow .16s ease, background .16s ease, border-color .16s ease;
 }
@@ -475,8 +478,8 @@ body {
 }
 .ah-activity-run .q-btn__content,
 .ah-activity-run .q-btn__content .q-icon { color: #fff !important; }
-/* 仅有一个按钮时（无设置项）：直接铺满整行 */
-.ah-activity-actions .ah-btn:only-child { flex: 1 1 100%; }
+/* 运行按钮始终固定占卡片左半宽，右侧无论有无设置按钮宽度都不变 */
+.ah-activity-actions .ah-activity-run { flex: 0 0 calc(50% - 4px); width: calc(50% - 4px); }
 .ah-activity-run:hover {
   transform: translateY(-1px);
   background: linear-gradient(135deg, #1D4ED8 0%, #2563EB 100%) !important;

@@ -104,7 +104,6 @@ def _build_main_page(settings: Settings, dark: ui.dark_mode | None = None) -> No
                 # 活动定义 JSON 编辑器 + 单步调试属进阶用途，命名「活动脚本」并放在末位，
                 # 避免与工作台卡片上的「设置」（活动专属参数）混淆。
                 activities = ui.tab("活动脚本", icon="code")
-            ui.space()
             with ui.row().classes("items-center gap-2 no-wrap ah-header-tools"):
                 if _detect_container():
                     ui.label("🐳 容器模式").classes("ah-header-chip")
