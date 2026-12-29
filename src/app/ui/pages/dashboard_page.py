@@ -76,6 +76,33 @@ def should_blur_card(status: str, *, active: bool, in_batch: bool) -> bool:
     return bool(active and in_batch and status == "idle")
 
 
+def batch_tally(
+    run_state: dict[str, dict[str, Any]], codes: list[str]
+) -> dict[str, int]:
+    """统计本轮所有「账号 × 活动」的执行结果：成功 / 跳过 / 失败。"""
+    counts = {"success": 0, "skipped": 0, "failed": 0}
+    for code in codes:
+        runs = (run_state.get(code) or {}).get("runs") or []
+        for item in runs:
+            status = str(item.get("status") or "")
+            if status == "success":
+                counts["success"] += 1
+            elif status == "skipped":
+                counts["skipped"] += 1
+            else:
+                counts["failed"] += 1
+    return counts
+
+
+def batch_result_text(counts: dict[str, int]) -> str:
+    """完成弹窗下方统计行：成功 X · 跳过 Y · 失败 Z。"""
+    return (
+        f"成功 {int(counts.get('success', 0))} · "
+        f"跳过 {int(counts.get('skipped', 0))} · "
+        f"失败 {int(counts.get('failed', 0))}"
+    )
+
+
 def grid_signature(
     run_ids: list[int],
     account_rows: list[object],
@@ -581,6 +608,7 @@ def render(settings: Settings) -> None:
             start_btn.enable()
         if isinstance(stop_btn, ui.button):
             stop_btn.disable()
+        show_batch_result(batch_tally(run_state, selected))
 
     def services_list_accounts() -> list[Any]:
         from app.accounts import list_accounts
@@ -633,11 +661,6 @@ def render(settings: Settings) -> None:
                     ui.label(card.session_label).classes(
                         f"ah-badge {session_cls}"
                     ).tooltip(card.session_tooltip or card.session_label)
-                settings_badge = services.setting_badge_text(card.code)
-                if settings_badge:
-                    ui.label(settings_badge).classes("ah-badge ah-badge-settings").tooltip(
-                        "卡片下方「设置」可调整活动专属选项"
-                    )
                 if card.requires_manual:
                     ui.label("需手动").classes("ah-badge ah-badge-warning").tooltip(
                         card.manual_notes or "部分步骤需用户手动完成"
@@ -822,13 +845,6 @@ def render(settings: Settings) -> None:
                                         f"ah-badge {session_cls}"
                                     ).tooltip(
                                         card.session_tooltip or card.session_label
-                                    )
-                                settings_badge = services.setting_badge_text(card.code)
-                                if settings_badge:
-                                    ui.label(settings_badge).classes(
-                                        "ah-badge ah-badge-settings"
-                                    ).tooltip(
-                                        "活动有专属设置，点击下方「设置」调整"
                                     )
                                 if card.requires_manual:
                                     ui.label("需手动").classes(
@@ -1062,6 +1078,28 @@ def render(settings: Settings) -> None:
     ).style("max-width:760px"):
         holder["run_detail_body"] = ui.column().classes("w-full gap-2")
     holder["run_detail_dialog"] = run_detail_dialog
+
+    # 领取完成弹窗：所有勾选活动执行完毕后统一提示成功/跳过/失败数量
+    with ui.dialog() as result_dialog, ui.card().classes(
+        "ah-card ah-result-card q-pa-lg"
+    ).style("min-width:min(360px, 88vw)"):
+        ui.label("所有都已经完成").classes("ah-detail-title")
+        holder["result_stats"] = ui.label("").classes("ah-result-stats")
+        with ui.row().classes("w-full justify-end q-mt-sm"):
+            ui.button("知道了", on_click=result_dialog.close).classes("ah-btn").props(
+                "flat dense"
+            )
+    holder["result_dialog"] = result_dialog
+
+    def show_batch_result(counts: dict[str, int]) -> None:
+        """弹出本轮领取完成汇总（成功 / 跳过 / 失败）。"""
+        dialog = holder.get("result_dialog")
+        stats = holder.get("result_stats")
+        if not isinstance(dialog, ui.dialog):
+            return
+        if isinstance(stats, ui.label):
+            stats.set_text(batch_result_text(counts))
+        dialog.open()
 
     def set_all(value: bool) -> None:
         # 只切换可运行活动；归档 / 不可用活动的勾选框保持禁用与未勾选

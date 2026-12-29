@@ -87,8 +87,9 @@ def test_theme_styles_card_progress_and_status_colors() -> None:
         ".ah-card-run-host.is-waiting",
         ".ah-badge-session",
         ".ah-badge-session-critical",
-        ".ah-badge-settings",
         ".ah-activity-settings",
+        ".ah-result-stats",
+        ".ah-channel-badge.is-optional",
     ):
         assert cls in theme._CSS, cls
 
@@ -110,6 +111,22 @@ def test_batch_blur_only_marks_unclaimed_cards_waiting() -> None:
     assert "is-run-blurred" in src
     assert "is-waiting" in src
     assert "waiting=blurred" in src
+
+
+def test_batch_tally_and_completion_dialog() -> None:
+    """所有活动跑完后弹出「所有都已经完成」，下方统计成功/跳过/失败。"""
+    run_state = {
+        "a": {"runs": [{"status": "success"}, {"status": "success"}]},
+        "b": {"runs": [{"status": "skipped"}]},
+        "c": {"runs": [{"status": "failed"}, {"status": "blocked"}]},
+    }
+    counts = dashboard_page.batch_tally(run_state, ["a", "b", "c"])
+    assert counts == {"success": 2, "skipped": 1, "failed": 2}
+    assert dashboard_page.batch_result_text(counts) == "成功 2 · 跳过 1 · 失败 2"
+    src = Path(dashboard_page.__file__).read_text(encoding="utf-8")
+    assert "所有都已经完成" in src
+    assert "show_batch_result(batch_tally(run_state, selected))" in src
+    assert "ah-result-stats" in src
 
 
 def test_detail_rendering_still_reuses_task_card_html() -> None:

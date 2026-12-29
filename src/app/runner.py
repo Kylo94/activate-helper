@@ -173,6 +173,20 @@ def activity_session_requirements(
     return _LEGACY_SESSION_REQUIREMENTS.get(activity_code, activity_cls.session_requirements())
 
 
+# 预检拦截原因里的登录态中文简称（与卡片标签一致，不直接暴露 skey/QC 代号）
+_REQUIREMENT_LABELS = {
+    "skey": "QQ 主态",
+    "qc": "道聚城态",
+    "helper": "助手态",
+}
+
+
+def requirement_label(item: str) -> str:
+    """把 required_sessions 条目转成中文登录态说明（如 skey|qc → QQ 主态/道聚城态）。"""
+    parts = [p for p in str(item).split("|") if p]
+    return "/".join(_REQUIREMENT_LABELS.get(p, p) for p in parts) or str(item)
+
+
 def session_block_reason(
     result: SessionCheckResult, requirements: tuple[str, ...]
 ) -> str:
@@ -192,7 +206,11 @@ def session_block_reason(
             blocked.append(item)
     if not blocked:
         return ""
-    return f"登录态已失效（{'、'.join(blocked)}）：{relogin_hint(result)}。详情：{result.summary()}"
+    skey_required = any("skey" in item.split("|") for item in blocked)
+    hint = relogin_hint(result, skey_required=skey_required)
+    labels = "、".join(requirement_label(item) for item in blocked)
+    hint_part = f"{hint}。" if hint else ""
+    return f"登录态已失效（{labels}）：{hint_part}详情：{result.summary()}"
 
 
 def preflight_session(
@@ -217,7 +235,8 @@ def preflight_session(
     if activity_code:
         requirements = activity_session_requirements(activity_code)
     else:
-        requirements = ("skey", "qc")
+        # 默认只检查道聚城态：QQ 主态是可选登录态，仅小酱油周礼包等显式声明的活动才拦截
+        requirements = ("qc",)
 
     reason = session_block_reason(result, requirements)
     if not reason:
@@ -257,9 +276,15 @@ def preflight_session(
                     return ""
                 result = refreshed
             else:
-                return f"登录态已失效（{detail}）；{relogin_hint(result)}。详情：{result.summary()}"
+                return (
+                    f"登录态已失效（{detail}）；{relogin_hint(result, skey_required=True)}。"
+                    f"详情：{result.summary()}"
+                )
         except Exception:  # noqa: BLE001  自动重登失败按原提示处理
-            return f"登录态已失效（自动重登异常）；{relogin_hint(result)}。详情：{result.summary()}"
+            return (
+                f"登录态已失效（自动重登异常）；{relogin_hint(result, skey_required=True)}。"
+                f"详情：{result.summary()}"
+            )
     return reason
 
 

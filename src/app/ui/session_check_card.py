@@ -112,7 +112,7 @@ _IDLE_HINT = "点「一键检测」查看已登录渠道的登录态（只读，
 _CHANNELS = (
     ("qc", "道聚城", "qc_status", "qc_detail"),
     ("helper", "助手", "helper_status", "helper_detail"),
-    ("skey", "QQ skey", "skey_status", "skey_detail"),
+    ("skey", "QQ 主态（可选）", "skey_status", "skey_detail"),
 )
 _STATUS_TEXT = {
     STATUS_OK: "✅ 有效",
@@ -182,17 +182,22 @@ def split_healths(
 
 
 def health_status(health: services.AccountHealth) -> str:
-    """统一判定口径：invalid > ok > unknown。
+    """统一判定口径：invalid > ok > unknown（QQ 主态为可选，不计入失效）。
 
     工作台、账号页与顶部健康灯共用这一口径，避免「工作台正常、账号页未验证」
-    或「凭证已变却仍显示旧结论」这类互相打架的显示。
+    或「凭证已变却仍显示旧结论」这类互相打架的显示。QQ 主态只在「小酱油周礼包」
+    强制需要，主态失效不再算待处理/异常。
     """
     if health.stale or health.error or health.session is None:
         return STATUS_UNKNOWN
-    statuses = health.session.statuses()
-    if STATUS_INVALID in statuses:
+    required = [
+        health.session.status_for(key)
+        for key in LOGIN_STATE_ORDER
+        if key != "skey"
+    ]
+    if STATUS_INVALID in required:
         return STATUS_INVALID
-    if STATUS_OK in statuses:
+    if STATUS_OK in health.session.statuses():
         return STATUS_OK
     return STATUS_UNKNOWN
 
@@ -586,6 +591,7 @@ _DOT_STATUS_TEXT = {
     "is-ok": "检测通过",
     "is-bad": "登录失效",
     "is-off": "未登录/未检测",
+    "is-optional": "可选（失效不影响领取）",
 }
 
 
@@ -616,6 +622,28 @@ def channel_dots(
     dots: list[tuple[str, str, str, str]] = []
     for key in LOGIN_STATE_ORDER:
         status = health.session.status_for(key)
+        if key == "skey":
+            # QQ 主态是可选登录态：失效/未登录都用中性灰点提示，不标红也不催重登
+            if status == STATUS_INVALID:
+                dots.append(
+                    (
+                        key,
+                        LOGIN_STATE_LABELS[key],
+                        "is-optional",
+                        "主态已失效：可选，仅小酱油周礼包必须 QQ 主态，其他活动用道聚城态/助手态",
+                    )
+                )
+                continue
+            if status == STATUS_ABSENT:
+                dots.append(
+                    (
+                        key,
+                        LOGIN_STATE_LABELS[key],
+                        "is-off",
+                        "未登录（可选，仅小酱油周礼包需要 QQ 主态）",
+                    )
+                )
+                continue
         if status == STATUS_ABSENT:
             detail = health.session.detail_for(key) or "未登录（未配置凭证）"
             dots.append((key, LOGIN_STATE_LABELS[key], "is-off", detail))

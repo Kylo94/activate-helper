@@ -128,7 +128,7 @@ def test_theme_has_activity_card_styles() -> None:
         ".ah-activity-actions",
         ".ah-activity-settings",
         ".ah-badge-session",
-        ".ah-badge-settings",
+        ".ah-result-stats",
         ".ah-detail-card",
         ".ah-detail-message",
     ):
@@ -148,16 +148,20 @@ def test_activity_cards_session_and_manual_badges() -> None:
     for code, card in cards.items():
         assert card.session_label, code
 
-    assert cards["xiaojiangyou"].session_label.startswith("需 skey")
+    # 标签使用中文登录态简称，不暴露 skey / QC 等技术代号
+    for code, card in cards.items():
+        assert "skey" not in card.session_label.lower(), code
+        assert "QC" not in card.session_label, code
+    assert cards["xiaojiangyou"].session_label == "必须QQ主态"
     assert cards["xiaojiangyou"].session_critical is True
-    assert cards["dnf_bind_phone"].session_label == "skey/QC"
+    assert cards["dnf_bind_phone"].session_label == "QQ主态/道聚城态"
     assert cards["dnf_bind_phone"].session_critical is False
-    assert cards["dnf_bbs_signin"].session_label == "论坛 Cookie"
-    assert cards["start_dnf_cloud_welfare"].session_label == "START Token"
-    assert cards["djc_daily_sign"].session_label == "QC"
-    assert cards["dnf_chronicle"].session_label == "助手+QC"
-    assert cards["xinyue_battle_ground"].session_label == "心悦+QC"
-    assert cards["xinyue_escort"].session_label == "心悦+QC"
+    assert cards["dnf_bbs_signin"].session_label == "论坛登录态"
+    assert cards["start_dnf_cloud_welfare"].session_label == "START登录态"
+    assert cards["djc_daily_sign"].session_label == "道聚城态"
+    assert cards["dnf_chronicle"].session_label == "助手态+道聚城态"
+    assert cards["xinyue_battle_ground"].session_label == "心悦态+道聚城态"
+    assert cards["xinyue_escort"].session_label == "心悦态+道聚城态"
     # 旧版卡片把所有 manual_notes 都当「需手动」；现在仅真正手动前提才标
     assert cards["dnf_bind_phone"].requires_manual is True
     for code in (
@@ -173,8 +177,14 @@ def test_activity_cards_session_and_manual_badges() -> None:
         assert cards[code].requires_manual is False, code
 
 
-def test_setting_badge_text_short_label() -> None:
-    assert services.setting_badge_text("dnf_chronicle").startswith("⚙ ")
-    assert "设置" not in services.setting_badge_text("dnf_chronicle")
-    assert services.setting_badge_text("dnf_bind_phone") == "⚙ 百宝库兑换"
-    assert services.setting_badge_text("djc_daily_sign") == ""
+def test_settings_badge_removed_and_settings_button_recolored() -> None:
+    """设置不再用卡片标签提示，改为把「设置」按钮改成醒目的琥珀橙色。"""
+    src = Path("src/app/ui/pages/dashboard_page.py").read_text(encoding="utf-8")
+    theme = Path("src/app/ui/theme.py").read_text(encoding="utf-8")
+    assert "setting_badge_text" not in src
+    assert "ah-badge-settings" not in src
+    assert "ah-badge-settings" not in theme
+    assert not hasattr(services, "setting_badge_text")
+    # 设置按钮使用告警橙，与蓝色运行按钮区分
+    block = theme[theme.index(".ah-activity-settings {"):]
+    assert "--ah-warning" in block

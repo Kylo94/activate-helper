@@ -379,19 +379,35 @@ def test_preflight_blocks_when_session_invalid(monkeypatch: pytest.MonkeyPatch) 
 
     def _fake_check(*, account_id: int, settings: Settings) -> SessionCheckResult:
         return SessionCheckResult(
-            qc_status=STATUS_OK,
-            qc_detail="有效",
-            skey_status=STATUS_INVALID,
-            skey_detail="登录态已失效：请先登录",
+            qc_status=STATUS_INVALID,
+            qc_detail="登录态已失效",
+            skey_status=STATUS_OK,
+            skey_detail="有效",
         )
 
     monkeypatch.setattr("app.runner.check_account_session", _fake_check)
     reason = preflight_session(account_id=1, settings=_settings())
     assert reason
     assert "登录态已失效" in reason
-    # 失效的是 skey，引导应指向 qr-login / import-cookie，而不是道聚城操作
-    assert "qr-login" in reason
-    assert "import-cookie" in reason
+    assert "道聚城态" in reason
+    assert "qc-login" in reason
+
+
+def test_preflight_default_ignores_optional_skey_invalid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """默认预检不因可选的 QQ 主态失效拦截（主态仅小酱油周礼包必须）。"""
+    from app.runner import preflight_session
+    from app.session_verify import STATUS_INVALID, STATUS_OK, SessionCheckResult
+
+    result = SessionCheckResult(
+        qc_status=STATUS_OK,
+        qc_detail="有效",
+        skey_status=STATUS_INVALID,
+        skey_detail="登录态已失效：请先登录",
+    )
+    monkeypatch.setattr("app.runner.check_account_session", lambda **_kw: result)
+    assert preflight_session(account_id=1, settings=_settings()) == ""
 
 
 def test_preflight_passes_when_unknown(monkeypatch: pytest.MonkeyPatch) -> None:

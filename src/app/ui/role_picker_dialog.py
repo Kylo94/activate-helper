@@ -97,7 +97,7 @@ def open_role_picker_dialog(
             openid = cookies.get("openid", "")
             access_token = cookies.get("access_token", "")
             if not ((uin and skey) or (openid and access_token)):
-                ui.notify("请先导入 QQ 主态或 QC 互联登录态", type="warning")
+                ui.notify("请先导入 QQ 主态或道聚城态", type="warning")
                 return
             status.text = "⏳ 正在扫描全区角色（6 并发）…"
             scan_btn.props("loading")

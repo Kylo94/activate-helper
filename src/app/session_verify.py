@@ -71,7 +71,7 @@ LOGIN_STATE_ORDER = ("qc", "helper", "skey", "start", "colg", "bbs", "xinyue")
 LOGIN_STATE_LABELS = {
     "qc": "道聚城",
     "helper": "助手",
-    "skey": "主态",
+    "skey": "主态(可选)",
     "start": "云游戏",
     "colg": "COLG",
     "bbs": "DNF 论坛",
@@ -152,57 +152,61 @@ class SessionCheckResult:
 
     @property
     def overall_ok(self) -> bool:
-        """只要没有已登录渠道明确失效，就不算失败（未登录/未提供的按 unknown/absent 处理）。"""
-        return STATUS_INVALID not in self.statuses()
+        """除 QQ 主态（可选）外，没有其他已登录渠道明确失效即视为正常。
+
+        QQ 主态只在「小酱油周礼包」强制需要，其余活动都能降级到道聚城态/助手态；
+        因此主态失效不再算整体异常，也不提示用户重新登录主态。
+        """
+        return all(
+            self.status_for(key) != STATUS_INVALID
+            for key in LOGIN_STATE_ORDER
+            if key != "skey"
+        )
 
     def summary(self) -> str:
         """给用户看的一句话结论。"""
         return (
-            f"道聚城：{self.qc_detail}；skey：{self.skey_detail}；"
+            f"道聚城：{self.qc_detail}；主态：{self.skey_detail}；"
             f"助手：{self.helper_detail}"
         )
 
 
-def relogin_hint(result: SessionCheckResult) -> str:
+def relogin_hint(result: SessionCheckResult, *, skey_required: bool = False) -> str:
     """按失效的一侧给出针对性的重登引导（含可执行命令）。
 
     三套鉴权互相独立，必须指向正确的操作：助手失效要重新扫码助手凭证，
     重扫 QQ 并不会刷新 helper_userId/helper_token。
+
+    QQ 主态（skey）是可选登录态：默认不提示重新登录主态，只有调用方明确
+    需要主态（``skey_required=True``，如小酱油周礼包预检）时才给出主态重登引导。
     """
     skey_bad = result.skey_status == STATUS_INVALID
     qc_bad = result.qc_status == STATUS_INVALID
     helper_bad = result.helper_status == STATUS_INVALID
     parts: list[str] = []
-    if skey_bad and qc_bad:
+    if qc_bad:
         parts.append(
-            "QQ 与道聚城登录态均已失效，"
-            "请依次执行 qr-login（重扫 QQ）与 qc-login（重新导入道聚城票据）"
+            "道聚城态（openid/access_token）已失效，请执行 qc-login 或 qc-import 重新导入"
         )
-    elif skey_bad:
+    if skey_bad and skey_required:
         parts.append(
-            "QQ 登录态（skey）已失效，请执行 qr-login 重新扫码，或 import-cookie 导入新 cookie；"
-            "道聚城签名还需执行 qc-login 写入道域 skey"
-        )
-    elif qc_bad:
-        parts.append(
-            "道聚城登录态（openid/access_token）已失效，请执行 qc-login 或 qc-import 重新导入"
+            "QQ 主态已失效（小酱油周礼包必须 QQ 主态），请执行 qr-login 重新扫码，"
+            "或用 import-cookie 导入新 cookie"
         )
     if helper_bad:
         parts.append(
-            "助手登录态（helper_userId/helper_token）已失效，"
+            "助手态（helper_userId/helper_token）已失效，"
             "请在账号页「助手凭证 → 扫码登录」重新扫码导入"
         )
     if result.status_for("xinyue") == STATUS_INVALID:
-        parts.append("心悦登录态已失效，请在账号页重新完成心悦登录")
+        parts.append("心悦态已失效，请在账号页重新完成心悦登录")
     if result.status_for("colg") == STATUS_INVALID:
         parts.append("COLG 论坛 Cookie 已失效，请在账号页重新浏览器登录")
     if result.status_for("bbs") == STATUS_INVALID:
         parts.append("DNF 论坛 Cookie 已失效，请在账号页重新登录论坛")
     if result.status_for("start") == STATUS_INVALID:
         parts.append("START 云游戏 Token 已失效，请在账号页重新扫码或导入 Token")
-    if parts:
-        return "；".join(parts)
-    return "登录态存在未知异常，请执行 verify 后用 qr-login / qc-login 重新导入"
+    return "；".join(parts)
 
 
 def verify_login_session(
@@ -316,19 +320,19 @@ def verify_login_session(
         if owns_client:
             http.close()
 
-    # 整体状态取更严重的一侧：invalid > ok > unknown
-    statuses = (
+    # 整体状态取更严重的一侧：invalid > ok > unknown。
+    # QQ 主态是可选登录态（仅小酱油周礼包强制需要），主态失效不算整体异常。
+    required_statuses = (
         qc_status,
-        skey_status,
         helper_status,
         xinyue_status,
         colg_status,
         bbs_status,
         start_status,
     )
-    if STATUS_INVALID in statuses:
+    if STATUS_INVALID in required_statuses:
         overall = STATUS_INVALID
-    elif STATUS_OK in statuses:
+    elif STATUS_OK in (required_statuses + (skey_status,)):
         overall = STATUS_OK
     else:
         overall = STATUS_UNKNOWN

@@ -328,11 +328,6 @@ body {
   color: var(--ah-warning); border-color: transparent;
   font-weight: 700;
 }
-.ah-badge-settings {
-  background: color-mix(in srgb, var(--ah-secondary) 14%, transparent);
-  color: var(--ah-secondary);
-  border-color: color-mix(in srgb, var(--ah-secondary) 36%, transparent);
-}
 .ah-badge-paid {
   background: rgba(168,85,247,.16); color: #c084fc; border-color: transparent;
   font-weight: 700; letter-spacing: .04em;
@@ -350,14 +345,15 @@ body {
 }
 .ah-activity-actions .ah-btn { min-height: 28px; }
 .ah-activity-run { background: var(--ah-primary-soft) !important; }
-/* 设置按钮与运行按钮（主色蓝）区分：青色描边 + 浅青底，一眼看出该活动有专属设置 */
+/* 设置按钮与运行按钮（主色蓝）区分：琥珀橙描边 + 浅橙底，一眼看出该活动有专属设置 */
 .ah-activity-settings {
-  color: var(--ah-secondary) !important;
-  background: color-mix(in srgb, var(--ah-secondary) 12%, transparent) !important;
-  border: 1px solid color-mix(in srgb, var(--ah-secondary) 45%, transparent) !important;
+  color: var(--ah-warning) !important;
+  background: color-mix(in srgb, var(--ah-warning) 14%, transparent) !important;
+  border: 1px solid color-mix(in srgb, var(--ah-warning) 55%, transparent) !important;
+  font-weight: 600 !important;
 }
 .ah-activity-settings:hover {
-  background: color-mix(in srgb, var(--ah-secondary) 20%, transparent) !important;
+  background: color-mix(in srgb, var(--ah-warning) 24%, transparent) !important;
 }
 .ah-activity-detail-btn { color: var(--ah-primary) !important; }
 
@@ -379,6 +375,10 @@ body {
   max-height: 120px; overflow-y: auto; white-space: pre-wrap; word-break: break-all;
   font-size: .78rem; line-height: 1.5; color: var(--ah-text-dim);
 }
+/* 领取完成弹窗 */
+.ah-result-card { min-width: min(360px, 88vw); }
+.ah-result-stats { font-size: .95rem; font-weight: 600; color: var(--ah-text); }
+
 /* 活动设置页列表仍用 code 小字，工作台卡片不再显示 */
 .ah-activity-code {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
@@ -472,6 +472,12 @@ body {
   background: color-mix(in srgb, var(--ah-warning) 12%, transparent);
   border-color: color-mix(in srgb, var(--ah-warning) 35%, transparent);
 }
+.ah-channel-badge.is-optional {
+  background: color-mix(in srgb, var(--ah-text-dim) 14%, transparent);
+  color: var(--ah-text-dim);
+}
+.ah-channel-cell.is-optional { border-left-color: var(--ah-text-dim); }
+
 .ah-run-account-list {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
 }
@@ -751,6 +757,8 @@ body {
 .ah-dot-item.is-ok .ah-dot { background: var(--ah-positive); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ah-positive) 22%, transparent); }
 .ah-dot-item.is-bad .ah-dot { background: var(--ah-negative); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ah-negative) 22%, transparent); }
 .ah-dot-item.is-bad .ah-dot-label { color: var(--ah-negative); }
+.ah-dot-item.is-optional .ah-dot { background: color-mix(in srgb, var(--ah-text-dim) 45%, transparent); }
+.ah-dot-item.is-optional .ah-dot-label { color: var(--ah-text-dim); }
 .ah-session-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 10px; }
 .ah-session-foot { display: block; font-size: .7rem; color: var(--ah-text-dim); padding-top: 8px; }
 

@@ -208,7 +208,7 @@ def open_escort_dialog(
             "ah-badge ah-badge-positive" if tickets_ready else "ah-badge ah-badge-warning"
         )
         ui.label(
-            "心悦战场只使用心悦票据与道聚城 QC，不依赖 QQ 主态 skey。"
+            "心悦战场只使用心悦态与道聚城态，不依赖 QQ 主态。"
         ).classes("ah-muted text-caption q-mb-sm")
 
         with ui.column().classes("w-full gap-1 q-mb-sm"):
@@ -289,7 +289,7 @@ def open_escort_dialog(
                 blocked = [c for c in candidates if not c.ready]
                 ui.label(
                     "当前账号作为队长；点击下方按钮后会自动检测双方心悦票据"
-                    "与道聚城登录态（不依赖 QQ 主态 skey），再由队长建队或复用队伍、"
+                    "与道聚城态（不依赖 QQ 主态），再由队长建队或复用队伍、"
                     "让队友加入，一次完成，无需再点其他保存按钮。"
                     + (
                         "当前账号已在队伍中，可直接把队伍同步到本地并绑定队友。"

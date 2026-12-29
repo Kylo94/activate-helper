@@ -81,10 +81,11 @@ def test_overview_summary_counts_problems() -> None:
     assert session_check_card.overview_summary([]) == "未配置账号"
     ok = session_check_card.overview_summary([_health(1), _health(2)])
     assert "2 个账号" in ok and "全部正常" in ok
+    # QQ 主态为可选登录态，失效不算待处理；只有检测失败才进待处理
     mixed = session_check_card.overview_summary(
         [_health(1), _health(2, skey=STATUS_INVALID), _health(3, error="检测失败")]
     )
-    assert "3 个账号" in mixed and "1 正常" in mixed and "2 待处理" in mixed
+    assert "3 个账号" in mixed and "2 正常" in mixed and "1 待处理" in mixed
 
 
 def test_overview_rows_include_accounts_without_cache() -> None:
@@ -135,6 +136,9 @@ def test_overall_badge_reflects_health_without_channel_details() -> None:
     """工作台徽标只给整体结论，不暴露具体哪路失效。"""
     assert session_check_card.overall_badge(_health(1)) == ("正常", "text-positive")
     assert session_check_card.overall_badge(_health(2, skey=STATUS_INVALID)) == (
+        "正常", "text-positive"
+    )
+    assert session_check_card.overall_badge(_health(5, qc=STATUS_INVALID)) == (
         "待处理", "text-negative"
     )
     assert session_check_card.overall_badge(
@@ -226,8 +230,9 @@ def cache_env(
 
 def test_health_status_uses_one_shared_priority() -> None:
     assert session_check_card.health_status(_health(1)) == STATUS_OK
+    assert session_check_card.health_status(_health(2, skey=STATUS_INVALID)) == STATUS_OK
     assert (
-        session_check_card.health_status(_health(2, skey=STATUS_INVALID))
+        session_check_card.health_status(_health(2, qc=STATUS_INVALID))
         == STATUS_INVALID
     )
     # 未导入任何凭证时三路全 unknown，不得当成「已验证」
@@ -334,8 +339,14 @@ def test_accounts_summary_matches_shared_verdict() -> None:
     )
     assert accounts_page.verification_summary(unknown_only, 7, 7).endswith("登录态未验证")
     assert accounts_page.verification_summary(_result(), 7, 7).endswith("登录态已验证")
-    assert "登录态失效" in accounts_page.verification_summary(
+    assert "登录态失效" not in accounts_page.verification_summary(
         _result(skey=STATUS_INVALID), 7, 7
+    )
+    assert accounts_page.verification_summary(
+        _result(skey=STATUS_INVALID), 7, 7
+    ).endswith("登录态已验证")
+    assert "道聚城" in accounts_page.verification_summary(
+        _result(qc=STATUS_INVALID), 7, 7
     )
     unknown = _health(3)
     unknown.session = unknown_only
@@ -364,7 +375,7 @@ def test_channel_dots_order_states_and_all_seven() -> None:
         "qc", "helper", "skey", "start", "colg", "bbs", "xinyue",
     ]
     assert [d[1] for d in dots] == [
-        "道聚城", "助手", "主态", "云游戏", "COLG", "DNF 论坛", "心悦",
+        "道聚城", "助手", "主态(可选)", "云游戏", "COLG", "DNF 论坛", "心悦",
     ]
     assert [d[2] for d in dots] == [
         "is-bad", "is-ok", "is-ok", "is-off", "is-off", "is-off", "is-off",
@@ -411,6 +422,16 @@ def test_dot_states_map_to_gray_green_red() -> None:
     dots = {d[0]: d[2] for d in session_check_card.channel_dots(health)}
     assert dots["skey"] == "is-ok"
     assert dots["qc"] == "is-off"
+
+    # QQ 主态失效：中性灰点 + 可选说明，不标红、不催重登
+    bad_skey = _health(6, skey=STATUS_INVALID)
+    bad_dots = {d[0]: d for d in session_check_card.channel_dots(bad_skey)}
+    assert bad_dots["skey"][1] == "主态(可选)"
+    assert bad_dots["skey"][2] == "is-optional"
+    assert "小酱油" in bad_dots["skey"][3]
+    assert "可选" in session_check_card.dot_tooltip(
+        bad_dots["skey"][1], bad_dots["skey"][2], bad_dots["skey"][3]
+    )
     assert dots["bbs"] == "is-off"
     assert dots["colg"] == "is-off"
 

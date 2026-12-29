@@ -156,7 +156,16 @@ def verification_marks(
     }
     marks: dict[str, tuple[str, str, str, str, str]] = {}
     for key, (status, detail) in probes.items():
-        if status == STATUS_INVALID:
+        if status == STATUS_INVALID and key == "qq":
+            # QQ 主态为可选登录态：仅小酱油周礼包强制需要，失效不显示红色异常
+            marks[key] = (
+                "remove_circle_outline",
+                "optional",
+                "已配置 · 可选（失效不影响领取）",
+                "text-caption ah-muted",
+                detail,
+            )
+        elif status == STATUS_INVALID:
             marks[key] = (
                 "error", "negative", "已配置 · 登录态失效", "text-caption text-negative", detail,
             )
@@ -177,23 +186,25 @@ def verification_summary(result: SessionCheckResult | None, ready: int, total: i
     if result is None:
         return f"{base} · 登录态未验证"
     statuses = result.statuses()
-    if STATUS_INVALID in statuses:
-        invalid = [
-            label
-            for key, label in (
-                ("skey", "QQ"),
-                ("qc", "道聚城"),
-                ("helper", "助手"),
-                ("xinyue", "心悦"),
-                ("colg", "COLG"),
-                ("bbs", "DNF 论坛"),
-                ("start", "云游戏"),
-            )
-            if result.status_for(key) == STATUS_INVALID
-        ]
-        return f"{base} · 登录态失效：{'、'.join(invalid) if invalid else '未知渠道'}"
+    # QQ 主态为可选登录态（仅小酱油周礼包强制需要），不计入失效提示
+    invalid = [
+        label
+        for key, label in (
+            ("qc", "道聚城"),
+            ("helper", "助手"),
+            ("xinyue", "心悦"),
+            ("colg", "COLG"),
+            ("bbs", "DNF 论坛"),
+            ("start", "云游戏"),
+        )
+        if result.status_for(key) == STATUS_INVALID
+    ]
+    if invalid:
+        return f"{base} · 登录态失效：{'、'.join(invalid)}"
     if STATUS_OK in statuses:
         return f"{base} · 登录态已验证"
+    if result.skey_status == STATUS_INVALID:
+        return f"{base} · 主态可选（失效不影响领取）"
     return f"{base} · 登录态未验证"
 
 
@@ -219,6 +230,8 @@ def channel_card_view(
             return icon, color, "登录态失效", "ah-channel-badge is-bad", "is-bad"
         if color == "positive":
             return icon, color, "登录态有效", "ah-channel-badge is-ok", "is-ready"
+        if color == "optional":
+            return icon, color, "可选 · 失效不影响", "ah-channel-badge is-optional", "is-optional"
         return icon, color, "待验证", "ah-channel-badge is-pending", "is-pending"
     return "help_outline", "warning", "待验证", "ah-channel-badge is-pending", "is-pending"
 
@@ -238,6 +251,8 @@ def channel_row_view(
         return "help_outline", "warning", f"{ready_text}（待验证）", "text-caption ah-muted"
     if mark[1] == "negative":
         return mark[0], "negative", "登录态失效，请重新登录", "text-caption text-negative"
+    if mark[1] == "optional":
+        return mark[0], "grey", f"{ready_text}（可选，失效不影响）", "text-caption ah-muted"
     if mark[1] == "positive":
         return mark[0], "positive", ready_text, "text-caption text-positive"
     return mark[0], mark[1], f"{ready_text}（待验证）", "text-caption ah-muted"
@@ -265,7 +280,7 @@ LOGIN_GUIDE_SECTIONS: tuple[tuple[str, str, str], ...] = (
     ),
     (
         "QQ 主态扫码（可选）",
-        "仅小酱油、聚豆签到 p_tk、论坛派生等少数用途；多数活动已不依赖 skey，失效不必急着重扫。",
+        "仅小酱油周礼包必须 QQ 主态；其他活动都能改用道聚城态/助手态，主态失效不用重新登录。",
         "本机生成二维码，凭证存本机",
     ),
     (
@@ -797,7 +812,7 @@ def render(settings: Settings) -> None:
                 "优先使用「QQ 官方登录 / 浏览器登录」自动获取；也可以手工导入："
                 "在电脑浏览器登录 https://my.start.qq.com/ ，从开发者工具 / Cookie 里复制"
                 " start_token 的值（也支持粘贴整段 Cookie）。START 活动任务与领奖都用这个"
-                " 登录态，QQ 主态 skey 不能替代。"
+                " 登录态，QQ 主态不能替代。"
             ).classes("ah-muted text-caption")
             ui.label(
                 "Token 会随 START 登录态变化，失效后重新扫码或导入即可；只保存在本机加密凭证库。"
@@ -1461,7 +1476,7 @@ def render(settings: Settings) -> None:
         with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:520px"):
             ui.label("登录设置").classes("ah-title q-mb-sm")
             ui.label(
-                "自动账密重登暂未启用：skey 过期时统一弹二维码扫码。"
+                "自动账密重登暂未启用：QQ 主态过期时统一弹二维码扫码。"
                 "当前设置与密码仅保留给后续恢复自动登录使用。"
             ).classes("ah-muted text-caption q-mb-md")
 
@@ -2258,7 +2273,7 @@ def render(settings: Settings) -> None:
                     )
                     ui.label(
                         "在下方「登录渠道」按需完成登录即可：先扫「道聚城 / 助手」"
-                        "（必扫），QQ 主态只剩小酱油等少数用途；已登录的渠道可到"
+                        "（必扫），QQ 主态只在小酱油周礼包时必须；已登录的渠道可到"
                         "工作台点「一键检测」查看登录态。"
                     ).classes("text-caption ah-muted")
 
@@ -2322,8 +2337,9 @@ def render(settings: Settings) -> None:
                     "设置默认重登方式（含级联）、保存 QQ 密码、立即账密登录"
                 )
         ui.label(
-            "登录优先级：先扫「道聚城」「助手」（必扫，覆盖多数活动）；「QQ 主态」降到可选，"
-            "只有小酱油、聚豆签到 p_tk、论坛派生等少数用途。各主码的「QQ 官方登录」走纯 HTTP "
+            "登录优先级：先扫「道聚城」「助手」（必扫，覆盖多数活动）；「QQ 主态」是可选，"
+            "只有小酱油周礼包必须，其他活动都能改用道聚城态/助手态。"
+            "各主码的「QQ 官方登录」走纯 HTTP "
             "扫码，「浏览器登录 / 扫码回填」为备用方式（其中浏览器登录需要浏览器内核）。"
             "START 云游戏需扫码获取，DNF 论坛、心悦会随主态/道聚城登录自动补齐，"
             "都已收进下方「其他登录」。"

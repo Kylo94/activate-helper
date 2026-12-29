@@ -192,7 +192,8 @@ def test_skey_rejected_is_invalid() -> None:
     http = FakeHttp(_responses(**{"comm.ams.game.qq.com/ide/": AMS_REJECTED}))
     result = _verify(http_client=http)
     assert result.skey_status == STATUS_INVALID
-    assert result.overall_ok is False
+    # QQ 主态是可选登录态：单独失效不再判整体异常
+    assert result.overall_ok is True
 
 
 SKEY_PROBE_BIND_REQUIRED = {
@@ -327,16 +328,18 @@ def test_progress_callback_absent_is_noop() -> None:
 
 
 def test_relogin_hint_skey_only() -> None:
-    """仅 skey 失效时先提示 QQ 重扫；道域 skey 需由 qc-login 补写。"""
+    """仅 QQ 主态失效时默认不提示重登；只有明确需要主态的活动才提示。"""
     result = SessionCheckResult(
         qc_status=STATUS_OK,
         qc_detail="有效",
         skey_status=STATUS_INVALID,
         skey_detail="失效",
     )
-    hint = relogin_hint(result)
+    assert relogin_hint(result) == ""
+    hint = relogin_hint(result, skey_required=True)
     assert "qr-login" in hint
-    assert "qc-login" in hint
+    assert "小酱油" in hint
+    assert "qc-login" not in hint
 
 
 def test_relogin_hint_qc_only() -> None:
@@ -353,7 +356,7 @@ def test_relogin_hint_qc_only() -> None:
 
 
 def test_relogin_hint_both() -> None:
-    """两侧都失效时同时提示两种操作。"""
+    """两侧都失效时默认只提示道聚城；需要主态的活动才追加主态提示。"""
     result = SessionCheckResult(
         qc_status=STATUS_INVALID,
         qc_detail="失效",
@@ -361,8 +364,10 @@ def test_relogin_hint_both() -> None:
         skey_detail="失效",
     )
     hint = relogin_hint(result)
-    assert "qr-login" in hint
     assert "qc-login" in hint
+    assert "qr-login" not in hint
+    required = relogin_hint(result, skey_required=True)
+    assert "qc-login" in required and "qr-login" in required
 
 
 def _verify_helper(responses: dict[str, Response | Exception], **kwargs: Any) -> SessionCheckResult:

@@ -161,7 +161,7 @@ CHANNEL_LABELS = {
 CHANNEL_PURPOSES = {
     "djc": "必扫：聚豆签到、角色查询/绑定都依赖它；心悦凭证随此登录自动补齐",
     "helper": "必扫（跑编年史时）：编年史、栏目订阅等助手活动必需，同时保存续期票据",
-    "qq": "低优先：仅小酱油、聚豆签到 p_tk、论坛派生等少数用途；多数活动已不依赖 skey",
+    "qq": "可选：只有小酱油周礼包必须 QQ 主态，其他活动都能改用道聚城态/助手态，失效不影响领取",
     "bbs": "派生：QQ 主态登录后自动补齐，一般无需手动扫",
     "xinyue": "派生：道聚城登录后自动补齐，一般无需手动扫",
     "start": "按需：仅 START 云游戏活动用，点「QQ 官方登录」扫码获取",
@@ -472,24 +472,28 @@ def activity_requires_manual(code: str, cls: type | None = None) -> bool:
     return code in _MANUAL_REQUIRED_CODES
 
 
-def setting_badge_text(code: str) -> str:
-    """卡片上的设置简短标签（取自设置弹窗 label，去掉尾部「设置」）。"""
-    spec = activity_settings_spec(code)
-    if spec is None:
-        return ""
-    short = spec.label[:-2] if spec.label.endswith("设置") else spec.label
-    return f"⚙ {short.strip() or '设置'}"
+# 卡片登录态标签：用用户熟悉的简称（QQ主态 / 助手态 / 道聚城态等），不直接暴露 skey/QC 等内部代号。
+SESSION_STATE_LABELS = {
+    "skey": "QQ主态",
+    "qc": "道聚城态",
+    "helper": "助手态",
+    "xinyue": "心悦态",
+    "bbs": "论坛登录态",
+    "start": "START登录态",
+    "colg": "COLG登录态",
+}
 
 
 def activity_session_badge(
     code: str, cls: type | None = None
 ) -> tuple[str, str, bool]:
-    """活动卡片上的登录态标签：(文案, 悬浮说明, 是否强依赖 QQ 主态 skey)。
+    """活动卡片上的登录态标签：(文案, 悬浮说明, 是否必须 QQ 主态)。
 
-    标签按 ``activity_session_requirements`` 与实际声明的凭证/角色依赖推导：
-    - 必须 skey（如小酱油完整 QQ Cookie）→ 标「需 skey」，醒目提示；
-    - skey 可降级 QC → 标「skey/QC」；
-    - 单 QC / 助手+QC / 心悦+QC / 论坛 / START / COLG 分别标注。
+    标签按 ``activity_session_requirements`` 与实际声明的凭证/角色依赖推导，
+    统一使用中文登录态简称（QQ主态 / 助手态 / 道聚城态 / 心悦态 / 论坛登录态等）：
+    - 必须 QQ 主态（如小酱油周礼包）→ 标「必须QQ主态」，橙色醒目提示；
+    - QQ 主态可降级道聚城态 → 标「QQ主态/道聚城态」；
+    - 单道聚城态 / 助手态+道聚城态 / 心悦态+道聚城态 / 论坛登录态 / START登录态 / COLG登录态。
     """
     if cls is None:
         try:
@@ -541,48 +545,38 @@ def activity_session_badge(
         has_helper = True
     if hard_role:
         has_qc = True
-    role_note = "；需道聚城 QC 查询绑定角色" if hard_role else ""
+    role_note = "；角色查询还需道聚城态" if hard_role else ""
 
     if must_skey:
-        if hard_role:
-            return (
-                "需 skey+QC",
-                "必须导入完整 QQ 主态 Cookie（含 p_skey 等），skey 失效即判游客态无法领取"
-                + role_note,
-                True,
-            )
         return (
-            "需 skey",
-            "必须使用 QQ 主态 skey（失效后无法领取）" + role_note,
+            "必须QQ主态",
+            "只支持 QQ 主态（完整 QQ Cookie，含 p_skey 等），失效时无法领取" + role_note,
             True,
         )
 
     parts: list[str] = []
     tips: list[str] = []
-    if skey_or_qc and not hard_role:
-        parts.append("skey/QC")
-        tips.append("优先 QQ 主态 skey，失效自动降级 QC 托管")
+    if skey_or_qc:
+        parts.append("QQ主态/道聚城态")
+        tips.append("优先用 QQ 主态，未登录或失效时自动改用道聚城态")
     if has_xinyue:
-        parts.append("心悦")
-        tips.append("心悦票据（xy_openid/xy_token，可复用道聚城 QC）")
+        parts.append("心悦态")
+        tips.append("心悦态（道聚城登录后自动补齐）")
     if has_helper:
-        parts.append("助手")
-        tips.append("DNF 助手凭证（helper_userId/helper_token）")
+        parts.append("助手态")
+        tips.append("助手态（DNF 助手扫码登录）")
     if has_colg:
-        parts.append("COLG")
-        tips.append("COLG 论坛 Cookie（colg_cookie）")
+        parts.append("COLG登录态")
+        tips.append("COLG 论坛登录态（独立 Cookie）")
     if has_bbs:
-        parts.append("论坛 Cookie")
-        tips.append("DNF 官方论坛 Cookie（bbs_cookie）")
+        parts.append("论坛登录态")
+        tips.append("DNF 论坛登录态（独立 Cookie）")
     if has_start:
-        parts.append("START Token")
-        tips.append("START 云游戏 start_token")
-    if has_qc:
-        parts.append("QC")
-        if skey_or_qc:
-            tips.append("道聚城 QC 登录态（skey 有效时优先 skey，失效自动降级 QC）")
-        else:
-            tips.append("道聚城 QC 登录态（openid/access_token）")
+        parts.append("START登录态")
+        tips.append("START 云游戏登录态（start_token）")
+    if has_qc and not skey_or_qc:
+        parts.append("道聚城态")
+        tips.append("道聚城态（道聚城扫码登录）")
     if not parts:
         return ("独立凭证", "使用账号页配置的独立凭证或活动专用 Token", False)
     label = "+".join(parts)
@@ -610,9 +604,9 @@ class ActivityCard:
     requires_manual: bool = False  # 是否在卡片上标注「需手动」
     tier: str = "free"  # paid=服务端下发的收费活动，卡片标注「PRO」
     has_settings: bool = False  # 有设置入口（静态专属设置或活动插件声明的 settings_schema）
-    session_label: str = ""  # 登录态标签（如 skey/QC、QC、助手+QC、需 skey）
+    session_label: str = ""  # 登录态标签（中文简称，如 QQ主态/道聚城态、必须QQ主态）
     session_tooltip: str = ""  # 登录态标签的悬浮说明
-    session_critical: bool = False  # 强依赖 QQ 主态 skey（标红提醒）
+    session_critical: bool = False  # 必须 QQ 主态（橙色醒目提醒）
     run_summary: str = ""  # 多账号聚合时的结果统计（如「成功 3 · 失败 1」），单账号为空
 
 
