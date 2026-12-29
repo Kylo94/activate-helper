@@ -714,7 +714,7 @@ def render(settings: Settings) -> None:
                 run_btn = ui.button(
                     "运行", icon="play_arrow",
                     on_click=lambda _, c=card.code: run_one(c),
-                ).classes("ah-btn ah-activity-run").props("flat dense color=primary")
+                ).classes("ah-btn ah-activity-run").props("flat dense")
                 run_btn.on("click", js_handler=scroll_to_card_js(card.code))
                 if card.archived or not card.available:
                     run_btn.disable()
@@ -894,7 +894,7 @@ def render(settings: Settings) -> None:
                     run_btn = ui.button(
                         "运行", icon="play_arrow",
                         on_click=lambda _, c=card.code: run_one(c),
-                    ).classes("ah-btn ah-activity-run").props("flat dense color=primary")
+                    ).classes("ah-btn ah-activity-run").props("flat dense")
                     if card.archived or not card.available:
                         run_btn.disable()
                     if card.has_settings:

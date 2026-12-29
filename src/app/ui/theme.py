@@ -92,6 +92,22 @@ body {
   color: #fff !important;
   border-bottom: 1px solid rgba(255,255,255,.14);
   box-shadow: 0 10px 34px -12px rgba(29,78,216,.55), 0 2px 0 rgba(255,255,255,.06) inset !important;
+  padding: 8px clamp(14px, 2.4vw, 28px) 10px !important;
+  margin-bottom: 14px !important;
+}
+/* 单行顶栏：品牌 / 页签 / 工具区垂直居中，同一水平线 */
+.ah-header-bar {
+  flex-wrap: nowrap !important;
+  min-height: 48px;
+  align-items: center;
+}
+.ah-header-brand { flex: 0 0 auto; }
+.ah-header-tabs { align-self: center; flex: 0 0 auto; }
+.ah-header-tools { flex: 0 0 auto; margin-left: auto; }
+@media (max-width: 1180px) {
+  .ah-header-bar { flex-wrap: wrap !important; row-gap: 8px; }
+  .ah-header-tabs { order: 3; width: 100%; justify-content: center; }
+  .ah-header-tools { margin-left: auto; }
 }
 .ah-brand-mark {
   width: 40px; height: 40px; border-radius: 13px; flex: none;
@@ -457,6 +473,10 @@ body {
   background: linear-gradient(135deg, #2563EB 0%, #3B82F6 100%) !important;
   box-shadow: 0 6px 14px -8px rgba(37,99,235,.85), inset 0 1px 0 rgba(255,255,255,.24) !important;
 }
+.ah-activity-run .q-btn__content,
+.ah-activity-run .q-btn__content .q-icon { color: #fff !important; }
+/* 仅有一个按钮时（无设置项）：直接铺满整行 */
+.ah-activity-actions .ah-btn:only-child { flex: 1 1 100%; }
 .ah-activity-run:hover {
   transform: translateY(-1px);
   background: linear-gradient(135deg, #1D4ED8 0%, #2563EB 100%) !important;

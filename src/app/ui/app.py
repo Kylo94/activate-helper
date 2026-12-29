@@ -87,47 +87,48 @@ def _build_main_page(settings: Settings, dark: ui.dark_mode | None = None) -> No
         dark = ui.dark_mode(theme.theme_is_dark())
     initial_tab = onboarding_page.consume_pending_tab()
 
-    with ui.header().classes("ah-header px-6 py-2"):
-        with ui.column().classes("w-full gap-1"):
-            with ui.row().classes("w-full items-center justify-between"):
-                with ui.row().classes("items-center gap-3 no-wrap"):
-                    with ui.element("div").classes("ah-brand-mark"):
-                        ui.icon("auto_awesome", size="21px").classes("text-white")
-                    with ui.column().classes("gap-0"):
-                        ui.label("阿拉德小管家").classes("ah-brand-title text-white")
-                        ui.label("每日奖励 · 一键领取 · 状态可视").classes("ah-brand-sub")
-                with ui.row().classes("items-center gap-2 no-wrap"):
-                    if _detect_container():
-                        ui.label("🐳 容器模式").classes("ah-header-chip")
-                    clock = ui.label(beijing_time_text()).classes(
-                        "ah-header-chip ah-header-clock"
-                    ).tooltip("当前北京时间")
-                    ui.timer(1.0, lambda: clock.set_text(beijing_time_text()))
-                    ui.button(
-                        icon="dns",
-                        on_click=lambda: kernel_page.open_kernel_dialog(settings),
-                    ).props("flat dense round").tooltip("管理内核（切换系统浏览器 / 下载独立内核）")
-                    ui.button(
-                        "维护",
-                        icon="build_circle",
-                        on_click=lambda: maintenance_dialog.open_maintenance_dialog(settings),
-                    ).classes("ah-header-chip ah-header-health").props(
-                        "flat dense no-caps"
-                    ).tooltip("版本、授权、更新、内核与数据目录")
-                    with ui.row().classes("items-center gap-1 no-wrap"):
-                        ui.icon("dark_mode", size="18px").classes("text-white")
-                        ui.switch(
-                            value=theme.theme_is_dark(),
-                            on_change=lambda e: _set_night_mode(dark, bool(e.value)),
-                        ).props("dense color=white").tooltip("夜间模式")
+    with ui.header().classes("ah-header"):
+        # 单行顶栏：品牌 | 导航页签 | 右侧工具区，全部垂直居中
+        with ui.row().classes("ah-header-bar w-full items-center gap-4"):
+            with ui.row().classes("items-center gap-3 no-wrap ah-header-brand"):
+                with ui.element("div").classes("ah-brand-mark"):
+                    ui.icon("auto_awesome", size="21px").classes("text-white")
+                with ui.column().classes("gap-0"):
+                    ui.label("阿拉德小管家").classes("ah-brand-title text-white")
+                    ui.label("每日奖励 · 一键领取 · 状态可视").classes("ah-brand-sub")
             # 页签放进固定 header：页面上下滚动时导航始终可见
-            with ui.tabs().classes("ah-tabs w-full bg-transparent") as tabs:
+            with ui.tabs().classes("ah-tabs ah-header-tabs bg-transparent") as tabs:
                 workbench = ui.tab("工作台", icon="space_dashboard")
                 accounts = ui.tab("账号", icon="manage_accounts")
                 records = ui.tab("运行记录", icon="history")
                 # 活动定义 JSON 编辑器 + 单步调试属进阶用途，命名「活动脚本」并放在末位，
                 # 避免与工作台卡片上的「设置」（活动专属参数）混淆。
                 activities = ui.tab("活动脚本", icon="code")
+            ui.space()
+            with ui.row().classes("items-center gap-2 no-wrap ah-header-tools"):
+                if _detect_container():
+                    ui.label("🐳 容器模式").classes("ah-header-chip")
+                clock = ui.label(beijing_time_text()).classes(
+                    "ah-header-chip ah-header-clock"
+                ).tooltip("当前北京时间")
+                ui.timer(1.0, lambda: clock.set_text(beijing_time_text()))
+                ui.button(
+                    icon="dns",
+                    on_click=lambda: kernel_page.open_kernel_dialog(settings),
+                ).props("flat dense round").tooltip("管理内核（切换系统浏览器 / 下载独立内核）")
+                ui.button(
+                    "维护",
+                    icon="build_circle",
+                    on_click=lambda: maintenance_dialog.open_maintenance_dialog(settings),
+                ).classes("ah-header-chip ah-header-health").props(
+                    "flat dense no-caps"
+                ).tooltip("版本、授权、更新、内核与数据目录")
+                with ui.row().classes("items-center gap-1 no-wrap"):
+                    ui.icon("dark_mode", size="18px").classes("text-white")
+                    ui.switch(
+                        value=theme.theme_is_dark(),
+                        on_change=lambda e: _set_night_mode(dark, bool(e.value)),
+                    ).props("dense color=white").tooltip("夜间模式")
 
     navigation.register(
         tabs,
