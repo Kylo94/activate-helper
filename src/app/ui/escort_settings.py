@@ -84,27 +84,7 @@ def open_escort_dialog(
     )
 
     accounts = list_accounts()
-    name_by_id = {a.id: a.name for a in accounts}
     other_accounts = [a for a in accounts if a.id != account_id]
-
-    def display_name(account_value: str) -> str:
-        value = str(account_value or "").strip()
-        if not value:
-            return "未指定"
-        if value.isdigit() and int(value) in name_by_id:
-            return name_by_id[int(value)]
-        return f"#{value}"
-
-    def saved_label() -> str:
-        if saved_mode == escort_team.MODE_LOCAL_LEADER:
-            return f"本地组队 · 队长（队友：{display_name(partner_id)}）"
-        if saved_mode == escort_team.MODE_LOCAL_MEMBER:
-            return f"本地组队 · 队员（队长：{display_name(partner_id)}）"
-        if saved_mode == escort_team.MODE_MANUAL:
-            if team_code_value:
-                return f"输入队伍 ID（{team_code_value}）"
-            return "创建队伍（无队伍时自动建队）"
-        return "个人运镖（未组队）"
 
     guard = _DialogGuard()
     controls: list[ui.element] = []
@@ -187,10 +167,6 @@ def open_escort_dialog(
                     "ah-muted text-caption"
                 )
 
-        saved_summary = ui.label(f"当前方案：{saved_label()}").classes(
-            "ah-muted text-caption"
-        )
-
         # ---- 手动查询队伍状态（打开弹窗时不自动查询） ----
         with ui.row().classes("w-full items-center gap-2 q-mt-sm"):
             ui.label("队伍状态").classes("ah-section-title")
@@ -263,11 +239,6 @@ def open_escort_dialog(
                 with ui.row().classes("w-full items-center gap-2"):
                     ui.label("1").classes("ah-badge ah-badge-primary")
                     ui.label("本地账号组队").style("font-weight:700")
-                    if saved_mode in (
-                        escort_team.MODE_LOCAL_LEADER,
-                        escort_team.MODE_LOCAL_MEMBER,
-                    ):
-                        ui.label("当前方案").classes("ah-badge ah-badge-positive")
 
                 local_msg = ui.label("").classes("text-caption ah-muted")
                 if other_accounts:
@@ -328,10 +299,6 @@ def open_escort_dialog(
                             f"组队成功，队伍 ID：{code}",
                             status="positive",
                         )
-                        saved_summary.text = (
-                            "当前方案：本地组队 · 队长"
-                            f"（队友：{display_name(str(member_id))}）"
-                        )
                         apply_status_success(code)
                         if on_saved:
                             on_saved()
@@ -347,8 +314,6 @@ def open_escort_dialog(
                 with ui.row().classes("w-full items-center gap-2"):
                     ui.label("2").classes("ah-badge ah-badge-primary")
                     ui.label("输入队伍 ID 加入").style("font-weight:700")
-                    if saved_mode == escort_team.MODE_MANUAL and team_code_value:
-                        ui.label("当前方案").classes("ah-badge ah-badge-positive")
 
                 with ui.row().classes("w-full items-center gap-2 no-wrap"):
                     join_input = register(
@@ -396,7 +361,6 @@ def open_escort_dialog(
                         f"已加入队伍 {matched}",
                         status="positive",
                     )
-                    saved_summary.text = f"当前方案：输入队伍 ID（{matched}）"
                     apply_status_success(matched)
                     if on_saved:
                         on_saved()
@@ -408,8 +372,6 @@ def open_escort_dialog(
                 with ui.row().classes("w-full items-center gap-2"):
                     ui.label("3").classes("ah-badge ah-badge-primary")
                     ui.label("创建队伍").style("font-weight:700")
-                    if saved_mode == escort_team.MODE_MANUAL and not team_code_value:
-                        ui.label("当前方案").classes("ah-badge ah-badge-positive")
 
                 with ui.row().classes("w-full items-center gap-2"):
                     create_btn = register(
@@ -452,8 +414,6 @@ def open_escort_dialog(
                     created_label.text = result.team_code
                     copy_btn.set_visibility(True)
                     set_msg(create_msg, result.message, status="positive")
-                    if result.created:
-                        saved_summary.text = "当前方案：创建队伍（无队伍时自动建队）"
                     apply_status_success(result.team_code)
                     if result.created and on_saved:
                         on_saved()
@@ -475,9 +435,9 @@ def open_escort_dialog(
         # ---- 底部 ----
         with ui.row().classes("w-full items-center justify-between q-mt-md"):
             with ui.row().classes("items-center gap-2"):
-                ui.label("不组队时：").classes("ah-muted text-caption")
+                ui.label("不自动组队时：").classes("ah-muted text-caption")
                 personal_btn = register(
-                    ui.button("个人运镖", icon="directions_run").props(
+                    ui.button("关闭组队", icon="link_off").props(
                         "flat dense color=primary"
                     )
                 )
@@ -507,8 +467,7 @@ def open_escort_dialog(
                 return
             guard.end()
             set_busy(False)
-            saved_summary.text = "当前方案：个人运镖（未组队）"
-            ui.notify("已切换为个人运镖", type="positive")
+            ui.notify("已关闭组队配置", type="positive")
             if on_saved:
                 on_saved()
 
