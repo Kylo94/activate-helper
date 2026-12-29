@@ -97,7 +97,15 @@ body {
 .ah-badge-run-summary { background: rgba(127,127,127,.14); }
 .ah-header-health { cursor: pointer; text-transform: none; font-weight: 500; }
 .ah-header-health:hover { background: rgba(255,255,255,.28) !important; }
-.ah-header-clock { font-variant-numeric: tabular-nums; letter-spacing: .2px; }
+.ah-header-clock {
+  font-family: "Bahnschrift", "DIN Alternate", "HarmonyOS Sans SC",
+               "Segoe UI", "Consolas", monospace;
+  font-size: 1.45rem; font-weight: 600; line-height: 1;
+  font-variant-numeric: tabular-nums; letter-spacing: 2.5px;
+  padding: 5px 14px !important; background: rgba(255,255,255,.16) !important;
+  border: 1px solid rgba(255,255,255,.28);
+  text-shadow: 0 1px 10px rgba(255,255,255,.35);
+}
 .ah-header .q-switch { color: #fff !important; }
 .ah-header-account { width: 180px; }
 .ah-header .ah-header-account .q-field__native,
@@ -656,7 +664,14 @@ body {
 .ah-step.is-skipped { border-left-color: var(--ah-warning) !important; }
 .ah-step.is-info    { border-left-color: var(--ah-info) !important; }
 .ah-flow { border: 1px solid var(--ah-border); border-radius: var(--ah-radius); padding: 6px 10px; }
-.ah-flow-row { border-left: 4px solid var(--ah-border); border-radius: 8px; padding: 5px 8px; }
+.ah-flow-row {
+  border-left: 4px solid var(--ah-border); border-radius: 8px;
+  background: var(--ah-surface-2) !important;
+}
+.ah-flow-row > .q-expansion-item__container > .q-item {
+  min-height: 38px; padding: 4px 8px;
+}
+.ah-flow-row .q-expansion-item__content { padding: 2px 10px 8px 12px; }
 .ah-flow-row.is-running { border-left-color: var(--ah-info); background: rgba(59,130,246,.08); }
 .ah-flow-row.is-success { border-left-color: var(--ah-positive); }
 .ah-flow-row.is-failed  { border-left-color: var(--ah-negative); }
@@ -696,11 +711,12 @@ body {
 .ah-btn { border-radius: 10px !important; font-weight: 600; text-transform: none !important; letter-spacing: .2px; }
 /* 活动卡片「活动原址」外链：文字超链接，一眼能看出会打开官方页面 */
 .ah-home-link {
-  display: inline-flex; align-items: center; gap: 2px;
+  display: inline-flex; align-items: center; gap: 4px;
   color: var(--ah-primary) !important; text-decoration: underline;
-  text-underline-offset: 3px; font-size: .75rem; font-weight: 600;
+  text-underline-offset: 4px; font-size: .95rem; font-weight: 700;
   white-space: nowrap;
 }
+.ah-home-link::after { content: "↗"; font-size: .8em; text-decoration: none; }
 .ah-home-link:hover { color: var(--ah-secondary) !important; }
 /* 图标名若不存在于字体，ligature 会退化成超长文本并溢出覆盖相邻按钮；限制其宽度 */
 .q-btn__content > span[class=""] { max-width: 24px; overflow: hidden; white-space: nowrap; }
@@ -871,18 +887,23 @@ body {
   height: calc(100vh - 200px); min-height: 380px;
   display: flex; flex-direction: column; overflow: hidden;
 }
-.ah-scripts-body { flex: 1 1 auto; min-height: 0; }
+.ah-scripts-body { flex: 1 1 auto; min-height: 0; align-items: stretch; }
 .ah-def-list {
-  width: 288px; flex: 0 0 288px; height: 100%; max-height: none;
-  overflow-y: auto; overflow-x: hidden;
+  width: 288px; flex: 0 0 288px; height: 100%; max-height: 100%;
+  min-height: 0; overflow-y: auto; overflow-x: hidden;
   padding: 12px !important; background: var(--ah-surface);
   border: 1px solid var(--ah-border); border-radius: var(--ah-radius);
   box-shadow: var(--ah-shadow);
 }
+/* 左栏子项不参与收缩：列表按内容自然高度滚动，不被压扁截断 */
+.ah-def-list > * { flex: 0 0 auto; }
 .ah-scripts-main {
-  height: 100%; min-height: 0; overflow-y: auto; overflow-x: hidden;
+  height: 100%; max-height: 100%; min-height: 0;
+  overflow-y: auto; overflow-x: hidden;
   padding-right: 4px;
 }
+/* 右栏脚本详情整页滚动：卡片保持自身高度，禁止 flex 收缩把内容裁成上下两半 */
+.ah-scripts-main > * { flex: 0 0 auto; }
 .ah-def-search .q-field__control {
   min-height: 34px; padding: 0 10px; border-radius: 10px;
   background: var(--ah-surface-2);

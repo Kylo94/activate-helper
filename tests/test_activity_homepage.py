@@ -44,8 +44,10 @@ def test_dashboard_renders_external_link() -> None:
     assert "if card.homepage:" in src
     assert "target=card.homepage" in src
     assert "new_tab=True" in src
-    assert '"活动地址"' in src
+    assert '"活动地址", target=card.homepage' in src
     assert 'ui.icon("open_in_new")' not in src
+    # 链接文字只有「活动地址」四个字，不再把原地址展示出来
+    assert "ui.link(\n                        card.homepage" not in src
 
 
 def test_activity_card_metadata_defaults() -> None:
@@ -204,11 +206,13 @@ def test_activity_cards_have_concise_summary_and_date_range() -> None:
 
 
 def test_settings_dialog_supports_batch_accounts() -> None:
-    """设置弹窗支持同一份设置在保存时同时写入多个账号。"""
+    """设置弹窗的账号下拉含「全部」选项，选全部时同一份设置写入所有账号。"""
     src = Path("src/app/ui/activity_settings_dialog.py").read_text(encoding="utf-8")
-    assert "同时设置到" in src
+    assert '"__all__": "全部"' in src
+    assert "apply_all" in src
     assert "target_ids" in src
     assert "batch_select" in src
+    assert "multiple=True" not in src.split("batch_select")[1][:400]
 
 
 def test_activity_scripts_page_scrolls_left_and_right_separately() -> None:
@@ -220,6 +224,11 @@ def test_activity_scripts_page_scrolls_left_and_right_separately() -> None:
     assert "ah-scripts-main" in page
     assert "ah-scripts-page" in css
     assert ".ah-scripts-main" in css
+    # 右栏详情卡片不参与 flex 收缩，内容不会被压扁成上下两截
+    assert ".ah-scripts-main > *" in css
+    # 流程节点逐个可折叠
+    assert "ui.expansion(" in page
+    assert "title_el.set_text" in page
     # 列表副标题只显示一次文件名，不再「code · filename」重复
     assert 'ui.label(f"{item.code} · {suffix}")' not in page
     assert "ui.label(suffix)" in page
@@ -228,7 +237,8 @@ def test_activity_scripts_page_scrolls_left_and_right_separately() -> None:
 def test_header_shows_beijing_clock_and_night_toggle() -> None:
     src = Path("src/app/ui/app.py").read_text(encoding="utf-8")
     assert "def beijing_time_text() -> str:" in src
-    assert "北京时间 %H:%M:%S" in src
+    assert 'strftime("%H:%M:%S")' in src
+    assert "北京时间 %H:%M:%S" not in src
     assert "ui.switch(" in src
     assert "账号健康" not in src
     assert 'f"🌏 {settings.timezone}"' not in src

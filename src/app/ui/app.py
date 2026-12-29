@@ -32,7 +32,7 @@ _BEIJING_TZ = timezone(timedelta(hours=8))
 
 def beijing_time_text() -> str:
     """右上角实时北京时间。"""
-    return datetime.now(_BEIJING_TZ).strftime("北京时间 %H:%M:%S")
+    return datetime.now(_BEIJING_TZ).strftime("%H:%M:%S")
 
 
 def _detect_container() -> bool:

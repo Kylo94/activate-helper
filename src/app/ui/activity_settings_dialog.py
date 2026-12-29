@@ -457,9 +457,15 @@ def open_activity_settings_dialog(
     ):
         ui.label(f"{meta['activity_name']} · {meta['label']}").classes("ah-title q-mb-sm")
         batch_select: Any = None
+        apply_all = False
         if account_options and len(account_options) > 1:
             def switch_account(e: object) -> None:
+                nonlocal apply_all
                 new_id = getattr(e, "value", None)
+                if new_id == "__all__":
+                    apply_all = True
+                    return
+                apply_all = False
                 if new_id is None or int(new_id) == account_id:
                     return
                 dlg.close()
@@ -467,22 +473,14 @@ def open_activity_settings_dialog(
                     code, int(new_id), settings, on_saved, account_options
                 )
 
-            with ui.row().classes("w-full items-center gap-2 no-wrap"):
-                ui.select(
-                    account_options, value=account_id, label="配置账号",
-                    on_change=switch_account,
-                ).classes("flex-1 min-w-0")
-                other_options = {
-                    aid: label for aid, label in account_options.items()
-                    if int(aid) != int(account_id)
-                }
-                batch_select = ui.select(
-                    other_options,
-                    multiple=True,
-                    label="同时设置到",
-                ).classes("flex-1 min-w-0").props(
-                    "use-chips dense"
-                ).tooltip("保存时同一份设置同时写入所选账号（不选则只保存当前账号）")
+            batch_select = ui.select(
+                {"__all__": "全部", **account_options},
+                value=account_id,
+                label="配置账号",
+                on_change=switch_account,
+            ).classes("w-full").props("dense").tooltip(
+                "选择「全部」：把当前设置同时保存到所有账号；选择单个账号：编辑该账号的设置"
+            )
         # 控件注册表：field key → 读值/写值/启用函数
         getters: dict[str, Callable[[], Any]] = {}
         enablers: dict[str, Callable[[bool], None]] = {}
@@ -668,18 +666,10 @@ def open_activity_settings_dialog(
                 refresh_enabled()
                 return
             fields = values_to_fields(schema, current)
-            target_ids = [account_id]
-            if batch_select is not None:
-                raw_ids = batch_select.value or []
-                if not isinstance(raw_ids, (list, tuple, set)):
-                    raw_ids = [raw_ids]
-                for raw_id in raw_ids:
-                    try:
-                        target = int(raw_id)
-                    except (TypeError, ValueError):
-                        continue
-                    if target != account_id and target in (account_options or {}):
-                        target_ids.append(target)
+            if apply_all and batch_select is not None and account_options:
+                target_ids = [int(aid) for aid in account_options]
+            else:
+                target_ids = [account_id]
             try:
                 for target_id in target_ids:
                     for cred_key, value in fields.items():

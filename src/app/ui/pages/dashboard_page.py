@@ -702,12 +702,12 @@ def render(settings: Settings) -> None:
                 ui.label(card.description or "暂无说明").classes("ah-detail-text")
 
             with ui.column().classes("ah-detail-section"):
-                ui.label("活动地址").classes("ah-detail-label")
                 if card.homepage:
                     ui.link(
-                        card.homepage, target=card.homepage, new_tab=True
+                        "活动地址", target=card.homepage, new_tab=True
                     ).classes("ah-home-link").tooltip("打开官方活动页面")
                 else:
+                    ui.label("活动地址").classes("ah-detail-label")
                     ui.label("无独立活动页").classes("ah-detail-text")
 
             with ui.row().classes("w-full items-center gap-2 q-mt-sm"):

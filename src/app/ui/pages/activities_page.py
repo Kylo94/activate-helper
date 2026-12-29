@@ -204,7 +204,7 @@ def render(settings: Settings) -> None:
     # ---------- 完整流程预览 / 实时状态 ----------
 
     def refresh_flow(config: dict[str, Any] | None = None) -> None:
-        """按当前配置重绘「完整流程」列表（步骤序号 + 标签 + 读写属性 + 待执行）。"""
+        """按当前配置重绘「完整流程」：每个流程节点是独立可折叠项。"""
         area = holder.get("flow")
         if not isinstance(area, ui.element):
             return
@@ -225,24 +225,35 @@ def render(settings: Settings) -> None:
                     "ah-muted text-caption q-pa-xs"
                 )
             for node in nodes:
+                order = str(node["order"])
+                base = str(node["label"])
                 depth = max(0, min(int(node.get("depth") or 0), 2))
-                with ui.row().classes("ah-flow-row w-full items-center gap-2").props(
+                kind = str(node["kind"])
+                icon = "bolt" if kind in ("op", "query") else "settings"
+                with ui.expansion(
+                    f"{order}  {base}", icon=icon, value=False
+                ).classes("ah-flow-row w-full").props(
                     f'data-depth="{depth}"'
                 ) as row:
-                    if depth:
-                        ui.element("span").classes("ah-flow-indent")
-                    ui.label(str(node["order"])).classes("ah-step-index")
-                    label_el = ui.label(str(node["label"])).classes("text-sm flex-1")
-                    if node["kind"] not in ("op", "query"):
-                        access_text = "本地处理"
-                    else:
-                        access_text = "只读" if node["readonly"] else "写操作"
-                    ui.label(access_text).classes("ah-badge")
-                    badge = ui.label("待执行").classes("ah-badge")
+                    with ui.row().classes("w-full items-center gap-2 flex-wrap q-mb-xs"):
+                        if kind not in ("op", "query"):
+                            access_text = "本地处理"
+                        else:
+                            access_text = "只读" if node["readonly"] else "写操作"
+                        ui.label(access_text).classes("ah-badge")
+                        badge = ui.label("待执行").classes("ah-badge")
+                        detail = f"类型：{kind}"
+                        if node.get("flow_id"):
+                            detail += f" · 流程 ID：{node['flow_id']}"
+                        ui.label(detail).classes("text-caption ah-muted")
+                    ui.label(
+                        "展开/收起此流程；执行时实时显示状态，调试步骤详情见下方记录。"
+                    ).classes("text-caption ah-muted")
                 rows.append(
                     {
-                        "base": str(node["label"]),
-                        "label_el": label_el,
+                        "base": base,
+                        "order": order,
+                        "title_el": row,
                         "badge": badge,
                         "row": row,
                         "status": "pending",
@@ -252,11 +263,13 @@ def render(settings: Settings) -> None:
 
     def _apply_flow_status(row: dict[str, Any], status: str) -> None:
         base = row["base"]
-        label_el = row["label_el"]
+        order = str(row.get("order") or "")
+        title_el = row["title_el"]
         if status == "running":
-            label_el.text = base if base.startswith("正在") else f"正在{base}"
+            shown = base if base.startswith("正在") else f"正在{base}"
         else:
-            label_el.text = base
+            shown = base
+        title_el.set_text(f"{order}  {shown}" if order else shown)
         text, badge_cls = _FLOW_STATUS_BADGE.get(status, (status, "ah-badge"))
         badge = row["badge"]
         badge.text = text
