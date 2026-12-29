@@ -200,6 +200,37 @@
     .qq-box .number { font-size: 1.35rem; font-weight: 850; color: var(--primary-dark); letter-spacing: .04em; font-variant-numeric: tabular-nums; }
     .qq-box .tip { width: 100%; font-size: .78rem; color: var(--muted); margin-top: -6px; }
 
+    /* Pricing / purchase */
+    .pricing-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; max-width: 900px; margin: 0 auto; }
+    .plan {
+      background: var(--card); border: 1px solid var(--border); border-radius: 22px;
+      padding: 30px 28px; box-shadow: var(--shadow-sm); display: flex; flex-direction: column;
+    }
+    .plan.highlight { border-color: #bfdbfe; box-shadow: var(--shadow-md); position: relative; }
+    .plan .tag {
+      align-self: flex-start; font-size: .74rem; font-weight: 800; letter-spacing: .04em;
+      color: var(--primary-dark); background: var(--primary-soft); padding: 4px 10px; border-radius: 999px;
+      margin-bottom: 14px;
+    }
+    .plan h3 { margin: 0 0 6px; font-size: 1.24rem; font-weight: 850; }
+    .plan .price { margin: 12px 0 4px; display: flex; align-items: baseline; gap: 4px; }
+    .plan .price .currency { font-size: 1.1rem; font-weight: 800; color: var(--primary); }
+    .plan .price .amount { font-size: 2.6rem; font-weight: 850; line-height: 1; color: var(--primary); letter-spacing: -.02em; }
+    .plan .price .unit { font-size: .86rem; color: var(--muted); }
+    .plan .desc { margin: 0 0 18px; color: var(--ink-dim); font-size: .9rem; }
+    .plan ul { list-style: none; margin: 0 0 24px; padding: 0; display: grid; gap: 10px; color: var(--ink-dim); font-size: .89rem; }
+    .plan li { display: flex; align-items: flex-start; gap: 9px; }
+    .plan li::before { content: "✓"; color: var(--green); font-weight: 900; flex: none; }
+    .plan .btn { width: 100%; margin-top: auto; }
+    .plan .btn[disabled] { opacity: .62; cursor: not-allowed; transform: none; box-shadow: none; }
+    .purchase-note {
+      max-width: 900px; margin: 24px auto 0; padding: 18px 22px; background: var(--card);
+      border: 1px solid var(--border); border-radius: 14px; color: var(--ink-dim); font-size: .86rem;
+    }
+    .purchase-note strong { color: var(--ink); }
+    .purchase-note p { margin: 0 0 8px; }
+    .purchase-note p:last-child { margin-bottom: 0; }
+
     footer { border-top: 1px solid var(--border); padding: 28px 0 36px; color: var(--muted); font-size: .84rem; }
     .footer-inner { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
     .footer-links { display: flex; gap: 20px; }
@@ -222,7 +253,7 @@
       .nav-links { display: none; }
       .nav .btn { margin-left: auto; }
       .hero { padding: 44px 0 36px; }
-      .gallery, .feature-grid { grid-template-columns: 1fr; }
+      .gallery, .feature-grid, .pricing-grid { grid-template-columns: 1fr; }
       section { padding: 52px 0; }
       .cta { padding: 38px 20px; }
       .browser-url { display: none; }
@@ -237,6 +268,7 @@
         <a href="#features">核心亮点</a>
         <a href="#showcase">实机特写</a>
         <a href="#updates">更新机制</a>
+        <a href="#pricing">授权与购买</a>
         <a href="#download">下载与加群</a>
       </nav>
       <a class="btn btn-primary btn-sm" href="https://github.com/Kylo94/activate-helper/releases/latest" target="_blank" rel="noopener">立即下载</a>
@@ -382,6 +414,50 @@
       </div>
     </section>
 
+    <section id="pricing" style="padding-top: 16px;">
+      <div class="wrap">
+        <div class="section-head">
+          <div class="kicker">License &amp; Pricing</div>
+          <h2>商品与授权说明</h2>
+          <p>基础免费活动开箱即用；付费授权码开放更多活动包拉取权限，一次购买、自助激活。</p>
+        </div>
+        <div class="pricing-grid">
+          <article class="plan">
+            <span class="tag">基础版</span>
+            <h3>免费使用</h3>
+            <div class="price"><span class="currency">¥</span><span class="amount">0</span><span class="unit">/ 永久</span></div>
+            <p class="desc">内置免费活动开箱即用，适合日常领取蚊子腿奖励。</p>
+            <ul>
+              <li>内置免费活动定义，无需激活码</li>
+              <li>多账号统一管理，登录态本地加密</li>
+              <li>客户端与活动包在线更新</li>
+              <li>Windows / macOS / Linux / Docker 全平台</li>
+            </ul>
+            <a class="btn btn-ghost" href="#download">下载客户端</a>
+          </article>
+          <article class="plan highlight">
+            <span class="tag">付费授权</span>
+            <h3>年度激活码</h3>
+            <div class="price"><span class="currency">¥</span><span class="amount">69</span><span class="unit">/ 枚 · 12 个月</span></div>
+            <p class="desc">激活后享有额外活动包拉取权限，有效期 12 个月，以购买页实际标价为准。</p>
+            <ul>
+              <li>有效期 12 个月，自首次激活起算</li>
+              <li>一枚激活码最多绑定 2 台设备</li>
+              <li>在线激活：客户端「维护」弹窗或 CLI 输入激活码</li>
+              <li>授权期内持续获取新增活动包与客户端更新</li>
+              <li>授权到期不影响已领取活动，仅停止拉取新活动</li>
+            </ul>
+            <a class="btn btn-primary js-buy" href="#download" data-buy>购买激活码</a>
+          </article>
+        </div>
+        <div class="purchase-note">
+          <p><strong>交付与激活：</strong>支付与自动发卡由爱发卡提供，付款后请在购买页「订单与取卡」凭取卡凭据获取激活码，再打开客户端「维护」弹窗输入激活码完成本机激活（或使用 <code>license-activate --code</code> 命令）。</p>
+          <p><strong>售后与退款：</strong>激活码为软件授权凭证，付款后由商家通过原支付宝交易处理退款与售后；遇到问题可加用户群 QQ <strong>1109838425</strong> 联系群主。</p>
+          <p><strong>商品性质说明：</strong>本商品仅为「阿拉德小管家」软件授权码，用于自动领取游戏官方公开活动权益；不售卖游戏账号、游戏币或点卡，不修改游戏客户端程序，不涉及代练或第三方外挂。</p>
+        </div>
+      </div>
+    </section>
+
     <section id="download" style="padding-top: 16px;">
       <div class="wrap">
         <div class="cta">
@@ -415,7 +491,9 @@
           <a href="https://github.com/Kylo94/activate-helper/releases/latest" target="_blank" rel="noopener">下载</a>
         </div>
       </div>
-      <div class="disclaimer">本工具为玩家自制的第三方辅助工具，非腾讯官方产品；请自行保管账号凭证，使用风险与账号责任由使用者承担。</div>
+      <div class="disclaimer">本工具为玩家自制的第三方活动领取工具，非腾讯官方产品；仅调用游戏官方公开活动页面，不修改客户端程序。请自行保管账号凭证，使用风险与账号责任由使用者承担。</div>
+      <!-- ICP 备案通过后，将下方「ICP备案号办理中」替换为真实备案号（如：XICP备XXXXXXXX号-X），并保留指向 beian.miit.gov.cn 的链接 -->
+      <div class="disclaimer" id="icp-line">ICP 备案号办理中 · <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">工业和信息化部备案管理系统</a></div>
     </div>
   </footer>
 
@@ -423,6 +501,20 @@
 
   <script>
     (function () {
+      // 爱发卡商品上架后，把下方替换成实际商品短链接（如 https://www.ixifaka.com/... ）即可生效
+      var BUY_URL = "";
+      document.querySelectorAll('[data-buy]').forEach(function (a) {
+        if (BUY_URL) {
+          a.href = BUY_URL;
+          a.target = '_blank';
+          a.rel = 'noopener';
+        } else {
+          a.textContent = '购买通道筹备中';
+          a.setAttribute('aria-disabled', 'true');
+          a.addEventListener('click', function (e) { e.preventDefault(); });
+        }
+      });
+
       var box = document.getElementById('lightbox');
       var img = document.getElementById('lightbox-img');
       document.querySelectorAll('[data-zoom]').forEach(function (frame) {
