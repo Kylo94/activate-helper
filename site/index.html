@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>阿拉德小管家 · DNF 蚊子腿活动一键领取</title>
-  <meta name="description" content="阿拉德小管家：DNF 蚊子腿活动领取助手。多账号一键领取、凭证本地加密、活动覆盖全面、更新及时，支持 Windows / macOS / Linux / Docker。">
-  <meta property="og:title" content="阿拉德小管家 · DNF 蚊子腿活动一键领取">
-  <meta property="og:description" content="多账号统一管理，登录态本地加密，活动全面覆盖，更新实时下发。">
+  <meta name="description" content="阿拉德小管家：DNF 活动一键领取助手。可以整合大部分的登录态，多账号统一管理、一键领取，凭证本地加密，更新及时，支持 Windows / macOS / Linux / Docker。">
+  <meta property="og:title" content="阿拉德小管家 · DNF 活动一键领取">
+  <meta property="og:description" content="可以整合大部分的登录态，多账号统一管理，一键领取日常活动奖励，凭证本地加密，更新实时下发。">
   <meta property="og:image" content="assets/dashboard.png">
   <link rel="icon" href="assets/icon.png">
   <style>
@@ -136,7 +136,7 @@
     .feature p { margin: 0; color: var(--ink-dim); font-size: .9rem; }
 
     /* Closeup gallery */
-    .gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; }
+    .gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; align-items: start; }
     .shot-card {
       background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
       overflow: hidden; box-shadow: var(--shadow-sm); transition: transform .2s, box-shadow .2s;
@@ -201,7 +201,7 @@
     .qq-box .tip { width: 100%; font-size: .78rem; color: var(--muted); margin-top: -6px; }
 
     /* Pricing / purchase */
-    .pricing-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; max-width: 900px; margin: 0 auto; }
+    .pricing-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; max-width: 1080px; margin: 0 auto; }
     .plan {
       background: var(--card); border: 1px solid var(--border); border-radius: 22px;
       padding: 30px 28px; box-shadow: var(--shadow-sm); display: flex; flex-direction: column;
@@ -224,7 +224,7 @@
     .plan .btn { width: 100%; margin-top: auto; }
     .plan .btn[disabled] { opacity: .62; cursor: not-allowed; transform: none; box-shadow: none; }
     .purchase-note {
-      max-width: 900px; margin: 24px auto 0; padding: 18px 22px; background: var(--card);
+      max-width: 1080px; margin: 24px auto 0; padding: 18px 22px; background: var(--card);
       border: 1px solid var(--border); border-radius: 14px; color: var(--ink-dim); font-size: .86rem;
     }
     .purchase-note strong { color: var(--ink); }
@@ -247,6 +247,7 @@
 
     @media (max-width: 980px) {
       .feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .pricing-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 760px; }
       .update-strip { grid-template-columns: 1fr; padding: 32px 26px; }
     }
     @media (max-width: 720px) {
@@ -266,7 +267,7 @@
       <a class="brand" href="#top"><img src="assets/icon.png" alt="阿拉德小管家">阿拉德小管家</a>
       <nav class="nav-links">
         <a href="#features">核心亮点</a>
-        <a href="#showcase">实机特写</a>
+        <a href="#showcase">界面示意</a>
         <a href="#updates">更新机制</a>
         <a href="#pricing">授权与购买</a>
         <a href="#download">下载与加群</a>
@@ -281,7 +282,7 @@
         <div class="hero-copy">
           <span class="pill"><span class="dot"></span>DNF 蚊子腿活动领取助手 · 本地运行</span>
           <h1>每日蚊子腿，<em>一键全收齐</em></h1>
-          <p class="lead">多账号统一管理，登录态加密存在本机，活动进度实时可见。把重复的签到、领奖、兑换交给它，把时间留给游戏本身。</p>
+          <p class="lead">可以整合大部分的登录态，多账号统一管理；登录态加密存在本机，活动进度实时可见。把重复的签到、领奖、兑换交给它，把时间留给游戏本身。</p>
           <div class="hero-actions">
             <a class="btn btn-primary" href="https://github.com/Kylo94/activate-helper/releases/latest" target="_blank" rel="noopener">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -300,11 +301,11 @@
             <div class="browser-bar">
               <span class="browser-dots"><i></i><i></i><i></i></span>
               <span class="browser-url">工作台 · 一键领取</span>
-              <span class="browser-tag">真机运行实拍</span>
+              <span class="browser-tag">界面示意</span>
             </div>
-            <img src="assets/dashboard.png" alt="阿拉德小管家工作台真实运行界面：登录态总览、执行账号与活动卡片" width="1440" height="1400">
+            <img src="assets/dashboard.png" alt="阿拉德小管家工作台界面示意：可整合大部分的登录态、执行账号勾选与一键领取入口" width="1920" height="1398">
           </div>
-          <p class="shot-caption">真实运行画面：账号勾选、活动启用状态、一键领取入口与执行结果同屏可见</p>
+          <p class="shot-caption">界面示意（非真实截图）：登录态总览、账号勾选、一键领取入口与执行结果同屏可见</p>
         </div>
       </div>
     </div>
@@ -329,8 +330,8 @@
           </article>
           <article class="feature">
             <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></div>
-            <h3>活动全面</h3>
-            <p>覆盖道聚城、DNF 论坛、心悦、助手编年史、START 云游戏、微信圈等渠道；声明式 JSON 与专有适配器双引擎，角色自动绑定。</p>
+            <h3>登录态整合</h3>
+            <p>可以整合大部分的登录态，签到、任务、兑换等日常活动集中管理；声明式 JSON 与专有适配器双引擎，角色自动绑定。</p>
           </article>
           <article class="feature">
             <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg></div>
@@ -344,47 +345,47 @@
     <section id="showcase">
       <div class="wrap">
         <div class="section-head">
-          <div class="kicker">Real Screenshots</div>
-          <h2>重点功能 · 实机特写</h2>
-          <p>以下均为真实运行界面局部放大，点击图片可查看大图（截图已脱敏，不含账号凭证）。</p>
+          <div class="kicker">UI Preview</div>
+          <h2>重点功能 · 界面示意</h2>
+          <p>以下为软件界面示意，用于展示操作方式与结果视图，非真实运行截图，不含真实账号或具体活动信息。</p>
         </div>
         <div class="gallery">
           <article class="shot-card">
             <div class="shot-frame" data-zoom="assets/feature-claim.png">
-              <img src="assets/feature-claim.png" alt="一键领取特写：执行账号勾选与开始领取按钮" loading="lazy" width="1310" height="180">
+              <img src="assets/feature-claim.png" alt="一键领取界面示意：勾选执行账号后点击开始领取按钮" loading="lazy" width="1240" height="352">
               <span class="zoom-hint">点击放大</span>
             </div>
             <div class="shot-body">
               <span class="badge">一键领取</span>
-              <h3>选好账号与活动，一次全部跑完</h3>
-              <p>支持多账号并行；领取过程卡片由模糊逐张亮起，进度条与状态色同步反映每一项结果。</p>
-            </div>
-          </article>
-          <article class="shot-card">
-            <div class="shot-frame" data-zoom="assets/feature-activities.png">
-              <img src="assets/feature-activities.png" alt="活动全面特写：活动卡片列表与运行状态统计" loading="lazy" width="1310" height="520">
-              <span class="zoom-hint">点击放大</span>
-            </div>
-            <div class="shot-body">
-              <span class="badge">活动全面</span>
-              <h3>渠道活动一屏收齐，时间窗一目了然</h3>
-              <p>可运行、已启用、最近成功与失败数量集中展示；每张卡片标注活动周期、手动/自动属性与明细入口。</p>
+              <h3>选好账号与任务，一次全部跑完</h3>
+              <p>支持多账号并行；领取过程中任务卡片进度逐张推进，进度条与状态色同步反映每一项结果。</p>
             </div>
           </article>
           <article class="shot-card">
             <div class="shot-frame" data-zoom="assets/feature-local.png">
-              <img src="assets/feature-local.png" alt="本地安全特写：登录态总览与只读探测说明" loading="lazy" width="1310" height="230">
+              <img src="assets/feature-local.png" alt="登录态总览界面示意：可整合大部分的登录态与只读探测说明" loading="lazy" width="1240" height="340">
               <span class="zoom-hint">点击放大</span>
             </div>
             <div class="shot-body">
               <span class="badge">本地安全</span>
               <h3>登录态只读探测，不改动会话</h3>
-              <p>各渠道登录状态集中呈现，检测只做只读校验；有失效项直接给出「去处理」入口，凭证始终留在本地。</p>
+              <p>可以整合大部分的登录态，状态集中呈现，检测只做只读校验；有失效项直接给出处理入口，凭证始终留在本地。</p>
+            </div>
+          </article>
+          <article class="shot-card">
+            <div class="shot-frame" data-zoom="assets/feature-activities.png">
+              <img src="assets/feature-activities.png" alt="任务列表界面示意：通用任务卡片、启用状态与运行统计" loading="lazy" width="1240" height="680">
+              <span class="zoom-hint">点击放大</span>
+            </div>
+            <div class="shot-body">
+              <span class="badge">一站整合</span>
+              <h3>日常任务一屏收齐，运行状态一目了然</h3>
+              <p>可运行、已启用、最近成功与失败数量集中展示；每张卡片标注周期、自动属性与明细入口，不必逐个翻找。</p>
             </div>
           </article>
           <article class="shot-card">
             <div class="shot-frame" data-zoom="assets/feature-records.png">
-              <img src="assets/feature-records.png" alt="运行记录特写：历史结果台账与任务明细入口" loading="lazy" width="1310" height="480">
+              <img src="assets/feature-records.png" alt="运行记录界面示意：历史结果台账与任务明细入口" loading="lazy" width="1240" height="620">
               <span class="zoom-hint">点击放大</span>
             </div>
             <div class="shot-body">
@@ -419,38 +420,54 @@
         <div class="section-head">
           <div class="kicker">License &amp; Pricing</div>
           <h2>商品与授权说明</h2>
-          <p>基础免费活动开箱即用；付费授权码开放更多活动包拉取权限，一次购买、自助激活。</p>
+          <p>基础免费活动开箱即用；付费授权提供月度、年度与永久三种规格，按需选择、一次购买、自助激活。</p>
         </div>
         <div class="pricing-grid">
           <article class="plan">
-            <span class="tag">基础版</span>
-            <h3>免费使用</h3>
-            <div class="price"><span class="currency">¥</span><span class="amount">0</span><span class="unit">/ 永久</span></div>
-            <p class="desc">内置免费活动开箱即用，适合日常领取蚊子腿奖励。</p>
+            <span class="tag">灵活体验</span>
+            <h3>月度激活码</h3>
+            <div class="price"><span class="currency">¥</span><span class="amount">3</span><span class="unit">/ 1 个月</span></div>
+            <p class="desc">按月开通完整活动包拉取权限，适合先体验或短期使用。</p>
             <ul>
-              <li>内置免费活动定义，无需激活码</li>
-              <li>多账号统一管理，登录态本地加密</li>
-              <li>客户端与活动包在线更新</li>
-              <li>Windows / macOS / Linux / Docker 全平台</li>
+              <li>有效期 1 个月，自首次激活起算</li>
+              <li>一枚激活码最多绑定 2 台设备</li>
+              <li>在线激活：客户端「维护」弹窗或 CLI 输入激活码</li>
+              <li>授权期内持续获取新增活动包与客户端更新</li>
+              <li>到期不影响已领取结果，仅停止拉取新活动</li>
             </ul>
-            <a class="btn btn-ghost" href="#download">下载客户端</a>
+            <a class="btn btn-ghost js-buy" href="#download" data-buy="month">购买激活码</a>
           </article>
           <article class="plan highlight">
-            <span class="tag">付费授权</span>
+            <span class="tag">推荐 · 更划算</span>
             <h3>年度激活码</h3>
-            <div class="price"><span class="currency">¥</span><span class="amount">69</span><span class="unit">/ 枚 · 12 个月</span></div>
-            <p class="desc">激活后享有额外活动包拉取权限，有效期 12 个月，以购买页实际标价为准。</p>
+            <div class="price"><span class="currency">¥</span><span class="amount">30</span><span class="unit">/ 1 年（12 个月）</span></div>
+            <p class="desc">一次开通 12 个月，折合每月约 ¥2.5，适合长期日常领取。</p>
             <ul>
               <li>有效期 12 个月，自首次激活起算</li>
               <li>一枚激活码最多绑定 2 台设备</li>
               <li>在线激活：客户端「维护」弹窗或 CLI 输入激活码</li>
               <li>授权期内持续获取新增活动包与客户端更新</li>
-              <li>授权到期不影响已领取活动，仅停止拉取新活动</li>
+              <li>到期不影响已领取结果，仅停止拉取新活动</li>
             </ul>
-            <a class="btn btn-primary js-buy" href="#download" data-buy>购买激活码</a>
+            <a class="btn btn-primary js-buy" href="#download" data-buy="year">购买激活码</a>
+          </article>
+          <article class="plan">
+            <span class="tag">一次买断</span>
+            <h3>永久激活码</h3>
+            <div class="price"><span class="currency">¥</span><span class="amount">499</span><span class="unit">/ 永久</span></div>
+            <p class="desc">一次购买长期有效，无需续费，适合长期固定使用。</p>
+            <ul>
+              <li>永久有效，无到期时间</li>
+              <li>一枚激活码最多绑定 2 台设备</li>
+              <li>在线激活：客户端「维护」弹窗或 CLI 输入激活码</li>
+              <li>持续获取新增活动包与客户端更新</li>
+              <li>长期保留已领取记录与运行台账</li>
+            </ul>
+            <a class="btn btn-ghost js-buy" href="#download" data-buy="forever">购买激活码</a>
           </article>
         </div>
         <div class="purchase-note">
+          <p><strong>规格说明：</strong>付费授权分为月度（1 个月）、年度（12 个月）、永久三种规格，有效期均自首次激活起算；一枚激活码最多绑定 2 台设备。</p>
           <p><strong>交付与激活：</strong>支付与自动发卡由爱发卡提供，付款后请在购买页「订单与取卡」凭取卡凭据获取激活码，再打开客户端「维护」弹窗输入激活码完成本机激活（或使用 <code>license-activate --code</code> 命令）。</p>
           <p><strong>售后与退款：</strong>激活码为软件授权凭证，付款后由商家通过原支付宝交易处理退款与售后；遇到问题可加用户群 QQ <strong>1109838425</strong> 联系群主。</p>
           <p><strong>商品性质说明：</strong>本商品仅为「阿拉德小管家」软件授权码，用于自动领取游戏官方公开活动权益；不售卖游戏账号、游戏币或点卡，不修改游戏客户端程序，不涉及代练或第三方外挂。</p>
@@ -501,11 +518,12 @@
 
   <script>
     (function () {
-      // 爱发卡商品上架后，把下方替换成实际商品短链接（如 https://www.ixifaka.com/... ）即可生效
-      var BUY_URL = "";
+      // 爱发卡各规格商品上架后，把对应短链接填入下方即可生效（month=月度 / year=年度 / forever=永久）
+      var BUY_URLS = { month: "", year: "", forever: "" };
       document.querySelectorAll('[data-buy]').forEach(function (a) {
-        if (BUY_URL) {
-          a.href = BUY_URL;
+        var url = BUY_URLS[a.getAttribute('data-buy')] || "";
+        if (url) {
+          a.href = url;
           a.target = '_blank';
           a.rel = 'noopener';
         } else {
