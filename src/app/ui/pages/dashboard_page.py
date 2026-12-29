@@ -27,7 +27,7 @@ _STATUS_TAG = {
     "skipped": ("⏭ 跳过", "ah-badge-warning"),
     "failed": ("❌ 失败", "ah-badge-negative"),
     "running": ("⏳ 执行中", "ah-badge-info"),
-    "blocked": ("🔒 未登录", "ah-badge-warning"),
+    "blocked": ("⚠️ 警告", "ah-badge-caution"),
 }
 _STATUS_LOG_CLS = {
     "success": "ah-log-ok",
@@ -44,16 +44,16 @@ _RUN_STATE_CLS = {
     "skipped": "is-skipped",
     "failed": "is-failed",
     "error": "is-failed",
-    "blocked": "is-skipped",
+    "blocked": "is-warning",
     "stopped": "is-skipped",
 }
 _RUN_STATE_TAG = {
     "running": ("⏳ 领取中", "ah-badge-info"),
-    "success": ("✅ 已完成", "ah-badge-positive"),
-    "skipped": ("⏭ 已跳过", "ah-badge-warning"),
+    "success": ("✅ 成功", "ah-badge-positive"),
+    "skipped": ("⏭ 跳过", "ah-badge-warning"),
     "failed": ("❌ 失败", "ah-badge-negative"),
     "error": ("❌ 失败", "ah-badge-negative"),
-    "blocked": ("🔒 未登录", "ah-badge-warning"),
+    "blocked": ("⚠️ 警告", "ah-badge-caution"),
     "stopped": ("⏹ 已中止", "ah-badge-warning"),
 }
 _SETTLED_RUN_STATUSES = frozenset({"success", "skipped", "failed", "error", "blocked", "stopped"})
@@ -79,8 +79,8 @@ def should_blur_card(status: str, *, active: bool, in_batch: bool) -> bool:
 def batch_tally(
     run_state: dict[str, dict[str, Any]], codes: list[str]
 ) -> dict[str, int]:
-    """统计本轮所有「账号 × 活动」的执行结果：成功 / 跳过 / 失败。"""
-    counts = {"success": 0, "skipped": 0, "failed": 0}
+    """统计本轮所有「账号 × 活动」的执行结果：成功 / 跳过 / 警告 / 失败。"""
+    counts = {"success": 0, "skipped": 0, "warning": 0, "failed": 0}
     for code in codes:
         runs = (run_state.get(code) or {}).get("runs") or []
         for item in runs:
@@ -89,16 +89,19 @@ def batch_tally(
                 counts["success"] += 1
             elif status == "skipped":
                 counts["skipped"] += 1
+            elif status == "blocked":
+                counts["warning"] += 1
             else:
                 counts["failed"] += 1
     return counts
 
 
 def batch_result_text(counts: dict[str, int]) -> str:
-    """完成弹窗下方统计行：成功 X · 跳过 Y · 失败 Z。"""
+    """完成弹窗下方统计行：成功 X · 跳过 Y · 警告 Z · 失败 W。"""
     return (
         f"成功 {int(counts.get('success', 0))} · "
         f"跳过 {int(counts.get('skipped', 0))} · "
+        f"警告 {int(counts.get('warning', 0))} · "
         f"失败 {int(counts.get('failed', 0))}"
     )
 
@@ -217,9 +220,12 @@ def task_result_summary(status: str, message: str, steps: list[dict[str, Any]]) 
         return head.strip()
     visible = user_visible_steps(steps)
     if not visible:
-        return {"success": "领取完成", "failed": "领取失败", "skipped": "已跳过"}.get(
-            status, "执行完成"
-        )
+        return {
+            "success": "领取完成",
+            "failed": "领取失败",
+            "skipped": "无可领取（跳过）",
+            "blocked": "登录态失效（警告）",
+        }.get(status, "执行完成")
     return "；".join(str(s.get("detail", "")).strip() for s in visible[:3])
 
 
@@ -790,12 +796,16 @@ def render(settings: Settings) -> None:
 
         enabled_n = sum(1 for v in checked_map.values() if v)
         ok_n = sum(1 for c in active if c.last_status == "success")
+        skip_n = sum(1 for c in active if c.last_status == "skipped")
+        warn_n = sum(1 for c in active if c.last_status == "blocked")
         fail_n = sum(1 for c in active if c.last_status == "failed")
         with stats_row:
             for value, label, cls in (
                 (len(active), "可运行活动", "ah-stat-primary"),
                 (enabled_n, "已启用", "ah-stat-positive"),
                 (ok_n, "最近成功", "ah-stat-positive"),
+                (skip_n, "最近跳过", "ah-stat-warning"),
+                (warn_n, "最近警告", "ah-stat-warning"),
                 (fail_n, "最近失败", "ah-stat-negative"),
                 (len(archived), "已归档", "ah-stat-primary"),
             ):

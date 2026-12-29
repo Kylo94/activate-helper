@@ -32,6 +32,7 @@ STATUS_RUNNING = "running"
 STATUS_SUCCESS = "success"
 STATUS_SKIPPED = "skipped"  # 已领取 / 条件未达 / 未绑定角色 / 窗口外等可预期跳过
 STATUS_FAILED = "failed"
+STATUS_BLOCKED = "blocked"  # 警告：登录态失效，需要重新登录/导入对应登录态
 
 # 这些分类表示"业务上没领到，但不是故障"，落库为 skipped 而非 failed
 _SKIP_KINDS = frozenset({ErrorKind.ALREADY_DONE, ErrorKind.NOT_ELIGIBLE})
@@ -50,11 +51,19 @@ def _is_skip_category(category: str) -> bool:
 
 
 def _result_status(result: ActivityResult) -> str:
-    """把活动执行结果映射为运行记录状态。"""
+    """把活动执行结果映射为运行记录状态。
+
+    - 成功：本次有实际领取/完成任务；
+    - 跳过：流程正常但没有可领取奖励（已领取/条件不满足/未组队/资格不足等）；
+    - 警告（blocked）：登录态失效；
+    - 失败：能领但领取失败（在线时长不足/风控/服务异常等）。
+    """
     if result.success:
         return STATUS_SKIPPED if result.skipped else STATUS_SUCCESS
     if _is_skip_category(result.category):
         return STATUS_SKIPPED
+    if result.category == ErrorKind.LOGIN_INVALID.value:
+        return STATUS_BLOCKED
     return STATUS_FAILED
 
 
@@ -525,9 +534,12 @@ def run_activity_for_account(
                             ctx.credentials.update(updated)
                             retry_notes.append(f"助手登录态失效，{detail}，自动重试")
                             continue
-                    record.status = (
-                        STATUS_SKIPPED if exc.kind in _SKIP_KINDS else STATUS_FAILED
-                    )
+                    if exc.kind == ErrorKind.LOGIN_INVALID:
+                        record.status = STATUS_BLOCKED
+                    elif exc.kind in _SKIP_KINDS:
+                        record.status = STATUS_SKIPPED
+                    else:
+                        record.status = STATUS_FAILED
                     record.category = exc.kind.value
                     # 保留错误自带的步骤详情，再把重试记录附在后面
                     record.message = _compose_message(str(exc), exc.details + retry_notes)

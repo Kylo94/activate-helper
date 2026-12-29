@@ -35,6 +35,7 @@ _CSS = """
   --ah-positive: #16A34A;
   --ah-negative: #EF4444;
   --ah-warning: #F59E0B;
+  --ah-caution: #EA580C;
   --ah-info: #3B82F6;
   --ah-bg: #F5F7FB;
   --ah-surface: #FFFFFF;
@@ -56,6 +57,7 @@ body.body--dark, body.nicegui-dark-mode, .nicegui-dark-mode {
   --ah-positive: #4ADE80;
   --ah-negative: #F87171;
   --ah-warning: #FBBF24;
+  --ah-caution: #FB923C;
   --ah-info: #60A5FA;
   --ah-bg: #0E1120;
   --ah-surface: #191E33;
@@ -183,6 +185,11 @@ body {
 .ah-badge-positive { background: rgba(22,163,74,.13); color: var(--ah-positive); border-color: transparent; }
 .ah-badge-negative { background: rgba(239,68,68,.13); color: var(--ah-negative); border-color: transparent; }
 .ah-badge-warning { background: rgba(245,158,11,.15); color: var(--ah-warning); border-color: transparent; }
+.ah-badge-caution {
+  background: color-mix(in srgb, var(--ah-caution) 16%, transparent);
+  color: var(--ah-caution);
+  border-color: transparent;
+}
 .ah-badge-info { background: rgba(59,130,246,.13); color: var(--ah-info); border-color: transparent; }
 
 /* 工作台活动抽屉：卡片默认收起，标题给出概况，展开才占页面高度 */
@@ -226,6 +233,7 @@ body {
 }
 .ah-activity-card.is-success { border-left-color: var(--ah-positive); }
 .ah-activity-card.is-skipped { border-left-color: var(--ah-warning); }
+.ah-activity-card.is-warning { border-left-color: var(--ah-caution); }
 .ah-activity-card.is-failed  { border-left-color: var(--ah-negative); }
 .ah-activity-card.is-off     { border-left-color: var(--ah-text-dim); }
 .ah-activity-card.is-running {
@@ -258,10 +266,10 @@ body {
 .ah-card-run[data-status="success"] .ah-card-bar > div { background: var(--ah-positive); }
 .ah-card-run[data-status="skipped"] .ah-card-fill,
 .ah-card-run[data-status="skipped"] .ah-card-bar > div,
-.ah-card-run[data-status="blocked"] .ah-card-fill,
-.ah-card-run[data-status="blocked"] .ah-card-bar > div,
 .ah-card-run[data-status="stopped"] .ah-card-fill,
 .ah-card-run[data-status="stopped"] .ah-card-bar > div { background: var(--ah-warning); }
+.ah-card-run[data-status="blocked"] .ah-card-fill,
+.ah-card-run[data-status="blocked"] .ah-card-bar > div { background: var(--ah-caution); }
 .ah-card-run[data-status="failed"] .ah-card-fill,
 .ah-card-run[data-status="failed"] .ah-card-bar > div,
 .ah-card-run[data-status="error"] .ah-card-fill,

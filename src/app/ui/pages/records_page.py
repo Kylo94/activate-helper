@@ -83,10 +83,18 @@ def render(settings: Settings) -> None:
         ).classes("w-44")
         ui.label("状态").classes("text-caption ah-muted")
         ui.select(
-            ["全部", "success", "skipped", "failed", "running", "blocked"],
+            {
+                "全部": "全部状态",
+                "success": "✅ 成功",
+                "skipped": "⏭ 跳过",
+                "blocked": "⚠️ 警告",
+                "failed": "❌ 失败",
+                "error": "❌ 异常",
+                "running": "⏳ 执行中",
+            },
             value="全部",
             on_change=lambda e: on_status_change(e),
-        ).classes("w-28")
+        ).classes("w-32")
         ui.button(icon="refresh", on_click=lambda: refresh()).classes("ah-btn").props(
             "flat dense"
         ).tooltip("刷新")
@@ -151,11 +159,12 @@ def render(settings: Settings) -> None:
             :class="{
               'ah-badge-positive': props.value === 'success',
               'ah-badge-negative': props.value === 'failed' || props.value === 'error',
-              'ah-badge-warning': props.value === 'blocked' || props.value === 'skipped',
+              'ah-badge-warning': props.value === 'skipped',
+              'ah-badge-caution': props.value === 'blocked',
               'ah-badge-info': props.value === 'running',
             }">
             {{ ({success:'✅ 成功', skipped:'⏭ 跳过', failed:'❌ 失败', running:'⏳ 执行中',
-                blocked:'🔒 未登录', error:'⚠️ 异常'})[props.value] || props.value }}
+                blocked:'⚠️ 警告', error:'❌ 异常'})[props.value] || props.value }}
           </span>
         </q-td>
         """,

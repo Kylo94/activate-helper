@@ -617,3 +617,47 @@ def test_run_activity_for_account_forwards_session_result(
     )
     assert record.status == "success"
     assert seen == [""]
+
+
+def test_result_status_maps_login_invalid_to_blocked() -> None:
+    """结果状态：登录失效→警告(blocked)，条件不满足→跳过，业务失败→失败。"""
+    from app.runner import _result_status
+
+    assert _result_status(ActivityResult(True, "ok")) == "success"
+    assert _result_status(ActivityResult(True, "ok", skipped=True)) == "skipped"
+    assert (
+        _result_status(
+            ActivityResult(False, "条件不足", category=ErrorKind.NOT_ELIGIBLE.value)
+        )
+        == "skipped"
+    )
+    assert (
+        _result_status(
+            ActivityResult(False, "登录失效", category=ErrorKind.LOGIN_INVALID.value)
+        )
+        == "blocked"
+    )
+    assert (
+        _result_status(ActivityResult(False, "失败", category=ErrorKind.SERVER.value))
+        == "failed"
+    )
+
+
+def test_login_invalid_activity_error_is_warning_not_failure(
+    seeded: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """执行中遇到登录态失效 → 警告(blocked)，不再记成红色失败。"""
+
+    class _LoginExpiredActivity(Activity):
+        code = "fake_login_expired"
+        name = "登录失效活动"
+
+        def run(self, ctx: ActivityContext) -> ActivityResult:
+            raise ActivityError(
+                "登录态失效", kind=ErrorKind.LOGIN_INVALID, details=["查询状态"]
+            )
+
+    monkeypatch.setitem(_REGISTRY, _LoginExpiredActivity.code, _LoginExpiredActivity)
+    record = _run(seeded, _LoginExpiredActivity.code)
+    assert record.status == "blocked"
+    assert record.category == "login_invalid"

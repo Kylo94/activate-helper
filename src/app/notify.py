@@ -55,8 +55,9 @@ def build_summary(items: list[NotifyItem]) -> tuple[str, str]:
     """返回 (标题, 正文)。正文为各平台通用的 markdown/纯文本。"""
     ok = sum(1 for i in items if i.status == "success")
     skip = sum(1 for i in items if i.status == "skipped")
-    fail = sum(1 for i in items if i.status in ("failed", "error", "blocked"))
-    title = f"DNF 领取：成功 {ok} / 跳过 {skip} / 失败 {fail}"
+    warn = sum(1 for i in items if i.status == "blocked")
+    fail = sum(1 for i in items if i.status in ("failed", "error"))
+    title = f"DNF 领取：成功 {ok} / 跳过 {skip} / 警告 {warn} / 失败 {fail}"
     lines = [title]
     for item in items:
         icon = {
@@ -64,7 +65,7 @@ def build_summary(items: list[NotifyItem]) -> tuple[str, str]:
             "skipped": "⏭",
             "failed": "❌",
             "error": "⚠️",
-            "blocked": "🔒",
+            "blocked": "⚠️",
             "stopped": "⏹",
         }.get(item.status, "•")
         msg = item.message.replace("\n", " ")[:120]

@@ -565,7 +565,7 @@ def test_run_batch_single_worker_keeps_original_order(monkeypatch) -> None:
 def test_status_icon_mapping_includes_blocked() -> None:
     from app.ui import services
 
-    assert services._STATUS_ICON["blocked"] == "🔒"
+    assert services._STATUS_ICON["blocked"] == "⚠️"
 
 
 def test_activity_name_mapping() -> None:

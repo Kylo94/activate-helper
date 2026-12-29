@@ -84,7 +84,8 @@ def test_task_summary_prefers_task_message_then_steps() -> None:
     assert task_result_summary("success", "领取成功｜细节A；细节B", steps) == "领取成功"
     assert task_result_summary("success", "", steps) == "领到 3 个道具"
     assert task_result_summary("failed", "", []) == "领取失败"
-    assert task_result_summary("skipped", "", []) == "已跳过"
+    assert task_result_summary("skipped", "", []) == "无可领取（跳过）"
+    assert task_result_summary("blocked", "", []) == "登录态失效（警告）"
 
 
 def test_task_card_owns_its_detail_and_has_no_loose_view_button() -> None:

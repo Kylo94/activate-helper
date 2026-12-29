@@ -74,13 +74,14 @@ class ConfiguredHttpActivity(Activity):
         required = config.get("required_credentials") or []
         missing = [key for key in required if not ctx.credentials.get(key)]
         if missing:
-            return ActivityResult(
-                True,
+            return ActivityResult.skip(
                 f"未配置扩展凭证 {', '.join(missing)}，请用 credential-set 导入后重试",
                 details=details,
             )
 
         variables = context_variables(ctx, ctx.device_id or "http-activity")
+        trace: list[dict[str, Any]] = []
+        variables[engine._ACTION_TRACE_KEY] = trace
         # 配置声明的专属设置（settings_schema）按「已保存值或默认值」注入；步骤里
         # 直接用 {activity_extra.<key>} 读取，缺省即按声明的默认行为执行。
         variables.update(
@@ -128,8 +129,8 @@ class ConfiguredHttpActivity(Activity):
                 if optional_role:
                     details.append("未导入 QC 登录态，按活动页默认角色继续")
                 else:
-                    return ActivityResult(
-                        True, "未导入 QC 登录态，无法读取道聚城绑定角色", details=details
+                    return ActivityResult.skip(
+                        "未导入 QC 登录态，无法读取道聚城绑定角色", details=details
                     )
             else:
                 # RoleBindingService 需要 IdeClient.bind_config，这里只借 resolve_role
@@ -156,8 +157,8 @@ class ConfiguredHttpActivity(Activity):
                     if not optional_role and (
                         "绑定大区" in str(exc) or "绑定角色" in str(exc)
                     ):
-                        return ActivityResult(
-                            True, "道聚城未绑定 DNF 角色，跳过活动", details=details
+                        return ActivityResult.skip(
+                            "道聚城未绑定 DNF 角色，跳过活动", details=details
                         )
                     details.append(f"道聚城角色解析失败，按默认角色继续（{exc}）")
                 if role is None:
@@ -225,7 +226,12 @@ class ConfiguredHttpActivity(Activity):
             if browser_transport is not None:
                 browser_transport.close()
 
-        return ActivityResult(True, f"{self.name}执行完成", details=details)
+        return engine.finish_activity_result(
+            self.name,
+            details,
+            trace,
+            declared_reward_action=engine._declares_reward_action(config.get("steps")),
+        )
 
 
 def register_configured_http_activities() -> None:

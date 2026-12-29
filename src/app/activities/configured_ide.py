@@ -224,6 +224,143 @@ def _emit_step(
         on_step(label, status, detail)
 
 
+# 动作轨迹（活动结束时判断本次是否真的领到/完成了任务）：
+# 只有动作步骤（op / write=true 的 query / 浏览器写动作）的终态会记入轨迹。
+_ACTION_TRACE_KEY = "__action_trace__"
+
+# 准备性动作：绑定角色、获取凭证、组队、记录浏览等，做完也不代表「本次有领取到奖励」；
+# 步骤可用 ``"reward": true/false`` 显式覆盖。
+_AUX_ACTION_WORDS = (
+    "绑定",
+    "获取",
+    "登录",
+    "换取",
+    "创建队伍",
+    "加入队伍",
+    "校验队伍",
+    "记录浏览",
+)
+# 明确带领取/任务语义的动词优先算成果动作（避免「领取首次登录礼包」「点亮任务-登录游戏」
+# 因含「登录」被误判为准备动作）。
+_REWARD_HINT_WORDS = (
+    "领取",
+    "兑换",
+    "抽奖",
+    "签到",
+    "参悟",
+    "投票",
+    "预约",
+    "订阅",
+    "运镖",
+    "点亮",
+    "任务",
+    "奖励",
+    "礼包",
+)
+
+
+def _is_action_step(step: dict[str, Any], kind: str) -> bool:
+    """步骤是否会产生写操作/领取动作（hidden 仅是不播报，仍是真实动作）。"""
+    if kind == "op":
+        return True
+    if kind == "query":
+        return step.get("write") is True
+    if kind == "browser":
+        action = str(step.get("action") or "").strip()
+        return action not in BROWSER_READONLY_ACTIONS
+    return False
+
+
+def _is_reward_action(step: dict[str, Any], label: str) -> bool:
+    """动作是否属于「领取/任务成果」，而不是绑定/获取凭证等准备动作。"""
+    override = step.get("reward")
+    if isinstance(override, bool):
+        return override
+    text = str(label or "")
+    if any(word in text for word in _REWARD_HINT_WORDS):
+        return True
+    return not any(word in text for word in _AUX_ACTION_WORDS)
+
+
+def _action_trace(variables: dict[str, Any]) -> list[dict[str, Any]]:
+    trace = variables.get(_ACTION_TRACE_KEY)
+    if not isinstance(trace, list):
+        trace = []
+        variables[_ACTION_TRACE_KEY] = trace
+    return trace
+
+
+def _track_action(
+    variables: dict[str, Any],
+    on_step: Callable[[str, str, str], None] | None,
+    step: dict[str, Any],
+    kind: str,
+    label: str,
+) -> Callable[[str, str, str], None] | None:
+    """包装 on_step：把动作步骤的终态记入 variables 动作轨迹。
+
+    活动结束时按轨迹判断「本次有没有实际领取到奖励/完成任务」：
+    只有准备动作成功（绑定/组队/获取凭证）或所有领取动作都跳过 → 记为跳过。
+    """
+    if not _is_action_step(step, kind):
+        return on_step
+    trace = _action_trace(variables)
+    reward = _is_reward_action(step, label)
+    base = on_step
+
+    def capture(step_label: str, status: str, detail: str = "") -> None:
+        if status in ("success", "skipped", "failed"):
+            trace.append(
+                {
+                    "label": step_label,
+                    "status": status,
+                    "detail": detail,
+                    "reward": reward,
+                }
+            )
+        if base:
+            base(step_label, status, detail)
+
+    return capture
+
+
+def _declares_reward_action(steps: list[dict[str, Any]] | None) -> bool:
+    """配置里是否声明了领取/任务成果型动作；纯查询活动不受跳过判定影响。"""
+    for step in steps or []:
+        if not isinstance(step, dict):
+            continue
+        kind = str(step.get("kind", "op"))
+        if _is_action_step(step, kind) and _is_reward_action(
+            step, str(step.get("label") or "")
+        ):
+            return True
+        for key in ("then", "else", "steps"):
+            nested = step.get(key)
+            if isinstance(nested, list) and _declares_reward_action(nested):
+                return True
+    return False
+
+
+def finish_activity_result(
+    name: str,
+    details: list[str],
+    trace: list[dict[str, Any]],
+    *,
+    declared_reward_action: bool,
+) -> ActivityResult:
+    """按动作轨迹给出最终结果：本次没领到/没完成任务 → 跳过而非成功。"""
+    if not declared_reward_action:
+        return ActivityResult(True, f"{name}执行完成", details=details)
+    if any(
+        str(item.get("status")) == "success" and item.get("reward")
+        for item in trace
+    ):
+        return ActivityResult(True, f"{name}执行完成", details=details)
+    return ActivityResult.skip(
+        f"{name}：本次没有可领取的奖励（已领取或条件未满足）", details=details
+    )
+
+
 # 纯内部步骤不占 UI 行：用户只关心「领到了什么 / 为什么没领到」。
 # 这些文案仍写进 details 摘要（RunRecord 用），只是不刷执行日志。
 _UI_NOISE_WORDS = ("条件成立", "条件不成立", "变量已更新")
@@ -573,6 +710,7 @@ def _execute_one_step(
     label = _render(step["label"], variables)
     kind = step.get("kind", "op")
     detail_start = len(details)
+    on_step = _track_action(variables, on_step, step, kind, label)
     if _user_visible(step) and kind != "emit":
         _emit_step(on_step, label, "running")
 
@@ -998,8 +1136,8 @@ class ConfiguredIdeActivity(Activity):
                 if optional:
                     details.append("未导入 QC 登录态，跳过自动绑定检查，继续活动")
                 else:
-                    return ActivityResult(
-                        True, "未导入 QC 登录态，无法自动绑定活动角色", details=details
+                    return ActivityResult.skip(
+                        "未导入 QC 登录态，无法自动绑定活动角色", details=details
                     )
             else:
                 try:
@@ -1017,8 +1155,8 @@ class ConfiguredIdeActivity(Activity):
                     if soft and optional:
                         details.append(f"自动绑定活动角色未完成，继续活动（{exc}）")
                     elif soft:
-                        return ActivityResult(
-                            True, "道聚城未绑定 DNF 角色，跳过活动", details=details
+                        return ActivityResult.skip(
+                            "道聚城未绑定 DNF 角色，跳过活动", details=details
                         )
                     else:
                         raise
@@ -1027,16 +1165,18 @@ class ConfiguredIdeActivity(Activity):
                         if optional:
                             details.append("道聚城未绑定 DNF 角色，按活动页绑定状态继续")
                         else:
-                            return ActivityResult(
-                                True, "道聚城未绑定 DNF 角色，跳过活动", details=details
+                            return ActivityResult.skip(
+                                "道聚城未绑定 DNF 角色，跳过活动", details=details
                             )
 
         windows = _active_windows(config, ctx.timezone)
         if not windows:
             return ActivityResult.skip("当前不在活动开放时间，跳过", details=details)
 
+        trace: list[dict[str, Any]] = []
         for window_vars in windows:
             variables: dict[str, Any] = dict(window_vars)
+            variables[_ACTION_TRACE_KEY] = trace
             # 活动专属参数（activity-extra 写入）以 activity_extra.<key> 存凭证，
             # 注入变量表后 JSON 步骤可用 {activity_extra.xxx} 读取；缺省键保留字面量，
             # 由 safe_int/json_get_default 等函数按默认值兜底，避免误启用功能。
@@ -1060,7 +1200,12 @@ class ConfiguredIdeActivity(Activity):
             except _SkipActivity as exc:
                 return ActivityResult.skip(str(exc), details=details)
 
-        return ActivityResult(True, f"{self.name}执行完成", details=details)
+        return finish_activity_result(
+            self.name,
+            details,
+            trace,
+            declared_reward_action=_declares_reward_action(config.get("steps")),
+        )
 
 
 def register_configured_activities() -> None:

@@ -21,7 +21,7 @@ _STATUS_BADGE = {
     "skipped": ("跳过", "ah-badge-warning"),
     "failed": ("失败", "ah-badge-negative"),
     "running": ("执行中", "ah-badge-info"),
-    "blocked": ("未登录", "ah-badge-warning"),
+    "blocked": ("警告", "ah-badge-caution"),
 }
 
 

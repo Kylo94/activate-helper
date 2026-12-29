@@ -426,6 +426,8 @@ def test_configured_xinyue_escort_no_team_reports_hint_not_crash(
     result = activity.run(ctx)  # type: ignore[arg-type]
 
     assert result.success is True
+    # 未组队且没有领到任何奖励：结果应判为「跳过」而不是「成功」
+    assert result.skipped is True
     details = "；".join(result.details)
     assert "JSONDecodeError" not in details
     assert "当前未组队" in details

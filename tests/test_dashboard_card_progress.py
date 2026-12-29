@@ -90,6 +90,9 @@ def test_theme_styles_card_progress_and_status_colors() -> None:
         ".ah-activity-settings",
         ".ah-result-stats",
         ".ah-channel-badge.is-optional",
+        ".ah-badge-caution",
+        ".ah-activity-card.is-warning",
+        "--ah-caution",
     ):
         assert cls in theme._CSS, cls
 
@@ -113,16 +116,28 @@ def test_batch_blur_only_marks_unclaimed_cards_waiting() -> None:
     assert "waiting=blurred" in src
 
 
+def test_status_badges_separate_warning_from_skip_and_failure() -> None:
+    """登录失效显示橙色警告，与跳过（黄）和失败（红）区分。"""
+    assert dashboard_page._STATUS_TAG["blocked"] == ("⚠️ 警告", "ah-badge-caution")
+    assert dashboard_page._RUN_STATE_TAG["blocked"] == ("⚠️ 警告", "ah-badge-caution")
+    assert dashboard_page._RUN_STATE_CLS["blocked"] == "is-warning"
+    assert dashboard_page._STATUS_TAG["skipped"][1] == "ah-badge-warning"
+    assert dashboard_page._STATUS_TAG["failed"][1] == "ah-badge-negative"
+
+
 def test_batch_tally_and_completion_dialog() -> None:
-    """所有活动跑完后弹出「所有都已经完成」，下方统计成功/跳过/失败。"""
+    """所有活动跑完后弹出「所有都已经完成」，下方统计成功/跳过/警告/失败。"""
     run_state = {
         "a": {"runs": [{"status": "success"}, {"status": "success"}]},
         "b": {"runs": [{"status": "skipped"}]},
         "c": {"runs": [{"status": "failed"}, {"status": "blocked"}]},
     }
     counts = dashboard_page.batch_tally(run_state, ["a", "b", "c"])
-    assert counts == {"success": 2, "skipped": 1, "failed": 2}
-    assert dashboard_page.batch_result_text(counts) == "成功 2 · 跳过 1 · 失败 2"
+    assert counts == {"success": 2, "skipped": 1, "warning": 1, "failed": 1}
+    assert (
+        dashboard_page.batch_result_text(counts)
+        == "成功 2 · 跳过 1 · 警告 1 · 失败 1"
+    )
     src = Path(dashboard_page.__file__).read_text(encoding="utf-8")
     assert "所有都已经完成" in src
     assert "show_batch_result(batch_tally(run_state, selected))" in src

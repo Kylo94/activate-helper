@@ -80,7 +80,7 @@ _STATUS_ICON = {
     "success": "✅",
     "failed": "❌",
     "running": "⏳",
-    "blocked": "🔒",  # 登录态预检未通过，未执行
+    "blocked": "⚠️",  # 警告：登录态失效（预检未通过或执行中失效）
     "error": "⚠️",
     "stopped": "⏹",
 }
@@ -768,7 +768,8 @@ def activity_cards_merged(
     - 元数据（名称/说明/窗口/归档/tier）取第一个账号的口径——这些与账号无关；
     - ``enabled`` 取「任一账号启用」：一次勾选对所有运行账号生效；
     - 状态聚合为 ``last_status`` + ``run_summary``：全成功=success，有失败=failed，
-      只要有账号跑过且未全失败就标记参与过，明细金额不在卡片层展开。
+      有登录态警告（blocked）优先于普通结果，其余有成功显示成功、全跳过显示跳过；
+      明细金额不在卡片层展开。
     """
     if not account_ids:
         return []
@@ -792,20 +793,29 @@ def activity_cards_merged(
             last_status = "success"
         elif any(s == "failed" for s in statuses):
             last_status = "failed"
+        elif any(s == "blocked" for s in statuses):
+            last_status = "blocked"
+        elif any(s == "success" for s in statuses):
+            last_status = "success"
+        elif any(s == "skipped" for s in statuses):
+            last_status = "skipped"
         elif statuses:
             last_status = statuses[0]
         else:
             last_status = ""
         ok = sum(1 for s in statuses if s == "success")
-        failed = sum(1 for s in statuses if s == "failed")
         skipped = sum(1 for s in statuses if s == "skipped")
+        warned = sum(1 for s in statuses if s == "blocked")
+        failed = sum(1 for s in statuses if s == "failed")
         parts = []
         if ok:
             parts.append(f"成功 {ok}")
-        if failed:
-            parts.append(f"失败 {failed}")
         if skipped:
             parts.append(f"跳过 {skipped}")
+        if warned:
+            parts.append(f"警告 {warned}")
+        if failed:
+            parts.append(f"失败 {failed}")
         run_summary = " · ".join(parts) if len(items) > 1 else ""
         merged.append(
             ActivityCard(
@@ -1070,7 +1080,7 @@ def run_batch(
                 RunEvent(
                     account_name,
                     "全部活动",
-                    "🔒",
+                    "⚠️",
                     "blocked",
                     reason,
                     "0.0s",
@@ -1095,7 +1105,7 @@ def run_batch(
                     RunEvent(
                         account_name,
                         code,
-                        "🔒",
+                        "⚠️",
                         "blocked",
                         reason,
                         "0.0s",

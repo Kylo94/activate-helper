@@ -38,11 +38,16 @@ def test_build_summary_counts() -> None:
         NotifyItem("小号", "心悦", "blocked", "登录失效"),
     ]
     title, text = build_summary(items)
-    assert "成功 1" in title and "跳过 1" in title and "失败 2" in title
+    assert (
+        "成功 1" in title
+        and "跳过 1" in title
+        and "警告 1" in title
+        and "失败 1" in title
+    )
     assert "✅ 大号 · 签到" in text
     assert "⏭ 大号 · 编年史：已领取" in text
     assert "❌ 小号 · 小酱油：风控" in text
-    assert "🔒 小号 · 心悦" in text
+    assert "⚠️ 小号 · 心悦" in text
 
 
 @dataclass
