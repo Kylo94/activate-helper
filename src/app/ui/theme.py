@@ -154,10 +154,11 @@ body {
 /* 通用设置弹窗：多选排序（拖动左侧手柄调整兑换优先级） */
 .ah-sort-list {
   display: flex; flex-direction: column; gap: 4px;
-  max-height: 260px; overflow-y: auto; overflow-x: hidden; padding-right: 4px;
+  flex: none;
+  max-height: min(52vh, 420px); overflow-y: auto; overflow-x: hidden; padding-right: 4px;
 }
 .ah-sort-item {
-  display: flex; align-items: flex-start; gap: 2px; width: 100%;
+  display: flex; align-items: flex-start; gap: 2px; width: 100%; flex: none;
   border: 1px solid transparent; border-radius: 10px; padding: 2px 4px;
   background: var(--ah-surface-2);
   transition: background .15s ease, border-color .15s ease;

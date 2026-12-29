@@ -97,6 +97,28 @@ def test_chronicle_rank_task_uses_app_view_049() -> None:
         assert dead not in steps
 
 
+def test_chronicle_lottery_reads_gift_name_and_emits_result() -> None:
+    """编年史碎片抽奖：中奖名取响应顶层 giftName，并在运行日志输出抽奖结论。"""
+    config = _builtin_defs()["dnf_chronicle"]
+    branch = next(
+        step
+        for step in config["steps"]
+        if isinstance(step, dict)
+        and step.get("kind") == "branch"
+        and step.get("label") == "碎片抽奖"
+    )
+    repeat = next(
+        step for step in branch["then"] if step.get("kind") == "repeat"
+    )
+    query = repeat["steps"][0]
+    assert query["extract"]["prize_name"]["path"] == "giftName"
+    assert "lottery_prize_items" in json.dumps(repeat, ensure_ascii=False)
+    emit = next(step for step in branch["then"] if step.get("kind") == "emit")
+    assert emit.get("details_only") is not True
+    assert emit["detail"] == "{lottery_result_text}"
+    assert emit["status"] == "{lottery_status}"
+
+
 def test_bind_phone_settings_schema_drives_generic_dialog() -> None:
     config = _builtin_defs()["dnf_bind_phone"]
     schema = {item["key"]: item for item in config["settings_schema"]}

@@ -470,14 +470,38 @@ def open_activity_settings_dialog(
                 account_options, value=account_id, label="配置账号",
                 on_change=switch_account,
             ).classes("w-full")
-        if meta["description"]:
-            ui.label(meta["description"]).classes("ah-muted text-caption q-mb-md")
-
         # 控件注册表：field key → 读值/写值/启用函数
         getters: dict[str, Callable[[], Any]] = {}
         enablers: dict[str, Callable[[bool], None]] = {}
         text_widgets: dict[str, Any] = {}
         change_widgets: list[Any] = []
+
+        def bind_local_partners() -> None:
+            from app.services import chronicle_partner
+
+            pairs, written = chronicle_partner.bind_local_partners(
+                settings, apply=True
+            )
+            if not pairs:
+                ui.notify(
+                    "本机没有两个及以上导入助手 userId 的账号，无法自动互绑",
+                    type="warning",
+                )
+                return
+            widget = text_widgets.get("partner_user_id")
+            if widget is not None:
+                status = {
+                    item.account_id: item
+                    for item in chronicle_partner.chronicle_partner_status(settings)
+                }
+                current = status.get(account_id)
+                if current is not None:
+                    widget.set_value(current.partner_user_id)
+            ui.notify(
+                f"已互绑 {len(pairs)} 对本地账号（写入 {written} 条）",
+                type="positive",
+            )
+
         with ui.column().classes("w-full gap-2").style(
             "flex:1 1 auto; min-height:0; overflow-y:auto; padding-right:4px"
         ):
@@ -581,9 +605,26 @@ def open_activity_settings_dialog(
                     getters[key], enablers[key] = _bind_number(number_widget)
                     change_widgets.append(number_widget)
                 else:  # text
-                    input_widget = ui.input(label, value=str(values[key])).classes(
-                        "w-full"
-                    )
+                    if code == "dnf_chronicle" and key == "partner_user_id":
+                        with ui.row().classes(
+                            "w-full items-end gap-2 no-wrap"
+                        ):
+                            input_widget = ui.input(
+                                label,
+                                value=str(values[key]),
+                                placeholder="对方助手 userId",
+                            ).classes("col-grow")
+                            ui.button(
+                                "本地账号互绑搭档",
+                                icon="link",
+                                on_click=bind_local_partners,
+                            ).classes("ah-btn").props(
+                                "outline color=primary"
+                            ).tooltip("两两互填对方 userId")
+                    else:
+                        input_widget = ui.input(
+                            label, value=str(values[key])
+                        ).classes("w-full")
                     getters[key], enablers[key] = _bind_text(input_widget)
                     text_widgets[key] = input_widget
                     change_widgets.append(input_widget)
@@ -628,42 +669,6 @@ def open_activity_settings_dialog(
                     on_saved()
             except Exception as exc:  # noqa: BLE001
                 ui.notify(f"保存失败：{exc}", type="negative")
-
-        if code == "dnf_chronicle" and "partner_user_id" in getters:
-            def bind_local_partners() -> None:
-                from app.services import chronicle_partner
-
-                pairs, written = chronicle_partner.bind_local_partners(
-                    settings, apply=True
-                )
-                if not pairs:
-                    ui.notify(
-                        "本机没有两个及以上导入助手 userId 的账号，无法自动互绑",
-                        type="warning",
-                    )
-                    return
-                widget = text_widgets.get("partner_user_id")
-                if widget is not None:
-                    status = {
-                        item.account_id: item
-                        for item in chronicle_partner.chronicle_partner_status(settings)
-                    }
-                    current = status.get(account_id)
-                    if current is not None:
-                        widget.set_value(current.partner_user_id)
-                ui.notify(
-                    f"已互绑 {len(pairs)} 对本地账号（写入 {written} 条）",
-                    type="positive",
-                )
-
-            ui.button(
-                "本地双账号互绑搭档",
-                icon="link",
-                on_click=bind_local_partners,
-            ).classes("ah-btn").props("outline color=primary size=sm")
-            ui.label(
-                "两两互填对方 userId"
-            ).classes("ah-muted text-caption")
 
         with ui.row().classes("w-full justify-end q-mt-md gap-2").style(
             "flex:0 0 auto"

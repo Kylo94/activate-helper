@@ -22,7 +22,7 @@
       "type": "text",
       "label": "固定搭档 userId",
       "default": "",
-      "hint": "填对方助手 userId，留空不绑定"
+      "hint": ""
     },
     {
       "key": "exchange_mode",
@@ -108,7 +108,7 @@
       "type": "switch",
       "label": "启用碎片抽奖（10 碎片/次，最多 50 次）",
       "default": false,
-      "hint": "按碎片余额自动抽奖"
+      "hint": ""
     }
   ],
   "settings_meta": {
@@ -7712,7 +7712,8 @@
               ]
             },
             "lottery_drawn": 0,
-            "lottery_wins": 0
+            "lottery_wins": 0,
+            "lottery_prize_items": []
           },
           "hidden": true
         },
@@ -7730,14 +7731,9 @@
               "hidden": true,
               "write": true,
               "extract": {
-                "prize_id": {
-                  "path": "data.iPackageId",
-                  "type": "any",
-                  "default": "0"
-                },
                 "prize_name": {
-                  "path": "data.sPackageName",
-                  "type": "any",
+                  "path": "giftName",
+                  "type": "str",
                   "default": ""
                 }
               },
@@ -7762,7 +7758,7 @@
                             {
                               "func": "len",
                               "args": [
-                                "{prize_id}"
+                                "{prize_name}"
                               ]
                             },
                             {
@@ -7771,8 +7767,44 @@
                                 {
                                   "func": "equals",
                                   "args": [
-                                    "{prize_id}",
+                                    "{prize_name}",
                                     "0"
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "func": "not_",
+                              "args": [
+                                {
+                                  "func": "equals",
+                                  "args": [
+                                    "{prize_name}",
+                                    "谢谢参与"
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "func": "not_",
+                              "args": [
+                                {
+                                  "func": "equals",
+                                  "args": [
+                                    "{prize_name}",
+                                    "未中奖"
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "func": "not_",
+                              "args": [
+                                {
+                                  "func": "equals",
+                                  "args": [
+                                    "{prize_name}",
+                                    "None"
                                   ]
                                 }
                               ]
@@ -7790,15 +7822,124 @@
                 "失败"
               ],
               "delay": 1.0
+            },
+            {
+              "kind": "set",
+              "label": "记录抽奖奖品",
+              "hidden": true,
+              "when": [
+                {
+                  "var": "prize_name",
+                  "op": "exists"
+                },
+                {
+                  "var": "prize_name",
+                  "op": "ne",
+                  "value": "0"
+                },
+                {
+                  "var": "prize_name",
+                  "op": "ne",
+                  "value": "谢谢参与"
+                },
+                {
+                  "var": "prize_name",
+                  "op": "ne",
+                  "value": "未中奖"
+                },
+                {
+                  "var": "prize_name",
+                  "op": "ne",
+                  "value": "None"
+                }
+              ],
+              "set": {
+                "lottery_prize_items": {
+                  "func": "list_append",
+                  "args": [
+                    "{lottery_prize_items}",
+                    "{prize_name}"
+                  ]
+                }
+              }
             }
           ]
         },
         {
+          "kind": "set",
+          "label": "汇总抽奖结果",
+          "hidden": true,
+          "set": {
+            "lottery_prize_text": {
+              "func": "if_else",
+              "args": [
+                {
+                  "func": "len",
+                  "args": [
+                    "{lottery_prize_items}"
+                  ]
+                },
+                {
+                  "func": "concat",
+                  "args": [
+                    "：",
+                    {
+                      "func": "join_text",
+                      "args": [
+                        "、",
+                        "{lottery_prize_items}"
+                      ]
+                    }
+                  ]
+                },
+                ""
+              ]
+            },
+            "lottery_status": {
+              "func": "if_else",
+              "args": [
+                {
+                  "func": "gt",
+                  "args": [
+                    "{lottery_drawn}",
+                    0
+                  ]
+                },
+                "success",
+                "skipped"
+              ]
+            },
+            "lottery_result_text": {
+              "func": "if_else",
+              "args": [
+                {
+                  "func": "gt",
+                  "args": [
+                    "{lottery_drawn}",
+                    0
+                  ]
+                },
+                {
+                  "func": "concat",
+                  "args": [
+                    "碎片抽奖 ",
+                    "{lottery_drawn}",
+                    " 次，中奖 ",
+                    "{lottery_wins}",
+                    " 次",
+                    "{lottery_prize_text}"
+                  ]
+                },
+                "碎片不足，未抽奖"
+              ]
+            }
+          }
+        },
+        {
           "kind": "emit",
           "label": "碎片抽奖",
-          "detail": "碎片抽奖 {lottery_drawn} 次，中奖 {lottery_wins} 次",
-          "status": "success",
-          "details_only": true
+          "detail": "{lottery_result_text}",
+          "status": "{lottery_status}"
         }
       ]
     }
