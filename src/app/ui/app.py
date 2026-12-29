@@ -90,8 +90,9 @@ def _build_main_page(settings: Settings, dark: ui.dark_mode | None = None) -> No
     with ui.header().classes("ah-header px-6 py-2"):
         with ui.column().classes("w-full gap-1"):
             with ui.row().classes("w-full items-center justify-between"):
-                with ui.row().classes("items-center gap-3"):
-                    ui.icon("auto_awesome", size="28px").classes("text-white")
+                with ui.row().classes("items-center gap-3 no-wrap"):
+                    with ui.element("div").classes("ah-brand-mark"):
+                        ui.icon("auto_awesome", size="21px").classes("text-white")
                     with ui.column().classes("gap-0"):
                         ui.label("阿拉德小管家").classes("ah-brand-title text-white")
                         ui.label("每日奖励 · 一键领取 · 状态可视").classes("ah-brand-sub")

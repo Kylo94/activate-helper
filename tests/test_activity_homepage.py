@@ -181,16 +181,20 @@ def test_activity_cards_session_and_manual_badges() -> None:
 
 
 def test_settings_badge_removed_and_settings_button_recolored() -> None:
-    """设置不再用卡片标签提示，改为把「设置」按钮改成醒目的琥珀橙色。"""
+    """设置不再用卡片标签提示；运行=主色渐变实心，设置=中性描边，不再误用警告橙。"""
     src = Path("src/app/ui/pages/dashboard_page.py").read_text(encoding="utf-8")
     theme = Path("src/app/ui/theme.py").read_text(encoding="utf-8")
     assert "setting_badge_text" not in src
     assert "ah-badge-settings" not in src
     assert "ah-badge-settings" not in theme
     assert not hasattr(services, "setting_badge_text")
-    # 设置按钮使用告警橙，与蓝色运行按钮区分
-    block = theme[theme.index(".ah-activity-settings {"):]
-    assert "--ah-warning" in block
+    settings_start = theme.index(".ah-activity-settings {")
+    settings_end = theme.index(".ah-activity-settings:hover")
+    settings_block = theme[settings_start:settings_end]
+    assert "--ah-warning" not in settings_block
+    assert "--ah-surface" in settings_block
+    run_block = theme[theme.index(".ah-activity-run {"): theme.index(".ah-activity-run:hover")]
+    assert "linear-gradient" in run_block
 
 def test_activity_cards_have_concise_summary_and_date_range() -> None:
     """详情弹窗只给：日期范围、领什么、活动地址。"""
