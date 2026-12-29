@@ -1,7 +1,7 @@
 {
   "code": "xiaojiangyou",
   "name": "小酱油周礼包",
-  "description": "AI 生成：小酱油每周礼包与生日礼包——用完整 QQ Cookie 换加密角色凭证，走 JSONP 问答取礼包参数并领取；需完整 QQ Cookie（含 p_skey/pt4_token）与道聚城绑定角色。",
+  "description": "领取小酱油每周礼包与生日礼包。",
   "manual_notes": "活动原名：小酱油周礼包。每周礼包问答 question_id=11175574，生日礼包=11090757；必须导入完整 QQ Cookie（含 p_skey/pt4_token 等，仅 uin+skey 会被判游客态），依赖道聚城绑定角色。",
   "engine": "http",
   "url": "https://tool.helper.qq.com/",

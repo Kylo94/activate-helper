@@ -1,7 +1,7 @@
 {
   "code": "djc_daily_sign",
   "name": "道聚城每日签到",
-  "description": "道聚城每日签到并领取签到聚豆（新版 IGW app.sign.query/checkin/receive 链路），自动识别今日是否已签到并幂等跳过；完成后查询当前聚豆余额与历史累计获取量（原「道聚城聚豆余额」已合并到本活动）。",
+  "description": "每日签到领取聚豆，并查询当前聚豆余额与累计获取量。",
   "manual_notes": "活动原名：道聚城每日签到（已合并原道聚城聚豆余额查询）。需要道聚城 QC 登录态与 QQ 主态 skey（派生 p_tk）；签到、领取聚豆与聚豆余额查询均由脚本自动完成。",
   "engine": "http",
   "url": "https://daoju.qq.com/index.shtml",

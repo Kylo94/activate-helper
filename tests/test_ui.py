@@ -283,40 +283,6 @@ def test_create_empty_account_then_qr_login_writes_into_it(tmp_path: Path, monke
     assert services.list_accounts() and len(services.list_accounts()) == 1
 
 
-def test_do_password_login_normal_writes_qq_session(tmp_path: Path, monkeypatch) -> None:
-    init_db(f"sqlite:///{tmp_path / 'ui-password-qq.db'}")
-    ensure_schema()
-    settings = Settings(_env_file=None, secret_key="test-secret-key")
-    aid = services.create_empty_account("大号", settings)
-    monkeypatch.setattr(
-        services,
-        "collect_by_password",
-        lambda *a, **k: {"uin": "o10001", "skey": "scanned-skey"},
-    )
-
-    services.do_password_login(aid, "10001", "pwd", "normal", settings)
-    account = get_account(aid)
-    assert account is not None and account.uin == "o10001"
-
-
-def test_do_password_login_xinyue_writes_credentials(tmp_path: Path, monkeypatch) -> None:
-    init_db(f"sqlite:///{tmp_path / 'ui-password-xy.db'}")
-    ensure_schema()
-    settings = Settings(_env_file=None, secret_key="test-secret-key")
-    aid = services.create_empty_account("大号", settings)
-    monkeypatch.setattr(
-        services,
-        "collect_by_password",
-        lambda *a, **k: {"xy_openid": "oid", "xy_token": "tok"},
-    )
-
-    services.do_password_login(aid, "10001", "pwd", "xinyue", settings)
-    assert services.list_credential_values(aid, settings) == {
-        "xy_openid": "oid",
-        "xy_token": "tok",
-    }
-
-
 def test_run_batch_preflight_cached_and_blocks(monkeypatch) -> None:
     """失效账号每账号只探测一次，跳过全部任务且只上报一条 blocked。"""
     from dataclasses import dataclass
@@ -1148,7 +1114,7 @@ def test_kernel_based_login_entries_require_kernel_and_no_wechat_login() -> None
     from app.ui.pages import accounts_page
 
     source = Path(accounts_page.__file__).read_text(encoding="utf-8")
-    assert source.count("if not browser_kernel_ready():") >= 4
+    assert source.count("if not browser_kernel_ready():") >= 3
     for marker in (
         "(*second, do_qr_browser)",
         "(*second, do_djc_browser)",
@@ -1188,8 +1154,8 @@ def test_login_success_auto_refreshes_and_rechecks() -> None:
     from app.ui.pages import accounts_page
 
     source = Path(accounts_page.__file__).read_text(encoding="utf-8")
-    # with_account、浏览器扫码、账密登录成功后统一走收尾
-    assert source.count("await refresh_after_login(") >= 3
+    # with_account、浏览器扫码等登录成功后统一走收尾
+    assert source.count("await refresh_after_login(") >= 2
     start = source.index("async def refresh_after_login")
     block = source[start : start + 1200]
     assert "pending_channels(aid)" in block
@@ -1365,16 +1331,17 @@ def test_bound_role_auto_shows_after_djc_login_and_verify() -> None:
 
 
 def test_login_channel_header_buttons_share_same_style() -> None:
-    """「登录渠道」标题行的按钮（自选大区/查询绑定角色/登录态检测/登录说明/登录设置）版式一致。"""
+    """「登录渠道」标题行的按钮（自选大区/查询绑定角色/登录态检测/登录说明）版式一致。"""
     from app.ui.pages import accounts_page
 
     source = Path(accounts_page.__file__).read_text(encoding="utf-8")
     start = source.index('_header("登录渠道", "🔑")')
     end = source.index('holder["cred_area"]', start)
     block = source[start:end]
-    assert block.count('props("outline size=sm")') == 5
-    for label in ("自选大区", "查询绑定角色", "登录态检测", "登录说明", "登录设置"):
+    assert block.count('props("outline size=sm")') == 4
+    for label in ("自选大区", "查询绑定角色", "登录态检测", "登录说明"):
         assert label in block
+    assert "登录设置" not in block
 
 
 def test_colg_card_matches_primary_channel_card_style() -> None:
@@ -1390,9 +1357,9 @@ def test_colg_card_matches_primary_channel_card_style() -> None:
     assert block.count("render_card(") >= 3
     assert "title=\"COLG 论坛 Cookie\"" in block
     assert '"浏览器登录", "language", open_colg_cookie_dialog' in block
-    # 卡片内部结构：标题行、说明行、底部等宽按钮行
+    # 卡片内部结构：标题行、底部等宽按钮行（渠道用途统一收进「登录说明」与 tooltip）
     assert "ah-channel-head w-full no-wrap" in block
-    assert "ah-channel-desc" in block
+    assert "ah-channel-desc" not in block
     assert "ah-channel-actions w-full no-wrap" in block
     assert "ah-channel-action" in block
     assert 'size="18px"' in block

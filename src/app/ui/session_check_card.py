@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from typing import Any
 
 from nicegui import app, run, ui
@@ -712,13 +712,47 @@ def overview_healths(
     return rows
 
 
-def render(settings: Settings) -> None:
-    """在工作台当前位置渲染多账号登录态总览（每个 client 独立持有控件）。"""
+def render(
+    settings: Settings,
+    *,
+    account_selected: Callable[[int], bool] | None = None,
+    on_account_toggle: Callable[[int, bool], None] | None = None,
+    actions: Callable[[], None] | None = None,
+    on_checking_change: Callable[[bool], None] | None = None,
+) -> None:
+    """在工作台当前位置渲染「操作区」面板（每个 client 独立持有控件）。
+
+    ``account_selected`` / ``on_account_toggle``：账号卡片内的执行勾选；
+    ``actions``：面板底部动作区（全选/全不选/终止/开始领取）；
+    ``on_checking_change``：检测开始/结束回调，供工作台禁用「开始领取」。
+    """
     holder: dict[str, Any] = {}
     checking = {"active": False}
     # 正在检测登录态的账号 id：对应卡片加高斯模糊 + loading 遮罩
     checking_ids: set[int] = set()
     generation = {"value": 0}
+    account_checks: dict[int, ui.checkbox] = {}
+    syncing_accounts = {"active": False}
+
+    def notify_checking(active: bool) -> None:
+        if on_checking_change is not None:
+            try:
+                on_checking_change(active)
+            except Exception:  # noqa: BLE001 - 回调异常不影响检测流程
+                pass
+
+    def sync_account_checks() -> None:
+        """外部改了执行账号范围时同步卡片内勾选框。"""
+        if account_selected is None:
+            return
+        syncing_accounts["active"] = True
+        try:
+            for aid, chk in account_checks.items():
+                desired = bool(account_selected(aid))
+                if bool(chk.value) != desired:
+                    chk.set_value(desired)
+        finally:
+            syncing_accounts["active"] = False
 
     def summary_line(healths: list[services.AccountHealth]) -> str:
         if healths and all(
@@ -759,6 +793,18 @@ def render(settings: Settings) -> None:
             tile_cls += " is-checking"
         with ui.element("div").classes(tile_cls):
             with ui.element("div").classes("ah-session-tile-head"):
+                if account_selected is not None and on_account_toggle is not None:
+                    def on_pick(e: Any, aid: int = health.account_id) -> None:
+                        if syncing_accounts["active"]:
+                            return
+                        if on_account_toggle is not None:
+                            on_account_toggle(aid, bool(e.value))
+
+                    account_checks[health.account_id] = ui.checkbox(
+                        "",
+                        value=bool(account_selected(health.account_id)),
+                        on_change=on_pick,
+                    ).props("dense").tooltip("勾选后「开始领取」会执行该账号")
                 ui.label(health.name).classes("ah-session-name").tooltip(
                     hint or "点击「检测」重新探测该账号登录态"
                 )
@@ -804,6 +850,7 @@ def render(settings: Settings) -> None:
         # 检测完成后不刷新行与汇总，界面会一直停在「正在检测…」。
         if detail is None or not hasattr(detail, "clear"):
             return
+        account_checks.clear()
         detail.clear()
         with detail:
             with ui.column().style(
@@ -851,6 +898,7 @@ def render(settings: Settings) -> None:
             return
         checking["active"] = True
         _CHECK_ACTIVE["count"] += 1
+        notify_checking(True)
         current_generation = generation["value"]
         # 本次要检测的账号：未指定则为全部账号，对应卡片先进入模糊 + loading 状态
         target_ids = (
@@ -900,6 +948,7 @@ def render(settings: Settings) -> None:
             checking_ids.difference_update(target_ids)
             if isinstance(btn, ui.button):
                 btn.props(remove="loading")
+            notify_checking(False)
 
     def reset(*_: object) -> None:
         # 多账号结果不随选中账号切换而失效，只递增代次丢弃在途请求
@@ -910,7 +959,7 @@ def render(settings: Settings) -> None:
             with ui.element("div").classes("ah-session-icon"):
                 ui.icon("shield", size="20px")
             with ui.column().classes("ah-session-meta gap-0"):
-                ui.label("登录态总览").classes("ah-session-title")
+                ui.label("操作区").classes("ah-session-title")
                 holder["summary"] = ui.label(_IDLE_HINT).classes(
                     "ah-session-summary text-caption ah-muted"
                 )
@@ -923,10 +972,15 @@ def render(settings: Settings) -> None:
                     "检测全部账号已登录渠道的登录态（未登录的不探测）；结果同步到账号页与顶部状态灯"
                 )
         holder["detail"] = ui.element("div").classes("w-full")
+        holder["actions"] = ui.element("div").classes("w-full")
+        if actions is not None:
+            with holder["actions"]:
+                actions()
         holder["footer"] = ui.label("").classes("ah-session-foot")
 
     refresh_from_cache()
     state.subscribe(reset)
+    state.subscribe(sync_account_checks)
     state.subscribe_session_health(refresh_from_cache)
     # 每次启动服务器后首次进入 WebUI：自动检测一次全部账号的登录态，无需手动点按钮
     if list_accounts() and claim_auto_check():

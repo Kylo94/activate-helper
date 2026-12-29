@@ -627,7 +627,6 @@ def render(settings: Settings) -> None:
                     ).tooltip(purpose)
                     if badge_text:
                         ui.label(badge_text).classes(badge_cls)
-                ui.label(purpose).classes("ah-channel-desc").tooltip(purpose)
                 if note:
                     ui.label(note).classes("ah-channel-note")
                 with ui.row().classes("ah-channel-actions w-full no-wrap"):
@@ -1415,7 +1414,7 @@ def render(settings: Settings) -> None:
                 )
         dlg.open()
 
-    # ---------- 弹窗：统一登录设置（模式 + 密码 + 立即登录） ----------
+    # ---------- 弹窗：登录说明 ----------
     def open_login_guide_dialog() -> None:
         """登录说明：本机处理边界 + 每个扫码的用途，随时可查。"""
         intro, sections = login_guide_sections()
@@ -1435,153 +1434,6 @@ def render(settings: Settings) -> None:
             ).classes("ah-muted text-caption q-mt-md")
             with ui.row().classes("w-full justify-end q-mt-md"):
                 ui.button("知道了", on_click=dlg.close).classes("ah-btn").props("color=primary")
-        dlg.open()
-
-    def open_login_dialog() -> None:
-        from app.sessions.relogin import (
-            AUTO_PASSWORD_RELOGIN_ENABLED,
-            MODES,
-            clear_login_password,
-            get_login_mode,
-            has_login_password,
-            set_login_mode,
-            set_login_password,
-        )
-
-        aid = selected["id"]
-        if not aid:
-            ui.notify("请先在左侧选择账号", type="warning")
-            return
-        if AUTO_PASSWORD_RELOGIN_ENABLED:
-            mode_labels = {
-                "hybrid": "级联重登（默认）：先后台账密，失败自动弹二维码",
-                "qr_login": "扫码重登：失效时直接弹二维码，不存密码",
-                "auto_login": "账密自动重登：失效时后台账密，失败只提示",
-                "by_hand": "手动导入：只给提示，不自动重登",
-            }
-        else:
-            mode_labels = {
-                "hybrid": "级联重登（兼容旧配置）：当前按扫码处理",
-                "qr_login": "扫码重登：失效时直接弹二维码",
-                "auto_login": "账密自动重登（暂不可用）：当前按扫码处理",
-                "by_hand": "手动导入（暂不可用）：当前按扫码处理",
-            }
-        target_labels = {
-            "normal": "QQ（写入 uin / skey）",
-            "djc": "道聚城 QC（写入 openid / access_token）",
-            "xinyue": "心悦（写入 xy_openid / xy_token）",
-        }
-        current_mode = get_login_mode(aid, settings)
-        has_pwd = has_login_password(aid, settings)
-        with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:520px"):
-            ui.label("登录设置").classes("ah-title q-mb-sm")
-            ui.label(
-                "自动账密重登暂未启用：QQ 主态过期时统一弹二维码扫码。"
-                "当前设置与密码仅保留给后续恢复自动登录使用。"
-            ).classes("ah-muted text-caption q-mb-md")
-
-            ui.label("① 默认重登方式").classes("ah-muted text-caption")
-            mode_select = ui.select({m: mode_labels[m] for m in MODES}, value=current_mode).classes(
-                "w-full"
-            )
-
-            ui.label("② QQ 密码（保留给后续自动重登，当前不用于后台登录）").classes(
-                "ah-muted text-caption q-mt-md"
-            )
-            password = (
-                ui.input("密码", placeholder="留空则不修改已存密码")
-                .classes("w-full")
-                .props("type=password")
-            )
-            ui.label(
-                "⚠ 风险：密码经 DNF_SECRET_KEY 加密后存本地数据库，但本机可解密；"
-                "泄露密钥/数据库即泄露密码。后台账密仍需有头浏览器，容器内不可用。"
-            ).classes("ah-badge ah-badge-warning q-mt-xs")
-            pwd_status = ui.label(f"当前状态：{'已保存密码' if has_pwd else '未保存密码'}").classes(
-                "ah-muted text-caption q-mt-xs"
-            )
-
-            with ui.expansion("③ 立即账密登录（可选，不保存密码）", icon="login").classes(
-                "ah-form-section w-full q-mt-md"
-            ):
-                if _in_container():
-                    ui.label("容器内无图形界面，账密登录不可用；请改用「扫码登录」。").classes(
-                        "ah-badge ah-badge-warning q-mb-sm"
-                    )
-                else:
-                    ui.label("密码用上方输入框填写，不会因「保存」以外的动作入库。").classes(
-                        "ah-muted text-caption q-mb-sm"
-                    )
-                target_select = ui.select(target_labels, value="normal").classes("w-full")
-                qq = ui.input("QQ 号", placeholder="纯数字").classes("w-full")
-
-                async def do_login() -> None:
-                    qq_value = (qq.value or "").strip()
-                    if not qq_value or not password.value:
-                        ui.notify("请填写 QQ 号与密码（上方输入框）", type="warning")
-                        return
-                    if _in_container():
-                        ui.notify("容器内不支持账密登录，请改用扫码登录", type="warning")
-                        return
-                    dlg.close()
-                    if not browser_kernel_ready():
-                        return
-                    cancel = LoginCancel()
-                    active_login["cancel"] = cancel
-                    ui.notify("即将打开浏览器，请按页面提示完成登录…")
-                    try:
-                        await run.io_bound(
-                            services.do_password_login,
-                            aid,
-                            qq_value,
-                            password.value,
-                            str(target_select.value),
-                            settings,
-                            cancel,
-                        )
-                        if cancel.is_cancelled():
-                            return
-                        await refresh_after_login(aid, "登录态已更新")
-                    except LoginCancelled as exc:
-                        ui.notify(exc.reason, type="warning")
-                        return
-                    except Exception as exc:  # noqa: BLE001
-                        ui.notify(f"登录失败：{exc}", type="negative")
-                    finally:
-                        active_login["cancel"] = None
-
-                ui.button("立即登录", icon="login", on_click=do_login).classes("ah-btn").props(
-                    "color=primary"
-                )
-
-            def do_save() -> None:
-                try:
-                    set_login_mode(aid, str(mode_select.value), settings)
-                    if password.value:
-                        set_login_password(aid, password.value, settings)
-                        pwd_status.text = "当前状态：已保存密码"
-                    ui.notify("登录设置已保存", type="positive")
-                    dlg.close()
-                    refresh_credentials()
-                except Exception as exc:  # noqa: BLE001
-                    ui.notify(f"保存失败：{exc}", type="negative")
-
-            def do_delete_password() -> None:
-                clear_login_password(aid, settings)
-                pwd_status.text = "当前状态：未保存密码"
-                ui.notify("已删除密码", type="positive")
-
-            with ui.row().classes("w-full justify-end q-mt-md gap-2"):
-                if has_pwd:
-                    ui.button(
-                        "删除已存密码",
-                        icon="delete_outline",
-                        on_click=do_delete_password,
-                    ).classes("ah-btn").props("flat color=negative")
-                ui.button("取消", on_click=dlg.close).classes("ah-btn").props("flat")
-                ui.button("保存", icon="save", on_click=do_save).classes("ah-btn").props(
-                    "color=primary"
-                )
         dlg.open()
 
     # ---------- 弹窗：助手凭证扫码（纯 HTTP 主用） ----------
@@ -2331,19 +2183,6 @@ def render(settings: Settings) -> None:
                 ).classes("ah-btn").props("outline size=sm").tooltip(
                     "扫码是否联网/保存、每个扫码的用途，一次讲清楚"
                 )
-                ui.button("登录设置", icon="settings", on_click=open_login_dialog).classes(
-                    "ah-btn"
-                ).props("outline size=sm").tooltip(
-                    "设置默认重登方式（含级联）、保存 QQ 密码、立即账密登录"
-                )
-        ui.label(
-            "登录优先级：先扫「道聚城」「助手」（必扫，覆盖多数活动）；「QQ 主态」是可选，"
-            "只有小酱油周礼包必须，其他活动都能改用道聚城态/助手态。"
-            "各主码的「QQ 官方登录」走纯 HTTP "
-            "扫码，「浏览器登录 / 扫码回填」为备用方式（其中浏览器登录需要浏览器内核）。"
-            "START 云游戏需扫码获取，DNF 论坛、心悦会随主态/道聚城登录自动补齐，"
-            "都已收进下方「其他登录」。"
-        ).classes("text-caption ah-muted")
         # COLG 论坛作为第四张同版式卡片紧跟助手凭证，渲染在 cred_area 网格内
         holder["cred_area"] = ui.column().classes("w-full q-mt-sm")
 

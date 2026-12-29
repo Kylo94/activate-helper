@@ -1,7 +1,7 @@
 {
   "code": "dnf_chronicle",
   "name": "DNF助手编年史",
-  "description": "AI 生成：DNF 助手编年史——自动完成签到、月签到礼物、每日/周任务点亮与经验领取、累计签到奖励、等级奖励，并按设置处理碎片兑换与抽奖；需助手三件套（helper_userId/helper_token/helper_roleId）与道聚城绑定角色。",
+  "description": "完成签到、任务与等级奖励，领取经验与碎片；可按设置兑换道具、碎片抽奖。",
   "manual_notes": "活动原名：DNF助手编年史。入口在 DNF 助手 App 内（dzhu.qq.com/yoyo/dnf/ 与 /peak/，共用 HMAC-SHA1 签名）。兑换默认不开启：请在活动设置菜单选择「只兑换勾选的道具」后勾选道具；碎片抽奖默认关闭，可在设置菜单开启；固定搭档可在设置菜单填写对方 userId。",
   "engine": "http",
   "url": "https://dzhu.qq.com/fe/dnf/calculation4.0/",

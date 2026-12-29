@@ -1,7 +1,7 @@
 {
   "code": "xinyue_battle_ground",
   "name": "心悦特权专区",
-  "description": "AI 生成：心悦特权专区自动查询心悦等级并按等级领取周礼包、月礼包与返利勇士币；需导入心悦票据 xy_openid/xy_token 与道聚城绑定角色。",
+  "description": "按心悦等级领取周礼包、月礼包与返利勇士币。",
   "manual_notes": "活动原名：心悦特权专区（心悦战场）。需要心悦票据（账号页心悦扫码登录）与道聚城绑定 DNF 角色；周/月礼包按心悦会员等级自动选择对应档位，等级不足时领特邀会员礼包，未知等级不盲领。",
   "engine": "http",
   "url": "https://xinyue.qq.com/",

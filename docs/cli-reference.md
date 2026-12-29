@@ -15,7 +15,6 @@
 | `credential-set` | 写入扩展凭证（助手/心悦/论坛） | `--account`、`--key`、`--value` 必填 |
 | `credentials` | 列出账号扩展凭证（值脱敏） | `--account` 必填 |
 | `credential-clear` | 删除一条扩展凭证 | `--account`、`--key` 必填 |
-| `login-mode` | 查看/设置登录方式与自动重登密码 | `--account` 必填；`--mode` / `--password` / `--clear-password` 可选 |
 | `helper-link-import` | 从助手分享链接导入 helper 三件套 | `--account`、`--url` 必填 |
 | `helper-login` | QQ 扫码登录 DNF 助手并写入 `helper_userId`/`helper_token`/`helper_roleId`（纯 HTTP，二维码存当前目录 `helper_qr.png`） | `--account` 必填，`--timeout` 默认 180 秒 |
 | `helper-renew` | 用已保存的 QQ Connect 票据静默续期助手 `userId/token`，无需重扫 | `--account` 必填 |

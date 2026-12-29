@@ -271,29 +271,6 @@ def preflight_session(
                 reason = session_block_reason(result, requirements)
         except Exception:  # noqa: BLE001  续期失败按原提示处理
             pass
-    # skey 失效且该活动需要它时，尝试一次后台账密重登（当前默认停用，立即返回 False）
-    if result.skey_status == STATUS_INVALID and any(
-        "skey" in item.split("|") for item in requirements
-    ):
-        try:
-            from app.sessions.relogin import auto_relogin
-
-            ok, detail = auto_relogin(account_id, settings)
-            if ok:
-                refreshed = check_account_session(account_id=account_id, settings=settings)
-                if not session_block_reason(refreshed, requirements):
-                    return ""
-                result = refreshed
-            else:
-                return (
-                    f"登录态已失效（{detail}）；{relogin_hint(result, skey_required=True)}。"
-                    f"详情：{result.summary()}"
-                )
-        except Exception:  # noqa: BLE001  自动重登失败按原提示处理
-            return (
-                f"登录态已失效（自动重登异常）；{relogin_hint(result, skey_required=True)}。"
-                f"详情：{result.summary()}"
-            )
     return reason
 
 

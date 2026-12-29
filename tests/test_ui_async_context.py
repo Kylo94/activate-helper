@@ -53,14 +53,11 @@ def test_verify_result_notifies_once_and_tooltips_are_created_once() -> None:
     assert "下方凭证、登录与登录态检测都作用于选中的账号" in src
 
     app_src = (ROOT / "ui" / "app.py").read_text(encoding="utf-8")
-    chip_block = app_src[
-        app_src.index("def refresh_health_chip(") : app_src.index(
-            "state.subscribe(refresh_health_chip)"
-        )
-    ]
-    assert ".tooltip(" not in chip_block
-    assert "health_tip.text = tip_text" in chip_block
-    assert "ui.tooltip(" in app_src
+    # 顶部不再放账号健康灯，改为北京时间 + 夜间模式开关
+    assert "refresh_health_chip" not in app_src
+    assert "def beijing_time_text() -> str:" in app_src
+    assert "ah-header-clock" in app_src
+    assert "ui.switch(" in app_src
 
 
 def test_kernel_install_hint_adapts_to_runtime(monkeypatch) -> None:

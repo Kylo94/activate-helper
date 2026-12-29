@@ -1,7 +1,7 @@
 {
   "code": "start_dnf_cloud_welfare",
   "name": "START DNF云游戏福利",
-  "description": "AI 生成：START 云游戏 DNF 夏日福利（act_id=320）——按活动配置动态读取 DNF 任务与抽奖 flow，领取可领取任务奖励并消耗抽奖券；需导入 start_token。",
+  "description": "领取云游戏任务奖励，并消耗抽奖券抽奖。",
   "manual_notes": "活动原名：START DNF云游戏福利。入口 https://my.start.qq.com/act/my_activity_v2/?group_id=7&act_id=320 。活动任务、AMS flow_id、抽奖 flow 由 query-act 动态下发；鉴权只用 START 账号 Cookie 的 start_token（在账号页「START 云游戏 → QQ 官方登录」扫码或手工导入），不能用 QQ skey 代替。",
   "engine": "http",
   "url": "https://my.start.qq.com/act/my_activity_v2/?group_id=7&act_id=320",

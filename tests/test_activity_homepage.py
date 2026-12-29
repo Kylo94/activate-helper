@@ -44,7 +44,7 @@ def test_dashboard_renders_external_link() -> None:
     assert "if card.homepage:" in src
     assert "target=card.homepage" in src
     assert "new_tab=True" in src
-    assert '"活动原址 ↗"' in src
+    assert '"活动地址"' in src
     assert 'ui.icon("open_in_new")' not in src
 
 
@@ -104,8 +104,10 @@ def test_dashboard_card_details_open_on_click() -> None:
     assert 'ui.element("div").classes("ah-activity-open")' in src
     assert 'on_click=lambda _, c=card: open_detail(c)' in src
     assert "dialog.open()" in src
-    for text in ("补充说明与前置条件", "不可用原因", "有效期与上次结果", "ah-detail-message"):
+    for text in ("活动日期", "活动奖励", "活动地址"):
         assert text in src
+    for removed in ("补充说明与前置条件", "有效期与上次结果", "上次运行", "ah-detail-message"):
+        assert removed not in src
     assert "需手动完成的前置条件" not in src
 
 
@@ -130,7 +132,6 @@ def test_theme_has_activity_card_styles() -> None:
         ".ah-badge-session",
         ".ah-result-stats",
         ".ah-detail-card",
-        ".ah-detail-message",
     ):
         assert cls in theme
     assert "grid-auto-rows: minmax(150px, auto)" in theme
@@ -188,3 +189,58 @@ def test_settings_badge_removed_and_settings_button_recolored() -> None:
     # 设置按钮使用告警橙，与蓝色运行按钮区分
     block = theme[theme.index(".ah-activity-settings {"):]
     assert "--ah-warning" in block
+
+def test_activity_cards_have_concise_summary_and_date_range() -> None:
+    """详情弹窗只给：日期范围、领什么、活动地址。"""
+    settings = SimpleNamespace(timezone="Asia/Shanghai", secret_key="x")  # type: ignore[arg-type]
+    cards = {c.code: c for c in services.activity_cards(None, settings)}  # type: ignore[arg-type]
+    bind = cards["dnf_bind_phone"]
+    assert bind.date_range == "2025-07-01 ~ 2029-03-31"
+    assert "AI 生成" not in bind.description
+    assert "需" not in bind.description
+    assert cards["dnf_chronicle"].date_range == "长期有效"
+    assert "AI 生成" not in cards["dnf_chronicle"].description
+    assert "助手三件套" not in cards["dnf_chronicle"].description
+
+
+def test_settings_dialog_supports_batch_accounts() -> None:
+    """设置弹窗支持同一份设置在保存时同时写入多个账号。"""
+    src = Path("src/app/ui/activity_settings_dialog.py").read_text(encoding="utf-8")
+    assert "同时设置到" in src
+    assert "target_ids" in src
+    assert "batch_select" in src
+
+
+def test_activity_scripts_page_scrolls_left_and_right_separately() -> None:
+    """活动脚本页：左右各自滚动，不再由整页滚动包住左侧滚动。"""
+    page = Path("src/app/ui/pages/activities_page.py").read_text(encoding="utf-8")
+    css = Path("src/app/ui/theme.py").read_text(encoding="utf-8")
+    assert "ah-scripts-page" in page
+    assert "ah-scripts-body" in page
+    assert "ah-scripts-main" in page
+    assert "ah-scripts-page" in css
+    assert ".ah-scripts-main" in css
+    # 列表副标题只显示一次文件名，不再「code · filename」重复
+    assert 'ui.label(f"{item.code} · {suffix}")' not in page
+    assert "ui.label(suffix)" in page
+
+
+def test_header_shows_beijing_clock_and_night_toggle() -> None:
+    src = Path("src/app/ui/app.py").read_text(encoding="utf-8")
+    assert "def beijing_time_text() -> str:" in src
+    assert "北京时间 %H:%M:%S" in src
+    assert "ui.switch(" in src
+    assert "账号健康" not in src
+    assert 'f"🌏 {settings.timezone}"' not in src
+
+
+def test_accounts_page_removes_login_settings_and_duplicate_copy() -> None:
+    src = Path("src/app/ui/pages/accounts_page.py").read_text(encoding="utf-8")
+    assert "open_login_dialog" not in src
+    assert "登录设置" not in src
+    assert "登录优先级：先扫" not in src
+    theme = Path("src/app/ui/theme.py").read_text(encoding="utf-8")
+    block = theme[theme.index(".ah-account-panel {"):]
+    assert "margin-top: -1rem" in block
+    assert "padding-top: 18px" in block
+

@@ -1,7 +1,7 @@
 {
   "code": "dnf_bbs_signin",
   "name": "DNF论坛签到",
-  "description": "AI 生成：DNF 官方论坛每日签到并检测积分商城状态；需导入论坛独立 Cookie（bbs_cookie，与 QQ 登录态不同）。",
+  "description": "DNF 论坛每日签到领取积分，并检测积分商城状态。",
   "manual_notes": "活动原名：DNF论坛签到。需在账号页「登录渠道 → DNF 官方论坛」导入论坛 Cookie（bbs_cookie）；签到积分可在论坛积分商城手动兑换。",
   "engine": "http",
   "url": "https://dnf.gamebbs.qq.com/plugin.php?id=k_misign:sign",

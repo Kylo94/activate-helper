@@ -1,7 +1,7 @@
 {
   "code": "dnf_recall_guide",
   "name": "回流引导秘籍",
-  "description": "AI 生成：回流引导秘籍（a20260107guide）自动记录本页浏览并领取「全民礼」挂件奖励（装备提升礼盒/黑钻3天/抗疲劳秘药）。",
+  "description": "领取回流「全民礼」挂件奖励（装备提升礼盒/黑钻3天/抗疲劳秘药）。",
   "manual_notes": "活动原名：回流引导秘籍（a20260107guide，activity_id=80_yv5rVZ）。浏览记录与领取由脚本自动调用；需先在账号页绑定游戏角色。",
   "engine": "ide",
   "activity_id": "80_yv5rVZ",

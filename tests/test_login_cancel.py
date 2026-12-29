@@ -123,19 +123,12 @@ def test_services_do_login_functions_accept_cancel() -> None:
 
     for name in (
         "do_qr_login",
-        "do_password_login",
         "do_bbs_login",
         "do_qc_login",
         "do_xinyue_login",
     ):
         fn = getattr(services, name)
         assert "cancel" in inspect.signature(fn).parameters, f"{name} 缺少 cancel 参数"
-
-
-def test_auto_relogin_accepts_cancel() -> None:
-    from app.sessions.relogin import auto_relogin
-
-    assert "cancel" in inspect.signature(auto_relogin).parameters
 
 
 # ---- GUI 取消按钮与取消钩子（源码静态检查，避免无头环境实例化 Tk） ----
@@ -257,6 +250,6 @@ def test_account_login_flows_wire_cancel_into_io_bound() -> None:
     assert "active_login[\"cancel\"] = None" in src
     # 有头等待走 io_bound，取消器透传进去
     assert "await run.io_bound(" in src
-    assert "cancel," in src
+    assert ", cancel)" in src
     # 手动有头验证流程已移出账号页
     assert "allow_relogin=allow_relogin" not in src

@@ -452,10 +452,11 @@ def open_activity_settings_dialog(
     values = initial_values(schema, creds)
 
     with root_dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style(
-        "width:min(680px,94vw); max-width:94vw; max-height:88vh;"
+        "width:min(680px,94vw); max-width:94vw; max-height:92vh;"
         " display:flex; flex-direction:column; overflow:hidden"
     ):
         ui.label(f"{meta['activity_name']} · {meta['label']}").classes("ah-title q-mb-sm")
+        batch_select: Any = None
         if account_options and len(account_options) > 1:
             def switch_account(e: object) -> None:
                 new_id = getattr(e, "value", None)
@@ -466,10 +467,22 @@ def open_activity_settings_dialog(
                     code, int(new_id), settings, on_saved, account_options
                 )
 
-            ui.select(
-                account_options, value=account_id, label="配置账号",
-                on_change=switch_account,
-            ).classes("w-full")
+            with ui.row().classes("w-full items-center gap-2 no-wrap"):
+                ui.select(
+                    account_options, value=account_id, label="配置账号",
+                    on_change=switch_account,
+                ).classes("flex-1 min-w-0")
+                other_options = {
+                    aid: label for aid, label in account_options.items()
+                    if int(aid) != int(account_id)
+                }
+                batch_select = ui.select(
+                    other_options,
+                    multiple=True,
+                    label="同时设置到",
+                ).classes("flex-1 min-w-0").props(
+                    "use-chips dense"
+                ).tooltip("保存时同一份设置同时写入所选账号（不选则只保存当前账号）")
         # 控件注册表：field key → 读值/写值/启用函数
         getters: dict[str, Callable[[], Any]] = {}
         enablers: dict[str, Callable[[bool], None]] = {}
@@ -502,8 +515,8 @@ def open_activity_settings_dialog(
                 type="positive",
             )
 
-        with ui.column().classes("w-full gap-2").style(
-            "flex:1 1 auto; min-height:0; overflow-y:auto; padding-right:4px"
+        with ui.column().classes("w-full gap-2 ah-settings-fields").style(
+            "flex:1 1 auto; min-height:0; display:flex; flex-direction:column"
         ):
             for field in schema:
                 key = str(field["key"])
@@ -655,15 +668,34 @@ def open_activity_settings_dialog(
                 refresh_enabled()
                 return
             fields = values_to_fields(schema, current)
+            target_ids = [account_id]
+            if batch_select is not None:
+                raw_ids = batch_select.value or []
+                if not isinstance(raw_ids, (list, tuple, set)):
+                    raw_ids = [raw_ids]
+                for raw_id in raw_ids:
+                    try:
+                        target = int(raw_id)
+                    except (TypeError, ValueError):
+                        continue
+                    if target != account_id and target in (account_options or {}):
+                        target_ids.append(target)
             try:
-                for cred_key, value in fields.items():
-                    if value is None:
-                        services.clear_credential_value(account_id, cred_key)
-                    else:
-                        services.set_credential_value(
-                            account_id, cred_key, value, settings
-                        )
-                ui.notify(f"{meta['label']}已保存", type="positive")
+                for target_id in target_ids:
+                    for cred_key, value in fields.items():
+                        if value is None:
+                            services.clear_credential_value(target_id, cred_key)
+                        else:
+                            services.set_credential_value(
+                                target_id, cred_key, value, settings
+                            )
+                if len(target_ids) > 1:
+                    ui.notify(
+                        f"{meta['label']}已保存到 {len(target_ids)} 个账号",
+                        type="positive",
+                    )
+                else:
+                    ui.notify(f"{meta['label']}已保存", type="positive")
                 dlg.close()
                 if on_saved is not None:
                     on_saved()

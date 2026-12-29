@@ -1,20 +1,34 @@
-"""工作台「执行账号」内联勾选的回归测试。"""
+"""工作台操作区：账号勾选移入登录态卡片、动作栏并入操作区的回归测试。"""
 
 from __future__ import annotations
 
 from pathlib import Path
 
+from app.ui import session_check_card
 from app.ui.pages import dashboard_page
 
 
-def test_dashboard_run_accounts_are_inline_checkboxes_without_popup() -> None:
-    """运行账号直接以复选框平铺在操作栏，不再点按钮弹出菜单再勾选。"""
+def test_dashboard_removes_separate_run_account_bar() -> None:
     src = Path(dashboard_page.__file__).read_text(encoding="utf-8")
+    assert "执行账号" not in src
+    assert "run_account_area" not in src
+    assert "render_run_account_checks" not in src
     assert "with ui.menu()" not in src
-    assert "ah-run-account-btn" not in src
-    assert 'holder["run_account_area"]' in src
-    assert "def render_run_account_checks()" in src
-    assert "for account in account_rows:" in src
+
+
+def test_session_tiles_carry_run_account_checkboxes() -> None:
+    src = Path(session_check_card.__file__).read_text(encoding="utf-8")
+    assert "account_selected" in src
+    assert "on_account_toggle" in src
     assert "ui.checkbox(" in src
-    assert "on_change=lambda e, aid=account.id: on_run_check(" in src
-    assert "ah-run-account-chip" in src
+    assert "勾选后「开始领取」会执行该账号" in src
+
+
+def test_operations_panel_holds_actions_and_blocks_start_during_check() -> None:
+    src = Path(dashboard_page.__file__).read_text(encoding="utf-8")
+    assert "def render_actions() -> None:" in src
+    for label in ("全选", "全不选", "终止", "开始领取"):
+        assert label in src
+    assert "def sync_start_enabled() -> None:" in src
+    assert "running[\"active\"] or checking[\"value\"]" in src
+    assert "def on_checking_change(active: bool) -> None:" in src

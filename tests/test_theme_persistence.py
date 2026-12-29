@@ -53,8 +53,9 @@ def test_theme_is_applied_to_every_page_and_saved_on_toggle(
     assert source.index("dark = ui.dark_mode(theme.theme_is_dark())") < source.index(
         "usage_notice.has_agreed()"
     )
-    assert "on_click=lambda: _toggle_theme(dark)" in source
-    assert "def _toggle_theme(dark: ui.dark_mode)" in source
+    assert "on_change=lambda e: _set_night_mode(dark, bool(e.value))" in source
+    assert "def _set_night_mode(dark: ui.dark_mode, enabled: bool) -> None:" in source
+    assert "ui.switch(" in source
 
     calls: list[bool] = []
     monkeypatch.setattr(theme, "save_dark", lambda value: calls.append(bool(value)))
@@ -66,12 +67,15 @@ def test_theme_is_applied_to_every_page_and_saved_on_toggle(
             self.value = not self.value
 
     dark = _FakeDark()
-    ui_app._toggle_theme(dark)  # type: ignore[arg-type]
+    ui_app._set_night_mode(dark, True)  # type: ignore[arg-type]
     assert dark.value is True
     assert calls == [True]
+    ui_app._set_night_mode(dark, False)  # type: ignore[arg-type]
+    assert dark.value is False
+    assert calls == [True, False]
     # 只切换主题与保存偏好，不触碰登录态缓存/检测回调
     toggle_block = source[
-        source.index("def _toggle_theme") : source.index("def _build_main_page")
+        source.index("def _set_night_mode") : source.index("def _build_main_page")
     ]
     assert "state." not in toggle_block
 

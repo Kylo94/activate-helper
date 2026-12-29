@@ -1,7 +1,7 @@
 {
   "code": "xinyue_escort",
   "name": "心悦战场",
-  "description": "AI 生成：心悦战场自动完成三档运镖、队伍幸运加成、抽奖券抽奖与队伍查询；需心悦票据 xy_openid/xy_token 与道聚城绑定角色，无需抓包密文。",
+  "description": "完成三档运镖、队伍幸运加成与抽奖券抽奖。",
   "manual_notes": "活动原名：荣耀镖局，现更名为心悦战场。三档运镖每日只能完成一档，运镖次数/疲劳与队伍需游戏内或心悦页面配合；组队模式读取账号凭证 xy_team_mode（off=不自动组队（当前不支持个人运镖）；manual=使用 xy_team_code 队伍 ID 或自动建队；local_leader=自动建队并写入本地队伍缓存，队友自动按缓存加入；local_member=自动从本地队伍缓存读取队长队伍 ID 加入，也可手填 xy_team_code）。每周队伍自动解散后无需重新绑定：每周先运行队长账号脚本会自动检测无队伍并重新建队、刷新队伍缓存，再运行队员账号脚本会自动按最新缓存加入。",
   "engine": "http",
   "url": "https://xinyue.qq.com/",

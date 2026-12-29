@@ -97,6 +97,8 @@ body {
 .ah-badge-run-summary { background: rgba(127,127,127,.14); }
 .ah-header-health { cursor: pointer; text-transform: none; font-weight: 500; }
 .ah-header-health:hover { background: rgba(255,255,255,.28) !important; }
+.ah-header-clock { font-variant-numeric: tabular-nums; letter-spacing: .2px; }
+.ah-header .q-switch { color: #fff !important; }
 .ah-header-account { width: 180px; }
 .ah-header .ah-header-account .q-field__native,
 .ah-header .ah-header-account .q-field__label,
@@ -152,11 +154,14 @@ body {
 .ah-muted { color: var(--ah-text-dim); }
 .ah-scroll-area { overflow-y: auto; overflow-x: hidden; min-height: 0; }
 /* 通用设置弹窗：多选排序（拖动左侧手柄调整兑换优先级） */
+/* 设置弹窗字段列：除兑换列表外的常驻设置不参与滚动，列表独占剩余空间并内部滚动 */
+.ah-settings-fields > * { flex: 0 0 auto; }
 .ah-sort-list {
   display: flex; flex-direction: column; gap: 4px;
-  flex: none;
-  max-height: min(52vh, 420px); overflow-y: auto; overflow-x: hidden; padding-right: 4px;
+  flex: 1 1 auto; min-height: 72px;
+  max-height: min(40vh, 360px); overflow-y: auto; overflow-x: hidden; padding-right: 4px;
 }
+.ah-settings-fields > .ah-sort-list { flex: 1 1 auto; }
 .ah-sort-item {
   display: flex; align-items: flex-start; gap: 2px; width: 100%; flex: none;
   border: 1px solid transparent; border-radius: 10px; padding: 2px 4px;
@@ -769,6 +774,7 @@ body {
 .ah-session-loading-text { letter-spacing: .02em; }
 @keyframes ah-session-spin { to { transform: rotate(360deg); } }
 .ah-session-tile-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ah-session-tile-head .q-checkbox { flex: none; margin-right: -4px; }
 .ah-session-tile-actions { display: flex; align-items: center; gap: 2px; margin-left: auto; flex: none; }
 .ah-session-name { font-size: .82rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ah-session-id { font-size: .64rem; color: var(--ah-text-dim); font-variant-numeric: tabular-nums; flex: none; }
@@ -828,6 +834,9 @@ body {
   border-top: none !important;
   border-top-left-radius: 0 !important;
   border-top-right-radius: 0 !important;
+  /* 标签栏与内容同属一个 flex 列，默认 gap 1rem；负边距贴合标签下沿，内部留白保证不挤 */
+  margin-top: -1rem !important;
+  padding-top: 18px !important;
 }
 .ah-account-drag {
   display: flex; align-items: center; justify-content: center; flex: none;
@@ -858,11 +867,21 @@ body {
 .ah-account-tab.is-selected .ah-account-item-del { opacity: .85; }
 
 /* ===== 活动脚本页 ===== */
+.ah-scripts-page {
+  height: calc(100vh - 200px); min-height: 380px;
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.ah-scripts-body { flex: 1 1 auto; min-height: 0; }
 .ah-def-list {
-  width: 288px; flex: 0 0 288px; max-height: 80vh; overflow: auto;
+  width: 288px; flex: 0 0 288px; height: 100%; max-height: none;
+  overflow-y: auto; overflow-x: hidden;
   padding: 12px !important; background: var(--ah-surface);
   border: 1px solid var(--ah-border); border-radius: var(--ah-radius);
   box-shadow: var(--ah-shadow);
+}
+.ah-scripts-main {
+  height: 100%; min-height: 0; overflow-y: auto; overflow-x: hidden;
+  padding-right: 4px;
 }
 .ah-def-search .q-field__control {
   min-height: 34px; padding: 0 10px; border-radius: 10px;
@@ -995,6 +1014,30 @@ _SCROLL_KEEP_JS = """
 """
 
 
+# 活动脚本页：按可视区域精确撑满剩余高度，左右两栏各自滚动，整页不滚动。
+_SCRIPTS_FIT_JS = """
+<script>
+(function () {
+  if (window.__ahScriptsFitLoaded) return;
+  window.__ahScriptsFitLoaded = true;
+  function fit() {
+    var pages = document.querySelectorAll('.ah-scripts-page');
+    for (var i = 0; i < pages.length; i++) {
+      var el = pages[i];
+      if (!el.offsetParent) continue;
+      var top = el.getBoundingClientRect().top + (window.scrollY || 0);
+      var h = Math.max(360, Math.floor(window.innerHeight - top - 44));
+      if (Math.abs(el.offsetHeight - h) > 2) el.style.height = h + 'px';
+    }
+  }
+  window.addEventListener('resize', fit);
+  setInterval(fit, 500);
+  setTimeout(fit, 120);
+})();
+</script>
+"""
+
+
 # ===== 界面偏好持久化（颜色主题等）：存用户数据目录，跨启动/刷新记忆 =====
 UI_PREF_FILENAME = "ui-prefs.json"
 _THEME_PREF_KEY = "theme"
@@ -1058,3 +1101,4 @@ def inject() -> None:
     ui.add_head_html(_CSS)
     ui.add_head_html(_RUN_FOLLOW_JS)
     ui.add_head_html(_SCROLL_KEEP_JS)
+    ui.add_head_html(_SCRIPTS_FIT_JS)

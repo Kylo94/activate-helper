@@ -52,11 +52,14 @@ def test_summary_text_does_not_repeat_channel_details() -> None:
     assert len(failed) < 30
 
 
-def test_workbench_renders_check_card_above_action_bar() -> None:
+def test_workbench_renders_check_card_with_actions_inside() -> None:
+    """操作区整合账号勾选与动作栏，不再单独有「执行账号」一栏。"""
     source = Path(dashboard_page.__file__).read_text(encoding="utf-8")
-    card_pos = source.index("session_check_card.render(settings)")
-    action_pos = source.index("# 操作栏置顶")
-    assert card_pos < action_pos
+    assert "session_check_card.render(" in source
+    assert "actions=render_actions" in source
+    assert "on_account_toggle=on_run_check" in source
+    assert "on_checking_change=on_checking_change" in source
+    assert "执行账号" not in source
 
 
 def _health(
@@ -361,7 +364,8 @@ def test_workbench_accounts_and_header_share_health_channel() -> None:
     state_src = Path(state.__file__).read_text(encoding="utf-8")
     assert "state.subscribe_session_health" in card_src
     assert "state.subscribe_session_health" in accounts_src
-    assert "state.subscribe_session_health" in header_src
+    assert "state.subscribe_session_health" not in header_src
+    assert "账号健康" not in header_src
     assert "notify_session_health_changed" in card_src
     assert "notify_session_health_changed" in accounts_src
     assert "verify_state" not in accounts_src

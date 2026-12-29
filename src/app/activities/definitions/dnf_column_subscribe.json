@@ -1,7 +1,7 @@
 {
   "code": "dnf_column_subscribe",
   "name": "专栏订阅有礼",
-  "description": "AI 生成：DNF 助手专栏订阅有礼——订阅未订阅专栏并领取订阅里程碑奖励；需助手凭证（helper_userId/helper_token）与道聚城绑定角色。",
+  "description": "订阅助手专栏，领取订阅里程碑奖励。",
   "manual_notes": "活动原名：专栏订阅有礼。入口在 DNF 助手 App 内（dzhu.qq.com/fe/dnf/column-subscribtion/...），act_id=1049。依赖助手三件套与道聚城绑定角色（QC 票据）。订阅走 /yoyo/subinfocolumn（HMAC-SHA1 签名），查询/领奖走 /zangyi/*。",
   "engine": "http",
   "url": "https://dzhu.qq.com/fe/dnf/column-subscribtion/dz_share/dz_5gjp1z9o5igv/?share=1&subGameId=10014&fromSource=3&gameId=1006",

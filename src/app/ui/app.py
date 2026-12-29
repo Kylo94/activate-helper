@@ -3,14 +3,15 @@
 页面：工作台、账号、运行记录、活动脚本（定义编辑与单步调试）。
 客户端更新/重启、活动包更新、激活码与授权状态的主入口是桌面启动器；
 Web 页面为无启动器环境保留右上角「维护」弹窗作为显式入口（不自动弹提示），
-只专注业务操作。顶部只放只读的账号健康状态灯（点击跳到工作台登录态总览），
-不再有全局账号切换器——执行账号范围由工作台的多选决定，配置账号由各页内部选择。
+只专注业务操作。顶部显示当前北京时间与夜间模式开关；不再有全局账号切换器——
+参与执行的账号由工作台「操作区」账号卡片内的勾选决定，配置账号由各页内部选择。
 """
 
 from __future__ import annotations
 
 import asyncio
 import os
+from datetime import datetime, timedelta, timezone
 
 from nicegui import app, ui
 
@@ -26,6 +27,12 @@ from app.ui.pages import (
 )
 
 _BUILT = False
+_BEIJING_TZ = timezone(timedelta(hours=8))
+
+
+def beijing_time_text() -> str:
+    """右上角实时北京时间。"""
+    return datetime.now(_BEIJING_TZ).strftime("北京时间 %H:%M:%S")
 
 
 def _detect_container() -> bool:
@@ -67,18 +74,17 @@ def _build_page(settings: Settings) -> None:
     _build_main_page(settings, dark)
 
 
-def _toggle_theme(dark: ui.dark_mode) -> None:
-    """切换亮/暗主题并立即写入本地偏好，下次启动仍保持该主题。"""
-    dark.toggle()
-    theme.save_dark(bool(dark.value))
+def _set_night_mode(dark: ui.dark_mode, enabled: bool) -> None:
+    """根据夜间模式开关同步亮/暗主题并持久化。"""
+    if bool(dark.value) != enabled:
+        dark.toggle()
+    theme.save_dark(enabled)
 
 
 def _build_main_page(settings: Settings, dark: ui.dark_mode | None = None) -> None:
     """正常业务主页面：四个页签（工作台 / 账号 / 运行记录 / 活动脚本）。"""
     if dark is None:
         dark = ui.dark_mode(theme.theme_is_dark())
-    health_chip: ui.button | None = None
-    health_tip: ui.tooltip | None = None
     initial_tab = onboarding_page.consume_pending_tab()
 
     with ui.header().classes("ah-header px-6 py-2"):
@@ -89,16 +95,13 @@ def _build_main_page(settings: Settings, dark: ui.dark_mode | None = None) -> No
                     with ui.column().classes("gap-0"):
                         ui.label("阿拉德小管家").classes("ah-brand-title text-white")
                         ui.label("每日奖励 · 一键领取 · 状态可视").classes("ah-brand-sub")
-                with ui.row().classes("items-center gap-2"):
-                    health_chip = ui.button(
-                        on_click=lambda: navigation.go("workbench")
-                    ).classes("ah-header-chip ah-header-health").props("flat dense")
-                    # Tooltip 只创建一次，刷新时只改文案，避免每次刷新叠加新元素
-                    health_tip = ui.tooltip("点击到工作台做一次登录态检测")
-                    health_tip.props["target"] = f"#{health_chip.html_id}"
-                    ui.label(f"🌏 {settings.timezone}").classes("ah-header-chip")
+                with ui.row().classes("items-center gap-2 no-wrap"):
                     if _detect_container():
                         ui.label("🐳 容器模式").classes("ah-header-chip")
+                    clock = ui.label(beijing_time_text()).classes(
+                        "ah-header-chip ah-header-clock"
+                    ).tooltip("当前北京时间")
+                    ui.timer(1.0, lambda: clock.set_text(beijing_time_text()))
                     ui.button(
                         icon="dns",
                         on_click=lambda: kernel_page.open_kernel_dialog(settings),
@@ -110,9 +113,12 @@ def _build_main_page(settings: Settings, dark: ui.dark_mode | None = None) -> No
                     ).classes("ah-header-chip ah-header-health").props(
                         "flat dense no-caps"
                     ).tooltip("版本、授权、更新、内核与数据目录")
-                    ui.button(
-                        icon="dark_mode", on_click=lambda: _toggle_theme(dark)
-                    ).props("flat dense round").tooltip("切换亮/暗主题（会记住选择）")
+                    with ui.row().classes("items-center gap-1 no-wrap"):
+                        ui.icon("dark_mode", size="18px").classes("text-white")
+                        ui.switch(
+                            value=theme.theme_is_dark(),
+                            on_change=lambda e: _set_night_mode(dark, bool(e.value)),
+                        ).props("dense color=white").tooltip("夜间模式")
             # 页签放进固定 header：页面上下滚动时导航始终可见
             with ui.tabs().classes("ah-tabs w-full bg-transparent") as tabs:
                 workbench = ui.tab("工作台", icon="space_dashboard")
@@ -121,45 +127,6 @@ def _build_main_page(settings: Settings, dark: ui.dark_mode | None = None) -> No
                 # 活动定义 JSON 编辑器 + 单步调试属进阶用途，命名「活动脚本」并放在末位，
                 # 避免与工作台卡片上的「设置」（活动专属参数）混淆。
                 activities = ui.tab("活动脚本", icon="code")
-
-    def refresh_health_chip() -> None:
-        """只读状态灯：与工作台/账号页共用缓存，点进去看明细（不做账号切换）。"""
-        if health_chip is None or health_tip is None:
-            return
-        from app.session_verify import STATUS_INVALID, STATUS_UNKNOWN
-        from app.ui import session_check_card
-
-        healths, checked_at = session_check_card.load_cached_healths(settings)
-        css = "ah-muted"
-        if not healths:
-            health_chip.text = "账号健康 · 未检测"
-            tip_text = "点击到工作台做一次登录态检测"
-        else:
-            statuses = [session_check_card.health_status(h) for h in healths]
-            attention = sum(1 for s in statuses if s == STATUS_INVALID)
-            stale = sum(1 for h in healths if h.stale)
-            unknown = sum(1 for s in statuses if s == STATUS_UNKNOWN)
-            if attention:
-                health_chip.text = f"账号健康 · {attention} 待处理"
-                css = "text-negative"
-            elif stale:
-                health_chip.text = f"账号健康 · {stale} 待复检"
-            elif unknown:
-                health_chip.text = f"账号健康 · {unknown} 未验证"
-            else:
-                health_chip.text = f"账号健康 · {len(healths)} 正常"
-                css = "text-positive"
-            tip_text = (
-                session_check_card.overview_summary(healths)
-                + (f"（{checked_at} 检测）" if checked_at else "")
-                + "\n点击到工作台查看登录态总览"
-            )
-        health_tip.text = tip_text
-        health_chip.classes(add=css, remove="ah-muted text-positive text-negative")
-
-    state.subscribe(refresh_health_chip)
-    state.subscribe_session_health(refresh_health_chip)
-    refresh_health_chip()
 
     navigation.register(
         tabs,

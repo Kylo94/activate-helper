@@ -1,9 +1,9 @@
 """工作台：活动卡片即进度载体 + 勾选执行 + 卡片明细，三合一。
 
-执行账号范围由本页「运行账号」多选决定（默认全部），勾选是一份共享清单，
-作用于所有运行账号；一次执行 = 每个运行账号 × 每个勾选活动，不同账号并行、
-同账号内串行。卡片按活动聚合多账号结果，状态显示成功/失败份数。
-卡片上的运行按钮对该活动在所有运行账号上跑；底部「开始」批量跑勾选活动。
+参与执行的账号由「操作区」账号卡片内的勾选决定（默认全部），活动勾选是一份
+共享清单，作用于所有运行账号；一次执行 = 每个运行账号 × 每个勾选活动，
+不同账号并行、同账号内串行。卡片按活动聚合多账号结果，状态显示成功/失败份数。
+卡片上的运行按钮对该活动在所有运行账号上跑；操作区「开始领取」批量跑勾选活动。
 执行进度与状态直接画在活动卡片上（从左到右扫满 = 结束），顶部「明细」按钮
 查看本次执行的步骤结论；下方不再有独立滚动日志区。批量执行时视口自动跟随
 当前正在领取的卡片滚动。
@@ -317,6 +317,7 @@ def render(settings: Settings) -> None:
     selectable_codes: list[str] = []  # 仅未归档活动参与全选与批量执行
     stop_flag = threading.Event()
     running = {"active": False}
+    checking = {"value": False}
     # 运行账号范围：本页多选决定，默认全部；与配置账号（若还有）彻底解耦
     run_ids: list[int] = state.run_account_ids()
     event_queue: list[services.RunEvent] = []
@@ -491,7 +492,7 @@ def render(settings: Settings) -> None:
         if not isinstance(drawer, ui.expansion):
             return
         if not run_ids:
-            drawer.set_text("🎴 活动列表（请先在运行账号里选择账号）")
+            drawer.set_text("🎴 活动列表（请先在操作区勾选账号）")
             return
         archived_n = sum(1 for c in cards if c.archived)
         drawer.set_text(
@@ -505,6 +506,15 @@ def render(settings: Settings) -> None:
         start_btn = holder.get("start_btn")
         if isinstance(start_btn, ui.button):
             start_btn.set_text(f"开始领取（已选 {len(checked_codes())}）")
+
+    def sync_start_enabled() -> None:
+        """执行中或登录态检测中禁止开始领取。"""
+        start_btn = holder.get("start_btn")
+        if isinstance(start_btn, ui.button):
+            if running["active"] or checking["value"]:
+                start_btn.disable()
+            else:
+                start_btn.enable()
 
     regroup_pending = {"value": False}
 
@@ -551,7 +561,7 @@ def render(settings: Settings) -> None:
             ui.notify("正在执行中", type="warning")
             return
         if not run_ids:
-            ui.notify("请先在运行账号里选择至少一个账号", type="warning")
+            ui.notify("请先在操作区勾选至少一个账号", type="warning")
             return
         selected = codes if codes is not None else checked_codes()
         if not selected:
@@ -610,8 +620,7 @@ def render(settings: Settings) -> None:
         if regroup_pending["value"]:
             regroup_pending["value"] = False
             render_grid()
-        if isinstance(start_btn, ui.button):
-            start_btn.enable()
+        sync_start_enabled()
         if isinstance(stop_btn, ui.button):
             stop_btn.disable()
         show_batch_result(batch_tally(run_state, selected))
@@ -685,37 +694,21 @@ def render(settings: Settings) -> None:
                 )
 
             with ui.column().classes("ah-detail-section"):
-                ui.label("活动说明").classes("ah-detail-label")
-                ui.label(card.description or "暂无说明").classes("ah-detail-text")
-
-            if card.manual_notes:
-                with ui.column().classes("ah-detail-section ah-detail-warning"):
-                    ui.label("补充说明与前置条件").classes("ah-detail-label")
-                    ui.label(card.manual_notes).classes("ah-detail-text")
-
-            if card.unavailable_reason:
-                with ui.column().classes("ah-detail-section ah-detail-negative"):
-                    ui.label("不可用原因").classes("ah-detail-label")
-                    ui.label(card.unavailable_reason).classes("ah-detail-text")
+                ui.label("活动日期").classes("ah-detail-label")
+                ui.label(card.date_range or "长期有效").classes("ah-detail-text")
 
             with ui.column().classes("ah-detail-section"):
-                ui.label("有效期与上次结果").classes("ah-detail-label")
-                with ui.row().classes("w-full items-center gap-4 flex-wrap"):
-                    ui.label(f"有效期：{card.window_status}").classes("ah-detail-text")
-                    ui.label(
-                        f"上次运行：{card.last_time}" if card.last_time else "尚未运行"
-                    ).classes("ah-detail-text")
-                if card.last_message:
-                    ui.label(card.last_message).classes("ah-detail-message").tooltip(
-                        card.last_message
-                    )
+                ui.label("活动奖励").classes("ah-detail-label")
+                ui.label(card.description or "暂无说明").classes("ah-detail-text")
 
-            if card.homepage:
-                with ui.column().classes("ah-detail-section"):
-                    ui.label("活动原址").classes("ah-detail-label")
+            with ui.column().classes("ah-detail-section"):
+                ui.label("活动地址").classes("ah-detail-label")
+                if card.homepage:
                     ui.link(
-                        "活动原址 ↗", target=card.homepage, new_tab=True
-                    ).classes("ah-home-link").tooltip("查看官方规则与奖励详情")
+                        card.homepage, target=card.homepage, new_tab=True
+                    ).classes("ah-home-link").tooltip("打开官方活动页面")
+                else:
+                    ui.label("无独立活动页").classes("ah-detail-text")
 
             with ui.row().classes("w-full items-center gap-2 q-mt-sm"):
                 run_btn = ui.button(
@@ -787,7 +780,7 @@ def render(settings: Settings) -> None:
         selectable_codes.clear()
         if not run_ids:
             with area:
-                ui.label("请先在运行账号里选择账号，或到「账号」页添加").classes(
+                ui.label("请先在操作区勾选账号，或到「账号」页添加").classes(
                     "ah-muted q-pa-md"
                 )
             update_activity_drawer_label()
@@ -960,14 +953,8 @@ def render(settings: Settings) -> None:
         if synced != run_ids:
             run_ids[:] = synced
         new_rows = order_accounts(services_list_accounts())
-        if (
-            [(a.id, a.name) for a in new_rows] != [(a.id, a.name) for a in account_rows]
-            or not isinstance(holder.get("run_account_checks"), dict)
-        ):
+        if [(a.id, a.name) for a in new_rows] != [(a.id, a.name) for a in account_rows]:
             account_rows[:] = new_rows
-            render_run_account_checks()
-        else:
-            sync_run_account_checks()
         render_grid()
 
     # ---------- 页面结构 ----------
@@ -980,77 +967,18 @@ def render(settings: Settings) -> None:
             "flat dense"
         ).tooltip("刷新")
 
-    # 登录态检测置顶：常用入口，复用账号页同一套只读探测
-    session_check_card.render(settings)
-
-    # 操作栏置顶：执行账号勾选（内联复选框）/ 全选 / 全不选 / 中止 / 开始执行
-    # 与账号页拖拽保存的顺序一致
+    # 账号顺序（账号勾选在操作区每张账号卡片内，按账号页拖拽的顺序展示）
     account_rows = order_accounts(services_list_accounts())
-    syncing_run_accounts = {"active": False}
-
-    def apply_run_accounts(value: list[int]) -> None:
-        state.set_run_account_ids(value)
-        run_ids[:] = state.run_account_ids()
-        refresh()
-
-    def sync_run_account_checks() -> None:
-        checks = holder.get("run_account_checks")
-        if not isinstance(checks, dict):
-            return
-        syncing_run_accounts["active"] = True
-        try:
-            for aid, chk in checks.items():
-                if isinstance(chk, ui.checkbox):
-                    chk.value = aid in run_ids
-        finally:
-            syncing_run_accounts["active"] = False
-
-    def render_run_account_checks() -> None:
-        area = holder.get("run_account_area")
-        if not isinstance(area, ui.element):
-            return
-        area.clear()
-        run_checks: dict[int, ui.checkbox] = {}
-        syncing_run_accounts["active"] = True
-        try:
-            with area:
-                if not account_rows:
-                    ui.label("还没有账号，请先到「账号」页添加").classes(
-                        "text-caption ah-muted"
-                    )
-                for account in account_rows:
-                    with ui.element("div").classes("ah-run-account-chip"):
-                        run_checks[account.id] = ui.checkbox(
-                            f"{account.name} #{account.id}",
-                            value=account.id in run_ids,
-                            on_change=lambda e, aid=account.id: on_run_check(
-                                aid, bool(e.value)
-                            ),
-                        ).props("dense").tooltip(
-                            f"勾选后下方「开始领取」会给「{account.name}」执行；可多选"
-                        )
-        finally:
-            syncing_run_accounts["active"] = False
-        holder["run_account_checks"] = run_checks
 
     def on_run_check(aid: int, checked: bool) -> None:
-        if syncing_run_accounts["active"]:
-            return
         chosen = [i for i in run_ids if i != aid]
         if checked:
             chosen.insert(0, aid)
-        apply_run_accounts(chosen)
+        state.set_run_account_ids(chosen)
 
-    with ui.card().classes("ah-card q-pa-sm w-full q-mb-md"):
+    def render_actions() -> None:
+        """操作区底部动作栏：活动全选 / 全不选 / 终止 / 开始领取。"""
         with ui.row().classes("w-full items-center gap-2 flex-wrap"):
-            ui.label("执行账号").classes("text-sm font-bold")
-            ui.label("勾选后下方「开始领取」只对选中的账号执行").classes(
-                "text-caption ah-muted"
-            )
-        holder["run_account_area"] = ui.element("div").classes(
-            "ah-run-account-list w-full q-mt-xs"
-        )
-        with ui.row().classes("w-full items-center gap-2 flex-wrap q-mt-sm"):
             ui.button("全选", icon="select_all", on_click=lambda: set_all(True)).classes(
                 "ah-btn"
             ).props("flat size=sm")
@@ -1064,6 +992,19 @@ def render(settings: Settings) -> None:
             holder["start_btn"] = ui.button(
                 "开始领取（已选 0）", icon="play_arrow", on_click=lambda: start()
             ).classes("ah-btn").props("color=primary")
+
+    def on_checking_change(active: bool) -> None:
+        checking["value"] = active
+        sync_start_enabled()
+
+    # 操作区置顶：账号卡片（含执行勾选）+ 底部动作栏；复用账号页同一套只读探测
+    session_check_card.render(
+        settings,
+        account_selected=lambda aid: aid in run_ids,
+        on_account_toggle=on_run_check,
+        actions=render_actions,
+        on_checking_change=on_checking_change,
+    )
 
     # 活动列表默认展开：最常用的「有哪些活动可领」直接可见；进度与结果都在卡片上。
     # 面板本体在 refresh() 时不会重建，只清空内部区域，展开/收起状态可保留。

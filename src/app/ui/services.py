@@ -58,7 +58,6 @@ from app.services.role_binding import RoleBindingService
 from app.session_verify import SessionCheckResult
 from app.sessions import (
     collect_bbs_cookies,
-    collect_by_password,
     collect_cookies,
     collect_qc_cookies,
     collect_xinyue_tickets,
@@ -609,6 +608,50 @@ class ActivityCard:
     session_tooltip: str = ""  # 登录态标签的悬浮说明
     session_critical: bool = False  # 必须 QQ 主态（橙色醒目提醒）
     run_summary: str = ""  # 多账号聚合时的结果统计（如「成功 3 · 失败 1」），单账号为空
+    date_range: str = ""  # 活动起止日期，长期活动为「长期有效」
+
+
+def _format_date_part(value: object) -> str:
+    text = str(value or "").strip()
+    return text[:10] if len(text) >= 10 else text
+
+
+def activity_date_range(cls: Any, config: dict[str, Any]) -> str:
+    """活动日期范围：优先活动类声明的起止时间，其次配置的 time_windows。"""
+    start = _format_date_part(getattr(cls, "start_time", ""))
+    end = _format_date_part(getattr(cls, "end_time", ""))
+    if start or end:
+        if start and end:
+            return f"{start} ~ {end}"
+        return f"{start} 起" if start else f"至 {end}"
+    windows = config.get("time_windows") if isinstance(config, dict) else None
+    ranges: list[str] = []
+    if isinstance(windows, list):
+        for item in windows:
+            if not isinstance(item, dict):
+                continue
+            w_start = _format_date_part(item.get("start"))
+            w_end = _format_date_part(item.get("end"))
+            if w_start and w_end:
+                ranges.append(f"{w_start} ~ {w_end}")
+            elif w_start or w_end:
+                ranges.append(w_start or w_end)
+    if ranges:
+        return "、".join(ranges)
+    return "长期有效"
+
+
+def concise_activity_summary(description: object) -> str:
+    """详情弹窗只保留「领什么」：去掉 AI 前缀与登录/依赖要求尾巴。"""
+    text = str(description or "").strip()
+    for prefix in ("AI 生成：", "AI生成："):
+        if text.startswith(prefix):
+            text = text[len(prefix):].strip()
+    for sep in ("；需", "。需", "，需", "；依赖", "。依赖", "，依赖"):
+        index = text.find(sep)
+        if index > 0:
+            text = text[:index].strip()
+    return text
 
 
 def _window_status(code: str, settings: Settings) -> str:
@@ -739,10 +782,11 @@ def activity_cards(
                 engine=config.get("engine", "python"),
                 available=cls.is_available(),
                 unavailable_reason=cls.unavailable_reason,
-                description=cls.description,
+                description=concise_activity_summary(cls.description),
                 # Python 活动读 homepage 类属性；JSON 活动回退配置顶层 url（活动主页）
                 homepage=cls.homepage or str(config.get("url") or ""),
                 window_status=_window_status(code, settings),
+                date_range=activity_date_range(cls, config),
                 enabled=code in enabled,
                 last_status=last.status if last else "",
                 last_message=(last.message or "") if last else "",
@@ -828,6 +872,7 @@ def activity_cards_merged(
                 description=base.description,
                 homepage=base.homepage,
                 window_status=base.window_status,
+                date_range=base.date_range,
                 enabled=enabled,
                 last_status=last_status,
                 last_message=base.last_message,
@@ -1809,37 +1854,6 @@ def do_import_cookie(name: str, cookie: str, uin: str, settings: Settings) -> in
     return aid
 
 
-def do_password_login(
-    account_id: int,
-    qq: str,
-    password: str,
-    mode: str,
-    settings: Settings,
-    cancel: LoginCancel | None = None,
-) -> None:
-    """用 QQ 账号密码补登；密码只用于本次登录，不写入数据库。"""
-    account = get_account(account_id)
-    if account is None:
-        raise ValueError("账号不存在")
-    cookies = collect_by_password(
-        qq, password, mode=mode, timeout=300, expected_uin=account.uin, cancel=cancel
-    )
-    if mode == "normal":
-        uin = cookies.get("uin") or cookies.get("p_uin", "")
-        if not uin:
-            raise RuntimeError("登录完成但未获取到 uin")
-        save_cookies_for_account(account_id, uin, cookies, settings)
-        auto_fill_derived(account_id, settings)
-    elif mode == "djc":
-        merge_qc_cookies(account_id, cookies, settings, include_skey=True)
-        auto_fill_derived(account_id, settings)
-    elif mode == "xinyue":
-        for key, value in cookies.items():
-            set_credential(account_id, key, value, settings)
-    else:
-        raise ValueError(f"不支持的登录方式：{mode}")
-
-
 def do_bbs_login(
     account_id: int,
     timeout: float,
@@ -2153,62 +2167,6 @@ def check_accounts_health(
         ]
         results = [f.result() for f in futures]
     return sorted(results, key=lambda h: h.account_id)
-
-
-def verify_session_with_relogin(
-    account_id: int,
-    settings: Settings,
-    on_progress: Callable[[str], None] | None = None,
-    *,
-    allow_relogin: bool = True,
-    cancel: LoginCancel | None = None,
-) -> tuple[SessionCheckResult, str]:
-    """验证登录态；自动账密重登暂未启用，失效时只返回结果，由 UI 弹二维码。
-
-    返回 ``(最终结果, 自动重登说明)``；当前说明始终为空。保留
-    ``allow_relogin`` / ``cancel`` 参数是为了兼容既有调用方与后续恢复自动登录。
-    """
-    from app.sessions.relogin import AUTO_PASSWORD_RELOGIN_ENABLED
-
-    if cancel is not None:
-        cancel.raise_if_cancelled()
-    result = verify_session(account_id, settings, on_progress)
-
-    if (
-        not AUTO_PASSWORD_RELOGIN_ENABLED
-        or not allow_relogin
-        or result.overall_ok
-    ):
-        return result, ""
-
-    # 后期恢复自动登录时启用以下分支。
-    from app.session_verify import STATUS_INVALID
-    from app.sessions.relogin import (
-        PASSWORD_RELOGIN_MODES,
-        auto_relogin,
-        get_login_mode,
-        has_login_password,
-    )
-
-    if (
-        result.skey_status != STATUS_INVALID
-        or get_login_mode(account_id, settings) not in PASSWORD_RELOGIN_MODES
-        or not has_login_password(account_id, settings)
-    ):
-        return result, ""
-
-    if cancel is not None:
-        cancel.raise_if_cancelled()
-    if on_progress:
-        on_progress("skey 已失效，正在用保存的密码后台重登…")
-    ok, detail = auto_relogin(account_id, settings, cancel)
-    if not ok:
-        if on_progress:
-            on_progress(f"自动重登失败：{detail}")
-        return result, f"自动重登失败：{detail}"
-    if on_progress:
-        on_progress("自动重登成功，正在重新验证…")
-    return verify_session(account_id, settings, on_progress), f"已自动重登：{detail}"
 
 
 # ---- 显式转发：供页面层通过 services.* 访问（mypy strict 要求显式导出）----

@@ -519,7 +519,7 @@ def render(settings: Settings) -> None:
             with ui.column().classes("gap-0 flex-1 min-w-0"):
                 ui.label(item.name or item.code).classes("text-sm font-bold ellipsis")
                 suffix = "固定活动" if fixed else (item.filename or item.code)
-                ui.label(f"{item.code} · {suffix}").classes("ah-activity-code ellipsis")
+                ui.label(suffix).classes("ah-activity-code ellipsis")
             if item.error:
                 ui.icon("error", color="negative", size="16px").tooltip(item.error)
             elif archived:
@@ -938,7 +938,7 @@ def render(settings: Settings) -> None:
         refresh_activity_settings()
 
     # ---------- UI 构建 ----------
-    with ui.column().classes("w-full gap-3"):
+    with ui.column().classes("w-full gap-3 ah-scripts-page"):
         with ui.row().classes("w-full items-center gap-3 flex-wrap"):
             ui.label("🧩 活动脚本").classes("ah-title")
             ui.label("用 JSON 描述请求与步骤：校验 → 调试 → 保存生效").classes(
@@ -963,7 +963,7 @@ def render(settings: Settings) -> None:
                 "实验：导入浏览器 HAR 录制生成活动定义草稿（只读试跑，不发出真实请求）"
             )
 
-        with ui.row().classes("w-full gap-4 items-start flex-wrap"):
+        with ui.row().classes("ah-scripts-body w-full gap-4 items-stretch flex-nowrap"):
             with ui.column().classes("ah-def-list"):
                 with ui.row().classes("w-full items-center gap-1 q-mb-xs"):
                     ui.label("脚本列表").classes("ah-section-title flex-1")
@@ -978,7 +978,7 @@ def render(settings: Settings) -> None:
                 )
                 holder["list"] = ui.column().classes("w-full gap-1")
 
-            with ui.column().classes("flex-1 min-w-[420px] gap-3"):
+            with ui.column().classes("ah-scripts-main flex-1 min-w-0 gap-3"):
                 editor_card = ui.card().classes("ah-card ah-editor-card q-pa-none w-full")
                 holder["editor_card"] = editor_card
                 with editor_card:
