@@ -174,7 +174,7 @@ CHANNEL_ACTION_LABELS = {
     "djc": "QQ 官方登录",
     "bbs": "浏览器登录",
     "xinyue": "浏览器登录",
-    "helper": "QQ 官方登录",
+    "helper": "扫码回填登录",
     "start": "QQ 官方登录",
 }
 CHANNEL_ACTION_ICONS = {
@@ -182,19 +182,21 @@ CHANNEL_ACTION_ICONS = {
     "djc": "qr_code_2",
     "bbs": "language",
     "xinyue": "language",
-    "helper": "qr_code_2",
+    "helper": "qr_code_scanner",
     "start": "qr_code_2",
 }
-# 三个主渠道各有两个登录入口：官方纯 HTTP 扫码，以及备用网页/回填登录。
+# 三个主渠道各有两个登录入口：QQ/道聚城=官方纯 HTTP 扫码 + 浏览器登录备用；
+# 助手以「扫码回填登录」为主（不会挤掉手机应用，也不依赖官方换票接口），
+# 官方 QQ 扫码降为备用。
 PRIMARY_CHANNEL_ACTIONS: dict[str, tuple[tuple[str, str], tuple[str, str]]] = {
     # 同类入口全站同一图标：QQ 官方登录=qr_code_2；浏览器登录=language；
     # 扫码回填=qr_code_scanner。避免同名动作出现两种图标。
     "qq": (("QQ 官方登录", "qr_code_2"), ("浏览器登录", "language")),
     "djc": (("QQ 官方登录", "qr_code_2"), ("浏览器登录", "language")),
-    "helper": (("QQ 官方登录", "qr_code_2"), ("扫码回填登录", "qr_code_scanner")),
+    "helper": (("扫码回填登录", "qr_code_scanner"), ("QQ 官方登录", "qr_code_2")),
 }
 # 助手凭证两种登录方式对手机端的影响说明。
-HELPER_LOGIN_NOTE = "QQ 官方登录会挤掉手机的应用，扫码回填的不会挤掉手机"
+HELPER_LOGIN_NOTE = "主用扫码回填登录，不会挤掉手机上的助手；QQ 官方登录为备用，会挤掉手机应用"
 
 
 def channel_action(key: str) -> tuple[str, str]:

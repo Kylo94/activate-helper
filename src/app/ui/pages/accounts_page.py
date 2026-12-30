@@ -568,7 +568,8 @@ def render(settings: Settings) -> None:
         elif key == "djc":
             buttons = [(*first, lambda: open_channel("djc")), (*second, do_djc_browser)]
         elif key == "helper":
-            buttons = [(*first, lambda: open_channel("helper")), (*second, open_relay_dialog)]
+            # 主用扫码回填（不挤掉手机助手、不依赖官方换票接口）；官方 QQ 扫码作为备用
+            buttons = [(*first, open_relay_dialog), (*second, lambda: open_helper_qr_dialog())]
         else:
             return []
         # 无图形界面（容器 / 无显示 Linux）时隐藏有头浏览器备用入口，只留纯 HTTP 主入口
@@ -1258,8 +1259,8 @@ def render(settings: Settings) -> None:
             }
             await with_account(actions[key])
         elif key == "helper":
-            # 主用：纯 HTTP 扫码（无需手机跳转助手）；网页回填保留在备用区
-            open_helper_qr_dialog()
+            # 主用：扫码回填（不挤掉手机助手，避免官方换票接口“缺少 data”）；官方扫码在备用按钮
+            open_relay_dialog()
         elif key == "start":
             open_start_qr_dialog()
 
@@ -1467,7 +1468,7 @@ def render(settings: Settings) -> None:
                 status_label.text = f"二维码已加载（{age:.0f} 秒前获取）"
             done, tickets, error = session.get_result()
             if error:
-                status_label.text = error
+                status_label.text = f"{error}（请关闭后改用「扫码回填登录」）"
                 timer = timer_holder["obj"]
                 if timer:
                     timer.deactivate()
@@ -1700,11 +1701,30 @@ def render(settings: Settings) -> None:
             closed["done"] = True
             state.unsubscribe_relay_done(client_id, on_relay_done)
 
+        def submit_pasted_link() -> None:
+            raw = (link_input.value or "").strip()
+            if not raw:
+                ui.notify("请先粘贴助手分享链接", type="warning")
+                return
+            try:
+                keys = services.do_helper_link_import(aid, raw, settings)
+            except Exception as exc:  # noqa: BLE001
+                ui.notify(f"导入失败：{exc}", type="negative")
+                return
+            ui.notify(
+                f"助手凭证已写入账号「{account}」（#{aid}）：{', '.join(keys)}",
+                type="positive",
+            )
+            closed["done"] = True
+            dlg.close()
+            refresh_credentials()
+            state.notify_account_changed()
+
         with ui.dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style("min-width:420px"):
             ui.label("扫码回填助手凭证").classes("ah-title q-mb-sm")
             ui.label(f"账号：{account}").classes("ah-muted text-caption")
             ui.label(
-                "手机扫码打开页面 → 第 1 步打开助手分享链接 → 第 2 步粘贴链接提交，"
+                "手机扫码打开页面 → 第 1 步打开助手 App 分享 → 第 2 步粘贴链接提交，"
                 "凭证自动写入当前账号并刷新登录态，本弹窗会自动关闭。二维码 30 分钟内有效。"
             ).classes("ah-muted text-caption")
             ui.html(share_relay.qrcode_svg(url)).classes("self-center q-my-sm").style(
@@ -1722,6 +1742,20 @@ def render(settings: Settings) -> None:
                     "或设 DNF_SHARE_RELAY_HOST=192.168.x.x:回填端口 后重启助手"
                     "（回填端口默认是 UI 端口 + 1，可用 DNF_SHARE_RELAY_PORT 指定）。"
                 ).classes("text-caption text-warning")
+            with ui.column().classes("w-full gap-1 q-mt-md"):
+                ui.label("或直接在电脑上粘贴助手分享链接").classes(
+                    "text-caption ah-muted"
+                )
+                with ui.row().classes("w-full items-center gap-2 no-wrap"):
+                    link_input = ui.input(
+                        "助手分享链接",
+                        placeholder="粘贴含 userId / token / uniqueRoleId 的完整链接",
+                    ).classes("flex-1 min-w-0").props("dense outlined")
+                    ui.button(
+                        "粘贴并回填",
+                        icon="content_paste_go",
+                        on_click=submit_pasted_link,
+                    ).classes("ah-btn").props("color=primary size=sm")
             with ui.row().classes("w-full justify-end q-mt-md"):
                 ui.button("关闭", on_click=dlg.close).classes("ah-btn").props("flat")
         dlg.on("close", on_close)
