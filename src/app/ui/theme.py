@@ -513,15 +513,17 @@ body {
 .ah-activity-run .q-btn__content .q-icon { color: #fff !important; }
 /* 运行按钮始终固定占卡片左半宽，右侧无论有无设置按钮宽度都不变 */
 .ah-activity-actions .ah-activity-run { flex: 0 0 calc(50% - 4px); width: calc(50% - 4px); }
-.ah-activity-run:hover {
+.ah-activity-run:not(.q-btn--disabled):not(.disabled):hover {
   transform: translateY(-1px);
   background: linear-gradient(135deg, #1D4ED8 0%, #2563EB 100%) !important;
   box-shadow: 0 10px 20px -8px rgba(37,99,235,.65), inset 0 1px 0 rgba(255,255,255,.24) !important;
 }
-.ah-activity-run.q-btn--disabled {
+.ah-activity-run.q-btn--disabled,
+.ah-activity-run.disabled {
   color: var(--ah-text-dim) !important;
   background: var(--ah-surface-2) !important;
   box-shadow: none !important; transform: none;
+  opacity: .62; cursor: not-allowed;
 }
 /* 设置：中性描边按钮，悬停才染主色，避免和警告色混淆 */
 .ah-activity-settings {
@@ -530,11 +532,19 @@ body {
   border: 1px solid color-mix(in srgb, var(--ah-border) 95%, transparent) !important;
   box-shadow: 0 1px 2px rgba(15,23,42,.04) !important;
 }
-.ah-activity-settings:hover {
+.ah-activity-settings:not(.q-btn--disabled):not(.disabled):hover {
   color: var(--ah-primary) !important;
   border-color: color-mix(in srgb, var(--ah-primary) 45%, var(--ah-border)) !important;
   background: var(--ah-primary-soft) !important;
   transform: translateY(-1px);
+}
+.ah-activity-settings.q-btn--disabled,
+.ah-activity-settings.disabled {
+  color: var(--ah-text-dim) !important;
+  background: var(--ah-surface-2) !important;
+  border-color: color-mix(in srgb, var(--ah-border) 70%, transparent) !important;
+  box-shadow: none !important; transform: none;
+  opacity: .62; cursor: not-allowed;
 }
 .ah-activity-detail-btn { color: var(--ah-text-dim) !important; }
 .ah-activity-detail-btn:hover { color: var(--ah-primary) !important; background: var(--ah-primary-soft) !important; }

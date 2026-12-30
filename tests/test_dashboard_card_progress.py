@@ -217,3 +217,49 @@ def test_grid_signature_changes_only_when_rendered_data_changes() -> None:
     assert sig != dashboard_page.grid_signature([1], [], {"a": False, "b": False}, cards)
     assert sig != dashboard_page.grid_signature([1, 2], [], {"a": True, "b": False}, cards)
 
+
+
+def test_card_actions_disabled_while_running_and_until_batch_finishes() -> None:
+    """当前领取活动的运行/设置按钮禁用；批量任务须整批结束才解除。"""
+    assert dashboard_page.should_disable_card_actions(
+        "a", status="idle", running_active=True, in_batch=True
+    )
+    assert dashboard_page.should_disable_card_actions(
+        "a", status="running", running_active=True, in_batch=False
+    )
+    # 批量中某活动已跑完：只要整批还没结束仍保持禁用
+    assert dashboard_page.should_disable_card_actions(
+        "a", status="success", running_active=True, in_batch=True
+    )
+    # 整批结束后解除
+    assert not dashboard_page.should_disable_card_actions(
+        "a", status="success", running_active=False, in_batch=False
+    )
+    # 未参与本轮运行的其他卡片不受影响
+    assert not dashboard_page.should_disable_card_actions(
+        "other", status="idle", running_active=True, in_batch=False
+    )
+
+    src = Path(dashboard_page.__file__).read_text(encoding="utf-8")
+    assert '"run_btn": run_btn' in src
+    assert '"settings_btn": settings_btn' in src
+    assert "should_disable_card_actions(" in src
+
+    from app.ui import theme
+
+    assert ".ah-activity-run:not(.q-btn--disabled):not(.disabled):hover" in theme._CSS
+    assert ".ah-activity-settings:not(.q-btn--disabled):not(.disabled):hover" in theme._CSS
+    assert ".ah-activity-settings.q-btn--disabled" in theme._CSS
+
+
+def test_detail_runs_follow_account_display_order() -> None:
+    """明细里的账号顺序按账号页展示顺序（如 井一 在 井二 前），而非完成先后。"""
+    runs = [
+        {"account": "井二", "status": "success"},
+        {"account": "井一", "status": "success"},
+        {"account": "未排序", "status": "skipped"},
+    ]
+    ordered = dashboard_page.sort_runs_by_account(runs, ["井一", "井二"])
+    assert [r["account"] for r in ordered] == ["井一", "井二", "未排序"]
+    src = Path(dashboard_page.__file__).read_text(encoding="utf-8")
+    assert "sort_runs_by_account(" in src

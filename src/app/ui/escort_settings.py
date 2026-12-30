@@ -261,6 +261,9 @@ def open_escort_dialog(
                         local_btn = register(
                             ui.button("组队", icon="link").props("color=primary")
                         )
+                        local_btn.tooltip(
+                            "以当前账号为队长，与所选本地账号组成队伍，成功后返回队伍 ID。"
+                        )
 
                     async def bind_local() -> None:
                         if partner_select.value is None:
@@ -325,6 +328,9 @@ def open_escort_dialog(
                     join_btn = register(
                         ui.button("尝试加入队伍", icon="login").props("color=primary")
                     )
+                    join_btn.tooltip(
+                        "用当前账号尝试加入填写的队伍 ID；队伍已满或已解散时会失败。"
+                    )
                 join_msg = ui.label("").classes("text-caption ah-muted")
 
                 async def join_team() -> None:
@@ -376,6 +382,9 @@ def open_escort_dialog(
                 with ui.row().classes("w-full items-center gap-2"):
                     create_btn = register(
                         ui.button("创建队伍", icon="group_add").props("color=primary")
+                    )
+                    create_btn.tooltip(
+                        "用当前账号创建新队伍并生成队伍 ID，供其他账号加入。"
                     )
                     created_label = ui.label("").style("font-weight:700")
                     copy_btn = ui.button(

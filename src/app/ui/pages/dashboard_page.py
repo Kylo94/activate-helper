@@ -76,6 +76,29 @@ def should_blur_card(status: str, *, active: bool, in_batch: bool) -> bool:
     return bool(active and in_batch and status == "idle")
 
 
+def should_disable_card_actions(
+    code: str, *, status: str, running_active: bool, in_batch: bool
+) -> bool:
+    """领取期间禁用卡片的「运行」「设置」按钮。
+
+    单活动运行：该活动卡片禁用；批量运行：本轮涉及的活动全部禁用，
+    直到整批任务结束（调用方在批次结束后才清空 batch_codes）才解除。
+    """
+    return bool(running_active and (in_batch or status == "running"))
+
+
+def sort_runs_by_account(
+    runs: list[dict[str, Any]], account_order: list[str]
+) -> list[dict[str, Any]]:
+    """按账号展示顺序排列执行明细；未在顺序表中的账号保持原相对顺序。"""
+    rank = {name: index for index, name in enumerate(account_order)}
+    fallback = len(rank)
+    return sorted(
+        runs,
+        key=lambda run: rank.get(str(run.get("account", "")), fallback),
+    )
+
+
 def batch_tally(
     run_state: dict[str, dict[str, Any]], codes: list[str]
 ) -> dict[str, int]:
@@ -367,6 +390,24 @@ def render(settings: Settings) -> None:
             replace="ah-btn ah-activity-detail-btn"
             + (" ah-detail-ready" if visible_n else "")
         )
+        busy = should_disable_card_actions(
+            code,
+            status=status,
+            running_active=bool(running["active"]),
+            in_batch=code in batch_codes,
+        )
+        run_btn = refs.get("run_btn")
+        if isinstance(run_btn, ui.button):
+            if refs.get("run_always_disabled") or busy:
+                run_btn.disable()
+            else:
+                run_btn.enable()
+        settings_btn = refs.get("settings_btn")
+        if isinstance(settings_btn, ui.button):
+            if busy:
+                settings_btn.disable()
+            else:
+                settings_btn.enable()
 
     def open_run_detail(code: str) -> None:
         """卡片顶部「明细」按钮：展示该活动本轮各账号的执行结论与步骤。"""
@@ -376,7 +417,10 @@ def render(settings: Settings) -> None:
             return
         body.clear()
         st = run_state.get(code, {})
-        runs: list[dict[str, Any]] = st.get("runs", [])
+        runs = sort_runs_by_account(
+            list(st.get("runs", [])),
+            [str(getattr(a, "name", "")) for a in account_rows],
+        )
         with body:
             ui.label(f"📋 {services.activity_name(code)} · 本次执行明细").classes("ah-title")
             if not runs:
@@ -897,8 +941,9 @@ def render(settings: Settings) -> None:
                     ).classes("ah-btn ah-activity-run").props("flat dense")
                     if card.archived or not card.available:
                         run_btn.disable()
+                    settings_btn = None
                     if card.has_settings:
-                        ui.button(
+                        settings_btn = ui.button(
                             "设置", icon="settings",
                             on_click=lambda _, c=card.code: open_settings(c),
                         ).classes("ah-btn ah-activity-settings").props("flat dense").tooltip(
@@ -909,6 +954,9 @@ def render(settings: Settings) -> None:
                     "run": run_host,
                     "badge": status_badge,
                     "detail_btn": detail_btn,
+                    "run_btn": run_btn,
+                    "settings_btn": settings_btn,
+                    "run_always_disabled": bool(card.archived or not card.available),
                     "base": base_cls,
                 }
                 _sync_card(card.code)
