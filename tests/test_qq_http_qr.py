@@ -171,21 +171,29 @@ def test_build_device_params_includes_required_fields() -> None:
     assert params["cDeviceId"]
 
 
-def test_exchange_helper_token_sends_login_type_and_no_stale_auth() -> None:
+def test_exchange_helper_token_sends_encrypted_login_form() -> None:
+    from app.sessions.dnfhelper_crypto import decrypt_bytes, encrypt_text
+
     captured: dict[str, object] = {}
 
     def fake_post(
-        url: str, data: dict[str, str], headers: dict[str, str], timeout: int
+        url: str, data: bytes, headers: dict[str, str], timeout: int
     ) -> SimpleNamespace:
         captured.update({"url": url, "data": data, "headers": headers})
-        return SimpleNamespace(content=b'{"returnCode":0,"data":{"userId":"u1"}}')
+        return SimpleNamespace(
+            content=encrypt_text('{"returnCode":0,"data":{"userId":"u1"}}')
+        )
 
     session = SimpleNamespace(post=fake_post)
     oauth = {"openid": "oid", "access_token": "tok", "uin": "12345"}
     result = exchange_helper_token(session, oauth, uin="12345", now_ms=42)
     assert result["returnCode"] == 0
-    data = captured["data"]
-    assert isinstance(data, dict)
+    raw = captured["data"]
+    assert isinstance(raw, bytes)
+    plain = decrypt_bytes(raw)
+    assert plain is not None
+    parsed = parse_qs(plain.decode("utf-8"), keep_blank_values=True)
+    data = {key: value[0] for key, value in parsed.items()}
     assert data["loginType"] == "qqConnect"
     assert data["appOpenid"] == "oid"
     assert data["accessToken"] == "tok"
@@ -197,19 +205,30 @@ def test_exchange_helper_token_sends_login_type_and_no_stale_auth() -> None:
 
 
 def test_exchange_helper_token_omits_uin_when_unknown() -> None:
-    captured: dict[str, str] = {}
+    from app.sessions.dnfhelper_crypto import decrypt_bytes
+
+    captured: dict[str, object] = {}
 
     def fake_post(
-        url: str, data: dict[str, str], headers: dict[str, str], timeout: int
+        url: str, data: bytes, headers: dict[str, str], timeout: int
     ) -> SimpleNamespace:
-        captured.update(data)
+        captured["data"] = data
         return SimpleNamespace(content=b'{"returnCode":-20002}')
 
     session = SimpleNamespace(post=fake_post)
-    exchange_helper_token(session, {"openid": "o", "access_token": "t"}, now_ms=1)
-    assert "uin" not in captured
-    assert captured["cUin"] == ""  # 设备指纹字段恒在，值留空而非残留旧账号
-    assert captured["loginType"] == "qqConnect"
+    result = exchange_helper_token(session, {"openid": "o", "access_token": "t"}, now_ms=1)
+    assert result["returnCode"] == -20002
+    raw = captured["data"]
+    assert isinstance(raw, bytes)
+    plain = decrypt_bytes(raw)
+    assert plain is not None
+    data = {
+        key: value[0]
+        for key, value in parse_qs(plain.decode("utf-8"), keep_blank_values=True).items()
+    }
+    assert "uin" not in data
+    assert data["cUin"] == ""  # 设备指纹字段恒在，值留空而非残留旧账号
+    assert data["loginType"] == "qqConnect"
 
 
 def test_build_session_defaults_to_no_proxy() -> None:

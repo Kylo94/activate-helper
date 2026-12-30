@@ -568,8 +568,8 @@ def render(settings: Settings) -> None:
         elif key == "djc":
             buttons = [(*first, lambda: open_channel("djc")), (*second, do_djc_browser)]
         elif key == "helper":
-            # 主用扫码回填（不挤掉手机助手、不依赖官方换票接口）；官方 QQ 扫码作为备用
-            buttons = [(*first, open_relay_dialog), (*second, lambda: open_helper_qr_dialog())]
+            # 主用：纯 HTTP 扫码（无需手机跳转助手）；网页回填保留在备用按钮
+            buttons = [(*first, lambda: open_channel("helper")), (*second, open_relay_dialog)]
         else:
             return []
         # 无图形界面（容器 / 无显示 Linux）时隐藏有头浏览器备用入口，只留纯 HTTP 主入口
@@ -1259,8 +1259,8 @@ def render(settings: Settings) -> None:
             }
             await with_account(actions[key])
         elif key == "helper":
-            # 主用：扫码回填（不挤掉手机助手，避免官方换票接口“缺少 data”）；官方扫码在备用按钮
-            open_relay_dialog()
+            # 主用：纯 HTTP 扫码（无需手机跳转助手）；网页回填保留在备用按钮
+            open_helper_qr_dialog()
         elif key == "start":
             open_start_qr_dialog()
 
@@ -1468,7 +1468,7 @@ def render(settings: Settings) -> None:
                 status_label.text = f"二维码已加载（{age:.0f} 秒前获取）"
             done, tickets, error = session.get_result()
             if error:
-                status_label.text = f"{error}（请关闭后改用「扫码回填登录」）"
+                status_label.text = error
                 timer = timer_holder["obj"]
                 if timer:
                     timer.deactivate()

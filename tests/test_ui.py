@@ -46,7 +46,7 @@ def test_channel_actions_are_explicit_buttons() -> None:
         "djc": "QQ 官方登录",
         "bbs": "浏览器登录",
         "xinyue": "浏览器登录",
-        "helper": "扫码回填登录",
+        "helper": "QQ 官方登录",
         "start": "QQ 官方登录",
     }
     assert services.CHANNEL_ACTION_LABELS == expected
@@ -1250,20 +1250,19 @@ def test_browser_kernel_ready_hints_driver_when_system_browser_exists(
 
 
 def test_primary_channels_have_official_and_backup_buttons() -> None:
-    """主渠道各两个按钮：QQ/道聚城=官方登录+浏览器；助手=扫码回填主用+官方登录备用。"""
+    """主渠道各两个按钮：QQ/道聚城/助手均为官方登录在左，备用入口在右。"""
     assert services.PRIMARY_CHANNEL_ACTIONS == {
         "qq": (("QQ 官方登录", "qr_code_2"), ("浏览器登录", "language")),
         "djc": (("QQ 官方登录", "qr_code_2"), ("浏览器登录", "language")),
-        "helper": (("扫码回填登录", "qr_code_scanner"), ("QQ 官方登录", "qr_code_2")),
+        "helper": (("QQ 官方登录", "qr_code_2"), ("扫码回填登录", "qr_code_scanner")),
     }
     # 同名动作图标全站一致：「QQ 官方登录」=qr_code_2，「扫码回填登录」=qr_code_scanner
-    assert services.PRIMARY_CHANNEL_ACTIONS["helper"][1] == ("QQ 官方登录", "qr_code_2")
-    assert services.PRIMARY_CHANNEL_ACTIONS["helper"][0] == ("扫码回填登录", "qr_code_scanner")
+    assert services.PRIMARY_CHANNEL_ACTIONS["helper"][0] == ("QQ 官方登录", "qr_code_2")
+    assert services.PRIMARY_CHANNEL_ACTIONS["helper"][1] == ("扫码回填登录", "qr_code_scanner")
     assert {v[1][1] for k, v in services.PRIMARY_CHANNEL_ACTIONS.items() if k != "helper"} == {
         "language"
     }
-    assert "主用扫码回填登录" in services.HELPER_LOGIN_NOTE
-    assert "QQ 官方登录为备用" in services.HELPER_LOGIN_NOTE
+    assert "不会挤掉手机" in services.HELPER_LOGIN_NOTE
     from app.ui.pages import accounts_page
 
     source = Path(accounts_page.__file__).read_text(encoding="utf-8")

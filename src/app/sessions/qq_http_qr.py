@@ -31,6 +31,7 @@ from typing import Any
 import requests
 
 from app.http.tencent import qq_plain
+from app.sessions.dnfhelper_crypto import encrypt_text, parse_response
 
 APPID = "716027609"
 DAID = "381"
@@ -305,7 +306,11 @@ def exchange_helper_token(
     uin: str = "",
     now_ms: int = 0,
 ) -> dict[str, Any]:
-    """用 QQ OAuth 凭证换助手 userId/token。"""
+    """用 QQ OAuth 凭证换助手 userId/token。
+
+    2026-12 起该接口要求请求体 XXTEA 加密、响应密文返回；明文请求仍返回
+    ``returnCode=0`` 但 ``data=[]``，看起来像「响应缺少 data」。
+    """
     params = build_device_params(uin=uin, now_ms=now_ms)
     params.update(
         {
@@ -318,12 +323,16 @@ def exchange_helper_token(
     if uin:
         params["uin"] = uin
         params["cUin"] = uin
+    body = encrypt_text(urllib.parse.urlencode(params))
     response = session.post(
         f"{HELPER_BASE}/user/login",
-        data=params,
+        data=body,
         headers=_native_headers(""),
         timeout=20,
     )
+    parsed = parse_response(response.content)
+    if parsed is not None:
+        return parsed
     return _json_object(response.content)
 
 
