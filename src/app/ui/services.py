@@ -29,6 +29,7 @@ from app.accounts import (
     create_account,
     enabled_activity_codes,
     get_account,
+    get_activity_extra,
     list_accounts,
     list_credentials,
     load_session_cookies,
@@ -36,6 +37,7 @@ from app.accounts import (
     parse_cookie_string,
     save_cookies_for_account,
     set_activity_enabled,
+    set_activity_extra,
     set_credential,
     upsert_account_with_cookies,
 )
@@ -2187,6 +2189,16 @@ def clear_credential_value(account_id: int, key: str) -> bool:
 
 def list_credential_values(account_id: int, settings: Settings) -> dict[str, str]:
     return list_credentials(account_id, settings)
+
+
+def get_activity_extra_values(account_id: int, activity_code: str) -> dict[str, Any]:
+    return get_activity_extra(account_id, activity_code)
+
+
+def set_activity_extra_values(
+    account_id: int, activity_code: str, extra: dict[str, Any]
+) -> None:
+    set_activity_extra(account_id, activity_code, extra)
 
 
 def query_escort_team_status(account_id: int, settings: Settings) -> EscortTeamStatus:

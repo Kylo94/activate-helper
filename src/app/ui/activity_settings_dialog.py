@@ -2,15 +2,17 @@
 
 设计目的：新活动（尤其服务端下发的付费插件）只需在活动类上声明
 ``settings_schema`` / ``settings_meta``，客户端即可自动出现「设置」入口并渲染
-对应控件，**改设置项或新增设置只发布活动包，不用发新版客户端**。字段值统一
-写账号凭证 ``activity_extra.<key>``，活动运行时从 ``ctx.credentials`` 读取。
+对应控件，**改设置项或新增设置只发布活动包，不用发新版客户端**。字段值按
+「账号 × 活动」写入活动额外配置（``ActivitySetting.extra_json``），运行时由
+runner 合并为 ``activity_extra.<key>`` 注入 ``ctx.credentials``，不同活动互不覆盖；
+仅在读取时兼容旧版全局凭证 ``activity_extra.<key>``。
 
 支持字段类型：
 
 - ``select``：下拉单选，``options=[{"value","label"}]``，``default`` 为默认值；
 - ``switch``：开关，保存为 ``"1"`` / ``"0"``；
 - ``checkboxes``：多选，可拖动选项调整顺序；保存为逗号分隔的选中值（按当前列表顺序，
-  即自动兑换/处理的优先级），全不选清除凭证；
+  即自动兑换/处理的优先级），全不选回落默认；
 - ``number``：整数输入；
 - ``text``：单行文本。
 
@@ -151,20 +153,23 @@ def initial_values(
     return values
 
 
-def values_to_fields(
+def values_to_extra(
     schema: list[dict[str, Any]], values: dict[str, Any]
-) -> dict[str, str | None]:
-    """表单值 → 凭证写入表；值为 None 表示清除该凭证（回落活动默认行为）。"""
-    fields: dict[str, str | None] = {}
+) -> dict[str, str]:
+    """表单值 → 活动级 extra 表（键为 schema 的 key，值均为字符串）。
+
+    未填写/未勾选的字段写空串而不是省略键：显式覆盖旧版全局凭证，同时让
+    运行时 ``setting_variables`` 按空值回落活动默认行为。
+    """
+    extra: dict[str, str] = {}
     for field in schema:
         key = str(field["key"])
         kind = str(field["type"])
         value = values.get(key)
         if kind == "select":
-            text = str(value or "").strip()
-            fields[credential_key(key)] = text or None
+            extra[key] = str(value or "").strip()
         elif kind == "switch":
-            fields[credential_key(key)] = "1" if bool(value) else "0"
+            extra[key] = "1" if bool(value) else "0"
         elif kind == "checkboxes":
             known = {str(o["value"]) for o in field["options"]}
             ordered: list[str] = []
@@ -172,17 +177,63 @@ def values_to_fields(
                 item = str(raw)
                 if item in known and item not in ordered:
                     ordered.append(item)
-            fields[credential_key(key)] = ",".join(ordered) or None
+            extra[key] = ",".join(ordered)
         elif kind == "number":
             try:
                 number = int(float(str(value)))
             except (TypeError, ValueError):
                 number = 0
-            fields[credential_key(key)] = str(number)
+            extra[key] = str(number)
         else:  # text
-            text = str(value or "").strip()
-            fields[credential_key(key)] = text or None
-    return fields
+            extra[key] = str(value or "").strip()
+    return extra
+
+
+def values_to_fields(
+    schema: list[dict[str, Any]], values: dict[str, Any]
+) -> dict[str, str | None]:
+    """表单值 → 兼容视图（键为 ``activity_extra.<key>``；空串记作 None）。"""
+    extra = values_to_extra(schema, values)
+    return {
+        credential_key(key): (value or None) for key, value in extra.items()
+    }
+
+
+def load_activity_values(
+    account_id: int,
+    code: str,
+    schema: list[dict[str, Any]],
+    settings: Settings,
+) -> dict[str, str]:
+    """读取某账号某活动的已保存设置。
+
+    优先读取该活动独立的 extra 配置；仅当该键在 extra 中不存在时，才回落到
+    旧版按账号全局保存的 ``activity_extra.<key>`` 凭证（只读兼容历史数据）。
+    """
+    extra = services.get_activity_extra_values(account_id, code)
+    legacy = services.list_credential_values(account_id, settings)
+    stored: dict[str, str] = {}
+    for field in schema:
+        key = str(field["key"])
+        cred_key = credential_key(key)
+        if key in extra:
+            raw = extra[key]
+            stored[cred_key] = "" if raw is None else str(raw)
+        elif cred_key in legacy:
+            stored[cred_key] = legacy[cred_key]
+    return stored
+
+
+def save_activity_values(
+    account_id: int,
+    code: str,
+    schema: list[dict[str, Any]],
+    values: dict[str, Any],
+) -> None:
+    """把表单值按「账号 × 活动」写入 extra 配置，保留该活动其他自定义键。"""
+    extra = dict(services.get_activity_extra_values(account_id, code))
+    extra.update(values_to_extra(schema, values))
+    services.set_activity_extra_values(account_id, code, extra)
 
 
 def field_enabled(field: dict[str, Any], values: dict[str, Any]) -> bool:
@@ -448,7 +499,7 @@ def open_activity_settings_dialog(
         ui.notify("该活动没有声明可配置项", type="warning")
         return
     meta = meta_for_code(code)
-    creds = services.list_credential_values(account_id, settings)
+    creds = load_activity_values(account_id, code, schema, settings)
     values = initial_values(schema, creds)
 
     with root_dialog() as dlg, ui.card().classes("ah-card q-pa-lg").style(
@@ -665,20 +716,13 @@ def open_activity_settings_dialog(
                 ui.notify(error, type="warning")
                 refresh_enabled()
                 return
-            fields = values_to_fields(schema, current)
             if apply_all and batch_select is not None and account_options:
                 target_ids = [int(aid) for aid in account_options]
             else:
                 target_ids = [account_id]
             try:
                 for target_id in target_ids:
-                    for cred_key, value in fields.items():
-                        if value is None:
-                            services.clear_credential_value(target_id, cred_key)
-                        else:
-                            services.set_credential_value(
-                                target_id, cred_key, value, settings
-                            )
+                    save_activity_values(target_id, code, schema, current)
                 if len(target_ids) > 1:
                     ui.notify(
                         f"{meta['label']}已保存到 {len(target_ids)} 个账号",

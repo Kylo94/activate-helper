@@ -282,8 +282,159 @@ def test_dynamic_opener_falls_back_to_generic_dialog(monkeypatch: Any) -> None:
     )
 
 
-def test_dialog_source_uses_credentials_and_opens() -> None:
+def test_dialog_source_uses_per_activity_extra_and_opens() -> None:
     source = Path(dlg.__file__).read_text(encoding="utf-8")
     assert "dlg.open()" in source
-    assert "set_credential_value" in source and "clear_credential_value" in source
+    assert "save_activity_values" in source
+    assert "load_activity_values" in source
     assert dlg.credential_key("exchange_mode") == "activity_extra.exchange_mode"
+
+
+def test_values_to_extra_keeps_empty_strings_and_order() -> None:
+    schema = _schema()
+    extra = dlg.values_to_extra(
+        schema,
+        {
+            "exchange_mode": "picked",
+            "exchange_ids": ["item_b", "item_a"],
+            "auto_lottery": False,
+            "max_times": 5,
+            "note": "  ",
+        },
+    )
+    assert extra == {
+        "exchange_mode": "picked",
+        "exchange_ids": "item_b,item_a",
+        "auto_lottery": "0",
+        "max_times": "5",
+        "note": "",
+    }
+
+
+def test_save_and_load_settings_are_isolated_per_activity(tmp_path: Path) -> None:
+    from app.accounts import upsert_account_with_cookies
+    from app.config import Settings
+    from app.db import ensure_schema, init_db
+
+    settings = Settings(
+        _env_file=None,
+        secret_key="test-secret-key-123",
+        database_url=f"sqlite:///{tmp_path / 'settings.db'}",
+    )
+    init_db(settings.database_url)
+    ensure_schema()
+    account_id = upsert_account_with_cookies(
+        name="主号",
+        uin="o123456",
+        cookies={"uin": "o123456", "skey": "raw-skey"},
+        settings=settings,
+    )
+    schema = _schema()
+    dlg.save_activity_values(
+        account_id,
+        "act_a",
+        schema,
+        {
+            "exchange_mode": "picked",
+            "exchange_ids": ["item_a"],
+            "auto_lottery": False,
+            "max_times": 1,
+            "note": "A",
+        },
+    )
+    dlg.save_activity_values(
+        account_id,
+        "act_b",
+        schema,
+        {
+            "exchange_mode": "picked",
+            "exchange_ids": ["item_b"],
+            "auto_lottery": True,
+            "max_times": 2,
+            "note": "B",
+        },
+    )
+    # 活动 B 的保存不覆盖活动 A
+    stored_a = dlg.load_activity_values(account_id, "act_a", schema, settings)
+    stored_b = dlg.load_activity_values(account_id, "act_b", schema, settings)
+    assert dlg.initial_values(schema, stored_a) == {
+        "exchange_mode": "picked",
+        "exchange_ids": ["item_a"],
+        "auto_lottery": False,
+        "max_times": 1,
+        "note": "A",
+    }
+    assert dlg.initial_values(schema, stored_b) == {
+        "exchange_mode": "picked",
+        "exchange_ids": ["item_b"],
+        "auto_lottery": True,
+        "max_times": 2,
+        "note": "B",
+    }
+    # 活动级 extra 使用 schema 原始 key，供 runner 注入 activity_extra.<key>
+    extra_a = services.get_activity_extra_values(account_id, "act_a")
+    assert extra_a["exchange_mode"] == "picked"
+    assert extra_a["exchange_ids"] == "item_a"
+
+    # 保留该活动通过 CLI activity-extra 写入的其他自定义键
+    extra_b = services.get_activity_extra_values(account_id, "act_b")
+    extra_b["custom_flag"] = "keep"
+    services.set_activity_extra_values(account_id, "act_b", extra_b)
+    dlg.save_activity_values(
+        account_id,
+        "act_b",
+        schema,
+        {
+            "exchange_mode": "off",
+            "exchange_ids": [],
+            "auto_lottery": True,
+            "max_times": 2,
+            "note": "B2",
+        },
+    )
+    merged_b = services.get_activity_extra_values(account_id, "act_b")
+    assert merged_b["custom_flag"] == "keep"
+    assert merged_b["exchange_mode"] == "off"
+    assert merged_b["exchange_ids"] == ""
+
+
+def test_load_activity_values_falls_back_to_legacy_credentials(tmp_path: Path) -> None:
+    from app.accounts import set_credential, upsert_account_with_cookies
+    from app.config import Settings
+    from app.db import ensure_schema, init_db
+
+    settings = Settings(
+        _env_file=None,
+        secret_key="test-secret-key-123",
+        database_url=f"sqlite:///{tmp_path / 'legacy.db'}",
+    )
+    init_db(settings.database_url)
+    ensure_schema()
+    account_id = upsert_account_with_cookies(
+        name="主号",
+        uin="o123457",
+        cookies={"uin": "o123457", "skey": "raw-skey"},
+        settings=settings,
+    )
+    set_credential(account_id, "activity_extra.exchange_mode", "picked", settings)
+    set_credential(account_id, "activity_extra.exchange_ids", "item_b", settings)
+    schema = _schema()
+    legacy = dlg.load_activity_values(account_id, "legacy_act", schema, settings)
+    assert dlg.initial_values(schema, legacy)["exchange_mode"] == "picked"
+    assert dlg.initial_values(schema, legacy)["exchange_ids"] == ["item_b"]
+    # 保存为活动级配置后，即使旧版全局凭证仍在，也以活动级值为准
+    dlg.save_activity_values(
+        account_id,
+        "legacy_act",
+        schema,
+        {
+            "exchange_mode": "off",
+            "exchange_ids": [],
+            "auto_lottery": True,
+            "max_times": 3,
+            "note": "",
+        },
+    )
+    stored = dlg.load_activity_values(account_id, "legacy_act", schema, settings)
+    assert stored["activity_extra.exchange_mode"] == "off"
+    assert stored["activity_extra.exchange_ids"] == ""
