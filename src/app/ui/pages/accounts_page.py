@@ -1120,7 +1120,10 @@ def render(settings: Settings) -> None:
                 dlg.close()
                 cancel = LoginCancel()
                 active_login["cancel"] = cancel
-                ui.notify("已打开浏览器，请扫描或在 QQ 登录页点击头像完成登录…", type="info")
+                ui.notify(
+                    "已打开浏览器，请扫码或在 QQ 登录页点击头像完成登录（需本机 QQ 在线）…",
+                    type="info",
+                )
                 try:
                     await run.io_bound(
                         lambda: services.do_colg_login(aid, 300.0, settings, cancel)
@@ -1488,6 +1491,25 @@ def render(settings: Settings) -> None:
                     timer.deactivate()
                 dlg.close()
 
+        def start_qr() -> None:
+            """新建一次扫码会话并刷新二维码（按钮随时可点）。"""
+            timer = timer_holder["obj"]
+            if timer:
+                timer.deactivate()
+            old_session = helper_qr_session["obj"]
+            if old_session:
+                old_session.stop()
+            qr_image.set_source("")
+            status_label.text = "正在获取二维码…"
+            session = services.HelperQrSession(
+                timeout=180,
+                expected_uin=account.uin or "",
+                trust_env=settings.helper_qr_trust_env,
+            )
+            helper_qr_session["obj"] = session
+            session.start()
+            timer_holder["obj"] = ui.timer(0.5, poll_qr)
+
         with (
             ui.dialog() as dlg,
             ui.card().classes("ah-card q-pa-lg items-center").style("min-width:360px"),
@@ -1503,18 +1525,15 @@ def render(settings: Settings) -> None:
                 .style("border:1px solid var(--ah-border)")
             )
             status_label = ui.label("正在获取二维码…").classes("ah-muted text-caption")
-            ui.button(
-                "取消", on_click=lambda: _cleanup_and_close(on_close, dlg)
-            ).classes("ah-btn q-mt-sm").props("flat")
+            with ui.row().classes("gap-2 q-mt-sm"):
+                ui.button(
+                    "刷新二维码", icon="refresh", on_click=lambda: start_qr()
+                ).classes("ah-btn").props("flat size=sm")
+                ui.button(
+                    "取消", on_click=lambda: _cleanup_and_close(on_close, dlg)
+                ).classes("ah-btn").props("flat")
         dlg.on("close", lambda: on_close())
-        timer_holder["obj"] = ui.timer(0.5, poll_qr)
-        session = services.HelperQrSession(
-            timeout=180,
-            expected_uin=account.uin or "",
-            trust_env=settings.helper_qr_trust_env,
-        )
-        helper_qr_session["obj"] = session
-        session.start()
+        start_qr()
         dlg.open()
 
     # ---------- 弹窗：QQ 主态扫码（纯 HTTP 主用） ----------
@@ -1568,6 +1587,25 @@ def render(settings: Settings) -> None:
                     timer.deactivate()
                 dlg.close()
 
+        def start_qr() -> None:
+            """新建一次扫码会话并刷新二维码（按钮随时可点）。"""
+            timer = timer_holder["obj"]
+            if timer:
+                timer.deactivate()
+            old_session = main_qr_session["obj"]
+            if old_session:
+                old_session.stop()
+            qr_image.set_source("")
+            status_label.text = "正在获取二维码…"
+            session = services.MainQrSession(
+                timeout=180,
+                expected_uin=expected_uin,
+                trust_env=settings.helper_qr_trust_env,
+            )
+            main_qr_session["obj"] = session
+            session.start()
+            timer_holder["obj"] = ui.timer(0.5, poll_qr)
+
         with (
             ui.dialog() as dlg,
             ui.card().classes("ah-card q-pa-lg items-center").style("min-width:360px"),
@@ -1583,18 +1621,15 @@ def render(settings: Settings) -> None:
                 .style("border:1px solid var(--ah-border)")
             )
             status_label = ui.label("正在获取二维码…").classes("ah-muted text-caption")
-            ui.button(
-                "取消", on_click=lambda: _cleanup_and_close(on_close, dlg)
-            ).classes("ah-btn q-mt-sm").props("flat")
+            with ui.row().classes("gap-2 q-mt-sm"):
+                ui.button(
+                    "刷新二维码", icon="refresh", on_click=lambda: start_qr()
+                ).classes("ah-btn").props("flat size=sm")
+                ui.button(
+                    "取消", on_click=lambda: _cleanup_and_close(on_close, dlg)
+                ).classes("ah-btn").props("flat")
         dlg.on("close", lambda: on_close())
-        timer_holder["obj"] = ui.timer(0.5, poll_qr)
-        session = services.MainQrSession(
-            timeout=180,
-            expected_uin=expected_uin,
-            trust_env=settings.helper_qr_trust_env,
-        )
-        main_qr_session["obj"] = session
-        session.start()
+        start_qr()
         dlg.open()
 
     # ---------- 弹窗：道聚城 QC 扫码（纯 HTTP 主用） ----------
@@ -1650,6 +1685,25 @@ def render(settings: Settings) -> None:
                     timer.deactivate()
                 dlg.close()
 
+        def start_qr() -> None:
+            """新建一次扫码会话并刷新二维码（按钮随时可点）。"""
+            timer = timer_holder["obj"]
+            if timer:
+                timer.deactivate()
+            old_session = djc_qr_session["obj"]
+            if old_session:
+                old_session.stop()
+            qr_image.set_source("")
+            status_label.text = "正在获取二维码…"
+            session = services.DjcQrSession(
+                timeout=180,
+                expected_uin=account.uin or "",
+                trust_env=settings.helper_qr_trust_env,
+            )
+            djc_qr_session["obj"] = session
+            session.start()
+            timer_holder["obj"] = ui.timer(0.5, poll_qr)
+
         with (
             ui.dialog() as dlg,
             ui.card().classes("ah-card q-pa-lg items-center").style("min-width:360px"),
@@ -1665,18 +1719,15 @@ def render(settings: Settings) -> None:
                 .style("border:1px solid var(--ah-border)")
             )
             status_label = ui.label("正在获取二维码…").classes("ah-muted text-caption")
-            ui.button(
-                "取消", on_click=lambda: _cleanup_and_close(on_close, dlg)
-            ).classes("ah-btn q-mt-sm").props("flat")
+            with ui.row().classes("gap-2 q-mt-sm"):
+                ui.button(
+                    "刷新二维码", icon="refresh", on_click=lambda: start_qr()
+                ).classes("ah-btn").props("flat size=sm")
+                ui.button(
+                    "取消", on_click=lambda: _cleanup_and_close(on_close, dlg)
+                ).classes("ah-btn").props("flat")
         dlg.on("close", lambda: on_close())
-        timer_holder["obj"] = ui.timer(0.5, poll_qr)
-        session = services.DjcQrSession(
-            timeout=180,
-            expected_uin=account.uin or "",
-            trust_env=settings.helper_qr_trust_env,
-        )
-        djc_qr_session["obj"] = session
-        session.start()
+        start_qr()
         dlg.open()
 
     # ---------- 弹窗：扫码回填（备用，网页跳转助手） ----------
@@ -1894,7 +1945,10 @@ def render(settings: Settings) -> None:
             aid = None
         cancel = LoginCancel()
         active_login["cancel"] = cancel
-        ui.notify("已打开浏览器，请扫码或在 QQ 登录页点击头像完成登录…", type="info")
+        ui.notify(
+            "已打开浏览器，请扫码或在 QQ 登录页点击头像完成登录（需本机 QQ 在线）…",
+            type="info",
+        )
         try:
             account_id = await run.io_bound(
                 services.do_qr_login, label, 300.0, settings, aid, cancel

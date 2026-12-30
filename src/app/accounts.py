@@ -409,6 +409,18 @@ def _set_account_uin(account_id: int, uin: str) -> None:
             db.commit()
 
 
+def fill_account_uin(account_id: int, uin: str) -> None:
+    """账号尚未记录 QQ 号时，用扫码/登录得到的 uin 补填；已有值不覆盖。
+
+    仅按名称创建的账号在首次登录后即可补全 QQ 号，后续扫码串号校验
+    （expected_uin）与账号展示都能生效；uin 格式异常时静默跳过。
+    """
+    account = get_account(account_id)
+    if account is None or account.uin:
+        return
+    _set_account_uin(account_id, uin)
+
+
 def create_account(*, name: str) -> int:
     """仅按名称建号，登录态留空，稍后可通过扫码或导入补充。"""
     name = name.strip()

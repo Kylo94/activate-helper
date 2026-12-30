@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from app.accounts import create_account, list_credentials, upsert_account_with_cookies
+from app.accounts import (
+    create_account,
+    get_account,
+    list_credentials,
+    upsert_account_with_cookies,
+)
 from app.config import Settings
 from app.db import ensure_schema, init_db
 from app.sessions.qq_http_qr import HelperTickets
@@ -73,3 +78,23 @@ def test_do_helper_http_qr_import_accepts_padded_cookie_uin(settings: Settings) 
     )
     keys = do_helper_http_qr_import(aid, _tickets(uin="903467977"), settings)
     assert "helper_token" in keys
+
+
+def test_do_helper_http_qr_import_fills_empty_account_uin(settings: Settings) -> None:
+    """仅按名称创建的账号扫码后补上 QQ 号。"""
+    aid = create_account(name="仅助手登录")
+    account = get_account(aid)
+    assert account is not None and not account.uin
+    do_helper_http_qr_import(aid, _tickets(uin="o903467977"), settings)
+    account = get_account(aid)
+    assert account is not None and account.uin == "o903467977"
+
+
+def test_do_helper_http_qr_import_keeps_existing_account_uin(settings: Settings) -> None:
+    """已有 QQ 号的账号不被扫码返回的另一种写法覆盖。"""
+    aid = upsert_account_with_cookies(
+        name="大号", uin="o0903467977", cookies={"skey": "x"}, settings=settings
+    )
+    do_helper_http_qr_import(aid, _tickets(uin="903467977"), settings)
+    account = get_account(aid)
+    assert account is not None and account.uin == "o0903467977"

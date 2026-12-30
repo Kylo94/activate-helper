@@ -1412,3 +1412,22 @@ def test_create_dialog_uses_dialog_instance_not_context_manager() -> None:
     assert "with root_dialog() as dialog," in block
     assert "dialog = root_dialog()" not in block
     assert "dialog.open()" in block
+
+
+def test_http_qr_dialogs_offer_refresh_button() -> None:
+    """助手 / QQ 主态 / 道聚城纯 HTTP 扫码弹窗都有「刷新二维码」，过期无需关窗重开。"""
+    from app.ui.pages import accounts_page
+
+    source = Path(accounts_page.__file__).read_text(encoding="utf-8")
+    for opener, session_cls in (
+        ("def open_helper_qr_dialog", "HelperQrSession"),
+        ("def open_main_qr_dialog", "MainQrSession"),
+        ("def open_djc_qr_dialog", "DjcQrSession"),
+    ):
+        start = source.index(opener)
+        end = source.index("# ---------- 弹窗", start + 10)
+        block = source[start:end]
+        assert "def start_qr()" in block
+        assert "刷新二维码" in block
+        assert session_cls in block
+        assert "old_session.stop()" in block

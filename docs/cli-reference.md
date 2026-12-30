@@ -7,17 +7,17 @@
 | 命令 | 作用 | 主要参数 |
 | --- | --- | --- |
 | `init` | 初始化本地数据库 | — |
-| `qr-login` | QQ 主态扫码登录并保存账号 | `--name` 或 `--account` 二选一（`--account` 用于失效重登到已有账号），`--timeout` 默认 300 秒；`--http` 走纯 HTTP 扫码（二维码存当前目录 `qq_main_qr.png`，无需浏览器），不加则用浏览器扫码（需浏览器内核，缺失时提示安装方式：启动器或 `browser-kernel --install`，不自动下载） |
+| `qr-login` | QQ 主态扫码登录并保存账号 | `--name` 或 `--account` 二选一（`--account` 用于失效重登到已有账号），`--timeout` 默认 300 秒；`--http` 走纯 HTTP 扫码（二维码存当前目录 `qq_main_qr.png`，无需浏览器；未知扫码状态立即报错并附状态码与响应片段），不加则用浏览器扫码（需浏览器内核，缺失时提示安装方式：启动器或 `browser-kernel --install`，不自动下载） |
 | `import-cookie` | 从浏览器 Cookie 导入 | `--name` 必填，`--cookie` 必填，`--uin` 可选 |
-| `qc-login` | 扫码补充道聚城 QC 凭证 | `--account` 必填，`--timeout` 默认 300 秒；`--http` 走纯 HTTP 扫码（只写 openid/access_token，保留已有道域 skey），不加则走浏览器并写入道域 skey |
+| `qc-login` | 扫码补充道聚城 QC 凭证 | `--account` 必填，`--timeout` 默认 300 秒；`--http` 走纯 HTTP 扫码（只写 openid/access_token，保留已有道域 skey；未知扫码状态立即报错并附状态码与响应片段），不加则走浏览器并写入道域 skey |
 | `qc-import` | 手动合并 QC 凭证 | `--account`、`--cookie` 必填 |
 | `qc-clear` | 清除账号 QC 凭证 | `--account` 必填 |
 | `credential-set` | 写入扩展凭证（助手/心悦/论坛） | `--account`、`--key`、`--value` 必填 |
 | `credentials` | 列出账号扩展凭证（值脱敏） | `--account` 必填 |
 | `credential-clear` | 删除一条扩展凭证 | `--account`、`--key` 必填 |
 | `helper-link-import` | 从助手分享链接导入 helper 三件套 | `--account`、`--url` 必填 |
-| `helper-login` | QQ 扫码登录 DNF 助手并写入 `helper_userId`/`helper_token`/`helper_roleId`（纯 HTTP，二维码存当前目录 `helper_qr.png`） | `--account` 必填，`--timeout` 默认 180 秒 |
-| `helper-renew` | 用已保存的 QQ Connect 票据静默续期助手 `userId/token`，无需重扫 | `--account` 必填 |
+| `helper-login` | QQ 扫码登录 DNF 助手并写入 `helper_userId`/`helper_token`/`helper_roleId`（纯 HTTP，二维码存当前目录 `helper_qr.png`；账号未填 QQ 号时自动回填并记录续期票据过期时间） | `--account` 必填，`--timeout` 默认 180 秒 |
+| `helper-renew` | 用已保存的 QQ Connect 票据静默续期助手 `userId/token`，无需重扫；票据已过期时直接提示重新扫码 | `--account` 必填 |
 | `scan-roles` | 自选大区：并发扫描 DNF 全区角色并可设为账号默认角色 | `--account` 必填；`--region` / `--role-id` / `--workers` 可选 |
 | `role-set` | 手动设置或清除账号默认大区/角色 | `--account` 必填；`--role-id`、`--service-id` 等或 `--clear` |
 | `role-show` | 查看账号默认大区/角色 | `--account` 必填 |

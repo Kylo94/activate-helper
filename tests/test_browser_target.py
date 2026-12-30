@@ -110,3 +110,33 @@ def test_ensure_browser_accepts_system_browser(monkeypatch: pytest.MonkeyPatch) 
         lambda: browser.BrowserTarget(label="Microsoft Edge", channel="msedge"),
     )
     browser.ensure_browser(fake_pw)  # 不抛异常即通过
+
+
+def test_new_login_context_passes_loopback_flags(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """登录窗口必须带上放行本机回环地址的启动参数，否则头像快捷登录不出现。"""
+    monkeypatch.setattr(browser, "BROWSER_PROFILE_DIR", tmp_path / "profile")
+    monkeypatch.setattr(
+        browser, "_launch_target", lambda pw, headless: {"channel": "msedge"}
+    )
+    launched: list[dict[str, Any]] = []
+
+    class FakeChromium:
+        def launch(self, **kwargs: Any) -> SimpleNamespace:
+            launched.append(kwargs)
+            return SimpleNamespace(new_context=lambda **_: SimpleNamespace())
+
+        def launch_persistent_context(
+            self, path: str, **kwargs: Any
+        ) -> SimpleNamespace:
+            launched.append(kwargs)
+            return SimpleNamespace()
+
+    fake_pw = SimpleNamespace(chromium=FakeChromium())
+    browser.new_login_context(fake_pw, persistent=False)
+    browser.new_login_context(fake_pw, persistent=True)
+    assert len(launched) == 2
+    for kwargs in launched:
+        assert kwargs["channel"] == "msedge"
+        assert set(browser.ALLOW_LOOPBACK_ARGS) <= set(kwargs["args"])

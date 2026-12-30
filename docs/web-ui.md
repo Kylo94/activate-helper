@@ -59,7 +59,7 @@ uv run python -m app.cli ui --host 0.0.0.0 --port 9000 --show
 
 ## 扫码登录：主用纯 HTTP，备用浏览器
 
-- **QQ 主态 / 道聚城 / 助手凭证（主用）**：点渠道行的「扫码登录」，二维码由服务端直接返回 PNG 并投屏，手机 QQ 扫码确认后凭证自动入库。整条链路纯 HTTP，**不需要 Playwright 或浏览器窗口**，宿主机与容器行为一致；扫码会校验 QQ 号与账号一致。三个弹窗里均有「备用：浏览器扫码」，用于头像快捷登录或补道域 skey（容器内不可用）。
+- **QQ 主态 / 道聚城 / 助手凭证（主用）**：点渠道行的「扫码登录」，二维码由服务端直接返回 PNG 并投屏，手机 QQ 扫码确认后凭证自动入库。整条链路纯 HTTP，**不需要 Playwright 或浏览器窗口**，宿主机与容器行为一致；扫码会校验 QQ 号与账号一致。三个纯 HTTP 扫码弹窗都提供「刷新二维码」，二维码过期或想重新获取时无需关窗重开；遇到未知扫码状态会立即提示状态码与响应片段，不再空等到 180 秒超时。助手扫码成功且账号未填 QQ 号时，会自动用本次扫码的 QQ 号回填。三个弹窗里均有「备用：浏览器扫码」，用于头像快捷登录或补道域 skey（容器内不可用；头像快捷登录需本机 PC QQ 在线）。
 - **道聚城的特殊点**：移动端 OAuth 不访问 daoju.qq.com，因此只写 `openid`/`access_token`，保留账号已有的 `djc_skey`（签到派生 `p_tk` 用）。全新账号缺道域 skey 时，先走一次弹窗的「备用：浏览器扫码」或「QC导入」。
 - **论坛 / 心悦（自动补齐）**：QQ 主态扫码成功后用 skey 纯 HTTP 静默登录论坛写入 `bbs_cookie`，道聚城扫码成功后把票据复用为 `xy_openid`/`xy_token`——都不需要单独点按钮、不依赖浏览器内核，宿主机与容器一致。只有自动补齐失败时才用「浏览器登录」按钮兜底：本地弹有头浏览器，容器/无头环境改为二维码投屏，数据落点见 [打包与发布](packaging.md#无头环境的登录)。
 - 「手动粘贴 Cookie」仍作为导入兜底。
@@ -79,7 +79,7 @@ docker compose up -d
 
 `docker-compose.yml` 已配置：
 
-- `image: kylo94c/activate_helper:latest` + `pull_policy: always`；需要固定版本时把 `latest` 改为对应版本标签（如 `6.2.0`）
+- `image: kylo94c/activate_helper:latest` + `pull_policy: always`；需要固定版本时把 `latest` 改为对应版本标签（如 `6.3.0`）
 - 端口映射 `8080:8080`，数据卷 `./data:/data` 持久化登录态与运行记录
 - 活动定义默认随镜像打包；如需在 UI 里改配置且容器重建后仍保留，设置 `DNF_DEFINITIONS_DIR=/data/definitions` 并把 `./definitions:/data/definitions` 挂进容器（首次启动会自动复制内置定义作为基线，删掉的活动不会被重建）
 - 内置 Playwright Chromium 支持二维码投屏

@@ -177,7 +177,59 @@ def test_do_helper_http_qr_import_persists_oauth(
     assert cookies["helper_openid"] == OPENID
     assert cookies["helper_access_token"] == ACCESS_TOKEN
     assert cookies["helper_appid"] == DNF_HELPER_APPID
+    assert cookies["helper_token_expires_at"] == ""
     # 助手扫码不会覆盖道聚城/官网通用 QC 票据
     assert cookies["openid"] == "djc-openid"
     assert cookies["access_token"] == "djc-token"
     assert cookies["appid"] == "1101958653"
+
+
+def test_do_helper_http_qr_import_persists_token_expiry(
+    settings: Settings, account_id: int
+) -> None:
+    tickets = HelperTickets(
+        credentials={
+            CREDENTIAL_USER_ID: "new-user",
+            CREDENTIAL_TOKEN: "new-token",
+            CREDENTIAL_ROLE_ID: "ROLE-9",
+        },
+        uin="903467977",
+        nickname="测试",
+        oauth={
+            "openid": OPENID,
+            "access_token": ACCESS_TOKEN,
+            "appid": DNF_HELPER_APPID,
+            "expires_at": "4102444800",
+        },
+    )
+    do_helper_http_qr_import(account_id, tickets, settings)
+    cookies = load_session_cookies(account_id, settings)
+    assert cookies["helper_token_expires_at"] == "4102444800"
+
+
+def test_renew_helper_tickets_skips_expired_oauth(
+    settings: Settings, account_id: int
+) -> None:
+    """已过期的 QQ Connect 票据直接提示重扫，不再白调一次 /user/login。"""
+    merge_cookies(account_id, {"helper_token_expires_at": "1"}, settings)
+    session = _FakeSession(login={"returnCode": 0, "data": {}})
+    ok, detail, updated = renew_helper_tickets(
+        account_id, settings, session=cast("Any", session)
+    )
+    assert not ok
+    assert "过期" in detail
+    assert updated == {}
+    assert session.calls == []
+
+
+def test_renew_helper_tickets_missing_data_reports_context(
+    settings: Settings, account_id: int
+) -> None:
+    session = _FakeSession(login={"returnCode": 0, "data": [], "returnMsg": "ok"})
+    ok, detail, _ = renew_helper_tickets(
+        account_id, settings, session=cast("Any", session)
+    )
+    assert not ok
+    assert "缺少 data" in detail
+    assert "returnCode=0" in detail
+    assert "data=[]" in detail

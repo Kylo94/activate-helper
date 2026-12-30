@@ -1,5 +1,6 @@
 """纯 HTTP 扫码登录原型的协议层测试（全部离线，不发真实请求）。"""
 
+import time
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
 
@@ -99,6 +100,11 @@ def test_parse_success_url_keeps_only_known_fields() -> None:
 
 def test_parse_success_url_handles_hash_ampersand() -> None:
     assert parse_success_url("#&openid=oid&access_token=tok")["openid"] == "oid"
+
+
+def test_parse_success_url_keeps_expires_in() -> None:
+    url = "https://connect.qq.com/#openid=oid&access_token=tok&expires_in=7776000"
+    assert parse_success_url(url)["expires_in"] == "7776000"
 
 
 def test_poll_payload_carries_openlogin_data_and_ptqrtoken() -> None:
@@ -305,14 +311,19 @@ def test_check_uin_matches_skips_when_either_missing() -> None:
     check_uin_matches(HelperTickets(credentials={}, uin="o12345", nickname=""), "")
 
 
-def _success_session(user_payload: bytes, roles_payload: bytes) -> SimpleNamespace:
+def _success_session(
+    user_payload: bytes,
+    roles_payload: bytes,
+    *,
+    fragment: str = "openid=oid&access_token=tok&uin=12345",
+) -> SimpleNamespace:
     """构造一次成功扫码所需的 session（轮询→换票→取角色）。"""
 
     def fake_get(url: str, timeout: int) -> SimpleNamespace:
         if "ptqrlogin" in url:
             return SimpleNamespace(
                 text=(
-                    "ptuiCB('0','0','https://connect.qq.com/#openid=oid&access_token=tok&uin=12345',"
+                    f"ptuiCB('0','0','https://connect.qq.com/#{fragment}',"
                     "'0','登录成功')"
                 )
             )
@@ -375,6 +386,83 @@ def test_collect_helper_tickets_reports_login_error() -> None:
     state = QrState(qrsig="sig", ptqrtoken=1, openlogin_data="", png=b"")
     with pytest.raises(QrLoginError, match="-20002"):
         collect_helper_tickets(session, state)
+
+
+def test_collect_helper_tickets_records_oauth_expiry() -> None:
+    session = _success_session(
+        b'{"returnCode":0,"data":{"userId":"u1","token":"tk","uin":"o12345"}}',
+        b'{"returnCode":0,"data":{"roles":[{"roleId":"role-9","isMainRole":true}]}}',
+        fragment="openid=oid&access_token=tok&uin=12345&expires_in=7776000",
+    )
+    state = QrState(qrsig="sig", ptqrtoken=1, openlogin_data="", png=b"")
+    before = int(time.time())
+    tickets = collect_helper_tickets(session, state)
+    after = int(time.time())
+    assert "expires_at" in tickets.oauth
+    expires_at = int(tickets.oauth["expires_at"])
+    assert before + 7776000 <= expires_at <= after + 7776000
+
+
+def test_collect_helper_tickets_omits_expiry_when_missing() -> None:
+    session = _success_session(
+        b'{"returnCode":0,"data":{"userId":"u1","token":"tk","uin":"o12345"}}',
+        b'{"returnCode":0,"data":{"roles":[{"roleId":"role-9","isMainRole":true}]}}',
+    )
+    state = QrState(qrsig="sig", ptqrtoken=1, openlogin_data="", png=b"")
+    tickets = collect_helper_tickets(session, state)
+    assert "expires_at" not in tickets.oauth
+
+
+def test_collect_helper_tickets_missing_data_reports_context() -> None:
+    session = _success_session(
+        b'{"returnCode":0,"data":[],"returnMsg":"ok"}',
+        b"{}",
+    )
+    state = QrState(qrsig="sig", ptqrtoken=1, openlogin_data="", png=b"")
+    with pytest.raises(QrLoginError) as excinfo:
+        collect_helper_tickets(session, state)
+    message = str(excinfo.value)
+    assert "助手登录响应缺少 data" in message
+    assert "returnCode=0" in message
+    assert "returnMsg=ok" in message
+    assert "data=[]" in message
+
+
+def test_collect_helper_tickets_fails_fast_on_unknown_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import app.sessions.qq_http_qr as mod
+
+    monkeypatch.setattr(mod, "poll_once", lambda session, state: ("2", "账号存在异常"))
+    state = QrState(qrsig="sig", ptqrtoken=1, openlogin_data="", png=b"")
+    with pytest.raises(QrLoginError) as excinfo:
+        collect_helper_tickets(SimpleNamespace(), state)
+    message = str(excinfo.value)
+    assert "扫码状态异常（2）" in message
+    assert "账号存在异常" in message
+
+
+def test_collect_helper_tickets_waits_through_known_states(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """66 未扫 / 67 已扫待确认属于中间态，应继续轮询而不是报异常。"""
+    import app.sessions.qq_http_qr as mod
+
+    calls = {"n": 0}
+    states = iter([(SCANNED, "已扫描"), (WAITING, "未扫码")])
+
+    def fake_poll(session: object, state: object) -> tuple[str, str]:
+        calls["n"] += 1
+        return next(states)
+
+    monkeypatch.setattr(mod, "poll_once", fake_poll)
+    monkeypatch.setattr(mod.time, "sleep", lambda _seconds: None)
+    state = QrState(qrsig="sig", ptqrtoken=1, openlogin_data="", png=b"")
+    with pytest.raises(QrLoginError, match="取消"):
+        collect_helper_tickets(
+            SimpleNamespace(), state, is_stopped=lambda: calls["n"] >= 2
+        )
+    assert calls["n"] == 2
 
 
 def test_collect_helper_tickets_stops_when_requested() -> None:

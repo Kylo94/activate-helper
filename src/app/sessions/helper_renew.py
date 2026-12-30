@@ -9,6 +9,8 @@ AppID 与助手不同，混用会互相覆盖）。失效时用助手专属票�
 
 from __future__ import annotations
 
+import time
+
 import requests
 
 from app.accounts import get_account, load_session_cookies, merge_cookies, set_credential
@@ -19,6 +21,7 @@ from app.sessions.qq_http_qr import (
     CREDENTIAL_TOKEN,
     CREDENTIAL_USER_ID,
     build_session,
+    describe_helper_result,
     exchange_helper_token,
     fetch_chat_roles,
     pick_main_role,
@@ -41,6 +44,14 @@ def renew_helper_tickets(
             "未保存助手 QQ Connect 票据（helper_openid/helper_access_token），无法静默续期",
             {},
         )
+    expires_at = cookies.get("helper_token_expires_at", "")
+    if expires_at:
+        try:
+            expired = float(expires_at) <= time.time()
+        except ValueError:
+            expired = False
+        if expired:
+            return False, "助手 QQ Connect 票据已过期，请重新扫码登录助手", {}
     account = get_account(account_id)
     if account is None:
         return False, "账号不存在", {}
@@ -62,12 +73,20 @@ def renew_helper_tickets(
             )
         data = result.get("data")
         if not isinstance(data, dict):
-            return False, "助手登录响应缺少 data", {}
+            return (
+                False,
+                f"助手登录响应缺少 data（{describe_helper_result(result)}）",
+                {},
+            )
         user_id = str(data.get("userId") or "")
         token = str(data.get("token") or "")
         uin = str(data.get("uin") or "")
         if not (user_id and token):
-            return False, "助手登录响应缺少 userId/token", {}
+            return (
+                False,
+                f"助手登录响应缺少 userId/token（{describe_helper_result(result)}）",
+                {},
+            )
         if account.uin and uin and qq_plain(uin) != qq_plain(account.uin):
             return False, f"续期票据属于 QQ {uin}，与账号 {account.uin} 不一致，拒绝写入", {}
 

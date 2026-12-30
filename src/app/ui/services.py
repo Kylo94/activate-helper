@@ -2038,6 +2038,12 @@ def do_helper_http_qr_import(account_id: int, tickets: Any, settings: Settings) 
         raise ValueError(f"扫码属于 QQ {tickets.uin}，与当前账号 {account.uin} 不一致")
     for key, value in tickets.credentials.items():
         set_credential(account_id, key, value, settings)
+    # 仅按名称创建的账号还没有 QQ 号：用这次扫码拿到的 uin 补上，
+    # 让后续扫码的串号校验（expected_uin）与账号展示都能生效。
+    if not account.uin and tickets.uin:
+        from app.accounts import fill_account_uin
+
+        fill_account_uin(account_id, tickets.uin)
     # 持久化同一扫码得到的 QQ Connect 票据（仅写入助手专属键）：用于助手票据
     # 静默续期。不能写通用 openid/access_token/appid —— 那是道聚城/官网的 QC
     # 登录态，混入助手 AppID 的票据会把原有 QC 渠道覆盖成错误 AppID。
@@ -2045,15 +2051,14 @@ def do_helper_http_qr_import(account_id: int, tickets: Any, settings: Settings) 
         from app.accounts import merge_cookies
         from app.http.tencent import DNF_HELPER_APPID
 
-        merge_cookies(
-            account_id,
-            {
-                "helper_openid": tickets.oauth["openid"],
-                "helper_access_token": tickets.oauth["access_token"],
-                "helper_appid": tickets.oauth.get("appid") or DNF_HELPER_APPID,
-            },
-            settings,
-        )
+        oauth_cookies = {
+            "helper_openid": tickets.oauth["openid"],
+            "helper_access_token": tickets.oauth["access_token"],
+            "helper_appid": tickets.oauth.get("appid") or DNF_HELPER_APPID,
+            # 空串表示本次回调未带 expires_in，同时清掉旧票据残留的过期时间
+            "helper_token_expires_at": tickets.oauth.get("expires_at", ""),
+        }
+        merge_cookies(account_id, oauth_cookies, settings)
     return sorted(tickets.credentials)
 
 

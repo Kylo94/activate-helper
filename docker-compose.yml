@@ -1,7 +1,7 @@
 services:
   dnf-helper:
     # 不本地构建：镜像由 .github/workflows/docker.yml 构建并推送到 Docker Hub
-    # 需要固定版本时把 latest 改成对应版本号，例如 6.2.0（仅整包版本 vX.Y.0 推送镜像标签）
+    # 需要固定版本时把 latest 改成对应版本号，例如 6.3.0（仅整包版本 vX.Y.0 推送镜像标签）
     image: kylo94c/activate_helper:latest
     pull_policy: always
     container_name: dnf-helper

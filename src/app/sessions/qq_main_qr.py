@@ -25,12 +25,15 @@ from app.http.tencent import qq_plain
 from app.sessions.qq_http_qr import (
     CANCELLED,
     EXPIRED,
+    SCANNED,
     SUCCESS,
+    WAITING,
     QrLoginError,
     QrState,
     build_session,
     hash33,
     parse_ptui_cb,
+    qr_state_error,
 )
 from app.sessions.qr_login import LOGIN_URL
 
@@ -173,6 +176,8 @@ def collect_main_cookies(
             return cookies
         if code in (EXPIRED, CANCELLED):
             raise QrLoginError("二维码已失效或被取消，请重新打开")
+        if code not in (WAITING, SCANNED):
+            raise qr_state_error(code, payload)
         time.sleep(1)
     raise QrLoginError("扫码超时，请重新打开")
 

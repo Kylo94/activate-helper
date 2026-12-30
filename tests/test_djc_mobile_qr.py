@@ -106,6 +106,16 @@ def test_collect_djc_tickets_rejects_wrong_uin() -> None:
         collect_djc_tickets(session, state, expected_uin="12345")  # type: ignore[arg-type]
 
 
+def test_collect_djc_tickets_fails_fast_on_unknown_state() -> None:
+    session, _ = _fake_session(poll="ptuiCB('2','0','','0','账号存在异常')")
+    state = QrState(qrsig="sig", ptqrtoken=1, openlogin_data="", png=b"")
+    with pytest.raises(QrLoginError) as excinfo:
+        collect_djc_tickets(session, state)  # type: ignore[arg-type]
+    message = str(excinfo.value)
+    assert "扫码状态异常（2）" in message
+    assert "账号存在异常" in message
+
+
 def test_run_login_prints_tickets_without_writing_db(
     monkeypatch: object, tmp_path: object, capsys: object
 ) -> None:

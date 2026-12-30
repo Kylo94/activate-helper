@@ -181,3 +181,17 @@ def test_collect_main_cookies_rejects_wrong_account() -> None:
     state = QrState(qrsig="sig", ptqrtoken=1, openlogin_data="", png=b"")
     with pytest.raises(QrLoginError, match="不一致"):
         collect_main_cookies(session, state, expected_uin="12345")  # type: ignore[arg-type]
+
+
+def test_collect_main_cookies_fails_fast_on_unknown_state() -> None:
+    session = SimpleNamespace(
+        get=lambda url, timeout, **kwargs: SimpleNamespace(
+            text="ptuiCB('2','0','','0','账号存在异常')"
+        )
+    )
+    state = QrState(qrsig="sig", ptqrtoken=1, openlogin_data="", png=b"")
+    with pytest.raises(QrLoginError) as excinfo:
+        collect_main_cookies(session, state)  # type: ignore[arg-type]
+    message = str(excinfo.value)
+    assert "扫码状态异常（2）" in message
+    assert "账号存在异常" in message

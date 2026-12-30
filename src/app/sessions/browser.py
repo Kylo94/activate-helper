@@ -29,7 +29,18 @@ class BrowserKernelMissing(RuntimeError):
 
 # 固定 profile：扫码/账密登录成功后 QQ 把 pt_recent_uins 等写进这里，
 # 下次打开登录页即可显示头像，点一下就能登录，不必每次扫码。
+# 前提是本机 PC QQ 正在运行（它监听 localhost:4301，ptlogin 通过它读取
+# 最近登录的账号头像）；若浏览器拦截网页访问回环地址，头像不会出现，
+# 因此登录窗口统一带上 ALLOW_LOOPBACK_ARGS 放行。
 BROWSER_PROFILE_DIR = Path.home() / ".dnf-helper" / "browser-profile"
+
+# 允许 QQ 登录页访问本机回环地址（localhost:4301/pt_get_uins 取头像）。
+# 新版 Chromium 默认按 Local Network Access 规则拦截这类请求；关闭检查后
+# 登录框才会显示「点击头像快捷登录」。仅用于有头登录窗口，不放宽证书校验。
+ALLOW_LOOPBACK_ARGS = [
+    "--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests,"
+    "PrivateNetworkAccessSendPreflights"
+]
 
 # 登录页统一 viewport：保证 QQ ptlogin 的滑动验证码 iframe 完整可见，
 # 避免默认 1280x720 下验证码被裁切、用户无法完成验证。
@@ -190,14 +201,18 @@ def new_login_context(
     """启动有头浏览器并返回 (browser, context)。
 
     默认使用持久化 profile（BROWSER_PROFILE_DIR），登录态跨运行保留，
-    QQ ptlogin 会显示已登录头像，可点头像快捷登录而非每次扫码。
+    QQ ptlogin 会显示已登录头像，可点头像快捷登录而非每次扫码——前提是
+    本机 PC QQ 在线且浏览器允许访问回环地址（已通过 ALLOW_LOOPBACK_ARGS
+    放行）；不满足时登录框仍会正常显示二维码，扫码即可。
+
     persistent=False 时退回一次性上下文（测试/排障用）。
 
     注意：persistent 模式下 Playwright 直接返回 BrowserContext，
     因此 browser 为 None；关闭时用 close_login_context()。
     """
     size = viewport or LOGIN_VIEWPORT
-    launch_kwargs = _launch_target(playwright, headless=False)
+    launch_kwargs = dict(_launch_target(playwright, headless=False))
+    launch_kwargs["args"] = [*launch_kwargs.get("args", []), *ALLOW_LOOPBACK_ARGS]
     if persistent:
         BROWSER_PROFILE_DIR.mkdir(parents=True, exist_ok=True)
         context = playwright.chromium.launch_persistent_context(

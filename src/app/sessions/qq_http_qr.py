@@ -78,7 +78,8 @@ class HelperTickets:
     ``oauth`` 保存同一扫码得到的助手 QQ Connect ``openid/access_token``，
     持久化到账号的 ``helper_openid/helper_access_token/helper_appid`` 专用键，
     仅用于助手票据静默续期；不会写入通用 ``openid/access_token``（那是
-    道聚城/官网的 QC 登录态，AppID 不同，混用会互相覆盖）。
+    道聚城/官网的 QC 登录态，AppID 不同，混用会互相覆盖）。回调带
+    ``expires_in`` 时另存换算后的绝对过期时间 ``expires_at``（epoch 秒）。
     """
 
     credentials: dict[str, str]
@@ -193,6 +194,28 @@ def parse_ptui_cb(body: str) -> tuple[str, str]:
     return code, fields[4] if len(fields) > 4 else ""
 
 
+def brief_text(text: Any, limit: int = 140) -> str:
+    """把响应/异常文本压成单行片段，用于错误提示。"""
+    value = "" if text is None else str(text)
+    return value.strip().replace("\n", " ")[:limit]
+
+
+def qr_state_error(code: str, payload: str = "") -> QrLoginError:
+    """未知扫码状态：带状态码与响应片段立即报错，不再空等到超时。"""
+    return QrLoginError(f"扫码状态异常（{code}）：{brief_text(payload)}")
+
+
+def _expires_at_from_expires_in(expires_in: str, *, now: float | None = None) -> str:
+    """把 OAuth 回调的 ``expires_in``（秒）换算成绝对过期时间戳；无效时返回空串。"""
+    value = str(expires_in or "").strip()
+    if not value.isdigit():
+        return ""
+    seconds = int(value)
+    if seconds <= 0:
+        return ""
+    return str(int((time.time() if now is None else now) + seconds))
+
+
 def poll_payload(state: QrState) -> dict[str, str]:
     """ptqrlogin 查询参数。"""
     return {
@@ -238,6 +261,7 @@ def parse_success_url(url: str) -> dict[str, str]:
         "pfkey",
         "redirect_uri_key",
         "uin",
+        "expires_in",
     )
     return {key: values[key] for key in keep if key in values}
 
@@ -283,6 +307,24 @@ def _json_object(raw: bytes) -> dict[str, Any]:
     except (UnicodeDecodeError, json.JSONDecodeError):
         return {"_raw": raw[:200].decode("utf-8", "replace")}
     return data if isinstance(data, dict) else {"_raw": str(data)[:200]}
+
+
+def describe_helper_result(result: dict[str, Any]) -> str:
+    """把助手接口响应压成一行诊断摘要，附在报错后便于定位。
+
+    只摘返回码、提示语与非对象 data 的摘要，不回显完整响应体或凭证。
+    """
+    parts = [f"returnCode={result.get('returnCode', '?')}"]
+    message = str(result.get("returnMsg") or "").strip()
+    if message:
+        parts.append(f"returnMsg={brief_text(message, 80)}")
+    data = result.get("data")
+    if data is not None and not isinstance(data, dict):
+        parts.append(f"data={brief_text(data, 80)}")
+    raw = str(result.get("_raw") or "").strip()
+    if raw:
+        parts.append(f"响应片段={brief_text(raw, 80)}")
+    return "；".join(parts)
 
 
 def _native_headers(user_id: str) -> dict[str, str]:
@@ -409,12 +451,16 @@ def collect_helper_tickets(
                 )
             data = result.get("data")
             if not isinstance(data, dict):
-                raise QrLoginError("助手登录响应缺少 data")
+                raise QrLoginError(
+                    f"助手登录响应缺少 data（{describe_helper_result(result)}）"
+                )
             user_id = str(data.get("userId") or "")
             token = str(data.get("token") or "")
             uin = str(data.get("uin") or oauth.get("uin") or "")
             if not user_id or not token:
-                raise QrLoginError("助手登录响应缺少 userId/token")
+                raise QrLoginError(
+                    f"助手登录响应缺少 userId/token（{describe_helper_result(result)}）"
+                )
 
             if on_progress:
                 on_progress("正在读取游戏角色…")
@@ -426,6 +472,14 @@ def collect_helper_tickets(
                     "未获取到绑定角色（helper_roleId）。请在助手 App 里确认已绑定 DNF 角色，"
                     "或改用「其他登录 / 导入方式 → 助手链接」回填"
                 )
+            saved_oauth = {
+                "openid": oauth["openid"],
+                "access_token": oauth["access_token"],
+                "appid": oauth.get("appid") or PT_3RD_AID,
+            }
+            expires_at = _expires_at_from_expires_in(oauth.get("expires_in", ""))
+            if expires_at:
+                saved_oauth["expires_at"] = expires_at
             tickets = HelperTickets(
                 credentials={
                     CREDENTIAL_USER_ID: user_id,
@@ -434,16 +488,14 @@ def collect_helper_tickets(
                 },
                 uin=uin,
                 nickname=str(data.get("userName") or ""),
-                oauth={
-                    "openid": oauth["openid"],
-                    "access_token": oauth["access_token"],
-                    "appid": oauth.get("appid") or PT_3RD_AID,
-                },
+                oauth=saved_oauth,
             )
             check_uin_matches(tickets, expected_uin)
             return tickets
         if code in (EXPIRED, CANCELLED):
             raise QrLoginError("二维码已失效或被取消，请重新打开")
+        if code not in (WAITING, SCANNED):
+            raise qr_state_error(code, payload)
         time.sleep(1)
     raise QrLoginError("扫码超时，请重新打开")
 
