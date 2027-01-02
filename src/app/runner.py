@@ -22,7 +22,9 @@ from app.http.tencent import is_valid_device_id, make_device_id
 from app.models import GameAccount, LoginSession, RunRecord
 from app.security import decrypt_secret
 from app.session_verify import (
+    LOGIN_STATE_ORDER,
     STATUS_INVALID,
+    STATUS_OK,
     SessionCheckResult,
     relogin_hint,
     verify_login_session,
@@ -247,31 +249,7 @@ def preflight_session(
         # 默认只检查道聚城态：QQ 主态是可选登录态，仅小酱油周礼包等显式声明的活动才拦截
         requirements = ("qc",)
 
-    reason = session_block_reason(result, requirements)
-    if not reason:
-        return ""
-    # 助手票据失效时先尝试复用 openid/access_token 静默续期，避免重扫二维码
-    if result.helper_status == STATUS_INVALID and any(
-        "helper" in item.split("|") for item in requirements
-    ):
-        try:
-            from app.sessions.helper_renew import renew_helper_tickets
-
-            ok, _detail, _ = renew_helper_tickets(account_id, settings)
-            if ok:
-                refreshed = check_account_session(
-                    account_id=account_id,
-                    settings=settings,
-                    channels=("helper",),
-                    baseline=result,
-                )
-                if not session_block_reason(refreshed, requirements):
-                    return ""
-                result = refreshed
-                reason = session_block_reason(result, requirements)
-        except Exception:  # noqa: BLE001  续期失败按原提示处理
-            pass
-    return reason
+    return session_block_reason(result, requirements)
 
 
 def check_account_session(
@@ -284,9 +262,52 @@ def check_account_session(
 ) -> SessionCheckResult:
     """验证某账号的登录态是否仍有效，并把结果写回 login_sessions。
 
-    ``on_progress`` 为可选阶段回调，CLI 不传时不输出阶段进度。
+    ``on_progress`` 为可选阶段进度回调，CLI 不传时不输出阶段进度。
     ``channels`` 非空时只探测指定渠道，其余渠道沿用 ``baseline`` 的既有结论。
+
+    助手票据被探测为失效时，先尝试用已保存的 QQ Connect 票据静默续期并复检
+    助手渠道；续期成功则返回有效结果，避免界面误报失效（活动预检本就会自动
+    续期）。续期失败时保留原始失效结论。
     """
+    result = _check_account_session_once(
+        account_id=account_id,
+        settings=settings,
+        on_progress=on_progress,
+        channels=channels,
+        baseline=baseline,
+    )
+    selected = set(LOGIN_STATE_ORDER) if channels is None else set(channels)
+    if "helper" not in selected or result.helper_status != STATUS_INVALID:
+        return result
+    try:
+        from app.sessions.helper_renew import renew_helper_tickets
+
+        renewed, _detail, _updated = renew_helper_tickets(account_id, settings)
+    except Exception:  # noqa: BLE001  续期异常不打断检测，保留原失效结论
+        renewed = False
+    if not renewed:
+        return result
+    refreshed = _check_account_session_once(
+        account_id=account_id,
+        settings=settings,
+        on_progress=on_progress,
+        channels=("helper",),
+        baseline=result,
+    )
+    if refreshed.helper_status == STATUS_OK:
+        refreshed.helper_detail = f"{refreshed.helper_detail}（已静默续期）"
+    return refreshed
+
+
+def _check_account_session_once(
+    *,
+    account_id: int,
+    settings: Settings,
+    on_progress: Callable[[str], None] | None = None,
+    channels: Collection[str] | None = None,
+    baseline: SessionCheckResult | None = None,
+) -> SessionCheckResult:
+    """单次登录态探测（不负责助手票据续期），供 check_account_session 复用。"""
     db = create_session()
     try:
         account, login_session = _load_account_and_session(db, account_id)

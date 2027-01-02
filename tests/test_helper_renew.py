@@ -233,3 +233,129 @@ def test_renew_helper_tickets_missing_data_reports_context(
     assert "缺少 data" in detail
     assert "returnCode=0" in detail
     assert "data=[]" in detail
+
+
+def test_session_check_renews_expired_helper_ticket_before_reporting_invalid(
+    settings: Settings, account_id: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """自动检测遇到助手票据过期时先静默续期再报结论，不误报失效。"""
+    from app import runner
+    from app.accounts import set_credential
+    from app.session_verify import (
+        STATUS_INVALID,
+        STATUS_OK,
+        SessionCheckResult,
+    )
+
+    set_credential(account_id, CREDENTIAL_USER_ID, "old-user", settings)
+    set_credential(account_id, CREDENTIAL_TOKEN, "old-token", settings)
+    verify_calls: list[dict[str, Any]] = []
+
+    def fake_verify(**kwargs: Any) -> SessionCheckResult:
+        verify_calls.append(
+            {
+                "user_id": kwargs.get("helper_user_id"),
+                "token": kwargs.get("helper_token"),
+                "only_channels": kwargs.get("only_channels"),
+            }
+        )
+        if kwargs.get("helper_user_id") == "new-user":
+            return SessionCheckResult(
+                qc_status=STATUS_OK,
+                qc_detail="有效",
+                skey_status=STATUS_OK,
+                skey_detail="有效",
+                helper_status=STATUS_OK,
+                helper_detail="登录态有效（查询到 1 个角色）",
+            )
+        return SessionCheckResult(
+            qc_status=STATUS_OK,
+            qc_detail="有效",
+            skey_status=STATUS_OK,
+            skey_detail="有效",
+            helper_status=STATUS_INVALID,
+            helper_detail="登录态已失效：登录态失效，请重新登录",
+        )
+
+    renew_calls: list[int] = []
+
+    def fake_renew(aid: int, cfg: Settings, **_: Any) -> tuple[bool, str, dict[str, str]]:
+        renew_calls.append(aid)
+        set_credential(aid, CREDENTIAL_USER_ID, "new-user", cfg)
+        set_credential(aid, CREDENTIAL_TOKEN, "new-token", cfg)
+        return True, "已静默续期助手票据（userId=new-user…）", {
+            CREDENTIAL_USER_ID: "new-user",
+            CREDENTIAL_TOKEN: "new-token",
+        }
+
+    monkeypatch.setattr(runner, "verify_login_session", fake_verify)
+    monkeypatch.setattr("app.sessions.helper_renew.renew_helper_tickets", fake_renew)
+
+    result = runner.check_account_session(account_id=account_id, settings=settings)
+    assert renew_calls == [account_id]
+    assert len(verify_calls) == 2
+    assert verify_calls[0]["token"] == "old-token"
+    assert verify_calls[1]["token"] == "new-token"
+    assert verify_calls[1]["only_channels"] == ("helper",)
+    assert result.helper_status == STATUS_OK
+    assert "已静默续期" in result.helper_detail
+
+
+def test_session_check_skips_helper_renew_when_helper_not_selected(
+    settings: Settings, account_id: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """增量复检只查其他渠道时，不触发助手续期。"""
+    from app import runner
+    from app.session_verify import STATUS_INVALID, STATUS_OK, SessionCheckResult
+
+    def fake_verify(**_: Any) -> SessionCheckResult:
+        return SessionCheckResult(
+            qc_status=STATUS_OK,
+            qc_detail="有效",
+            skey_status=STATUS_OK,
+            skey_detail="有效",
+            helper_status=STATUS_INVALID,
+            helper_detail="登录态已失效：登录态失效，请重新登录",
+        )
+
+    renew_calls: list[int] = []
+
+    def fake_renew(aid: int, cfg: Settings, **_: Any) -> tuple[bool, str, dict[str, str]]:
+        renew_calls.append(aid)
+        return True, "已续期", {}
+
+    monkeypatch.setattr(runner, "verify_login_session", fake_verify)
+    monkeypatch.setattr("app.sessions.helper_renew.renew_helper_tickets", fake_renew)
+
+    result = runner.check_account_session(
+        account_id=account_id, settings=settings, channels=("qc",)
+    )
+    assert renew_calls == []
+    assert result.helper_status == STATUS_INVALID
+
+
+def test_session_check_keeps_invalid_when_renew_fails(
+    settings: Settings, account_id: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """静默续期失败时保留原始失效结论。"""
+    from app import runner
+    from app.session_verify import STATUS_INVALID, STATUS_OK, SessionCheckResult
+
+    def fake_verify(**_: Any) -> SessionCheckResult:
+        return SessionCheckResult(
+            qc_status=STATUS_OK,
+            qc_detail="有效",
+            skey_status=STATUS_OK,
+            skey_detail="有效",
+            helper_status=STATUS_INVALID,
+            helper_detail="登录态已失效：登录态失效，请重新登录",
+        )
+
+    monkeypatch.setattr(runner, "verify_login_session", fake_verify)
+    monkeypatch.setattr(
+        "app.sessions.helper_renew.renew_helper_tickets",
+        lambda *_args, **_kw: (False, "未保存助手 QQ Connect 票据", {}),
+    )
+    result = runner.check_account_session(account_id=account_id, settings=settings)
+    assert result.helper_status == STATUS_INVALID
+    assert "登录态已失效" in result.helper_detail

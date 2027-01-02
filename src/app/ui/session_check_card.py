@@ -875,9 +875,9 @@ def render(
         footer = holder.get("footer")
         if isinstance(footer, ui.label):
             footer.text = (
-                f"上次检测 {checked_at} · 只读探测，不会修改登录态"
+                f"上次检测 {checked_at} · 只读探测（助手票据过期自动静默续期）"
                 if checked_at
-                else "尚未检测 · 只读探测，不会修改登录态"
+                else "尚未检测 · 只读探测（助手票据过期自动静默续期）"
             )
 
     def refresh_from_cache() -> None:
